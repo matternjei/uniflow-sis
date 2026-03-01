@@ -1,0 +1,167 @@
+import React, { ReactNode, Suspense, lazy } from 'react';
+import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { Student } from './types';
+import { FeatureProvider } from './context/FeatureContext';
+import ErrorBoundary from './components/ErrorBoundary';
+import Layout from './Layout';
+
+// Lazy-load all page components so each route gets its own chunk
+const Login               = lazy(() => import('./pages/Login'));
+const Dashboard           = lazy(() => import('./pages/Dashboard'));
+const ResultsEntry        = lazy(() => import('./pages/ResultsEntry'));
+const CourseRegistration  = lazy(() => import('./pages/CourseRegistration'));
+const TranscriptRequests  = lazy(() => import('./pages/TranscriptRequests'));
+const Attendance          = lazy(() => import('./pages/Attendance'));
+const Approvals           = lazy(() => import('./pages/Approvals'));
+const StaffAnalytics      = lazy(() => import('./pages/StaffAnalytics'));
+const StudentResults      = lazy(() => import('./pages/StudentResults'));
+const Payments            = lazy(() => import('./pages/Payments'));
+const AdminDepartments    = lazy(() => import('./pages/AdminDepartments'));
+const RequestManagement   = lazy(() => import('./pages/RequestManagement'));
+const Profile             = lazy(() => import('./pages/Profile'));
+const UserManagement      = lazy(() => import('./pages/UserManagement'));
+const StudentPromotions   = lazy(() => import('./pages/StudentPromotions'));
+const StudentDirectory    = lazy(() => import('./pages/StudentDirectory'));
+const Announcements       = lazy(() => import('./pages/Announcements'));
+const AcademicSetup       = lazy(() => import('./pages/AcademicSetup'));
+const TutorAnalytics      = lazy(() => import('./pages/TutorAnalytics'));
+const AdminFeatureControl = lazy(() => import('./pages/AdminFeatureControl'));
+const AdminSettings       = lazy(() => import('./pages/AdminSettings'));
+const ReturnedResults     = lazy(() => import('./pages/ReturnedResults'));
+const ClinicalPostings    = lazy(() => import('./pages/ClinicalPostings'));
+const ClinicalFacilities  = lazy(() => import('./pages/ClinicalFacilities'));
+const ClinicalPortal      = lazy(() => import('./pages/ClinicalPortal'));
+const ClinicalAttendance  = lazy(() => import('./pages/ClinicalAttendance'));
+const SkillsLogbook       = lazy(() => import('./pages/SkillsLogbook'));
+const OsceEntry           = lazy(() => import('./pages/OsceEntry'));
+const TutorEvaluation     = lazy(() => import('./pages/TutorEvaluation'));
+const Timetable           = lazy(() => import('./pages/Timetable'));
+const AdminAuditLog       = lazy(() => import('./pages/AdminAuditLog'));
+const CurriculumMap       = lazy(() => import('./pages/CurriculumMap'));
+const CourseCatalog       = lazy(() => import('./pages/CourseCatalog'));
+const ExamTimetable       = lazy(() => import('./pages/ExamTimetable'));
+const FeeManagement       = lazy(() => import('./pages/FeeManagement'));
+const HoldsManagement     = lazy(() => import('./pages/HoldsManagement'));
+const PaymentManagement   = lazy(() => import('./pages/PaymentManagement'));
+const ClearanceManagement = lazy(() => import('./pages/ClearanceManagement'));
+const GraduationList      = lazy(() => import('./pages/GraduationList'));
+const NmcManagement       = lazy(() => import('./pages/NmcManagement'));
+const AlumniPortal        = lazy(() => import('./pages/AlumniPortal'));
+const NotificationLog     = lazy(() => import('./pages/NotificationLog'));
+const ResultReports       = lazy(() => import('./pages/ResultReports'));
+const AcademicBoardReport = lazy(() => import('./pages/AcademicBoardReport'));
+const CohortAnalytics     = lazy(() => import('./pages/CohortAnalytics'));
+const FinanceReport       = lazy(() => import('./pages/FinanceReport'));
+
+const PageLoader = () => (
+  <div className="flex items-center justify-center min-h-[60vh]">
+    <div className="w-10 h-10 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin"></div>
+  </div>
+);
+
+// Protected Route Component
+const ProtectedRoute = ({ children }: { children?: ReactNode }) => {
+  const { isAuthenticated, isLoading } = useAuth();
+
+  if (isLoading) return <div className="p-10 text-center">Loading...</div>;
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+
+  return <>{children}</>;
+};
+
+/** Redirects alumni students away from the main dashboard to their Alumni Portal. */
+const DashboardOrAlumni = () => {
+  const { user } = useAuth();
+  const student = user as Student | null;
+  if (student?.status === 'Alumni') return <Navigate to="/alumni" replace />;
+  return <Dashboard />;
+};
+
+/** Guard: only accessible to alumni students. */
+const AlumniRoute = ({ children }: { children: ReactNode }) => {
+  const { user } = useAuth();
+  const student = user as Student | null;
+  if (!student || student.status !== 'Alumni') return <Navigate to="/" replace />;
+  return <>{children}</>;
+};
+
+const AppRoutes = () => {
+  return (
+    <Suspense fallback={<PageLoader />}>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+
+        <Route path="/" element={
+          <ProtectedRoute>
+            <Layout />
+          </ProtectedRoute>
+        }>
+          <Route index element={<DashboardOrAlumni />} />
+          <Route path="results" element={<StudentResults />} />
+          <Route path="courses" element={<CourseRegistration />} />
+          <Route path="results-entry" element={<ResultsEntry />} />
+          <Route path="attendance" element={<Attendance />} />
+          <Route path="requests" element={<TranscriptRequests />} />
+          <Route path="approvals" element={<Approvals />} />
+          <Route path="promotions" element={<StudentPromotions />} />
+          <Route path="staff-analytics" element={<StaffAnalytics />} />
+          <Route path="tutor-analytics" element={<TutorAnalytics />} />
+          <Route path="payments" element={<Payments />} />
+          <Route path="admin/departments" element={<AdminDepartments />} />
+          <Route path="admin/requests" element={<RequestManagement />} />
+          <Route path="admin/users" element={<UserManagement />} />
+          <Route path="admin/features" element={<AdminFeatureControl />} />
+          <Route path="admin/settings" element={<AdminSettings />} />
+          <Route path="academic-setup" element={<AcademicSetup />} />
+          <Route path="student-directory" element={<StudentDirectory />} />
+          <Route path="profile" element={<Profile />} />
+          <Route path="announcements" element={<Announcements />} />
+          <Route path="returned-results" element={<ReturnedResults />} />
+          <Route path="clinical" element={<ClinicalPostings />} />
+          <Route path="clinical/facilities" element={<ClinicalFacilities />} />
+          <Route path="clinical/portal" element={<ClinicalPortal />} />
+          <Route path="clinical/attendance" element={<ClinicalAttendance />} />
+          <Route path="clinical/skills" element={<SkillsLogbook />} />
+          <Route path="clinical/osce" element={<OsceEntry />} />
+          <Route path="evaluation" element={<TutorEvaluation />} />
+          <Route path="timetable" element={<Timetable />} />
+          <Route path="admin/audit" element={<AdminAuditLog />} />
+          <Route path="curriculum-map" element={<CurriculumMap />} />
+          <Route path="admin/course-catalog" element={<CourseCatalog />} />
+          <Route path="exam-timetable" element={<ExamTimetable />} />
+          <Route path="admin/fees" element={<FeeManagement />} />
+          <Route path="admin/holds" element={<HoldsManagement />} />
+          <Route path="admin/payments" element={<PaymentManagement />} />
+          <Route path="clearance" element={<ClearanceManagement />} />
+          <Route path="graduation" element={<GraduationList />} />
+          <Route path="nmc-management" element={<NmcManagement />} />
+          <Route path="alumni" element={<AlumniRoute><AlumniPortal /></AlumniRoute>} />
+          {/* Phase 7 — Reports and Analytics */}
+          <Route path="admin/notifications" element={<NotificationLog />} />
+          <Route path="reports/results" element={<ResultReports />} />
+          <Route path="reports/academic-board" element={<AcademicBoardReport />} />
+          <Route path="cohort-analytics" element={<CohortAnalytics />} />
+          <Route path="finance/report" element={<FinanceReport />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </Suspense>
+  );
+};
+
+const App: React.FC = () => {
+  return (
+    <ErrorBoundary>
+      <AuthProvider>
+        <FeatureProvider>
+          <HashRouter>
+            <AppRoutes />
+          </HashRouter>
+        </FeatureProvider>
+      </AuthProvider>
+    </ErrorBoundary>
+  );
+};
+
+export default App;

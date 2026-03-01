@@ -1,0 +1,16 @@
+{
+  "name": "Bolga NTC - Student Information System",
+  "short_name": "Bolga NTC",
+  "description": "Student Information System for Nursing Training College, Bolgatanga",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#15803d",
+  "icons": [
+    {
+      "src": "/logo.jpeg",
+      "sizes": "1080x1080",
+      "type": "image/jpeg"
+    }
+  ]
+}

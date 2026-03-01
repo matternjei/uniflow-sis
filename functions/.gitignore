@@ -1,0 +1,4 @@
+node_modules/
+lib/
+# Server-side secrets — never commit
+.env

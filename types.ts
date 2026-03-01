@@ -1,0 +1,812 @@
+export enum UserRole {
+  STUDENT = 'STUDENT',
+  TUTOR = 'TUTOR',
+  HOD = 'HOD', // Head of Department
+  REGISTRAR = 'REGISTRAR',
+  ADMIN = 'ADMIN',
+}
+
+export enum AcademicStanding {
+  GOOD_STANDING = 'GOOD_STANDING',
+  PROBATION = 'PROBATION',
+  REPEAT = 'REPEAT',           // Demoted to previous class
+  WITHDRAWN = 'WITHDRAWN',     // Removed from programme
+  BARRED_EXAM = 'BARRED_EXAM', // Due to attendance
+  DEFERRED = 'DEFERRED',
+  SUSPENDED = 'SUSPENDED',
+  GRADUATED = 'GRADUATED'      // Successfully completed programme
+}
+
+export enum RegistrationType {
+  REGULAR = 'REGULAR',
+  TRAIL = 'TRAIL', // Resit of a failed course
+  RESIT = 'RESIT'  // Alias for Trail
+}
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  avatarUrl?: string;
+  department?: string;
+  program?: string; // Specific program of study
+
+  // Auth Fields
+  password?: string; // Legacy plaintext — removed from Firestore after Firebase Auth migration
+  mustChangePassword?: boolean; // Flag to force password reset on first login
+  authUid?: string; // Firebase Auth UID — written after account is created in Firebase Auth
+}
+
+export interface Student extends User {
+  studentId: string; // Index Number (Primary Key Concept)
+  level: number; // 100, 200, 300, 400
+  gpa: number; // Current Semester GPA
+  cgpa: number; // Cumulative GPA (Rule: < 1.5 demote, <= 1.0 withdraw)
+  creditsEarned: number;
+  status: 'Active' | 'Suspended' | 'Alumni' | 'Withdrawn';
+
+  // Academic standing and promotion logic
+  academicStanding: AcademicStanding;
+  attendanceDaysMissed: number; // Rule: >= 21 days bars exam
+  failedCoursesCount: number;   // Rule: 3 = Repeat, >3 = Withdraw
+  isDeferred: boolean;
+  repeatCount?: number; // Tracks repeat count; withdrawal on 2nd repeat
+
+  // Personal details
+  dateOfBirth?: string;         // YYYY-MM-DD
+  admissionNumber?: string;     // Registry admission reference
+  nationalId?: string;          // National ID / passport number
+  sex?: 'MALE' | 'FEMALE';
+  address?: string;
+  admissionYear?: number;       // e.g. 2024
+
+  // Next of kin
+  nextOfKinName?: string;
+  nextOfKinPhone?: string;
+  nextOfKinRelation?: string;
+
+  // Sponsorship
+  sponsorType?: 'GOVERNMENT' | 'PRIVATE' | 'FOREIGN' | 'SELF';
+
+  // Licensing
+  nmcIndexNumber?: string; // Assigned by Nursing & Midwifery Council
+
+  // Phase 6 — NMC exam tracking
+  nmcExamStatus?: NmcExamStatus;
+  licenseNumber?: string;
+  licenseDate?: string;      // ISO date string e.g. '2025-03-15'
+}
+
+// ============================================================================
+// PHASE 6 — NMC EXAM STATUS
+// ============================================================================
+
+export type NmcExamStatus = 'NOT_REGISTERED' | 'REGISTERED' | 'PASSED' | 'REFERRED' | 'FAILED';
+
+export interface NmcRecord {
+  id: string;               // studentId (one record per student)
+  studentId: string;
+  studentName: string;
+  programme?: string;
+  nmcIndexNumber?: string;
+  examStatus: NmcExamStatus;
+  examYear?: string;         // Academic year of exam e.g. '2024/2025'
+  licenseNumber?: string;
+  licenseDate?: string;      // ISO date string
+  notes?: string;
+  recordedBy: string;        // userId of staff who recorded
+  createdAt: any;            // serverTimestamp
+  updatedAt?: any;           // serverTimestamp on update
+}
+
+export interface Course {
+  code: string;
+  title: string;
+  credits: number;
+  department: string;
+  description?: string;
+}
+
+export type CourseType = 'CORE' | 'ELECTIVE';
+
+export interface CourseOffering {
+  id: string;
+  course: Course;
+  tutorId: string;
+  tutorName: string;
+  semester: string;
+  year: number;
+  enrolled: number;
+  capacity: number;
+  schedule: string; // Legacy string, kept for backward compatibility if needed
+  type: CourseType;
+  programmeId?: string; // Links mount to a specific programme
+}
+
+export interface ClassSchedule {
+  id: string;
+  courseId: string;
+  courseCode: string;
+  courseTitle: string;
+  dayOfWeek: string; // 'Monday', 'Tuesday', etc.
+  startTime: string; // '09:00' (24h format)
+  endTime: string;   // '11:00'
+  venue: string;
+  tutorId?: string;
+}
+
+// Harmonized Result Status
+export enum ResultStatus {
+  DRAFT = 'DRAFT',              // Entered by Tutor, not visible to student
+  SUBMITTED = 'SUBMITTED',      // Submitted to HOD, CA visible
+  DEPT_APPROVED = 'DEPT_APPROVED',   // Approved at department level (HOD)
+  DEPT_RETURNED = 'DEPT_RETURNED',   // Returned by HOD to tutor for correction
+  EXAMS_APPROVED = 'EXAMS_APPROVED', // Approved by Exams Office / Registrar
+  EXAMS_RETURNED = 'EXAMS_RETURNED', // Returned by Exams Office to department
+  BOARD_APPROVED = 'BOARD_APPROVED', // Approved by Academic Board — ready to publish
+  APPROVED = 'APPROVED',        // Legacy: single-tier HOD approval (backward compat → treated as DEPT_APPROVED)
+  PUBLISHED = 'PUBLISHED',      // Released by Registrar/Admin (Final)
+  ARCHIVED = 'ARCHIVED'         // Historical
+}
+
+export interface AcademicResult {
+  id: string;
+  studentName: string;
+  studentId: string;
+  courseCode: string;
+
+  // Assessment Breakdown (Scores are raw, relative to their respective max)
+  quizScore?: number;   // 15% Weight (raw, 0-quizMax)
+  midsemScore?: number; // 25% Weight (raw, 0-midsemMax)
+  examScore?: number;   // 60% Weight (raw, 0-examMax)
+
+  // Max scores used for normalization — stored when saving so Approvals
+  // can recalculate totals correctly without fetching courseConfig separately.
+  quizMax?: number;
+  midsemMax?: number;
+  examMax?: number;
+
+  score: number; // Final Weighted Total (0-100)
+  grade: string;
+  status: ResultStatus;
+  registrationType?: RegistrationType; // REGULAR (default) | TRAIL (resit, capped at 50)
+
+  // Traceability
+  semesterId?: string; // e.g. '2023_2024_1' — set at time of upload
+  mountId?: string;    // Links result to the specific course offering mount
+
+  // Visibility Flags
+  isCAPublished?: boolean; // Tier 1: Controls visibility of Quiz/Midsem to students
+
+  // Notification Flag
+  isViewed?: boolean; // Controls red dot notification for students
+
+  // Return tracking
+  returnReason?: string;             // Reason text provided by reviewer when returning
+  returnedAt?: string;               // ISO timestamp of when the result was returned
+  returnedBy?: string;               // userId of reviewer who returned the result
+
+  // Phase 5 — three-tier return tracking
+  returnedByTier?: 'DEPT' | 'EXAMS'; // which tier returned the result
+
+  // Phase 3 — flexible assessment components
+  // If present, these override the legacy quizScore/midsemScore/examScore fields for total calculation.
+  componentScores?: Record<string, number>; // componentId -> raw score
+}
+
+export enum AuditAction {
+  LOGIN                  = 'LOGIN',
+  PASSWORD_CHANGE        = 'PASSWORD_CHANGE',
+  RESULT_UPLOAD          = 'RESULT_UPLOAD',
+  RESULT_APPROVED        = 'RESULT_APPROVED',
+  RESULT_UNAPPROVED      = 'RESULT_UNAPPROVED',
+  RESULT_PUBLISHED       = 'RESULT_PUBLISHED',
+  RESULT_RETURNED        = 'RESULT_RETURNED',
+  RESULT_DEPT_APPROVED   = 'RESULT_DEPT_APPROVED',
+  RESULT_DEPT_RETURNED   = 'RESULT_DEPT_RETURNED',
+  RESULT_EXAMS_APPROVED  = 'RESULT_EXAMS_APPROVED',
+  RESULT_EXAMS_RETURNED  = 'RESULT_EXAMS_RETURNED',
+  RESULT_BOARD_APPROVED  = 'RESULT_BOARD_APPROVED',
+  STUDENT_PROMOTED       = 'STUDENT_PROMOTED',
+  STUDENT_GRADUATED      = 'STUDENT_GRADUATED',
+  STANDING_UPDATED       = 'STANDING_UPDATED',
+  USER_CREATED           = 'USER_CREATED',
+  HOLD_PLACED            = 'HOLD_PLACED',
+  HOLD_LIFTED            = 'HOLD_LIFTED',
+  CLEARANCE_INITIATED    = 'CLEARANCE_INITIATED',
+  CLEARANCE_UPDATED      = 'CLEARANCE_UPDATED',
+  NMC_RECORD_ADDED       = 'NMC_RECORD_ADDED',
+}
+
+export interface AuditLog {
+  id: string;
+  userId: string;
+  action: AuditAction;
+  entityName: string;  // Firestore collection name e.g. 'results', 'users'
+  entityId: string;    // Document ID being acted on
+  timestamp: string;   // ISO string
+  oldValue?: Record<string, any>;
+  newValue?: Record<string, any>;
+  details?: string;
+}
+
+// ============================================================================
+// REGISTRATION STATUS
+// ============================================================================
+export type RegistrationStatus = 'REGISTERED' | 'DROPPED' | 'WITHDRAWN' | 'DEBARRED';
+
+// ============================================================================
+// ACADEMIC STRUCTURE — Programmes and Curriculum Map
+// ============================================================================
+
+export interface Department {
+  id: string;
+  name: string;
+  code: string;
+  hodId: string | null;
+}
+
+export interface Programme {
+  id: string;
+  name: string;
+  awardType: 'DIPLOMA' | 'BSC' | 'CERTIFICATE';
+  durationYears: number;
+  departmentId: string;
+  totalCreditsRequired: number;
+  minCGPAForGraduation: number;
+}
+
+export interface ProgrammeCourse {
+  id: string;
+  programmeId: string;
+  courseId: string;
+  levelId: number;       // 100, 200, 300, 400
+  semesterNumber: number; // 1 or 2
+  isCompulsory: boolean;
+}
+
+export interface CoursePrerequisite {
+  id: string;
+  courseId: string;             // The course that has a prerequisite (catalog id)
+  prerequisiteCourseId: string; // The catalog courseId that must be passed first
+  minGrade?: string;            // Optional minimum grade (e.g. 'D', 'C')
+}
+
+export interface AnalyticsMetric {
+  label: string;
+  value: string | number;
+  trend?: number; // percentage
+  trendUp?: boolean;
+}
+
+export enum RequestType {
+  TRANSCRIPT = 'TRANSCRIPT',
+  RECOMMENDATION = 'RECOMMENDATION',
+  ENGLISH_PROFICIENCY = 'ENGLISH_PROFICIENCY'
+}
+
+export enum RequestStatus {
+  PENDING = 'PENDING',
+  PROCESSING = 'PROCESSING',
+  READY = 'READY',
+  REJECTED = 'REJECTED'
+}
+
+export interface ServiceRequest {
+  id: string;
+  studentId: string;
+  studentName?: string;   // Denormalized student name for display
+  type: RequestType | string; // Supports both enum values and dynamic request type names
+  status: RequestStatus;
+  dateRequested: string;
+  notes?: string;
+  documentUrl?: string; // Path to the uploaded PDF/Doc
+  uploadedAt?: string;  // ISO timestamp of upload
+  isAlumniRequest?: boolean; // true when submitted by an alumni user
+}
+
+export enum AnnouncementPriority {
+  NORMAL = 'NORMAL',
+  HIGH = 'HIGH',
+  URGENT = 'URGENT'
+}
+
+export enum AnnouncementAudience {
+  ALL = 'ALL',
+  STUDENTS = 'STUDENTS',
+  STAFF = 'STAFF',
+  DEPT = 'DEPT'
+}
+
+export interface Announcement {
+  id: string;
+  title: string;
+  content: string;
+  authorName: string;
+  authorRole: UserRole;
+  datePosted: string;
+  priority: AnnouncementPriority;
+  audience: AnnouncementAudience;
+  department?: string;           // Optional filter if Audience is DEPT
+  targetDepartmentId?: string;   // Optional department ID filter (alternative to department name)
+  departmentId?: string;         // Department ID of the posting author
+  attachmentUrl?: string;
+}
+
+// --- DYNAMIC ASSESSMENT TYPES ---
+
+export type AssessmentQuestionType = 'RATING_5_STAR' | 'TEXT';
+
+export interface AssessmentQuestion {
+  id: string;
+  text: string;
+  type: AssessmentQuestionType;
+  category: string; // e.g., 'Performance', 'Punctuality'
+  order?: number; // New field for ordering
+}
+
+export interface AssessmentConfig {
+  isActive: boolean; // Master Switch
+  semester: string;
+  questions: AssessmentQuestion[];
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface TutorAssessment {
+  id: string;
+  studentId: string;
+  courseId: string;
+  tutorId: string;
+  semester: string;
+  year: number;
+  // Dynamic Map: questionId -> value (number for stars, string for text)
+  responses: Record<string, number | string>; 
+  // Dynamic Map: questionId -> specific comment (optional)
+  questionComments?: Record<string, string>; 
+  timestamp: string;
+  // Legacy support fields (optional)
+  ratings?: Record<string, number>;
+  comments?: string; // Global comment
+}
+
+// Helper interface for the fixed star rating form (deprecated/legacy usage)
+export interface TutorAssessmentRating {
+  [key: string]: number;
+}
+
+// ============================================================================
+// ACADEMIC CONFIGURATION TYPES
+// ============================================================================
+
+export interface AcademicConfig {
+  academicYear: string;   // e.g. '2024/2025'
+  semester: string;       // e.g. '1' or '2'
+  isOpen?: boolean;       // optional — saveAcademicConfig uses merge:true, so partial updates are valid
+  registrationCloseDate?: string; // ISO date string
+}
+
+export interface SessionConfig {
+  isOpen: boolean;
+  registrationCloseDate?: string; // ISO date string
+  feeDeadline?: string;           // ISO date string — fee payment deadline
+}
+
+export interface CourseConfig {
+  quizMax?: number;
+  midsemMax?: number;
+  examMax?: number;
+  [key: string]: unknown; // Allow additional per-course config fields
+}
+
+/** Shape of a mounted_courses Firestore document as returned by fetchMountedCourses(). */
+export interface MountedCourse {
+  mountId: string;      // Firestore document ID for this mount
+  courseId: string;     // Reference to the base course catalog entry
+  tutorId?: string;
+  tutorName?: string;
+  academicYear?: string;
+  semester?: string;
+  type?: CourseType;
+  programmeId?: string;
+  [key: string]: unknown; // Allow additional mount-level fields
+}
+
+export interface SystemFeatureFlags {
+  // Student Modules
+  student_course_registration: boolean;
+  student_results_viewing: boolean;
+  student_lecturer_assessment: boolean;
+  
+  // Staff Modules
+  staff_result_entry: boolean;
+  staff_course_mounting: boolean; // For HODs
+  
+  // System Wide
+  maintenance_mode: boolean; // Global lock
+}
+
+// ============================================================================
+// PAYMENTS
+// ============================================================================
+
+export interface PaymentRecord {
+  id: string;
+  studentId: string;
+  studentEmail: string;
+  amount: number;       // in GHS (display value)
+  reference: string;    // Paystack transaction reference
+  description: string;
+  currency: string;     // 'GHS'
+  status: 'PAID';
+  timestamp: any;       // Firestore serverTimestamp() — use .toDate() to format
+  // Phase 4 extensions
+  semesterId?: string;
+  channel?: 'CASH' | 'BANK_TRANSFER' | 'MOBILE_MONEY' | 'PAYSTACK';
+  studentBillId?: string;
+  recordedBy?: string;  // userId of staff who recorded a manual payment
+  studentName?: string;
+}
+
+// ============================================================================
+// PHASE 4 — FEE ITEMS
+// ============================================================================
+
+export interface FeeItem {
+  id: string;
+  name: string;
+  amount: number;
+  semesterId: string;   // e.g. '2024_2025_1'
+  description?: string;
+  isActive: boolean;
+  createdAt: any;
+  createdBy?: string;
+}
+
+// ============================================================================
+// PHASE 4 — STUDENT BILLS
+// ============================================================================
+
+export type StudentBillStatus = 'UNPAID' | 'PARTIAL' | 'PAID';
+
+export interface StudentBill {
+  id: string;           // bill_{semesterId}_{studentId}
+  studentId: string;
+  semesterId: string;
+  totalAmount: number;
+  paidAmount: number;
+  outstandingAmount: number;
+  status: StudentBillStatus;
+  dueDate?: string;
+  createdAt: any;
+  updatedAt?: any;
+}
+
+export interface StudentBillItem {
+  id: string;
+  billId: string;
+  studentId: string;
+  semesterId: string;
+  feeItemId: string;
+  feeName: string;
+  amount: number;
+  createdAt: any;
+}
+
+// ============================================================================
+// PHASE 4 — HOLDS
+// ============================================================================
+
+export type HoldType = 'FINANCE' | 'ACADEMIC' | 'DISCIPLINARY' | 'LIBRARY' | 'OTHER';
+export type HoldBlockedAction = 'REGISTRATION' | 'TRANSCRIPT' | 'GRADUATION' | 'RESULT' | 'ALL';
+
+export interface Hold {
+  id: string;
+  studentId: string;
+  studentName?: string;
+  type: HoldType;
+  reason: string;
+  blockedActions: HoldBlockedAction[];
+  placedBy: string;
+  placedByName?: string;
+  placedAt: any;
+  liftedBy?: string;
+  liftedByName?: string;
+  liftedAt?: any;
+  isActive: boolean;
+  courseCode?: string; // When set with RESULT hold, only applies to this specific course
+}
+
+/** Dynamic request type configuration (replaces hardcoded RequestType enum for new types) */
+export interface RequestTypeConfig {
+  id: string;
+  name: string;
+  label: string;
+  description?: string;
+  fee?: number;
+  isActive: boolean;
+  createdAt: any;
+}
+
+/**
+ * Returns the final level (graduating year) for a given program.
+ * Diploma programmes are 3-year (level 300); degree programmes are 4-year (level 400).
+ */
+export function getGraduatingLevel(program?: string): number {
+  if (!program) return 400;
+  return program.toLowerCase().includes('diploma') ? 300 : 400;
+}
+
+export const DEFAULT_FEATURE_FLAGS: SystemFeatureFlags = {
+  student_course_registration: true,
+  student_results_viewing: true,
+  student_lecturer_assessment: true,
+  staff_result_entry: true,
+  staff_course_mounting: true,
+  maintenance_mode: false,
+};
+
+// ============================================================================
+// ATTENDANCE
+// ============================================================================
+
+export enum AttendanceStatus {
+  PRESENT = 'PRESENT',
+  ABSENT  = 'ABSENT',
+  LATE    = 'LATE',
+}
+
+// ============================================================================
+// CLINICAL POSTINGS
+// ============================================================================
+
+export type ClinicalPostingStatus = 'UPCOMING' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+
+export interface ClinicalPosting {
+  id: string;
+  cohortLabel: string;        // e.g. "Level 200 — Sem 1 2024/2025"
+  hospitalName: string;
+  wardName: string;
+  wardLocation?: string;
+  supervisorName: string;
+  supervisorId?: string;      // links to users collection if supervisor is staff
+  startDate: string;          // YYYY-MM-DD
+  endDate: string;            // YYYY-MM-DD
+  status: ClinicalPostingStatus;
+  programmeId?: string;
+  studentIds: string[];       // student IDs assigned to this posting
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+// ============================================================================
+// GPA HISTORY SNAPSHOTS
+// ============================================================================
+
+export interface GpaSnapshot {
+  id: string;               // `${studentId}_${semesterId}`
+  studentId: string;
+  semesterId: string;       // e.g. '2024_2025_1'
+  academicYear: string;     // e.g. '2024/2025'
+  semester: string;         // '1' or '2'
+  semesterGpa: number;      // GPA for this semester only
+  cgpa: number;             // cumulative GPA at time of publish
+  creditsAttempted: number;
+  timestamp: string;
+}
+
+/** P5-T3: Type alias so the rest of Phase 5 can reference SemesterGpaRecord clearly. */
+export type SemesterGpaRecord = GpaSnapshot;
+
+// ============================================================================
+// PHASE 5 — CLEARANCE RECORDS
+// ============================================================================
+
+export type ClearanceOffice = 'FINANCE' | 'LIBRARY' | 'REGISTRAR' | 'HOD' | 'HOSTEL';
+export type ClearanceItemStatus = 'PENDING' | 'CLEARED' | 'BLOCKED';
+
+export interface ClearanceItem {
+  office: ClearanceOffice;
+  status: ClearanceItemStatus;
+  clearedBy?: string;       // userId of staff who acted
+  clearedByName?: string;
+  clearedAt?: string;       // ISO timestamp
+  notes?: string;
+}
+
+export interface ClearanceRecord {
+  id: string;               // studentId (one record per student)
+  studentId: string;
+  studentName?: string;
+  items: ClearanceItem[];
+  isFullyCleared: boolean;  // true when every item is CLEARED
+  initiatedAt: any;         // serverTimestamp
+  initiatedBy?: string;
+  updatedAt?: any;
+}
+
+// ============================================================================
+// PHASE 5 — GRADUATION RECORDS
+// ============================================================================
+
+export type AwardClassification = 'Distinction' | 'Merit' | 'Credit' | 'Pass';
+
+export interface GraduationRecord {
+  id: string;               // studentId
+  studentId: string;
+  studentName: string;
+  cgpa: number;
+  award: AwardClassification;
+  programName?: string;
+  graduationYear: number;   // e.g. 2025
+  graduationSemester?: string;
+  graduatedBy: string;      // userId of admin/HOD who confirmed
+  graduatedAt: any;         // serverTimestamp
+  creditsEarned?: number;
+}
+
+// ============================================================================
+// NOTIFICATIONS
+// ============================================================================
+
+export type NotificationType = 'RESULT' | 'ANNOUNCEMENT' | 'POSTING' | 'SYSTEM';
+
+export interface AppNotification {
+  id: string;
+  userId: string;
+  title: string;
+  message: string;
+  type: NotificationType;
+  isRead: boolean;
+  createdAt: string;  // ISO string
+  linkTo?: string;    // e.g. '/results'
+}
+
+// ============================================================================
+// PHASE 3 — FLEXIBLE ASSESSMENT COMPONENTS
+// ============================================================================
+
+/**
+ * Defines one assessment component (e.g. Quiz, Mid-Semester, Final Exam, Practical).
+ * A course mount's components are stored in assessment_components/{mountId}.
+ * The DEFAULT template is: quiz 15%, midsem 25%, exam 60%.
+ */
+export interface AssessmentComponent {
+  id: string;           // e.g. 'quiz', 'midsem', 'exam', 'practical', 'project'
+  label: string;        // Display name shown in the results table header
+  weight: number;       // Contribution to total (0–100). All weights must sum to 100.
+  maxScore: number;     // Maximum achievable raw score for this component
+  isExamOnly?: boolean; // If true, only HOD/Admin can enter scores (restricts tutors)
+  order: number;        // Column display order (ascending)
+}
+
+/**
+ * Snapshot of a student's scores across all assessment components for one result.
+ * Stored inside AcademicResult as componentScores: Record<componentId, rawScore>.
+ */
+export interface AssessmentScore {
+  componentId: string;
+  rawScore: number;
+  maxScore: number;
+  weight: number;
+  weightedScore: number; // (rawScore / maxScore) * weight
+}
+
+// ============================================================================
+// PHASE 3 — EXAM TIMETABLE
+// ============================================================================
+
+export interface ExamSlot {
+  id: string;
+  courseCode: string;
+  courseTitle: string;
+  mountId?: string;           // Links to mounted_courses document
+  date: string;               // YYYY-MM-DD
+  startTime: string;          // HH:MM (24h)
+  endTime: string;            // HH:MM (24h)
+  venue: string;
+  level?: number;             // 100 | 200 | 300 | 400 — for filtering by level
+  semesterId?: string;        // e.g. '2024_2025_1'
+  invigilators?: string[];    // names or user IDs
+  notes?: string;
+  createdAt: string;
+}
+
+// ============================================================================
+// PHASE 2 — CLINICAL MODULE
+// ============================================================================
+
+export type ClinicalFacilityType = 'HOSPITAL' | 'CLINIC' | 'HEALTH_CENTER' | 'OTHER';
+
+export interface ClinicalFacility {
+  id: string;
+  name: string;
+  type: ClinicalFacilityType;
+  location: string;       // City / region
+  address?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  wards: string[];        // Ward / unit names available at this facility
+  isActive: boolean;
+  createdAt: string;      // ISO string
+}
+
+export type ClinicalAllocationStatus = 'PENDING' | 'CONFIRMED' | 'WITHDRAWN';
+
+export interface ClinicalAllocation {
+  id: string;
+  postingId: string;
+  studentId: string;
+  studentName: string;
+  status: ClinicalAllocationStatus;
+  allocatedBy: string;   // userId of coordinator
+  allocatedAt: string;   // ISO string
+  notes?: string;
+}
+
+export type ClinicalAttendanceStatus = 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED';
+
+export interface ClinicalAttendance {
+  id: string;
+  postingId: string;
+  studentId: string;
+  studentName: string;
+  date: string;               // YYYY-MM-DD
+  status: ClinicalAttendanceStatus;
+  recordedBy: string;         // userId
+  notes?: string;
+  createdAt: string;          // ISO string
+}
+
+export interface ClinicalSkillDefinition {
+  id: string;
+  name: string;
+  category: string;           // e.g. 'Basic Nursing', 'Midwifery', 'Critical Care'
+  description?: string;
+  minPerformances: number;    // required repetitions before sign-off eligible
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface ClinicalSkillLog {
+  id: string;
+  studentId: string;
+  skillId: string;
+  skillName: string;
+  postingId: string;
+  date: string;               // YYYY-MM-DD
+  supervisorName: string;
+  notes?: string;
+  isSignedOff: boolean;
+  signedOffBy?: string;       // userId of coordinator
+  signedOffAt?: string;       // ISO string
+  createdAt: string;          // ISO string
+}
+
+export interface OsceStation {
+  id: string;
+  name: string;
+  description?: string;
+  maxScore: number;
+  mountId?: string;           // links to mounted_courses
+  semesterId?: string;        // e.g. '2024_2025_1'
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface OsceScore {
+  id: string;
+  studentId: string;
+  studentName: string;
+  stationId: string;
+  stationName: string;
+  score: number;
+  maxScore: number;
+  examinerName?: string;
+  mountId?: string;
+  semesterId?: string;
+  createdAt: string;
+}
