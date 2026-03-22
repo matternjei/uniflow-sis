@@ -187,7 +187,7 @@ const GraduationListPDF: React.FC<GraduationListPDFProps> = ({ records, ceremony
             <Page size="A4" style={styles.page}>
                 {/* Header */}
                 <View style={styles.header}>
-                    <Text style={styles.universityName}>UniFlow University</Text>
+                    <Text style={styles.universityName}>Bolga NTC</Text>
                     <Text style={styles.schoolName}>School of Nursing and Midwifery</Text>
                     <Text style={styles.docTitle}>Graduation List</Text>
                     {ceremonyYear && (

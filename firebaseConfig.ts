@@ -6,6 +6,7 @@ import {
 } from "firebase/firestore";
 import { getAuth, onAuthStateChanged } from "firebase/auth";
 import { getStorage } from "firebase/storage";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 
 // SIS Firebase Configuration — ALL values must be provided via .env.local (VITE_FIREBASE_*).
 // Hardcoded fallbacks have been removed: missing env variables now throw a descriptive
@@ -49,6 +50,15 @@ export const db = initializeFirestore(app, {
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 
+// App Check — reCAPTCHA Enterprise (validates requests originate from the real web app)
+const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY as string | undefined;
+if (recaptchaSiteKey) {
+  initializeAppCheck(app, {
+    provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
+    isTokenAutoRefreshEnabled: true,
+  });
+}
+
 /**
  * Secondary Firebase App — used for creating new Firebase Auth accounts
  * (e.g. bulk user import) without signing out the currently logged-in admin.
@@ -57,6 +67,23 @@ const SECONDARY_APP_NAME = "uniflow-secondary";
 const secondaryApp = getApps().find(a => a.name === SECONDARY_APP_NAME)
   ?? initializeApp(firebaseConfig, SECONDARY_APP_NAME);
 export const secondaryAuth = getAuth(secondaryApp);
+
+/**
+ * Cloud Function URLs — v2 functions deploy on Cloud Run with unique URLs,
+ * NOT at the legacy cloudfunctions.net endpoint. Use these with
+ * `httpsCallableFromURL()` instead of `httpsCallable()` by name.
+ */
+export const functionUrls = {
+  bootstrapAuthMap:                    import.meta.env.VITE_FN_BOOTSTRAP_AUTH_MAP as string || '',
+  geminiProxy:                         import.meta.env.VITE_FN_GEMINI_PROXY as string || '',
+  webauthnGenerateRegistrationOptions: import.meta.env.VITE_FN_WEBAUTHN_GENERATE_REG_OPTIONS as string || '',
+  webauthnVerifyRegistration:          import.meta.env.VITE_FN_WEBAUTHN_VERIFY_REGISTRATION as string || '',
+  webauthnGenerateAuthOptions:         import.meta.env.VITE_FN_WEBAUTHN_GENERATE_AUTH_OPTIONS as string || '',
+  webauthnVerifyAuthentication:        import.meta.env.VITE_FN_WEBAUTHN_VERIFY_AUTHENTICATION as string || '',
+  webauthnListCredentials:             import.meta.env.VITE_FN_WEBAUTHN_LIST_CREDENTIALS as string || '',
+  webauthnRemoveCredential:            import.meta.env.VITE_FN_WEBAUTHN_REMOVE_CREDENTIAL as string || '',
+  resolveUserEmail:                    import.meta.env.VITE_FN_RESOLVE_USER_EMAIL as string || '',
+};
 
 /**
  * Resolves once Firebase Auth emits its first state change event (signed in or not).

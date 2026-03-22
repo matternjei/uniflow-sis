@@ -10,6 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { db, authReady } from '../firebaseConfig';
+import { PageHeader, Tabs, Badge, Button, Card, EmptyState } from '../components/ui';
 
 type ActiveTab = 'mark' | 'summary';
 
@@ -194,9 +195,9 @@ const Attendance: React.FC = () => {
 
   const getAttendanceBadge = (absent: number) => {
     const warnThreshold = Math.floor(debarmentThreshold * 0.75);
-    if (absent >= debarmentThreshold) return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-red-100 text-red-700">BARRED</span>;
-    if (absent >= warnThreshold) return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-700">WARNING</span>;
-    return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-100 text-emerald-700">OK</span>;
+    if (absent >= debarmentThreshold) return <Badge variant="danger" size="sm">BARRED</Badge>;
+    if (absent >= warnThreshold) return <Badge variant="warning" size="sm">WARNING</Badge>;
+    return <Badge variant="success" size="sm">OK</Badge>;
   };
 
   const handleRunDebarmentCheck = async () => {
@@ -223,68 +224,68 @@ const Attendance: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-20">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Attendance Tracking</h1>
-          <p className="text-slate-500">Mark daily attendance for your sessions.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <select
-            value={selectedCourse}
-            onChange={(e) => setSelectedCourse(e.target.value)}
-            className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-          >
-            {courseList.length === 0
-              ? <option value="">No courses mounted for this session</option>
-              : courseList.map(c => (
-                  <option key={c.id} value={c.id}>{c.course.code} - {c.course.title}</option>
-                ))
-            }
-          </select>
-          {activeTab === 'mark' && (
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
+      <PageHeader
+        title="Attendance Tracking"
+        subtitle="Mark daily attendance for your sessions."
+        icon="fa-solid fa-clipboard-user"
+        actions={
+          <div className="flex items-center gap-3">
+            <select
+              value={selectedCourse}
+              onChange={(e) => setSelectedCourse(e.target.value)}
               className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-            />
-          )}
-        </div>
-      </div>
+            >
+              {courseList.length === 0
+                ? <option value="">No courses mounted for this session</option>
+                : courseList.map(c => (
+                    <option key={c.id} value={c.id}>{c.course.code} - {c.course.title}</option>
+                  ))
+              }
+            </select>
+            {activeTab === 'mark' && (
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              />
+            )}
+          </div>
+        }
+      />
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 dark:border-slate-700 gap-1">
-        <button
-          onClick={() => setActiveTab('mark')}
-          className={`px-5 py-2.5 text-sm font-semibold rounded-t-lg transition-colors ${activeTab === 'mark' ? 'border-b-2 border-brand-600 text-brand-600' : 'text-slate-500 hover:text-slate-700'}`}
-        >
-          <i className="fa-solid fa-pen-to-square mr-2"></i>Mark Attendance
-        </button>
-        <button
-          onClick={() => setActiveTab('summary')}
-          className={`px-5 py-2.5 text-sm font-semibold rounded-t-lg transition-colors ${activeTab === 'summary' ? 'border-b-2 border-brand-600 text-brand-600' : 'text-slate-500 hover:text-slate-700'}`}
-        >
-          <i className="fa-solid fa-chart-bar mr-2"></i>Summary
-        </button>
-      </div>
+      <Tabs
+        tabs={[
+          { key: 'mark', label: 'Mark Attendance', icon: 'fa-solid fa-pen-to-square' },
+          { key: 'summary', label: 'Summary', icon: 'fa-solid fa-chart-bar' },
+        ]}
+        activeKey={activeTab}
+        onChange={(key) => setActiveTab(key as ActiveTab)}
+        variant="underline"
+      />
 
       {/* Mark Attendance Tab */}
       {activeTab === 'mark' && (
-        <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
-          <div className="p-4 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center bg-slate-50 dark:bg-slate-900/50">
-            <h3 className="font-semibold text-slate-900 dark:text-white">Student List ({students.length})</h3>
-            <div className="flex gap-2 text-xs">
-              <button onClick={() => markAll(AttendanceStatus.PRESENT)} className="text-emerald-600 hover:bg-emerald-50 px-2 py-1 rounded">Mark All Present</button>
-              <button onClick={() => markAll(AttendanceStatus.ABSENT)} className="text-red-600 hover:bg-red-50 px-2 py-1 rounded">Mark All Absent</button>
+        <Card
+          padding="none"
+          header={
+            <div className="flex justify-between items-center">
+              <h3 className="font-semibold text-slate-900 dark:text-white">Student List ({students.length})</h3>
+              <div className="flex gap-2">
+                <Button variant="ghost" size="sm" onClick={() => markAll(AttendanceStatus.PRESENT)} className="text-emerald-600">Mark All Present</Button>
+                <Button variant="ghost" size="sm" onClick={() => markAll(AttendanceStatus.ABSENT)} className="text-red-600">Mark All Absent</Button>
+              </div>
             </div>
-          </div>
-
+          }
+        >
           <div className="divide-y divide-slate-100 dark:divide-slate-700">
             {students.length === 0 ? (
-              <div className="p-12 text-center text-slate-400">
-                <i className="fa-solid fa-users text-4xl mb-3"></i>
-                <p>No students found. Add students via User Management.</p>
-              </div>
+              <EmptyState
+                icon="fa-solid fa-users"
+                title="No Students Found"
+                description="No students found. Add students via User Management."
+              />
             ) : (
               students.map(student => (
                 <div key={student.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
@@ -304,17 +305,50 @@ const Attendance: React.FC = () => {
               ))
             )}
           </div>
-        </div>
+        </Card>
       )}
 
       {/* Summary Tab */}
       {activeTab === 'summary' && (
-        <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
+        <Card
+          padding="none"
+          header={
+            <div className="flex justify-between items-center">
+              <div>
+                <h3 className="font-semibold text-slate-900 dark:text-white">Attendance Summary</h3>
+                <p className="text-xs text-slate-400 mt-0.5">Debarment threshold: <span className="font-bold text-slate-600 dark:text-slate-300">{debarmentThreshold} absences</span></p>
+              </div>
+              {isHODOrAdmin && (
+                <div className="flex gap-2">
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    icon="fa-solid fa-ban"
+                    loading={runningDebarment}
+                    disabled={!selectedCourse}
+                    onClick={handleRunDebarmentCheck}
+                  >
+                    Run Debarment Check
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    icon="fa-solid fa-rotate"
+                    loading={recomputing}
+                    onClick={handleRecompute}
+                  >
+                    Recompute
+                  </Button>
+                </div>
+              )}
+            </div>
+          }
+        >
           {/* Debarment Result Modal */}
           {debarmentResult && (
             <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
               <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setDebarmentResult(null)} />
-              <div className="relative bg-white dark:bg-slate-900 rounded-xl max-w-sm w-full p-6 shadow-2xl">
+              <div className="relative bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full p-6 shadow-2xl">
                 <div className="flex items-center gap-3 mb-4">
                   <div className={`w-10 h-10 rounded-full flex items-center justify-center ${debarmentResult.debarred > 0 ? 'bg-red-100 dark:bg-red-900/30' : 'bg-emerald-100 dark:bg-emerald-900/30'}`}>
                     <i className={`fa-solid ${debarmentResult.debarred > 0 ? 'fa-ban text-red-600' : 'fa-check text-emerald-600'} text-lg`}></i>
@@ -336,39 +370,12 @@ const Attendance: React.FC = () => {
                     </div>
                   )}
                 </div>
-                <button onClick={() => setDebarmentResult(null)} className="w-full py-2.5 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-lg font-bold hover:bg-slate-300 dark:hover:bg-slate-600 transition">
+                <Button variant="secondary" fullWidth onClick={() => setDebarmentResult(null)}>
                   Close
-                </button>
+                </Button>
               </div>
             </div>
           )}
-
-          <div className="p-4 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center bg-slate-50 dark:bg-slate-900/50">
-            <div>
-              <h3 className="font-semibold text-slate-900 dark:text-white">Attendance Summary</h3>
-              <p className="text-xs text-slate-400 mt-0.5">Debarment threshold: <span className="font-bold text-slate-600 dark:text-slate-300">{debarmentThreshold} absences</span></p>
-            </div>
-            {isHODOrAdmin && (
-              <div className="flex gap-2">
-                <button
-                  onClick={handleRunDebarmentCheck}
-                  disabled={runningDebarment || !selectedCourse}
-                  className="text-xs font-bold uppercase px-3 py-1 bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400 rounded-full hover:bg-red-100 transition disabled:opacity-50"
-                >
-                  {runningDebarment ? <i className="fa-solid fa-spinner fa-spin mr-1"></i> : <i className="fa-solid fa-ban mr-1"></i>}
-                  Run Debarment Check
-                </button>
-                <button
-                  onClick={handleRecompute}
-                  disabled={recomputing}
-                  className="text-xs font-bold uppercase px-3 py-1 bg-brand-50 text-brand-600 rounded-full hover:bg-brand-100 transition disabled:opacity-50"
-                >
-                  {recomputing ? <i className="fa-solid fa-spinner fa-spin mr-1"></i> : <i className="fa-solid fa-rotate mr-1"></i>}
-                  Recompute
-                </button>
-              </div>
-            )}
-          </div>
 
           {summaryLoading ? (
             <div className="p-12 text-center">
@@ -376,10 +383,11 @@ const Attendance: React.FC = () => {
               <p className="text-slate-500 text-sm">Loading summary...</p>
             </div>
           ) : Object.keys(summaryData).length === 0 ? (
-            <div className="p-12 text-center text-slate-400">
-              <i className="fa-solid fa-clipboard-list text-4xl mb-3"></i>
-              <p>No attendance records found for this course.</p>
-            </div>
+            <EmptyState
+              icon="fa-solid fa-clipboard-list"
+              title="No Attendance Records"
+              description="No attendance records found for this course."
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -416,21 +424,23 @@ const Attendance: React.FC = () => {
               </table>
             </div>
           )}
-        </div>
+        </Card>
       )}
 
       {/* Save FAB — only shown on mark tab */}
       {activeTab === 'mark' && (
         <div className="fixed bottom-6 right-6 lg:right-10 z-20 flex items-center gap-3">
           {lastSaved && <span className="text-xs text-slate-500 bg-white/80 dark:bg-slate-900/80 px-2 py-1 rounded">Saved: {lastSaved}</span>}
-          <button
+          <Button
+            variant="primary"
+            size="lg"
+            icon="fa-solid fa-save"
+            loading={saving}
             onClick={handleSave}
-            disabled={saving}
-            className="shadow-lg bg-brand-600 hover:bg-brand-700 text-white px-8 py-3 rounded-full font-medium transition-all flex items-center gap-2"
+            className="shadow-lg rounded-full px-8"
           >
-            {saving ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-save"></i>}
-            <span>Save Attendance</span>
-          </button>
+            Save Attendance
+          </Button>
         </div>
       )}
     </div>

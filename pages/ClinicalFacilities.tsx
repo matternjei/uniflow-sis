@@ -213,7 +213,7 @@ const ClinicalFacilities: React.FC = () => {
         {FACILITY_TYPES.map(t => {
           const count = facilities.filter(f => f.type === t && f.isActive).length;
           return (
-            <div key={t} className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
+            <div key={t} className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4">
               <p className="text-xs font-bold text-slate-400 uppercase">{TYPE_LABELS[t]}</p>
               <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1">{count}</p>
               <p className="text-xs text-slate-400">active</p>
@@ -224,7 +224,7 @@ const ClinicalFacilities: React.FC = () => {
 
       {/* Table */}
       {filtered.length === 0 ? (
-        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-12 text-center">
+        <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-12 text-center">
           <i className="fa-solid fa-hospital text-4xl text-slate-300 mb-4"></i>
           <p className="text-slate-500">No facilities found.</p>
           {canWrite && (
@@ -234,7 +234,7 @@ const ClinicalFacilities: React.FC = () => {
           )}
         </div>
       ) : (
-        <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
+        <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 dark:bg-slate-900/50">

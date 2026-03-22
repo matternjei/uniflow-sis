@@ -10,6 +10,7 @@ import {
     createRequest,
 } from '../services/firebaseService';
 import { useToast } from '../components/Toast';
+import { Badge, Button, PageLoader, Card } from '../components/ui';
 
 const AWARD_STYLES: Record<string, string> = {
     Distinction: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
@@ -98,16 +99,7 @@ const AlumniPortal: React.FC = () => {
         window.open(url, '_blank', 'noopener,noreferrer');
     };
 
-    if (loading) {
-        return (
-            <div className="flex items-center justify-center min-h-[400px]">
-                <div className="text-center text-slate-500">
-                    <i className="fa-solid fa-circle-notch fa-spin text-3xl text-brand-600 mb-3"></i>
-                    <p>Loading your alumni portal...</p>
-                </div>
-            </div>
-        );
-    }
+    if (loading) return <PageLoader />;
 
     // GPA grouping summary
     const courseCount = results.length;
@@ -129,9 +121,9 @@ const AlumniPortal: React.FC = () => {
                         <p className="text-brand-200 text-sm">CGPA</p>
                         <p className="text-4xl font-black">{(student.cgpa ?? 0).toFixed(2)}</p>
                         {graduationRecord && (
-                            <span className={`inline-block mt-1 px-3 py-0.5 rounded-full text-xs font-bold ${AWARD_STYLES[graduationRecord.award] || ''}`}>
+                            <Badge size="sm" className={`mt-1 ${AWARD_STYLES[graduationRecord.award] || ''}`}>
                                 {graduationRecord.award}
-                            </span>
+                            </Badge>
                         )}
                     </div>
                 </div>
@@ -142,7 +134,7 @@ const AlumniPortal: React.FC = () => {
                 <div className="lg:col-span-2 space-y-6">
                     {/* Graduation Info */}
                     {graduationRecord ? (
-                        <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 p-6">
+                        <Card padding="lg">
                             <h2 className="text-base font-semibold text-slate-800 dark:text-white mb-4 flex items-center gap-2">
                                 <i className="fa-solid fa-graduation-cap text-brand-600"></i>
                                 Graduation Details
@@ -162,9 +154,9 @@ const AlumniPortal: React.FC = () => {
                                 </div>
                                 <div>
                                     <p className="text-slate-500 text-xs uppercase tracking-wider mb-0.5">Award Classification</p>
-                                    <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-bold ${AWARD_STYLES[graduationRecord.award] || ''}`}>
+                                    <Badge size="sm" className={AWARD_STYLES[graduationRecord.award] || ''}>
                                         {graduationRecord.award}
-                                    </span>
+                                    </Badge>
                                 </div>
                                 <div>
                                     <p className="text-slate-500 text-xs uppercase tracking-wider mb-0.5">Credits Earned</p>
@@ -175,7 +167,7 @@ const AlumniPortal: React.FC = () => {
                                     <p className="font-mono text-slate-700 dark:text-slate-300">{student.studentId || student.id}</p>
                                 </div>
                             </div>
-                        </div>
+                    </Card>
                     ) : (
                         <div className="bg-amber-50 dark:bg-amber-900/20 rounded-xl p-6 border border-amber-200 dark:border-amber-800">
                             <p className="text-amber-700 dark:text-amber-400 text-sm">
@@ -186,7 +178,7 @@ const AlumniPortal: React.FC = () => {
                     )}
 
                     {/* Academic Record */}
-                    <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 p-6">
+                    <Card padding="lg">
                         <div className="flex items-center justify-between mb-4">
                             <h2 className="text-base font-semibold text-slate-800 dark:text-white flex items-center gap-2">
                                 <i className="fa-solid fa-file-invoice text-brand-600"></i>
@@ -234,13 +226,13 @@ const AlumniPortal: React.FC = () => {
                                 </table>
                             </div>
                         )}
-                    </div>
+                    </Card>
                 </div>
 
                 {/* Right column */}
                 <div className="space-y-6">
                     {/* NMC Status */}
-                    <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 p-6">
+                    <Card padding="lg">
                         <h2 className="text-base font-semibold text-slate-800 dark:text-white mb-4 flex items-center gap-2">
                             <i className="fa-solid fa-id-badge text-brand-600"></i>
                             NMC Status
@@ -249,9 +241,15 @@ const AlumniPortal: React.FC = () => {
                             <div className="space-y-3 text-sm">
                                 <div className="flex items-center justify-between">
                                     <span className="text-slate-500">Exam Status</span>
-                                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${NMC_STATUS_STYLES[nmcRecord.examStatus] || ''}`}>
+                                    <Badge size="sm" variant={
+                                        nmcRecord.examStatus === 'PASSED' ? 'success'
+                                        : nmcRecord.examStatus === 'REFERRED' ? 'warning'
+                                        : nmcRecord.examStatus === 'FAILED' ? 'danger'
+                                        : nmcRecord.examStatus === 'REGISTERED' ? 'info'
+                                        : 'neutral'
+                                    }>
                                         {nmcRecord.examStatus.replace(/_/g, ' ')}
-                                    </span>
+                                    </Badge>
                                 </div>
                                 {nmcRecord.nmcIndexNumber && (
                                     <div className="flex items-center justify-between">
@@ -284,10 +282,10 @@ const AlumniPortal: React.FC = () => {
                                 <p className="text-xs">No NMC record on file. Contact the Registrar.</p>
                             </div>
                         )}
-                    </div>
+                    </Card>
 
                     {/* Services */}
-                    <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 p-6">
+                    <Card padding="lg">
                         <h2 className="text-base font-semibold text-slate-800 dark:text-white mb-4 flex items-center gap-2">
                             <i className="fa-solid fa-briefcase text-brand-600"></i>
                             Alumni Services
@@ -346,7 +344,7 @@ const AlumniPortal: React.FC = () => {
                                 <i className="fa-solid fa-chevron-right text-slate-400 text-xs"></i>
                             </button>
                         </div>
-                    </div>
+                    </Card>
 
                     {/* Contact card */}
                     <div className="bg-brand-50 dark:bg-brand-900/20 rounded-xl border border-brand-100 dark:border-brand-800 p-5">

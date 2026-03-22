@@ -4,7 +4,9 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { Student } from './types';
 import { FeatureProvider } from './context/FeatureContext';
 import ErrorBoundary from './components/ErrorBoundary';
+import { ToastProvider } from './components/Toast';
 import Layout from './Layout';
+import { PageLoader as BrandedPageLoader } from './components/ui';
 
 // Lazy-load all page components so each route gets its own chunk
 const Login               = lazy(() => import('./pages/Login'));
@@ -53,18 +55,21 @@ const ResultReports       = lazy(() => import('./pages/ResultReports'));
 const AcademicBoardReport = lazy(() => import('./pages/AcademicBoardReport'));
 const CohortAnalytics     = lazy(() => import('./pages/CohortAnalytics'));
 const FinanceReport       = lazy(() => import('./pages/FinanceReport'));
+const EarlyWarning        = lazy(() => import('./pages/EarlyWarning'));
+const GpaPredictor        = lazy(() => import('./pages/GpaPredictor'));
+const DegreeAudit         = lazy(() => import('./pages/DegreeAudit'));
+const ClinicalDashboard   = lazy(() => import('./pages/ClinicalDashboard'));
+const AcademicCalendar    = lazy(() => import('./pages/AcademicCalendar'));
+const ExportCenter        = lazy(() => import('./pages/ExportCenter'));
+const PastRecordsImport   = lazy(() => import('./pages/PastRecordsImport'));
 
-const PageLoader = () => (
-  <div className="flex items-center justify-center min-h-[60vh]">
-    <div className="w-10 h-10 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin"></div>
-  </div>
-);
+const PageLoader = () => <BrandedPageLoader />;
 
 // Protected Route Component
 const ProtectedRoute = ({ children }: { children?: ReactNode }) => {
   const { isAuthenticated, isLoading } = useAuth();
 
-  if (isLoading) return <div className="p-10 text-center">Loading...</div>;
+  if (isLoading) return <PageLoader />;
   if (!isAuthenticated) return <Navigate to="/login" replace />;
 
   return <>{children}</>;
@@ -143,6 +148,14 @@ const AppRoutes = () => {
           <Route path="reports/academic-board" element={<AcademicBoardReport />} />
           <Route path="cohort-analytics" element={<CohortAnalytics />} />
           <Route path="finance/report" element={<FinanceReport />} />
+          <Route path="early-warning" element={<EarlyWarning />} />
+          <Route path="gpa-predictor" element={<GpaPredictor />} />
+          <Route path="degree-audit" element={<DegreeAudit />} />
+          <Route path="clinical/dashboard" element={<ClinicalDashboard />} />
+          {/* Phase 11-12 — Academic Calendar + Export Center */}
+          <Route path="calendar" element={<AcademicCalendar />} />
+          <Route path="exports" element={<ExportCenter />} />
+          <Route path="past-records" element={<PastRecordsImport />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
@@ -153,13 +166,15 @@ const AppRoutes = () => {
 const App: React.FC = () => {
   return (
     <ErrorBoundary>
-      <AuthProvider>
-        <FeatureProvider>
-          <HashRouter>
-            <AppRoutes />
-          </HashRouter>
-        </FeatureProvider>
-      </AuthProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <FeatureProvider>
+            <HashRouter>
+              <AppRoutes />
+            </HashRouter>
+          </FeatureProvider>
+        </AuthProvider>
+      </ToastProvider>
     </ErrorBoundary>
   );
 };

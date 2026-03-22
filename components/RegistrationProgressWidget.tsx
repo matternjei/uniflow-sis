@@ -38,7 +38,7 @@ const RegistrationProgressWidget: React.FC = () => {
 
   if (stats.loading) {
     return (
-      <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm animate-pulse">
+      <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm animate-pulse">
         <div className="h-4 bg-slate-200 dark:bg-slate-700 rounded w-1/2 mb-4"></div>
         <div className="h-2.5 bg-slate-100 dark:bg-slate-700 rounded-full w-full mb-2"></div>
         <div className="h-3 bg-slate-100 dark:bg-slate-700 rounded w-1/4"></div>
@@ -72,7 +72,7 @@ const RegistrationProgressWidget: React.FC = () => {
   const colors = getColorClasses();
 
   return (
-    <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm transition-all hover:shadow-md">
+    <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm transition-all hover:shadow-md">
       <div className="flex justify-between items-center mb-4">
         <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <i className="fa-solid fa-user-check text-brand-600"></i>

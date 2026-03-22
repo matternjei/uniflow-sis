@@ -5,6 +5,7 @@ import type { Hold, HoldType, HoldBlockedAction, Student } from '../types';
 import { Navigate } from 'react-router-dom';
 import { getActiveHolds, placeHold, liftHold, searchStudents } from '../services/firebaseService';
 import { useToast } from '../components/Toast';
+import { PageHeader, Badge, Button, Card, Modal, EmptyState } from '../components/ui';
 
 const HOLD_TYPE_LABELS: Record<HoldType, string> = {
     FINANCE: 'Finance',
@@ -44,7 +45,7 @@ const HoldsManagement: React.FC = () => {
     const [holdCourseCode, setHoldCourseCode] = useState('');
     const [placing, setPlacing] = useState(false);
 
-    if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.REGISTRAR && user?.role !== UserRole.HOD) {
+    if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD) {
         return <Navigate to="/" replace />;
     }
 
@@ -136,13 +137,14 @@ const HoldsManagement: React.FC = () => {
     return (
         <div className="space-y-6 pb-20">
             {/* Header */}
-            <div>
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Holds Management</h1>
-                <p className="text-slate-500 text-sm">Search for a student to view, place, or lift holds.</p>
-            </div>
+            <PageHeader
+                title="Holds Management"
+                subtitle="Search for a student to view, place, or lift holds."
+                icon="fa-solid fa-lock"
+            />
 
             {/* Student Search */}
-            <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-6">
+            <Card>
                 <form onSubmit={handleSearch} className="flex gap-3">
                     <input
                         type="text"
@@ -151,14 +153,9 @@ const HoldsManagement: React.FC = () => {
                         placeholder="Search by name, student ID, or email…"
                         className="flex-1 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
                     />
-                    <button
-                        type="submit"
-                        disabled={searching}
-                        className="px-5 py-2.5 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition font-medium text-sm flex items-center gap-2 disabled:opacity-60"
-                    >
-                        {searching ? <i className="fa-solid fa-circle-notch fa-spin"></i> : <i className="fa-solid fa-search"></i>}
+                    <Button type="submit" loading={searching} icon="fa-solid fa-search">
                         Search
-                    </button>
+                    </Button>
                 </form>
 
                 {/* Search Results Dropdown */}
@@ -179,46 +176,54 @@ const HoldsManagement: React.FC = () => {
                         ))}
                     </div>
                 )}
-            </div>
+            </Card>
 
             {/* Selected Student Holds Panel */}
             {selectedStudent && (
-                <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-                    <div className="p-6 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-                        <div>
-                            <h3 className="text-lg font-bold text-slate-900 dark:text-white">{selectedStudent.name}</h3>
-                            <p className="text-xs text-slate-500">{selectedStudent.studentId || selectedStudent.id} · {selectedStudent.email}</p>
+                <Card
+                    padding="none"
+                    header={
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <h3 className="text-lg font-bold text-slate-900 dark:text-white">{selectedStudent.name}</h3>
+                                <p className="text-xs text-slate-500">{selectedStudent.studentId || selectedStudent.id} · {selectedStudent.email}</p>
+                            </div>
+                            <Button
+                                icon="fa-solid fa-lock"
+                                onClick={() => setShowPlaceModal(true)}
+                                className="bg-amber-500 hover:bg-amber-600 focus:ring-amber-500 border-transparent text-white"
+                            >
+                                Place Hold
+                            </Button>
                         </div>
-                        <button
-                            onClick={() => setShowPlaceModal(true)}
-                            className="px-4 py-2 bg-amber-500 text-white rounded-lg hover:bg-amber-600 transition text-sm font-bold flex items-center gap-2"
-                        >
-                            <i className="fa-solid fa-lock"></i> Place Hold
-                        </button>
-                    </div>
-
+                    }
+                >
                     {loadingHolds ? (
                         <div className="p-10 text-center text-slate-400 text-sm">
                             <i className="fa-solid fa-circle-notch fa-spin text-2xl mb-3 block"></i>Loading holds…
                         </div>
                     ) : holds.length === 0 ? (
-                        <div className="p-10 text-center text-slate-400 text-sm">
-                            <i className="fa-solid fa-lock-open text-3xl mb-3 block opacity-30"></i>
-                            No active holds on this student.
-                        </div>
+                        <EmptyState
+                            icon="fa-solid fa-lock-open"
+                            title="No active holds"
+                            description="No active holds on this student."
+                        />
                     ) : (
                         <div className="divide-y divide-slate-100 dark:divide-slate-700">
                             {holds.map(hold => (
                                 <div key={hold.id} className="p-5 flex items-start justify-between gap-4">
                                     <div className="flex-1 space-y-1">
                                         <div className="flex items-center gap-2 flex-wrap">
-                                            <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${HOLD_TYPE_COLORS[hold.type]}`}>
+                                            <Badge variant={
+                                                hold.type === 'FINANCE' ? 'warning' :
+                                                hold.type === 'ACADEMIC' ? 'info' :
+                                                hold.type === 'DISCIPLINARY' ? 'danger' :
+                                                hold.type === 'LIBRARY' ? 'default' : 'neutral'
+                                            }>
                                                 {HOLD_TYPE_LABELS[hold.type]}
-                                            </span>
+                                            </Badge>
                                             {hold.blockedActions.map(a => (
-                                                <span key={a} className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400">
-                                                    {a}
-                                                </span>
+                                                <Badge key={a} variant="neutral" size="sm">{a}</Badge>
                                             ))}
                                         </div>
                                         <p className="text-sm text-slate-700 dark:text-slate-300">{hold.reason}</p>
@@ -226,27 +231,50 @@ const HoldsManagement: React.FC = () => {
                                             Placed by {hold.placedByName || hold.placedBy} on {formatTimestamp(hold.placedAt)}
                                         </p>
                                     </div>
-                                    <button
+                                    <Button
+                                        variant="primary"
+                                        size="sm"
+                                        icon="fa-solid fa-lock-open"
                                         onClick={() => handleLift(hold)}
-                                        className="px-3 py-1.5 text-xs rounded-lg bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white transition font-bold flex items-center gap-1.5 shrink-0"
+                                        className="bg-emerald-600 hover:bg-emerald-700 focus:ring-emerald-500 shrink-0"
                                     >
-                                        <i className="fa-solid fa-lock-open"></i> Lift
-                                    </button>
+                                        Lift
+                                    </Button>
                                 </div>
                             ))}
                         </div>
                     )}
-                </div>
+                </Card>
             )}
 
             {/* Place Hold Modal */}
-            {showPlaceModal && selectedStudent && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-                    <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => !placing && setShowPlaceModal(false)} />
-                    <div className="relative bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md shadow-2xl p-6">
-                        <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Place Hold</h3>
+            <Modal
+                isOpen={showPlaceModal && !!selectedStudent}
+                onClose={() => !placing && setShowPlaceModal(false)}
+                title="Place Hold"
+                size="md"
+                footer={
+                    <>
+                        <Button variant="ghost" onClick={() => setShowPlaceModal(false)} disabled={placing}>
+                            Cancel
+                        </Button>
+                        <Button
+                            type="submit"
+                            form="placeHoldForm"
+                            loading={placing}
+                            icon="fa-solid fa-lock"
+                            disabled={placing || holdBlockedActions.length === 0}
+                            className="bg-amber-500 hover:bg-amber-600 focus:ring-amber-500 border-transparent"
+                        >
+                            Place Hold
+                        </Button>
+                    </>
+                }
+            >
+                {selectedStudent && (
+                    <>
                         <p className="text-sm text-slate-500 mb-5">Student: <span className="font-medium text-slate-700 dark:text-slate-300">{selectedStudent.name}</span></p>
-                        <form onSubmit={handlePlaceHold} className="space-y-4">
+                        <form id="placeHoldForm" onSubmit={handlePlaceHold} className="space-y-4">
                             <div>
                                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Hold Type</label>
                                 <select
@@ -274,14 +302,16 @@ const HoldsManagement: React.FC = () => {
                                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Blocked Actions</label>
                                 <div className="flex flex-wrap gap-2">
                                     {(['REGISTRATION', 'TRANSCRIPT', 'GRADUATION', 'RESULT', 'ALL'] as HoldBlockedAction[]).map(action => (
-                                        <button
+                                        <Button
                                             key={action}
                                             type="button"
+                                            size="sm"
+                                            variant={holdBlockedActions.includes(action) ? 'primary' : 'outline'}
                                             onClick={() => toggleBlockedAction(action)}
-                                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${holdBlockedActions.includes(action) ? 'bg-amber-500 text-white border-amber-500' : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+                                            className={holdBlockedActions.includes(action) ? 'bg-amber-500 hover:bg-amber-600 focus:ring-amber-500 border-amber-500' : ''}
                                         >
                                             {action}
-                                        </button>
+                                        </Button>
                                     ))}
                                 </div>
                                 {holdBlockedActions.length === 0 && (
@@ -299,28 +329,10 @@ const HoldsManagement: React.FC = () => {
                                     </div>
                                 )}
                             </div>
-                            <div className="flex gap-3 pt-2">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowPlaceModal(false)}
-                                    disabled={placing}
-                                    className="flex-1 py-2.5 text-slate-500 font-medium hover:text-slate-700 transition disabled:opacity-50"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={placing || holdBlockedActions.length === 0}
-                                    className="flex-[2] py-2.5 bg-amber-500 text-white rounded-xl font-bold hover:bg-amber-600 transition disabled:opacity-60 flex items-center justify-center gap-2"
-                                >
-                                    {placing ? <i className="fa-solid fa-circle-notch fa-spin"></i> : <i className="fa-solid fa-lock"></i>}
-                                    Place Hold
-                                </button>
-                            </div>
                         </form>
-                    </div>
-                </div>
-            )}
+                    </>
+                )}
+            </Modal>
         </div>
     );
 };

@@ -295,7 +295,7 @@ describe('Login & Password Management', () => {
         id: 'admin_assistant',
         name: 'Admin Assistant',
         email: 'assistant@ntcbolga.edu',
-        role: UserRole.REGISTRAR,
+        role: UserRole.HOD,
       }]);
 
       // Admin doc must be untouched

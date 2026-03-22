@@ -10,6 +10,7 @@ import {
     SemesterResultSummary,
     CourseResultReport,
 } from '../services/firebaseService';
+import { PageHeader, Badge, Button, Card } from '../components/ui';
 
 const GRADE_COLORS: Record<string, string> = {
     'A':  'bg-emerald-100 text-emerald-700',
@@ -25,7 +26,7 @@ const GRADE_COLORS: Record<string, string> = {
 
 const ResultReports: React.FC = () => {
     const { user } = useAuth();
-    const allowed = [UserRole.HOD, UserRole.REGISTRAR, UserRole.ADMIN];
+    const allowed = [UserRole.HOD, UserRole.ADMIN];
     if (!user || !allowed.includes(user.role)) return <Navigate to="/" replace />;
 
     const [semesterId, setSemesterId] = useState('');
@@ -133,18 +134,16 @@ const ResultReports: React.FC = () => {
 
     return (
         <div className="space-y-6 pb-20">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Result Reports</h1>
-                    <p className="text-slate-500">Semester summary and per-course class list with grade breakdown.</p>
-                </div>
-                <button onClick={() => window.print()} className="flex items-center gap-2 px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-sm font-medium hover:bg-slate-200 transition">
-                    <i className="fa-solid fa-print"></i> Print
-                </button>
-            </div>
+            <PageHeader
+                title="Result Reports"
+                subtitle="Semester summary and per-course class list with grade breakdown."
+                actions={
+                    <Button variant="secondary" icon={<i className="fa-solid fa-print"></i>} onClick={() => window.print()}>Print</Button>
+                }
+            />
 
             {/* Query Panel */}
-            <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
+            <Card padding="md">
                 <h2 className="text-sm font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-4">Generate Report</h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     {/* Semester Summary */}
@@ -157,14 +156,9 @@ const ResultReports: React.FC = () => {
                             placeholder="e.g. 2023_2024_1"
                             className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
                         />
-                        <button
-                            onClick={loadSemesterSummary}
-                            disabled={!semesterId || loading}
-                            className="w-full px-4 py-2 bg-brand-600 text-white rounded-lg text-sm font-semibold hover:bg-brand-700 disabled:opacity-50 transition"
-                        >
-                            {loading ? <i className="fa-solid fa-spinner fa-spin mr-2"></i> : null}
+                        <Button variant="primary" fullWidth onClick={loadSemesterSummary} disabled={!semesterId || loading} loading={loading}>
                             Load Semester Summary
-                        </button>
+                        </Button>
                     </div>
                     {/* Course Report */}
                     <div className="space-y-3">
@@ -179,17 +173,12 @@ const ResultReports: React.FC = () => {
                                 <option key={m.mountId} value={m.mountId}>{m.courseCode} ({m.semester})</option>
                             ))}
                         </select>
-                        <button
-                            onClick={loadCourseReport}
-                            disabled={!selectedMount || loading}
-                            className="w-full px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50 transition"
-                        >
-                            {loading ? <i className="fa-solid fa-spinner fa-spin mr-2"></i> : null}
+                        <Button variant="primary" fullWidth onClick={loadCourseReport} disabled={!selectedMount || loading} loading={loading}>
                             Load Course Report
-                        </button>
+                        </Button>
                     </div>
                 </div>
-            </div>
+            </Card>
 
             {error && (
                 <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-700 text-sm flex items-center gap-2">
@@ -204,9 +193,7 @@ const ResultReports: React.FC = () => {
                         <h2 className="text-lg font-bold text-slate-800 dark:text-white">
                             Semester: <span className="text-brand-600">{summary.semesterId.replace(/_/g, '/')}</span>
                         </h2>
-                        <button onClick={exportSummaryCSV} className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-semibold hover:bg-emerald-100 transition">
-                            <i className="fa-solid fa-file-csv"></i> Export CSV
-                        </button>
+                        <Button variant="secondary" size="sm" icon={<i className="fa-solid fa-file-csv"></i>} onClick={exportSummaryCSV}>Export CSV</Button>
                     </div>
 
                     {/* Summary Cards */}
@@ -217,7 +204,7 @@ const ResultReports: React.FC = () => {
                             { label: 'Fail Count', value: summary.failCount, icon: 'fa-circle-xmark', color: 'text-red-600' },
                             { label: 'Average Score', value: `${summary.averageScore}%`, icon: 'fa-chart-bar', color: 'text-brand-600' },
                         ].map(card => (
-                            <div key={card.label} className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
+                            <div key={card.label} className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4">
                                 <i className={`fa-solid ${card.icon} ${card.color} mb-2`}></i>
                                 <p className="text-2xl font-black text-slate-900 dark:text-white">{card.value}</p>
                                 <p className="text-xs text-slate-500 mt-0.5">{card.label}</p>
@@ -226,7 +213,7 @@ const ResultReports: React.FC = () => {
                     </div>
 
                     {/* Grade Distribution */}
-                    <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
+                    <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-5">
                         <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-4">Grade Distribution</h3>
                         <div className="flex flex-wrap gap-3">
                             {allGrades.map(g => {
@@ -245,7 +232,7 @@ const ResultReports: React.FC = () => {
 
                     {/* Course Breakdown Table */}
                     {summary.courseBreakdown.length > 0 && (
-                        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+                        <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
                             <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-700">
                                 <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider">Course Breakdown</h3>
                             </div>
@@ -264,9 +251,9 @@ const ResultReports: React.FC = () => {
                                                 <td className="px-5 py-3 font-mono font-bold text-slate-800 dark:text-white">{c.courseCode}</td>
                                                 <td className="px-5 py-3 text-right text-slate-600 dark:text-slate-400">{c.count}</td>
                                                 <td className="px-5 py-3 text-right">
-                                                    <span className={`font-bold ${c.passRate >= 70 ? 'text-emerald-600' : c.passRate >= 50 ? 'text-amber-600' : 'text-red-600'}`}>
+                                                    <Badge variant={c.passRate >= 70 ? 'success' : c.passRate >= 50 ? 'warning' : 'danger'} size="sm">
                                                         {c.passRate}%
-                                                    </span>
+                                                    </Badge>
                                                 </td>
                                             </tr>
                                         ))}
@@ -285,9 +272,7 @@ const ResultReports: React.FC = () => {
                         <h2 className="text-lg font-bold text-slate-800 dark:text-white">
                             Class List: <span className="text-indigo-600">{courseReport.courseCode || courseReport.mountId}</span>
                         </h2>
-                        <button onClick={exportCourseCSV} className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-semibold hover:bg-emerald-100 transition">
-                            <i className="fa-solid fa-file-csv"></i> Export CSV
-                        </button>
+                        <Button variant="secondary" size="sm" icon={<i className="fa-solid fa-file-csv"></i>} onClick={exportCourseCSV}>Export CSV</Button>
                     </div>
 
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -297,14 +282,14 @@ const ResultReports: React.FC = () => {
                             { label: 'Fail Count', value: courseReport.failCount, color: 'text-red-600' },
                             { label: 'Class Average', value: `${courseReport.averageScore}%`, color: 'text-brand-600' },
                         ].map(card => (
-                            <div key={card.label} className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
+                            <div key={card.label} className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4">
                                 <p className={`text-2xl font-black ${card.color}`}>{card.value}</p>
                                 <p className="text-xs text-slate-500 mt-0.5">{card.label}</p>
                             </div>
                         ))}
                     </div>
 
-                    <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+                    <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
                         <div className="overflow-x-auto">
                             <table className="w-full text-sm">
                                 <thead className="bg-slate-50 dark:bg-slate-900/50">
@@ -330,13 +315,13 @@ const ResultReports: React.FC = () => {
                                             </td>
                                             <td className="px-5 py-3 text-center text-xs text-slate-500">
                                                 {r.registrationType === 'TRAIL' ? (
-                                                    <span className="px-1.5 py-0.5 bg-amber-100 text-amber-700 rounded text-[10px] font-bold">Resit</span>
+                                                    <Badge variant="warning" size="sm">Resit</Badge>
                                                 ) : 'Regular'}
                                             </td>
                                             <td className="px-5 py-3 text-center">
-                                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${r.status === 'PUBLISHED' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                                                <Badge variant={r.status === 'PUBLISHED' ? 'success' : 'neutral'} size="sm">
                                                     {r.status.replace(/_/g, ' ')}
-                                                </span>
+                                                </Badge>
                                             </td>
                                         </tr>
                                     ))}

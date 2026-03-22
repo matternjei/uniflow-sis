@@ -214,7 +214,7 @@ const BoardReportPDF: React.FC<BoardReportPDFProps> = ({ report }) => (
         <Page size="A4" orientation="landscape" style={styles.page}>
             {/* Header */}
             <View style={styles.titleBlock}>
-                <Text style={styles.universityName}>UniFlow University — School of Nursing and Midwifery</Text>
+                <Text style={styles.universityName}>Bolga NTC — School of Nursing and Midwifery</Text>
                 <Text style={styles.docTitle}>Academic Board Report</Text>
                 <View style={styles.metaRow}>
                     <View>

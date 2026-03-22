@@ -2,10 +2,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, TutorAssessment, AssessmentQuestion, User } from '../types';
-import { fetchAllAssessments, fetchAssessmentConfig, fetchStaffUsers } from '../services/firebaseService';
+import { fetchAllAssessments, fetchAssessmentsForTutor, fetchAssessmentConfig, fetchStaffUsers } from '../services/firebaseService';
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer, Tooltip as RechartsTooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend } from 'recharts';
 import { generateAssistantResponse } from '../services/geminiService';
 import { Navigate } from 'react-router-dom';
+import { PageHeader, Card, Badge } from '../components/ui';
 
 // Data Structures for Analysis
 interface TutorStats {
@@ -43,16 +44,27 @@ const TutorAnalytics: React.FC = () => {
     useEffect(() => {
         const init = async () => {
             try {
-                const [allData, config, staffData] = await Promise.all([
-                    fetchAllAssessments(),
+                // Tutors can only query their own assessments (Firestore rule: tutorId == getUserId)
+                // HOD/Admin can fetch all assessments
+                const assessmentPromise = isHOD
+                    ? fetchAllAssessments()
+                    : fetchAssessmentsForTutor(user.id);
+
+                const [allData, config] = await Promise.all([
+                    assessmentPromise,
                     fetchAssessmentConfig(),
-                    fetchStaffUsers(),
                 ]);
                 setAssessments(allData);
-                setStaffUsers(staffData);
                 if (config) {
                     setQuestions(config.questions);
                     setCurrentSemester(config.semester || '1');
+                }
+
+                // Staff list is non-critical for tutor self-view
+                try {
+                    setStaffUsers(await fetchStaffUsers());
+                } catch {
+                    // Tutor may not have permission to list all staff
                 }
             } catch (e) {
                 console.error("Failed to load analytics data", e);
@@ -249,17 +261,12 @@ const TutorAnalytics: React.FC = () => {
                     <i className="fa-solid fa-triangle-exclamation mr-2"></i>{loadError}
                 </div>
             )}
-            <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                        {isHOD ? 'Faculty Performance Analytics' : 'My Performance Review'}
-                    </h1>
-                    <p className="text-slate-500">
-                        Comprehensive analysis of feedback for <span className="font-bold text-brand-600">Semester {currentSemester}</span>.
-                    </p>
-                </div>
-                {isHOD && (
-                    <select 
+            <PageHeader
+                title={isHOD ? 'Faculty Performance Analytics' : 'My Performance Review'}
+                subtitle={`Comprehensive analysis of feedback for Semester ${currentSemester}.`}
+                icon="fa-solid fa-chart-line"
+                actions={isHOD ? (
+                    <select
                         className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
                         value={selectedTutorId || ''}
                         onChange={(e) => { setSelectedTutorId(e.target.value); setReportContent(''); }}
@@ -268,46 +275,46 @@ const TutorAnalytics: React.FC = () => {
                             <option key={s.tutorId} value={s.tutorId}>{s.tutorName}</option>
                         ))}
                     </select>
-                )}
-            </div>
+                ) : undefined}
+            />
 
             {/* KPI CARDS */}
             {currentTutor && (
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-                    <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                    <Card>
                         <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Overall Rating</p>
                         <h3 className={`text-3xl font-black mt-2 ${currentTutor.overallAverage >= 4 ? 'text-emerald-600' : currentTutor.overallAverage >= 3 ? 'text-amber-500' : 'text-red-500'}`}>
                             {currentTutor.overallAverage} <span className="text-sm text-slate-400 font-medium">/ 5.0</span>
                         </h3>
-                    </div>
-                    <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                    </Card>
+                    <Card>
                         <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Evaluations</p>
                         <h3 className="text-3xl font-black mt-2 text-slate-900 dark:text-white">
                             {currentTutor.totalResponses}
                         </h3>
-                    </div>
-                    <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                    </Card>
+                    <Card>
                         <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Comments</p>
                         <h3 className="text-3xl font-black mt-2 text-blue-600">
                             {currentTutor.rawComments.length}
                         </h3>
-                    </div>
-                    <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center justify-center">
-                        <button 
+                    </Card>
+                    <Card className="flex items-center justify-center">
+                        <button
                             onClick={() => window.print()}
                             className="flex flex-col items-center text-slate-500 hover:text-brand-600 transition"
                         >
                             <i className="fa-solid fa-file-pdf text-2xl mb-1"></i>
                             <span className="text-xs font-bold uppercase">Export Report</span>
                         </button>
-                    </div>
+                    </Card>
                 </div>
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 
                 {/* RADAR CHART */}
-                <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm min-h-[400px]">
+                <Card className="min-h-[400px]">
                     <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Competency Radar</h3>
                     <div className="h-80 w-full">
                         <ResponsiveContainer width="100%" height="100%">
@@ -339,10 +346,10 @@ const TutorAnalytics: React.FC = () => {
                     <div className="text-center text-xs text-slate-400 mt-2">
                         Comparing {currentTutor?.tutorName} (Purple) vs Department Average (Green)
                     </div>
-                </div>
+                </Card>
 
                 {/* AI INSIGHTS PANEL */}
-                <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col">
+                <Card className="flex flex-col">
                     <div className="flex justify-between items-center mb-4">
                         <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                             <i className="fa-solid fa-robot text-brand-600"></i> AI Performance Review
@@ -375,16 +382,19 @@ const TutorAnalytics: React.FC = () => {
                             </div>
                         )}
                     </div>
-                </div>
+                </Card>
             </div>
 
             {/* PERFORMANCE MATRIX (HOD ONLY) */}
             {isHOD && (
-                <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
-                    <div className="p-6 border-b border-slate-100 dark:border-slate-800">
-                        <h3 className="text-lg font-bold text-slate-900 dark:text-white">Department Matrix</h3>
-                        <p className="text-sm text-slate-500">Comparative view of all staff across key metrics.</p>
-                    </div>
+                <Card padding="none" className="overflow-hidden"
+                    header={
+                        <div>
+                            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Department Matrix</h3>
+                            <p className="text-sm text-slate-500">Comparative view of all staff across key metrics.</p>
+                        </div>
+                    }
+                >
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-sm">
                             <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 font-medium border-b border-slate-100 dark:border-slate-800">
@@ -406,14 +416,14 @@ const TutorAnalytics: React.FC = () => {
                                     >
                                         <td className="px-6 py-4 font-bold text-slate-900 dark:text-white">{s.tutorName}</td>
                                         <td className="px-6 py-4 text-center">
-                                            <span className={`px-2 py-1 rounded font-bold ${
-                                                s.overallAverage >= 4.5 ? 'bg-emerald-100 text-emerald-700' :
-                                                s.overallAverage >= 3.5 ? 'bg-blue-50 text-blue-700' :
-                                                s.overallAverage >= 2.5 ? 'bg-amber-100 text-amber-700' :
-                                                'bg-red-100 text-red-700'
-                                            }`}>
+                                            <Badge variant={
+                                                s.overallAverage >= 4.5 ? 'success' :
+                                                s.overallAverage >= 3.5 ? 'info' :
+                                                s.overallAverage >= 2.5 ? 'warning' :
+                                                'danger'
+                                            }>
                                                 {s.overallAverage}
-                                            </span>
+                                            </Badge>
                                         </td>
                                         {radarData.map(d => (
                                             <td key={d.subject} className="px-6 py-4 text-center text-slate-600 dark:text-slate-400">
@@ -426,7 +436,7 @@ const TutorAnalytics: React.FC = () => {
                             </tbody>
                         </table>
                     </div>
-                </div>
+                </Card>
             )}
         </div>
     );

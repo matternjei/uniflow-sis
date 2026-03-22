@@ -1,5 +1,5 @@
 {
-  "exclude": ["functions"],
+  "exclude": ["functions", "e2e"],
   "compilerOptions": {
     "target": "ES2022",
     "experimentalDecorators": true,

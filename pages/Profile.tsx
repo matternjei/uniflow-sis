@@ -14,6 +14,7 @@ import {
     type PasskeyInfo,
 } from '../services/webauthnService';
 import { useToast } from '../components/Toast';
+import { Card, Button, Badge, Modal, PageHeader } from '../components/ui';
 
 interface ThemeContextType {
   isDark: boolean;
@@ -172,7 +173,7 @@ const Profile: React.FC = () => {
           setIsEditing(false);
           showToast("Profile updated successfully!", 'success');
       } catch (e: unknown) {
-          showToast("Failed to save profile: " + e.message, 'error');
+          showToast("Failed to save profile: " + (e instanceof Error ? e.message : 'Unknown error'), 'error');
       } finally {
           setSaving(false);
       }
@@ -196,109 +197,132 @@ const Profile: React.FC = () => {
       </div>
     ) : null;
 
+  const roleBadgeVariant = (role?: string) => {
+    switch (role) {
+      case 'STUDENT': return 'info' as const;
+      case 'TUTOR': return 'default' as const;
+      case 'HOD': return 'success' as const;
+      case 'ADMIN': return 'danger' as const;
+      default: return 'neutral' as const;
+    }
+  };
+
+  const roleLabel = (role?: string) => {
+    switch (role) {
+      case 'HOD': return 'Head of Department';
+      case 'ADMIN': return 'System Administrator';
+      case 'TUTOR': return 'Tutor';
+      case 'STUDENT': return 'Student';
+      default: return role || '';
+    }
+  };
+
   return (
     <div className="space-y-6 pb-20">
+      <PageHeader
+        title="My Profile"
+        subtitle="Manage your account information, security settings, and preferences."
+        icon="fa-solid fa-user-circle"
+      />
+
       {/* Header Profile Card */}
-      <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
-        <div className="h-32 bg-gradient-to-r from-brand-600 to-brand-400"></div>
+      <Card padding="none" className="overflow-hidden">
+        <div className="h-28 bg-gradient-to-br from-brand-700 via-brand-500 to-brand-400 relative">
+          <div className="absolute inset-0 opacity-10" style={{ backgroundImage: 'radial-gradient(circle at 20% 50%, white 1px, transparent 1px)', backgroundSize: '24px 24px' }} />
+        </div>
         <div className="px-6 pb-6">
-          <div className="relative flex justify-between items-end -mt-12 mb-4">
-             <div className="flex items-end">
+          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 -mt-10 mb-5">
+            <div className="flex items-end gap-4">
+              <div className="relative shrink-0">
                 <img
-                    src={user?.avatarUrl || `https://ui-avatars.com/api/?name=${user?.name}`}
-                    alt="Profile"
-                    className="w-24 h-24 rounded-xl border-4 border-white dark:border-slate-800 shadow-md bg-white"
+                  src={user?.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || '')}&background=0d9488&color=fff&size=128`}
+                  alt="Profile"
+                  className="w-20 h-20 rounded-2xl border-4 border-white dark:border-slate-800 shadow-lg bg-white object-cover"
                 />
-                <div className="ml-4 mb-1 hidden sm:block">
-                    {isEditing ? (
-                        <div className="mb-2">
-                             <input
-                                type="text"
-                                value={editForm.name}
-                                onChange={(e) => setEditForm({...editForm, name: e.target.value})}
-                                className="px-2 py-1 border border-slate-300 rounded text-xl font-bold text-slate-900 dark:text-slate-900"
-                             />
-                        </div>
-                    ) : (
-                        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">{user?.name}</h1>
-                    )}
-                    <span className={`text-xs font-bold px-2 py-0.5 rounded-full uppercase tracking-wide ${getRoleBadgeColor(user?.role || '')}`}>
-                        {user?.role}
+                <span className="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-500 border-2 border-white dark:border-slate-800 rounded-full" title="Active" />
+              </div>
+              <div className="pb-1">
+                {isEditing ? (
+                  <input
+                    type="text"
+                    value={editForm.name}
+                    onChange={(e) => setEditForm({...editForm, name: e.target.value})}
+                    className="px-3 py-1.5 border border-brand-400 rounded-lg text-lg font-bold text-slate-900 dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none w-full max-w-xs"
+                  />
+                ) : (
+                  <h1 className="text-xl font-bold text-slate-900 dark:text-white leading-tight">{user?.name}</h1>
+                )}
+                <div className="flex items-center gap-2 mt-1 flex-wrap">
+                  <Badge variant={roleBadgeVariant(user?.role)}>
+                    <i className="fa-solid fa-id-badge mr-1 text-[10px]"></i>
+                    {roleLabel(user?.role)}
+                  </Badge>
+                  {user?.department && (
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      <i className="fa-solid fa-building mr-1"></i>{user.department}
                     </span>
+                  )}
                 </div>
-             </div>
-             <div className="flex gap-2">
-                 {isEditing ? (
-                     <>
-                        <button
-                            onClick={() => setIsEditing(false)}
-                            className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-200 transition"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            onClick={handleSaveProfile}
-                            disabled={saving}
-                            className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 transition shadow-sm disabled:opacity-70"
-                        >
-                            {saving ? 'Saving...' : 'Save Changes'}
-                        </button>
-                     </>
-                 ) : (
-                    <button
-                        onClick={() => setIsEditing(true)}
-                        className="px-4 py-2 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-600 transition shadow-sm"
-                    >
-                        Edit Profile
-                    </button>
-                 )}
-             </div>
+              </div>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              {isEditing ? (
+                <>
+                  <Button variant="secondary" size="sm" onClick={() => setIsEditing(false)}>Cancel</Button>
+                  <Button size="sm" onClick={handleSaveProfile} loading={saving} icon="fa-solid fa-floppy-disk">
+                    {saving ? 'Saving...' : 'Save Changes'}
+                  </Button>
+                </>
+              ) : (
+                <Button variant="outline" size="sm" icon="fa-solid fa-pen" onClick={() => setIsEditing(true)}>
+                  Edit Profile
+                </Button>
+              )}
+            </div>
           </div>
 
-          <div className="sm:hidden mb-6">
-             <h1 className="text-xl font-bold text-slate-900 dark:text-white">{user?.name}</h1>
-             <p className="text-slate-500">{user?.role}</p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-             <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-100 dark:border-slate-700">
-                <p className="text-xs text-slate-500 uppercase font-bold">University ID</p>
-                <p className="text-sm font-medium text-slate-900 dark:text-white mt-1 font-mono">{user?.id}</p>
-             </div>
-             <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-100 dark:border-slate-700">
-                <p className="text-xs text-slate-500 uppercase font-bold">Department</p>
-                <p className="text-sm font-medium text-slate-900 dark:text-white mt-1">{user?.department || 'General'}</p>
-             </div>
-             <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-100 dark:border-slate-700 md:col-span-2">
-                <p className="text-xs text-slate-500 uppercase font-bold">Email Address</p>
-                <div className="flex justify-between items-center">
-                    {isEditing ? (
-                        <input
-                            type="email"
-                            value={editForm.email}
-                            onChange={(e) => setEditForm({...editForm, email: e.target.value})}
-                            className="w-full mt-1 px-2 py-1 border border-slate-300 rounded text-sm text-slate-900 dark:text-slate-900"
-                        />
-                    ) : (
-                        <p className="text-sm font-medium text-slate-900 dark:text-white mt-1">{user?.email}</p>
-                    )}
-                    {!isEditing && (
-                        <span className="text-xs text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20 px-2 py-0.5 rounded flex items-center gap-1">
-                            <i className="fa-solid fa-circle-check"></i> Verified
-                        </span>
-                    )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700">
+              <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wide mb-1">College ID</p>
+              <p className="text-sm font-mono font-semibold text-slate-900 dark:text-white truncate">{user?.id}</p>
+            </div>
+            <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700">
+              <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wide mb-1">Department</p>
+              <p className="text-sm font-medium text-slate-900 dark:text-white">{user?.department || '—'}</p>
+            </div>
+            {user?.program && (
+              <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700">
+                <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wide mb-1">Programme</p>
+                <p className="text-sm font-medium text-slate-900 dark:text-white">{user.program}</p>
+              </div>
+            )}
+            <div className={`p-3 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700 ${!user?.program ? 'sm:col-span-2' : ''}`}>
+              <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wide mb-1">Email Address</p>
+              {isEditing ? (
+                <input
+                  type="email"
+                  value={editForm.email}
+                  onChange={(e) => setEditForm({...editForm, email: e.target.value})}
+                  className="w-full px-2 py-1 border border-slate-300 dark:border-slate-600 rounded text-sm text-slate-900 dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"
+                />
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-medium text-slate-900 dark:text-white truncate">{user?.email}</p>
+                  <Badge variant="success" size="sm"><i className="fa-solid fa-circle-check mr-1"></i>Verified</Badge>
                 </div>
-             </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      </Card>
 
       {/* Student Information Card */}
       {isStudent && (
-        <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 p-6">
-          <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+        <Card padding="md" header={
+          <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <i className="fa-solid fa-id-card text-brand-600"></i> Student Information
           </h3>
+        }>
 
           {isEditing ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -380,15 +404,35 @@ const Profile: React.FC = () => {
               )}
             </div>
           )}
-        </div>
+        </Card>
+      )}
+
+      {/* Staff Information Card */}
+      {!isStudent && (
+        <Card padding="md" header={
+          <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <i className="fa-solid fa-briefcase text-brand-600"></i> Staff Information
+          </h3>
+        }>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            {field('Staff ID', user?.id)}
+            {field('Role', roleLabel(user?.role))}
+            {field('Department', user?.department)}
+            {field('Email', user?.email)}
+            {!user?.department && !user?.email && (
+              <p className="col-span-full text-sm text-slate-400 italic">No additional staff information on file.</p>
+            )}
+          </div>
+        </Card>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Security Settings */}
-        <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 p-6">
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+        <Card padding="md" header={
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <i className="fa-solid fa-shield-halved text-brand-600"></i> Security Settings
             </h3>
+        }>
 
             <div className="space-y-6">
                 {/* Passkeys / Biometric Login */}
@@ -415,16 +459,14 @@ const Profile: React.FC = () => {
                         maxLength={40}
                         className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
                       />
-                      <button
+                      <Button
                         onClick={handleRegisterPasskey}
-                        disabled={registeringPasskey}
-                        className="px-3 py-2 bg-brand-600 text-white text-sm font-medium rounded-lg hover:bg-brand-700 transition disabled:opacity-60 flex items-center gap-1.5 whitespace-nowrap"
+                        loading={registeringPasskey}
+                        icon="fa-solid fa-key"
+                        className="whitespace-nowrap"
                       >
-                        {registeringPasskey
-                          ? <><i className="fa-solid fa-spinner fa-spin"></i> Registering…</>
-                          : <><i className="fa-solid fa-key"></i> Register Passkey</>
-                        }
-                      </button>
+                        {registeringPasskey ? 'Registering\u2026' : 'Register Passkey'}
+                      </Button>
                     </div>
 
                     {passkeyLoading ? (
@@ -463,16 +505,17 @@ const Profile: React.FC = () => {
                         <p className="font-medium text-slate-900 dark:text-white">Password</p>
                         <p className="text-xs text-slate-500">Update your account password</p>
                     </div>
-                    <button onClick={() => { setShowPwModal(true); setPwError(''); setPwSuccess(false); }} className="text-sm font-medium text-brand-600 hover:text-brand-700">Change</button>
+                    <Button variant="ghost" size="sm" onClick={() => { setShowPwModal(true); setPwError(''); setPwSuccess(false); }}>Change</Button>
                 </div>
             </div>
-        </div>
+        </Card>
 
         {/* Preferences */}
-        <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 p-6">
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+        <Card padding="md" header={
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <i className="fa-solid fa-sliders text-slate-600 dark:text-slate-400"></i> Preferences
             </h3>
+        }>
 
             <div className="space-y-6">
                 <div className="flex items-center justify-between">
@@ -485,12 +528,9 @@ const Profile: React.FC = () => {
                             <p className="text-xs text-slate-500">Switch between Light and Dark mode.</p>
                         </div>
                     </div>
-                    <button
-                        onClick={toggleTheme}
-                        className="px-3 py-1.5 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-600"
-                    >
+                    <Button variant="outline" size="sm" onClick={toggleTheme}>
                         {isDark ? 'Switch to Light' : 'Switch to Dark'}
-                    </button>
+                    </Button>
                 </div>
 
                 <div className="flex items-center justify-between pt-4 border-t border-slate-50 dark:border-slate-700">
@@ -504,72 +544,70 @@ const Profile: React.FC = () => {
                     </label>
                 </div>
             </div>
-        </div>
+        </Card>
 
-        <button
+        <Button
+            variant="danger"
+            fullWidth
+            icon="fa-solid fa-right-from-bracket"
             onClick={logout}
-            className="lg:col-span-2 w-full p-4 border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-900/10 text-red-600 rounded-xl font-medium hover:bg-red-100 dark:hover:bg-red-900/20 transition flex items-center justify-center gap-2"
+            className="lg:col-span-2"
         >
-            <i className="fa-solid fa-right-from-bracket"></i>
             Sign Out of Account
-        </button>
+        </Button>
       </div>
 
       {/* Password Change Modal */}
-      {showPwModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => !pwLoading && setShowPwModal(false)} />
-          <div className="relative bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Change Password</h3>
-              <button onClick={() => setShowPwModal(false)} disabled={pwLoading} className="text-slate-400 hover:text-slate-600">
-                <i className="fa-solid fa-xmark text-xl"></i>
-              </button>
-            </div>
-            <div className="p-6 space-y-4">
-              {pwSuccess ? (
-                <div className="text-center py-6">
-                  <i className="fa-solid fa-circle-check text-5xl text-emerald-500 mb-3 block"></i>
-                  <p className="font-bold text-slate-900 dark:text-white">Password updated successfully!</p>
-                </div>
-              ) : (
-                <>
-                  {pwError && (
-                    <div className="rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 p-3 text-sm text-red-700 dark:text-red-400">
-                      <i className="fa-solid fa-triangle-exclamation mr-2"></i>{pwError}
-                    </div>
-                  )}
-                  {(['current', 'next', 'confirm'] as const).map((key) => (
-                    <div key={key}>
-                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
-                        {key === 'current' ? 'Current Password' : key === 'next' ? 'New Password' : 'Confirm New Password'}
-                      </label>
-                      <input
-                        type="password"
-                        value={pwForm[key]}
-                        onChange={e => setPwForm(prev => ({ ...prev, [key]: e.target.value }))}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
-                        disabled={pwLoading}
-                      />
-                    </div>
-                  ))}
-                  <div className="flex gap-3 pt-2">
-                    <button onClick={() => setShowPwModal(false)} disabled={pwLoading}
-                      className="flex-1 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg text-sm font-medium hover:bg-slate-200 transition">
-                      Cancel
-                    </button>
-                    <button onClick={handlePasswordChange} disabled={pwLoading || !pwForm.current || !pwForm.next || !pwForm.confirm}
-                      className="flex-1 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 transition disabled:opacity-60 flex items-center justify-center gap-2">
-                      {pwLoading ? <i className="fa-solid fa-spinner fa-spin"></i> : null}
-                      Update Password
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
+      <Modal
+        isOpen={showPwModal}
+        onClose={() => setShowPwModal(false)}
+        title="Change Password"
+        size="md"
+        closeOnBackdrop={!pwLoading}
+        footer={!pwSuccess ? (
+          <>
+            <Button variant="secondary" onClick={() => setShowPwModal(false)} disabled={pwLoading}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handlePasswordChange}
+              loading={pwLoading}
+              disabled={!pwForm.current || !pwForm.next || !pwForm.confirm}
+            >
+              Update Password
+            </Button>
+          </>
+        ) : undefined}
+      >
+        {pwSuccess ? (
+          <div className="text-center py-6">
+            <i className="fa-solid fa-circle-check text-5xl text-emerald-500 mb-3 block"></i>
+            <p className="font-bold text-slate-900 dark:text-white">Password updated successfully!</p>
           </div>
-        </div>
-      )}
+        ) : (
+          <div className="space-y-4">
+            {pwError && (
+              <div className="rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 p-3 text-sm text-red-700 dark:text-red-400">
+                <i className="fa-solid fa-triangle-exclamation mr-2"></i>{pwError}
+              </div>
+            )}
+            {(['current', 'next', 'confirm'] as const).map((key) => (
+              <div key={key}>
+                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
+                  {key === 'current' ? 'Current Password' : key === 'next' ? 'New Password' : 'Confirm New Password'}
+                </label>
+                <input
+                  type="password"
+                  value={pwForm[key]}
+                  onChange={e => setPwForm(prev => ({ ...prev, [key]: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                  disabled={pwLoading}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

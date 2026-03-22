@@ -1,28 +1,27 @@
 
-import { doc, setDoc, deleteDoc, getDocs, collection, query, serverTimestamp, updateDoc } from "firebase/firestore";
+import { doc, setDoc, deleteDoc, getDocs, collection, query, serverTimestamp, updateDoc, getDoc } from "firebase/firestore";
 import { db, authReady } from "../firebaseConfig";
 import { CourseType } from "../types";
-import { COURSE_CATALOG_MOCK } from "./mockData";
 
 /**
  * COURSE MOUNTING ID SCHEMA
  * Schema: ${academicYear}_${semester}_${courseCode}
  * Example: 2023_2024_1_HAP111
- * 
+ *
  * Robust sanitization ensures consistency across different data entry methods.
  */
 export const getMountId = (academicYear: string, semester: string, courseCode: string): string => {
   // 1. Sanitize Year: Convert separators (/, -, space) to underscores
   // Example: "2023/2024" -> "2023_2024"
   const sanitizedYear = academicYear.replace(/[\/\s\-]/g, '_');
-  
+
   // 2. Sanitize Semester: Keep only numeric values
   const sanitizedSem = semester.replace(/[^0-9]/g, '');
-  
+
   // 3. Sanitize Course Code: Remove all non-alphanumeric characters
   // Example: "HAP 111" -> "HAP111"
   const sanitizedCode = courseCode.replace(/[^a-zA-Z0-9]/g, '');
-  
+
   // 4. Combine and force uppercase for database uniformity
   return `${sanitizedYear}_${sanitizedSem}_${sanitizedCode}`.toUpperCase();
 };
@@ -32,14 +31,22 @@ export const mountCourseInstance = async (
   semester: string,
   courseId: string,
   type: CourseType,
-  tutorId: string = "", // Default to empty if not assigned during mount
+  tutorId: string = "",
   programmeId: string = ""
 ) => {
   await authReady;
 
-  // Resolve official code from the catalog for the ID generation
-  const courseEntry = COURSE_CATALOG_MOCK.find(c => c.id === courseId);
-  const code = courseEntry?.course.code || courseId;
+  // Resolve official code from Firestore course catalog
+  let code = courseId;
+  try {
+    const courseDoc = await getDoc(doc(db, "courses", courseId));
+    if (courseDoc.exists()) {
+      const data = courseDoc.data();
+      code = data?.course?.code || data?.code || courseId;
+    }
+  } catch {
+    // Fall through with courseId as code
+  }
 
   const mountId = getMountId(academicYear, semester, code);
 
@@ -47,10 +54,11 @@ export const mountCourseInstance = async (
     academicYear,
     semester,
     courseId,
+    courseCode: code,
     type,
     tutorId,
     programmeId,
-    status: 'OPEN', // Default to open when mounted
+    status: 'OPEN',
     mountedAt: serverTimestamp()
   }, { merge: true });
 

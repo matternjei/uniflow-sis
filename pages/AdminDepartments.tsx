@@ -3,6 +3,7 @@ import { COURSE_CATALOG_MOCK } from '../services/mockData';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, User, Department, Programme, ProgrammeCourse } from '../types';
 import { Navigate } from 'react-router-dom';
+import { PageHeader, Badge, Button, Card, Modal, Input, EmptyState, Tabs } from '../components/ui';
 import {
   fetchDepartments, saveDepartment, seedDepartmentsToFirestore,
   fetchProgrammes, saveProgramme, deleteProgramme,
@@ -191,43 +192,43 @@ const AdminDepartments: React.FC = () => {
     })).filter(s => s.courses.length > 0),
   })).filter(g => g.semesters.length > 0);
 
-  const tabCls = (t: Tab) =>
-    `px-5 py-2.5 text-sm font-semibold rounded-lg transition ${activeTab === t
-      ? 'bg-brand-600 text-white shadow'
-      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'}`;
+  const tabItems = [
+    { key: 'departments', label: 'Departments', icon: 'fa-solid fa-building-columns' },
+    { key: 'programmes', label: 'Programmes', icon: 'fa-solid fa-graduation-cap' },
+    { key: 'curriculum', label: 'Curriculum Map', icon: 'fa-solid fa-list-check' },
+  ];
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Academic Structure</h1>
-        <p className="text-slate-500">Manage departments, programmes, and curriculum maps.</p>
-      </div>
+      <PageHeader
+        title="Academic Structure"
+        subtitle="Manage departments, programmes, and curriculum maps."
+        icon="fa-solid fa-building-columns"
+      />
 
       {/* Tabs */}
-      <div className="flex gap-2 flex-wrap">
-        <button className={tabCls('departments')} onClick={() => setActiveTab('departments')}>
-          <i className="fa-solid fa-building-columns mr-2"></i>Departments
-        </button>
-        <button className={tabCls('programmes')} onClick={() => setActiveTab('programmes')}>
-          <i className="fa-solid fa-graduation-cap mr-2"></i>Programmes
-        </button>
-        <button className={tabCls('curriculum')} onClick={() => setActiveTab('curriculum')}>
-          <i className="fa-solid fa-list-check mr-2"></i>Curriculum Map
-        </button>
-      </div>
+      <Tabs
+        tabs={tabItems}
+        activeKey={activeTab}
+        onChange={(key) => setActiveTab(key as Tab)}
+        variant="pills"
+      />
 
       {/* ── DEPARTMENTS TAB ── */}
       {activeTab === 'departments' && (
-        <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
-          <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
+        <Card padding="none" header={
+          <div className="flex justify-between items-center">
             <h3 className="font-bold text-slate-900 dark:text-white">All Departments</h3>
-            <button
+            <Button
+              variant="primary"
+              size="sm"
+              icon="fa-solid fa-plus"
               onClick={() => { setDeptForm({ name: '', code: '' }); setShowDeptModal(true); }}
-              className="px-4 py-2 bg-brand-600 text-white text-sm font-bold rounded-lg hover:bg-brand-700 transition flex items-center gap-2"
             >
-              <i className="fa-solid fa-plus"></i> Add Department
-            </button>
+              Add Department
+            </Button>
           </div>
+        }>
           {loading ? (
             <div className="p-10 text-center text-slate-500">Loading...</div>
           ) : (
@@ -277,12 +278,14 @@ const AdminDepartments: React.FC = () => {
                         {editingDeptId === dept.id ? (
                           <span className="text-xs text-slate-400">Select new HOD...</span>
                         ) : (
-                          <button
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            icon="fa-solid fa-user-pen"
                             onClick={() => setEditingDeptId(dept.id)}
-                            className="text-brand-600 hover:text-brand-800 font-medium text-sm border border-brand-200 dark:border-brand-800 px-3 py-1 rounded hover:bg-brand-50 dark:hover:bg-brand-900/20 transition"
                           >
-                            <i className="fa-solid fa-user-pen mr-1"></i> Assign
-                          </button>
+                            Assign
+                          </Button>
                         )}
                       </td>
                     </tr>
@@ -291,22 +294,27 @@ const AdminDepartments: React.FC = () => {
               </table>
             </div>
           )}
-        </div>
+        </Card>
       )}
 
       {/* ── PROGRAMMES TAB ── */}
       {activeTab === 'programmes' && (
-        <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
-          <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
+        <Card padding="none" header={
+          <div className="flex justify-between items-center">
             <h3 className="font-bold text-slate-900 dark:text-white">Programmes</h3>
-            <button onClick={() => openProgModal()} className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 transition">
-              <i className="fa-solid fa-plus mr-2"></i>Add Programme
-            </button>
+            <Button variant="primary" size="sm" icon="fa-solid fa-plus" onClick={() => openProgModal()}>
+              Add Programme
+            </Button>
           </div>
+        }>
           {loading ? (
             <div className="p-10 text-center text-slate-500">Loading...</div>
           ) : programmes.length === 0 ? (
-            <div className="p-10 text-center text-slate-400 italic">No programmes yet. Click Add Programme to create one.</div>
+            <EmptyState
+              icon="fa-solid fa-graduation-cap"
+              title="No Programmes Yet"
+              description="Click Add Programme to create one."
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -327,18 +335,18 @@ const AdminDepartments: React.FC = () => {
                       <tr key={prog.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                         <td className="px-6 py-4 font-semibold text-slate-900 dark:text-white">{prog.name}</td>
                         <td className="px-6 py-4">
-                          <span className="px-2 py-0.5 rounded text-xs font-bold bg-brand-100 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">{prog.awardType}</span>
+                          <Badge variant="default">{prog.awardType}</Badge>
                         </td>
                         <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{dept?.name || prog.departmentId}</td>
                         <td className="px-6 py-4">{prog.durationYears} yrs</td>
                         <td className="px-6 py-4">{prog.minCGPAForGraduation}</td>
                         <td className="px-6 py-4 text-right flex gap-2 justify-end">
-                          <button onClick={() => openProgModal(prog)} className="text-brand-600 hover:text-brand-800 font-medium text-sm border border-brand-200 dark:border-brand-800 px-3 py-1 rounded hover:bg-brand-50 dark:hover:bg-brand-900/20 transition">
-                            <i className="fa-solid fa-pen mr-1"></i>Edit
-                          </button>
-                          <button onClick={() => handleDeleteProg(prog.id)} className="text-red-500 hover:text-red-700 font-medium text-sm border border-red-200 dark:border-red-900/50 px-3 py-1 rounded hover:bg-red-50 dark:hover:bg-red-900/20 transition">
-                            <i className="fa-solid fa-trash mr-1"></i>Delete
-                          </button>
+                          <Button variant="outline" size="sm" icon="fa-solid fa-pen" onClick={() => openProgModal(prog)}>
+                            Edit
+                          </Button>
+                          <Button variant="danger" size="sm" icon="fa-solid fa-trash" onClick={() => handleDeleteProg(prog.id)} className="bg-transparent text-red-500 hover:text-white border-red-200 dark:border-red-900/50 hover:bg-red-600">
+                            Delete
+                          </Button>
                         </td>
                       </tr>
                     );
@@ -347,13 +355,13 @@ const AdminDepartments: React.FC = () => {
               </table>
             </div>
           )}
-        </div>
+        </Card>
       )}
 
       {/* ── CURRICULUM MAP TAB ── */}
       {activeTab === 'curriculum' && (
         <div className="space-y-4">
-          <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 p-6">
+          <Card>
             <h3 className="font-bold text-slate-900 dark:text-white mb-4">Select Programme</h3>
             <select
               value={curriculumProgId}
@@ -363,18 +371,19 @@ const AdminDepartments: React.FC = () => {
               <option value="">-- Choose a programme --</option>
               {programmes.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
-          </div>
+          </Card>
 
           {curriculumProgId && (
-            <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
-              <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
+            <Card padding="none" header={
+              <div className="flex justify-between items-center">
                 <h3 className="font-bold text-slate-900 dark:text-white">
                   Curriculum: {programmes.find(p => p.id === curriculumProgId)?.name}
                 </h3>
-                <button onClick={() => setAddingCourse(true)} className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 transition">
-                  <i className="fa-solid fa-plus mr-2"></i>Add Course
-                </button>
+                <Button variant="primary" size="sm" icon="fa-solid fa-plus" onClick={() => setAddingCourse(true)}>
+                  Add Course
+                </Button>
               </div>
+            }>
 
               {curriculumLoading ? (
                 <div className="p-10 text-center text-slate-500">Loading curriculum...</div>
@@ -403,13 +412,17 @@ const AdminDepartments: React.FC = () => {
                         <input type="checkbox" checked={newPcForm.isCompulsory} onChange={e => setNewPcForm({...newPcForm, isCompulsory: e.target.checked})} />
                         Compulsory
                       </label>
-                      <button onClick={handleAddCurriculumCourse} className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 transition">Add</button>
-                      <button onClick={() => setAddingCourse(false)} className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-200 transition">Cancel</button>
+                      <Button variant="primary" size="sm" onClick={handleAddCurriculumCourse}>Add</Button>
+                      <Button variant="secondary" size="sm" onClick={() => setAddingCourse(false)}>Cancel</Button>
                     </div>
                   )}
 
                   {levelGroups.length === 0 && !addingCourse && (
-                    <p className="text-slate-400 italic text-center py-8">No courses mapped yet. Click Add Course to begin.</p>
+                    <EmptyState
+                      icon="fa-solid fa-list-check"
+                      title="No Courses Mapped"
+                      description="Click Add Course to begin building the curriculum."
+                    />
                   )}
 
                   {levelGroups.map(({ level, semesters }) => (
@@ -425,8 +438,8 @@ const AdminDepartments: React.FC = () => {
                                   <td className="flex-1 text-slate-900 dark:text-white">{getCourseLabel(pc.courseId)}</td>
                                   <td className="px-4">
                                     {pc.isCompulsory
-                                      ? <span className="text-xs px-2 py-0.5 bg-red-100 text-red-700 rounded font-bold">Core</span>
-                                      : <span className="text-xs px-2 py-0.5 bg-slate-100 text-slate-600 rounded font-bold">Elective</span>}
+                                      ? <Badge variant="danger">Core</Badge>
+                                      : <Badge variant="neutral">Elective</Badge>}
                                   </td>
                                   <td>
                                     <button onClick={() => handleRemoveCurriculumCourse(pc.id)}
@@ -444,112 +457,86 @@ const AdminDepartments: React.FC = () => {
                   ))}
                 </div>
               )}
-            </div>
+            </Card>
           )}
         </div>
       )}
 
       {/* ── PROGRAMME MODAL ── */}
-      {showProgModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setShowProgModal(false)}>
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl p-6 w-full max-w-lg" onClick={e => e.stopPropagation()}>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">
-              {editingProg ? 'Edit Programme' : 'Add Programme'}
-            </h3>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Name</label>
-                <input value={progForm.name} onChange={e => setProgForm({...progForm, name: e.target.value})}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm" />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Award Type</label>
-                  <select value={progForm.awardType} onChange={e => setProgForm({...progForm, awardType: e.target.value as Programme['awardType']})}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm">
-                    <option value="DIPLOMA">Diploma</option>
-                    <option value="BSC">BSc</option>
-                    <option value="CERTIFICATE">Certificate</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Duration (Years)</label>
-                  <input type="number" min={1} max={6} value={progForm.durationYears} onChange={e => setProgForm({...progForm, durationYears: parseInt(e.target.value)})}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm" />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Department</label>
-                <select value={progForm.departmentId} onChange={e => setProgForm({...progForm, departmentId: e.target.value})}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm">
-                  <option value="">-- Select Department --</option>
-                  {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Total Credits Required</label>
-                  <input type="number" value={progForm.totalCreditsRequired} onChange={e => setProgForm({...progForm, totalCreditsRequired: parseInt(e.target.value)})}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Min CGPA for Graduation</label>
-                  <input type="number" step="0.1" min={0} max={4} value={progForm.minCGPAForGraduation} onChange={e => setProgForm({...progForm, minCGPAForGraduation: parseFloat(e.target.value)})}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm" />
-                </div>
-              </div>
+      <Modal
+        isOpen={showProgModal}
+        onClose={() => setShowProgModal(false)}
+        title={editingProg ? 'Edit Programme' : 'Add Programme'}
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowProgModal(false)}>Cancel</Button>
+            <Button variant="primary" onClick={handleSaveProg} loading={progSaving}>
+              {progSaving ? 'Saving...' : 'Save Programme'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Input label="Name" value={progForm.name} onChange={e => setProgForm({...progForm, name: e.target.value})} />
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Award Type</label>
+              <select value={progForm.awardType} onChange={e => setProgForm({...progForm, awardType: e.target.value as Programme['awardType']})}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm">
+                <option value="DIPLOMA">Diploma</option>
+                <option value="BSC">BSc</option>
+                <option value="CERTIFICATE">Certificate</option>
+              </select>
             </div>
-            <div className="flex gap-3 mt-6 justify-end">
-              <button onClick={() => setShowProgModal(false)} className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-200 transition">Cancel</button>
-              <button onClick={handleSaveProg} disabled={progSaving} className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 transition disabled:opacity-70">
-                {progSaving ? 'Saving...' : 'Save Programme'}
-              </button>
-            </div>
+            <Input label="Duration (Years)" type="number" min={1} max={6} value={progForm.durationYears} onChange={e => setProgForm({...progForm, durationYears: parseInt(e.target.value)})} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Department</label>
+            <select value={progForm.departmentId} onChange={e => setProgForm({...progForm, departmentId: e.target.value})}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm">
+              <option value="">-- Select Department --</option>
+              {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <Input label="Total Credits Required" type="number" value={progForm.totalCreditsRequired} onChange={e => setProgForm({...progForm, totalCreditsRequired: parseInt(e.target.value)})} />
+            <Input label="Min CGPA for Graduation" type="number" step="0.1" min={0} max={4} value={progForm.minCGPAForGraduation} onChange={e => setProgForm({...progForm, minCGPAForGraduation: parseFloat(e.target.value)})} />
           </div>
         </div>
-      )}
+      </Modal>
 
       {/* ── ADD DEPARTMENT MODAL ── */}
-      {showDeptModal && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => setShowDeptModal(false)}>
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl p-6 w-full max-w-md" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 mb-6">
-              <div className="w-10 h-10 rounded-full bg-brand-100 dark:bg-brand-900/30 flex items-center justify-center">
-                <i className="fa-solid fa-building-columns text-brand-600"></i>
-              </div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Add Department</h3>
-            </div>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Department Name</label>
-                <input
-                  value={deptForm.name}
-                  onChange={e => setDeptForm({ ...deptForm, name: e.target.value })}
-                  placeholder="e.g. General Nursing"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Department Code</label>
-                <input
-                  value={deptForm.code}
-                  onChange={e => setDeptForm({ ...deptForm, code: e.target.value })}
-                  placeholder="e.g. GNS"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-mono uppercase"
-                />
-              </div>
-            </div>
-            <div className="flex gap-3 mt-6 justify-end">
-              <button onClick={() => setShowDeptModal(false)} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-sm font-medium hover:bg-slate-200 dark:hover:bg-slate-600 transition">
-                Cancel
-              </button>
-              <button onClick={handleSaveDepartment} disabled={deptSaving} className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 transition disabled:opacity-70">
-                {deptSaving ? 'Saving...' : 'Add Department'}
-              </button>
-            </div>
-          </div>
+      <Modal
+        isOpen={showDeptModal}
+        onClose={() => setShowDeptModal(false)}
+        title="Add Department"
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowDeptModal(false)}>Cancel</Button>
+            <Button variant="primary" onClick={handleSaveDepartment} loading={deptSaving}>
+              {deptSaving ? 'Saving...' : 'Add Department'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Input
+            label="Department Name"
+            value={deptForm.name}
+            onChange={e => setDeptForm({ ...deptForm, name: e.target.value })}
+            placeholder="e.g. General Nursing"
+          />
+          <Input
+            label="Department Code"
+            value={deptForm.code}
+            onChange={e => setDeptForm({ ...deptForm, code: e.target.value })}
+            placeholder="e.g. GNS"
+            className="font-mono uppercase"
+          />
         </div>
-      )}
+      </Modal>
     </div>
   );
 };

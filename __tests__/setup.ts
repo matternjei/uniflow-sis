@@ -299,6 +299,7 @@ vi.mock('firebase/storage', () => ({
 vi.mock('firebase/functions', () => ({
   getFunctions: () => ({}),
   httpsCallable: () => async () => ({ data: {} }),
+  httpsCallableFromURL: () => async () => ({ data: {} }),
 }));
 
 // ─── Mock firebaseConfig (the project's own config module) ──────────────────
@@ -307,6 +308,16 @@ vi.mock('../firebaseConfig', () => ({
   auth: { currentUser: { uid: 'test-admin-uid' } },
   secondaryAuth: {},
   storage: {},
+  functionUrls: {
+    bootstrapAuthMap: 'https://bootstrapauthmap-test.a.run.app',
+    geminiProxy: 'https://geminiproxy-test.a.run.app',
+    webauthnGenerateRegistrationOptions: 'https://test.a.run.app',
+    webauthnVerifyRegistration: 'https://test.a.run.app',
+    webauthnGenerateAuthOptions: 'https://test.a.run.app',
+    webauthnVerifyAuthentication: 'https://test.a.run.app',
+    webauthnListCredentials: 'https://test.a.run.app',
+    webauthnRemoveCredential: 'https://test.a.run.app',
+  },
   authReady: Promise.resolve(),
 }));
 

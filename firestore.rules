@@ -35,17 +35,17 @@ service cloud.firestore {
     }
 
     function isAdminOrRegistrar() {
-      return isAuth() && getUserRole() in ['ADMIN', 'REGISTRAR'];
+      return isAuth() && getUserRole() in ['ADMIN'];
     }
 
-    // HOD, Registrar, Admin
+    // HOD, Admin
     function isHODOrAbove() {
-      return isAuth() && getUserRole() in ['ADMIN', 'REGISTRAR', 'HOD'];
+      return isAuth() && getUserRole() in ['ADMIN', 'HOD'];
     }
 
     // Any staff member (Tutor and above)
     function isStaff() {
-      return isAuth() && getUserRole() in ['ADMIN', 'REGISTRAR', 'HOD', 'TUTOR'];
+      return isAuth() && getUserRole() in ['ADMIN', 'HOD', 'TUTOR'];
     }
 
     // -------------------------------------------------------------------------
@@ -109,33 +109,25 @@ service cloud.firestore {
 
     // 6. Course registrations
     //    Students read/write their own registrations; Admin/Registrar manage all.
-    //    HOD can read all registrations for oversight.
+    //    Staff (Tutors, HOD, Admin) can read all registrations for result entry & oversight.
     match /registrations/{docId} {
-      allow read:          if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
+      allow read:          if isAuth() && (resource.data.studentId == getUserId() || isStaff());
       allow create:        if isAuth() && (request.resource.data.studentId == getUserId() || isAdminOrRegistrar());
       allow update, delete: if isAuth() && (resource.data.studentId == getUserId() || isAdminOrRegistrar());
     }
 
     // 7. Academic results
-    //    Fine-grained read access to prevent cross-department and cross-tutor leakage:
-    //    - ADMIN / REGISTRAR: read any result (any status)
-    //    - HOD: read results in their own department only (any status)
-    //    - TUTOR: read results they entered (by tutorId) OR any PUBLISHED result
-    //    - STUDENT: read only their own PUBLISHED results
+    //    Staff (Admin, HOD, Tutor) can read all results — needed for list queries on Result Entry.
+    //    Students can read all their own results — app-level code controls score visibility
+    //    (CA scores shown when isCAPublished, exam scores shown when PUBLISHED).
     match /results/{resultId} {
       allow read: if isAuth() && (
-                    getUserRole() in ['ADMIN', 'REGISTRAR'] ||
-                    (getUserRole() == 'HOD'
-                      && resource.data.department == getUserDepartment()) ||
-                    (getUserRole() == 'TUTOR'
-                      && (resource.data.tutorId == getUserId()
-                          || resource.data.status == 'PUBLISHED')) ||
+                    isStaff() ||
                     (getUserRole() == 'STUDENT'
-                      && resource.data.studentId == getUserId()
-                      && resource.data.status == 'PUBLISHED')
+                      && resource.data.studentId == getUserId())
                   );
-      allow create: if isAuth() && getUserRole() in ['ADMIN', 'REGISTRAR', 'HOD', 'TUTOR'];
-      allow update: if isAuth() && getUserRole() in ['ADMIN', 'REGISTRAR', 'HOD', 'TUTOR'];
+      allow create: if isAuth() && getUserRole() in ['ADMIN', 'HOD', 'TUTOR'];
+      allow update: if isAuth() && getUserRole() in ['ADMIN', 'HOD', 'TUTOR'];
       allow delete: if isAdmin();
     }
 
@@ -149,18 +141,25 @@ service cloud.firestore {
     // 9. Service requests (transcripts, recommendations, etc.)
     //    Students read/create their own requests; Admin/Registrar manage all.
     match /service_requests/{requestId} {
-      allow read:   if isAuth() && (resource.data.studentId == getUserId() || isAdminOrRegistrar());
+      allow read:   if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
       allow create: if isAuth() && getUserRole() == 'STUDENT';
-      allow update: if isAdminOrRegistrar();
+      allow update: if isHODOrAbove();
       allow delete: if isAdmin();
     }
 
+    // 9b. Request type definitions — all authenticated users read; Admin writes
+    match /request_types/{docId} {
+      allow read:  if isAuth();
+      allow write: if isAdmin();
+    }
+
     // 10. Tutor assessments (submitted by students, reviewed by management)
-    //     Students create their own; HOD/Admin/Registrar read all; Tutors see their own.
+    //     Students create & read their own; HOD/Admin read all; Tutors see their own.
     match /tutor_assessments/{evalId} {
       allow read:   if isAuth() && (
                       isHODOrAbove() ||
-                      (getUserRole() == 'TUTOR' && resource.data.tutorId == getUserId())
+                      (getUserRole() == 'TUTOR' && resource.data.tutorId == getUserId()) ||
+                      (getUserRole() == 'STUDENT' && resource.data.studentId == getUserId())
                     );
       allow create: if isAuth() && getUserRole() == 'STUDENT';
       allow update, delete: if isAdmin();
@@ -191,10 +190,10 @@ service cloud.firestore {
       allow write: if isAuth() && getUserRole() in ['ADMIN', 'HOD', 'TUTOR'];
     }
 
-    // 15. Audit logs — immutable write-once; only Admin reads
+    // 15. Audit logs — immutable write-once; staff reads (dashboard widgets)
     match /audit_logs/{logId} {
       allow create: if isAuth();
-      allow read:   if isAdmin();
+      allow read:   if isStaff();
     }
 
     // 16. Departments — all staff read; only Admin writes
@@ -217,7 +216,7 @@ service cloud.firestore {
 
     // 19. Payments — students read own; Admin/Registrar read all; student creates after Paystack callback
     match /payments/{docId} {
-      allow read:   if isAuth() && (resource.data.studentId == getUserId() || isAdminOrRegistrar());
+      allow read:   if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
       allow create: if isAuth() && request.resource.data.studentId == getUserId();
       allow update, delete: if isAdmin();
     }
@@ -272,19 +271,19 @@ service cloud.firestore {
       allow write: if isAuth() && getUserRole() in ['ADMIN', 'HOD'];
     }
 
-    // 26. Student bills — students read their own; Admin/Registrar manage all.
+    // 26. Student bills — students read their own; HOD/Admin manage all.
     //     Students may update their own bill (post-Paystack balance adjustment).
     match /student_bills/{docId} {
-      allow read:   if isAuth() && (resource.data.studentId == getUserId() || isAdminOrRegistrar());
-      allow create: if isAdminOrRegistrar();
-      allow update: if isAuth() && (resource.data.studentId == getUserId() || isAdminOrRegistrar());
-      allow delete: if isAdminOrRegistrar();
+      allow read:   if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
+      allow create: if isHODOrAbove();
+      allow update: if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
+      allow delete: if isAdmin();
     }
 
-    // 27. Student bill items — students read their own; Admin/Registrar write
+    // 27. Student bill items — students read their own; HOD/Admin write
     match /student_bill_items/{docId} {
-      allow read:   if isAuth() && (resource.data.studentId == getUserId() || isAdminOrRegistrar());
-      allow write:  if isAdminOrRegistrar();
+      allow read:   if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
+      allow write:  if isHODOrAbove();
     }
 
     // 28. Holds — students read their own active holds; Admin/HOD/Registrar manage.
@@ -400,6 +399,11 @@ service cloud.firestore {
       allow create: if isHODOrAbove();
       allow read:   if isAdmin();
       allow update, delete: if false; // Immutable once queued
+    }
+
+    // 42. Rate limits — Admin SDK only, no client access
+    match /rate_limits/{docId} {
+      allow read, write: if false;
     }
 
     // Deny everything else by default

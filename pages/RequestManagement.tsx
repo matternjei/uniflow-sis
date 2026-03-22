@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, RequestStatus, RequestType, ServiceRequest, RequestTypeConfig } from '../types';
 import { Navigate } from 'react-router-dom';
+import { PageHeader, Badge, Button, Card, Modal, Tabs, EmptyState } from '../components/ui';
 import { createRequest, subscribeToAllRequests, updateRequestDocument, updateRequestStatus, uploadServiceRequestDocument, fetchRequestTypes, saveRequestType, searchStudents } from '../services/firebaseService';
 import { useToast } from '../components/Toast';
 
@@ -107,12 +108,12 @@ const RequestManagement: React.FC = () => {
   const alumniCount = requests.filter(r => r.isAlumniRequest).length;
   const currentCount = requests.filter(r => !r.isAlumniRequest).length;
 
-  const getStatusBadge = (status: RequestStatus) => {
+  const getStatusBadgeVariant = (status: RequestStatus): 'success' | 'info' | 'danger' | 'warning' => {
     switch (status) {
-      case RequestStatus.READY: return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400';
-      case RequestStatus.PROCESSING: return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400';
-      case RequestStatus.REJECTED: return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400';
-      default: return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400';
+      case RequestStatus.READY: return 'success';
+      case RequestStatus.PROCESSING: return 'info';
+      case RequestStatus.REJECTED: return 'danger';
+      default: return 'warning';
     }
   };
 
@@ -246,64 +247,34 @@ const RequestManagement: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Service Requests</h1>
-          <p className="text-slate-500">
-             {user.role === UserRole.ADMIN ? 'System-wide' : `${user.department} Department`} Request Management
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="px-4 py-2 bg-brand-600 text-white text-sm font-bold rounded-lg hover:bg-brand-700 transition flex items-center gap-2"
-          >
-            <i className="fa-solid fa-plus"></i> Create Request
-          </button>
-          {user.role === UserRole.ADMIN && (
-            <button
-              onClick={() => setShowTypeModal(true)}
-              className="px-4 py-2 border border-slate-300 dark:border-slate-600 text-sm font-medium rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition flex items-center gap-2 text-slate-600 dark:text-slate-300"
-            >
-              <i className="fa-solid fa-gear"></i> Manage Types
-            </button>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        title="Service Requests"
+        subtitle={`${user.role === UserRole.ADMIN ? 'System-wide' : `${user.department} Department`} Request Management`}
+        icon="fa-solid fa-file-lines"
+        actions={
+          <>
+            <Button variant="primary" icon="fa-solid fa-plus" onClick={() => setShowCreateModal(true)}>
+              Create Request
+            </Button>
+            {user.role === UserRole.ADMIN && (
+              <Button variant="outline" icon="fa-solid fa-gear" onClick={() => setShowTypeModal(true)}>
+                Manage Types
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {/* Tab switcher */}
-      <div className="flex gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-fit">
-        <button
-          onClick={() => setActiveTab('CURRENT')}
-          className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${
-            activeTab === 'CURRENT'
-              ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
-              : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
-          }`}
-        >
-          Current Students
-          {currentCount > 0 && (
-            <span className="bg-brand-100 dark:bg-brand-900/40 text-brand-700 dark:text-brand-400 text-[10px] font-bold px-1.5 py-0.5 rounded-full">
-              {currentCount}
-            </span>
-          )}
-        </button>
-        <button
-          onClick={() => setActiveTab('ALUMNI')}
-          className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${
-            activeTab === 'ALUMNI'
-              ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
-              : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
-          }`}
-        >
-          Alumni Requests
-          {alumniCount > 0 && (
-            <span className="bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400 text-[10px] font-bold px-1.5 py-0.5 rounded-full">
-              {alumniCount}
-            </span>
-          )}
-        </button>
-      </div>
+      <Tabs
+        tabs={[
+          { key: 'CURRENT', label: 'Current Students', count: currentCount || undefined },
+          { key: 'ALUMNI', label: 'Alumni Requests', count: alumniCount || undefined },
+        ]}
+        activeKey={activeTab}
+        onChange={(key) => setActiveTab(key as RequestTab)}
+        variant="pills"
+      />
 
       {/* Hidden File Input for Uploads */}
       <input
@@ -325,19 +296,20 @@ const RequestManagement: React.FC = () => {
       )}
 
       {/* Filters */}
-      <div className="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 flex flex-col md:flex-row gap-4">
+      <Card padding="sm">
+        <div className="flex flex-col md:flex-row gap-4">
           <div className="flex-1 relative">
               <i className="fa-solid fa-magnifying-glass absolute left-3 top-3 text-slate-400"></i>
-              <input 
-                type="text" 
-                placeholder="Search by name, ID or Request ID..." 
+              <input
+                type="text"
+                placeholder="Search by name, ID or Request ID..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-10 pr-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
           </div>
           <div className="w-full md:w-48">
-             <select 
+             <select
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value)}
                 className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
@@ -347,7 +319,7 @@ const RequestManagement: React.FC = () => {
              </select>
           </div>
           <div className="w-full md:w-48">
-             <select 
+             <select
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value)}
                 className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
@@ -359,19 +331,21 @@ const RequestManagement: React.FC = () => {
                  }
              </select>
           </div>
-      </div>
+        </div>
+      </Card>
 
-      <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
+      <Card padding="none">
         {loading ? (
             <div className="p-12 text-center text-slate-500">
                 <i className="fa-solid fa-circle-notch fa-spin text-2xl mb-3 text-brand-600"></i>
                 <p>Loading requests...</p>
             </div>
         ) : filteredRequests.length === 0 ? (
-          <div className="p-12 text-center text-slate-500">
-             <i className="fa-regular fa-folder-open text-3xl mb-3"></i>
-             <p>No requests found matching your filters.</p>
-          </div>
+          <EmptyState
+            icon="fa-regular fa-folder-open"
+            title="No Requests Found"
+            description="No requests found matching your filters."
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -415,51 +389,60 @@ const RequestManagement: React.FC = () => {
                         {new Date(req.dateRequested).toLocaleDateString()}
                     </td>
                     <td className="px-6 py-4">
-                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase ${getStatusBadge(req.status)}`}>
+                      <Badge variant={getStatusBadgeVariant(req.status)}>
                         {req.status}
-                      </span>
+                      </Badge>
                     </td>
                     <td className="px-6 py-4 text-right">
                        {req.status === RequestStatus.PENDING ? (
                            <div className="flex justify-end gap-2">
-                               <button 
+                               <Button
+                                  variant="ghost"
+                                  size="sm"
                                   onClick={() => handleUpdateStatus(req.id, RequestStatus.PROCESSING)}
-                                  className="px-3 py-1 bg-blue-50 text-blue-600 rounded hover:bg-blue-100 font-medium transition text-xs"
+                                  className="bg-blue-50 text-blue-600 hover:bg-blue-100"
                                 >
                                    Process
-                                </button>
-                                <button 
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
                                   onClick={() => handleUpdateStatus(req.id, RequestStatus.REJECTED)}
-                                  className="px-3 py-1 bg-red-50 text-red-600 rounded hover:bg-red-100 font-medium transition text-xs"
+                                  className="bg-red-50 text-red-600 hover:bg-red-100"
                                 >
                                    Reject
-                                </button>
+                                </Button>
                            </div>
                        ) : req.status === RequestStatus.PROCESSING ? (
                            <div className="flex justify-end gap-2">
-                                <button 
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  icon={uploadingId === req.id ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-upload'}
                                   onClick={() => triggerFileUpload(req.id)}
-                                  className="px-3 py-1 bg-brand-50 text-brand-600 rounded hover:bg-brand-100 font-medium transition text-xs flex items-center gap-1"
+                                  className="bg-brand-50 text-brand-600 hover:bg-brand-100"
                                 >
-                                   {uploadingId === req.id ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-upload"></i>}
                                    Upload
-                                </button>
+                                </Button>
                            </div>
                        ) : req.status === RequestStatus.READY ? (
                            <div className="flex justify-end gap-2 items-center">
-                               <span className="text-emerald-600 text-xs flex items-center gap-1 mr-2 hidden md:flex">
-                                   <i className="fa-solid fa-check"></i> Fulfilled
-                               </span>
-                               <button 
+                               <Badge variant="success" className="hidden md:inline-flex mr-2">
+                                   <i className="fa-solid fa-check mr-1"></i> Fulfilled
+                               </Badge>
+                               <Button
+                                  variant="outline"
+                                  size="sm"
+                                  icon="fa-solid fa-rotate-left"
                                   onClick={(e) => {
                                       e.stopPropagation();
                                       handleRecallDocument(req.id);
                                   }}
-                                  className="px-2 py-1 bg-amber-50 text-amber-600 rounded hover:bg-amber-100 font-medium transition text-xs border border-amber-200 dark:bg-amber-900/20 dark:border-amber-800 dark:text-amber-500"
                                   title="Recall uploaded document"
+                                  className="text-amber-600 border-amber-200 hover:bg-amber-50"
                                 >
-                                   <i className="fa-solid fa-rotate-left mr-1"></i> Recall
-                                </button>
+                                   Recall
+                                </Button>
                            </div>
                        ) : (
                            <span className="text-slate-400 text-xs italic">Closed</span>
@@ -471,122 +454,112 @@ const RequestManagement: React.FC = () => {
             </table>
           </div>
         )}
-      </div>
+      </Card>
 
       {/* CREATE REQUEST MODAL */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowCreateModal(false)} />
-          <div className="relative bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md shadow-2xl p-6">
-            <div className="flex items-center gap-3 mb-5">
-              <div className="w-10 h-10 rounded-full bg-brand-100 dark:bg-brand-900/30 flex items-center justify-center">
-                <i className="fa-solid fa-file-circle-plus text-brand-600"></i>
+      <Modal
+        isOpen={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        title="Create Service Request"
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowCreateModal(false)}>Cancel</Button>
+            <Button variant="primary" onClick={handleCreateRequest} disabled={!createSelectedStudent || !createType} loading={creating}>
+              {creating ? 'Creating...' : 'Create Request'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {/* Student Search */}
+          {!createSelectedStudent ? (
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Search Student</label>
+              <div className="flex gap-2">
+                <input
+                  value={createStudentSearch}
+                  onChange={e => setCreateStudentSearch(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleCreateStudentSearch()}
+                  placeholder="Name or Student ID"
+                  className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
+                />
+                <Button variant="primary" size="sm" onClick={handleCreateStudentSearch} loading={createSearching} icon="fa-solid fa-search" />
               </div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Create Service Request</h3>
-            </div>
-            <div className="space-y-4">
-              {/* Student Search */}
-              {!createSelectedStudent ? (
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Search Student</label>
-                  <div className="flex gap-2">
-                    <input
-                      value={createStudentSearch}
-                      onChange={e => setCreateStudentSearch(e.target.value)}
-                      onKeyDown={e => e.key === 'Enter' && handleCreateStudentSearch()}
-                      placeholder="Name or Student ID"
-                      className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
-                    />
-                    <button onClick={handleCreateStudentSearch} disabled={createSearching} className="px-3 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium">
-                      {createSearching ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-search"></i>}
+              {createSearchResults.length > 0 && (
+                <div className="mt-2 max-h-40 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
+                  {createSearchResults.map((s: any) => (
+                    <button key={s.id} onClick={() => { setCreateSelectedStudent(s); setCreateSearchResults([]); }} className="w-full text-left px-3 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800 transition">
+                      <span className="font-medium text-slate-900 dark:text-white">{s.name}</span>
+                      <span className="ml-2 text-xs text-slate-400">{s.studentId || s.id}</span>
+                      {s.status === 'Alumni' && <Badge variant="info" className="ml-2">Alumni</Badge>}
                     </button>
-                  </div>
-                  {createSearchResults.length > 0 && (
-                    <div className="mt-2 max-h-40 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
-                      {createSearchResults.map((s: any) => (
-                        <button key={s.id} onClick={() => { setCreateSelectedStudent(s); setCreateSearchResults([]); }} className="w-full text-left px-3 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800 transition">
-                          <span className="font-medium text-slate-900 dark:text-white">{s.name}</span>
-                          <span className="ml-2 text-xs text-slate-400">{s.studentId || s.id}</span>
-                          {s.status === 'Alumni' && <span className="ml-2 text-xs bg-purple-100 text-purple-600 px-1.5 rounded">Alumni</span>}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="flex items-center justify-between p-3 bg-brand-50 dark:bg-brand-900/20 rounded-lg border border-brand-200 dark:border-brand-800">
-                  <div>
-                    <p className="font-medium text-slate-900 dark:text-white text-sm">{createSelectedStudent.name}</p>
-                    <p className="text-xs text-slate-500">{createSelectedStudent.studentId || createSelectedStudent.id}{createSelectedStudent.status === 'Alumni' ? ' (Alumni)' : ''}</p>
-                  </div>
-                  <button onClick={() => setCreateSelectedStudent(null)} className="text-slate-400 hover:text-red-500"><i className="fa-solid fa-xmark"></i></button>
+                  ))}
                 </div>
               )}
-              {/* Request Type */}
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Request Type</label>
-                <select value={createType} onChange={e => setCreateType(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm">
-                  <option value="">-- Select Type --</option>
-                  {requestTypes.filter(rt => rt.isActive).map(rt => <option key={rt.id} value={rt.name}>{rt.label}</option>)}
-                </select>
-              </div>
-              {/* Notes */}
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Notes (optional)</label>
-                <textarea value={createNotes} onChange={e => setCreateNotes(e.target.value)} rows={2} placeholder="Additional notes..." className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm resize-none" />
-              </div>
             </div>
-            <div className="flex gap-3 mt-5">
-              <button onClick={() => setShowCreateModal(false)} className="flex-1 py-2.5 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-lg font-medium text-sm">Cancel</button>
-              <button onClick={handleCreateRequest} disabled={creating || !createSelectedStudent || !createType} className="flex-[2] py-2.5 bg-brand-600 text-white rounded-lg font-bold text-sm hover:bg-brand-700 transition disabled:opacity-60">
-                {creating ? <><i className="fa-solid fa-spinner fa-spin mr-2"></i>Creating...</> : 'Create Request'}
-              </button>
+          ) : (
+            <div className="flex items-center justify-between p-3 bg-brand-50 dark:bg-brand-900/20 rounded-lg border border-brand-200 dark:border-brand-800">
+              <div>
+                <p className="font-medium text-slate-900 dark:text-white text-sm">{createSelectedStudent.name}</p>
+                <p className="text-xs text-slate-500">{createSelectedStudent.studentId || createSelectedStudent.id}{createSelectedStudent.status === 'Alumni' ? ' (Alumni)' : ''}</p>
+              </div>
+              <Button variant="ghost" size="sm" icon="fa-solid fa-xmark" onClick={() => setCreateSelectedStudent(null)} className="text-slate-400 hover:text-red-500" />
             </div>
+          )}
+          {/* Request Type */}
+          <div>
+            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Request Type</label>
+            <select value={createType} onChange={e => setCreateType(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm">
+              <option value="">-- Select Type --</option>
+              {requestTypes.filter(rt => rt.isActive).map(rt => <option key={rt.id} value={rt.name}>{rt.label}</option>)}
+            </select>
+          </div>
+          {/* Notes */}
+          <div>
+            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Notes (optional)</label>
+            <textarea value={createNotes} onChange={e => setCreateNotes(e.target.value)} rows={2} placeholder="Additional notes..." className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm resize-none" />
           </div>
         </div>
-      )}
+      </Modal>
 
       {/* MANAGE REQUEST TYPES MODAL */}
-      {showTypeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowTypeModal(false)} />
-          <div className="relative bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md shadow-2xl p-6 max-h-[80vh] flex flex-col">
-            <div className="flex items-center gap-3 mb-5">
-              <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
-                <i className="fa-solid fa-list-check text-slate-600 dark:text-slate-400"></i>
+      <Modal
+        isOpen={showTypeModal}
+        onClose={() => setShowTypeModal(false)}
+        title="Request Types"
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowTypeModal(false)}>Close</Button>
+            <Button variant="primary" onClick={handleAddRequestType} loading={typeSaving}>
+              {typeSaving ? 'Saving...' : 'Add Type'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-2 mb-4">
+          {requestTypes.map(rt => (
+            <div key={rt.id} className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+              <div>
+                <p className="text-sm font-medium text-slate-900 dark:text-white">{rt.label}</p>
+                <p className="text-xs text-slate-400">{rt.name}{rt.description ? ` — ${rt.description}` : ''}</p>
               </div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Request Types</h3>
+              <Badge variant={rt.isActive ? 'success' : 'danger'}>
+                {rt.isActive ? 'Active' : 'Inactive'}
+              </Badge>
             </div>
-            <div className="flex-1 overflow-y-auto space-y-2 mb-4">
-              {requestTypes.map(rt => (
-                <div key={rt.id} className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
-                  <div>
-                    <p className="text-sm font-medium text-slate-900 dark:text-white">{rt.label}</p>
-                    <p className="text-xs text-slate-400">{rt.name}{rt.description ? ` — ${rt.description}` : ''}</p>
-                  </div>
-                  <span className={`text-xs font-bold px-2 py-0.5 rounded ${rt.isActive ? 'bg-emerald-100 text-emerald-600' : 'bg-red-100 text-red-600'}`}>
-                    {rt.isActive ? 'Active' : 'Inactive'}
-                  </span>
-                </div>
-              ))}
-            </div>
-            <div className="border-t border-slate-200 dark:border-slate-700 pt-4 space-y-3">
-              <p className="text-xs font-bold text-slate-500 uppercase">Add New Type</p>
-              <div className="grid grid-cols-2 gap-2">
-                <input value={newTypeName} onChange={e => setNewTypeName(e.target.value)} placeholder="Name (e.g. CURRICULUM)" className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-mono" />
-                <input value={newTypeLabel} onChange={e => setNewTypeLabel(e.target.value)} placeholder="Label (e.g. Curriculum Request)" className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs" />
-              </div>
-              <input value={newTypeDesc} onChange={e => setNewTypeDesc(e.target.value)} placeholder="Description (optional)" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs" />
-              <div className="flex gap-3">
-                <button onClick={() => setShowTypeModal(false)} className="flex-1 py-2 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-sm font-medium">Close</button>
-                <button onClick={handleAddRequestType} disabled={typeSaving} className="flex-1 py-2 bg-brand-600 text-white rounded-lg text-sm font-bold hover:bg-brand-700 transition disabled:opacity-60">
-                  {typeSaving ? 'Saving...' : 'Add Type'}
-                </button>
-              </div>
-            </div>
-          </div>
+          ))}
         </div>
-      )}
+        <div className="border-t border-slate-200 dark:border-slate-700 pt-4 space-y-3">
+          <p className="text-xs font-bold text-slate-500 uppercase">Add New Type</p>
+          <div className="grid grid-cols-2 gap-2">
+            <input value={newTypeName} onChange={e => setNewTypeName(e.target.value)} placeholder="Name (e.g. CURRICULUM)" className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-mono" />
+            <input value={newTypeLabel} onChange={e => setNewTypeLabel(e.target.value)} placeholder="Label (e.g. Curriculum Request)" className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs" />
+          </div>
+          <input value={newTypeDesc} onChange={e => setNewTypeDesc(e.target.value)} placeholder="Description (optional)" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs" />
+        </div>
+      </Modal>
     </div>
   );
 };

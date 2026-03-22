@@ -5,10 +5,14 @@ import { useToast } from '../components/Toast';
 import { Announcement, AnnouncementPriority, AnnouncementAudience, UserRole } from '../types';
 import { draftAnnouncement } from '../services/geminiService';
 import { fetchAnnouncements, createAnnouncement, deleteAnnouncement as deleteAnnouncementService } from '../services/firebaseService';
+import { PageHeader, Badge, Button, Card, Modal, EmptyState } from '../components/ui';
+import { useFeatures } from '../context/FeatureContext';
+import { Link } from 'react-router-dom';
 
 const Announcements: React.FC = () => {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const { flags: featureFlags } = useFeatures();
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -153,51 +157,81 @@ const Announcements: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-20">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Notice Board</h1>
-          <p className="text-slate-500">Latest updates, news, and urgent alerts.</p>
-        </div>
-        {canCreate && (
-            <button 
-                onClick={() => setShowCreateModal(true)}
-                className="px-6 py-2.5 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition shadow-lg shadow-brand-500/30 flex items-center gap-2 font-medium"
-            >
-                <i className="fa-solid fa-bullhorn"></i>
-                <span>Post Announcement</span>
-            </button>
-        )}
-      </div>
+      <PageHeader
+        title="Notice Board"
+        subtitle="Latest updates, news, and urgent alerts."
+        icon="fa-solid fa-bullhorn"
+        actions={
+          canCreate ? (
+            <Button icon="fa-solid fa-bullhorn" onClick={() => setShowCreateModal(true)} className="shadow-lg shadow-brand-500/30">
+              Post Announcement
+            </Button>
+          ) : undefined
+        }
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Main Feed */}
           <div className="lg:col-span-2 space-y-4">
+              {/* Pinned System Notice: Tutor Evaluation */}
+              {user?.role === UserRole.STUDENT && featureFlags.student_lecturer_assessment && (
+                  <div className="flex items-center gap-4 p-4 bg-amber-50 dark:bg-amber-900/20 border-2 border-amber-300 dark:border-amber-700 rounded-xl shadow-sm">
+                      <div className="flex-shrink-0 w-10 h-10 bg-amber-100 dark:bg-amber-800/40 rounded-xl flex items-center justify-center text-amber-600 dark:text-amber-400">
+                          <i className="fa-solid fa-star text-lg"></i>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 mb-0.5">
+                              <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest">System Notice</span>
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+                          </div>
+                          <p className="text-sm font-bold text-amber-900 dark:text-amber-200">Tutor Evaluation is now open — rate your tutors to view your results.</p>
+                      </div>
+                      <Link
+                          to="/evaluation"
+                          className="flex-shrink-0 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg transition-colors"
+                      >
+                          Rate Now
+                      </Link>
+                  </div>
+              )}
               {isLoading ? (
                   <div className="p-12 text-center">
                       <i className="fa-solid fa-circle-notch fa-spin text-brand-600 text-2xl"></i>
                   </div>
               ) : announcements.length === 0 ? (
-                  <div className="p-12 text-center bg-white dark:bg-slate-800 rounded-xl border border-dashed border-slate-300 dark:border-slate-700">
-                      <p className="text-slate-500">No announcements yet.</p>
-                  </div>
+                  <Card className="border-dashed border-slate-300 dark:border-slate-700">
+                      <EmptyState
+                          icon="fa-solid fa-bullhorn"
+                          title="No announcements yet"
+                          description="Check back later for updates."
+                      />
+                  </Card>
               ) : filtered.length === 0 ? (
-                  <div className="p-12 text-center bg-white dark:bg-slate-800 rounded-xl border border-dashed border-slate-300 dark:border-slate-700">
-                      <i className="fa-solid fa-filter text-2xl text-slate-300 mb-3 block"></i>
-                      <p className="text-slate-500">No announcements match this filter.</p>
-                      <button onClick={() => setFilterMode('all')} className="mt-2 text-xs text-brand-600 hover:text-brand-700 font-medium">Show all</button>
-                  </div>
+                  <Card className="border-dashed border-slate-300 dark:border-slate-700">
+                      <EmptyState
+                          icon="fa-solid fa-filter"
+                          title="No matching announcements"
+                          description="No announcements match this filter."
+                          actionLabel="Show all"
+                          onAction={() => setFilterMode('all')}
+                      />
+                  </Card>
               ) : (
                   filtered.map(item => (
-                      <div key={item.id} className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm relative group transition-all hover:shadow-md animate-slide-up">
+                      <Card key={item.id} className="p-6 relative group animate-slide-up">
                           <div className="flex justify-between items-start mb-3">
                               <div className="flex items-center gap-2">
-                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded border uppercase tracking-wide ${getPriorityBadge(item.priority)}`}>
+                                  <Badge
+                                      variant={item.priority === AnnouncementPriority.URGENT ? 'danger' : item.priority === AnnouncementPriority.HIGH ? 'warning' : 'info'}
+                                      size="sm"
+                                      className={item.priority === AnnouncementPriority.URGENT ? 'animate-pulse uppercase tracking-wide' : 'uppercase tracking-wide'}
+                                  >
                                       {item.priority}
-                                  </span>
+                                  </Badge>
                                   {item.audience !== AnnouncementAudience.ALL && (
-                                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 uppercase tracking-wide">
+                                      <Badge variant="neutral" size="sm" className="uppercase tracking-wide">
                                           {item.audience}
-                                      </span>
+                                      </Badge>
                                   )}
                               </div>
                               <span className="text-xs text-slate-400">
@@ -221,16 +255,17 @@ const Announcements: React.FC = () => {
                                   </div>
                               </div>
                               {canCreate && (
-                                  <button 
+                                  <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      icon="fa-solid fa-trash"
                                       onClick={() => handleDelete(item.id)}
-                                      className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-all"
                                       title="Delete Announcement"
-                                  >
-                                      <i className="fa-solid fa-trash"></i>
-                                  </button>
+                                      className="text-slate-400 hover:text-red-500 hover:bg-red-50"
+                                  />
                               )}
                           </div>
-                      </div>
+                      </Card>
                   ))
               )}
           </div>
@@ -253,148 +288,132 @@ const Announcements: React.FC = () => {
                   </div>
               </div>
 
-              <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-100 dark:border-slate-700 p-4">
+              <Card padding="sm">
                   <h4 className="font-bold text-slate-900 dark:text-white mb-3 text-sm">Filter Feed</h4>
                   <div className="space-y-2">
                       {(['all', 'department', 'urgent'] as const).map(mode => (
-                          <button
+                          <Button
                               key={mode}
+                              variant={filterMode === mode ? 'secondary' : 'ghost'}
+                              size="sm"
+                              fullWidth
                               onClick={() => setFilterMode(mode)}
-                              className={`w-full text-left px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                                  filterMode === mode
-                                      ? 'bg-slate-50 dark:bg-slate-700 text-brand-600 dark:text-brand-400'
-                                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700'
-                              }`}
+                              className={`justify-start ${filterMode === mode ? 'text-brand-600 dark:text-brand-400' : ''}`}
                           >
                               {mode === 'all' ? 'All Updates' : mode === 'department' ? 'My Department' : 'Urgent Only'}
-                          </button>
+                          </Button>
                       ))}
                   </div>
-              </div>
+              </Card>
           </div>
       </div>
 
       {/* CREATE MODAL */}
-      {showCreateModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in">
-              <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowCreateModal(false)} />
-              <div className="relative bg-white dark:bg-slate-900 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-zoom-in">
-                  <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-slate-900">
-                      <h3 className="text-lg font-bold text-slate-900 dark:text-white">New Announcement</h3>
-                      <button onClick={() => setShowCreateModal(false)} className="text-slate-400 hover:text-slate-600">
-                          <i className="fa-solid fa-xmark text-xl"></i>
-                      </button>
-                  </div>
+      <Modal
+          isOpen={showCreateModal}
+          onClose={() => setShowCreateModal(false)}
+          title="New Announcement"
+          size="xl"
+          footer={
+              <>
+                  <Button variant="secondary" onClick={() => setShowCreateModal(false)}>
+                      Cancel
+                  </Button>
+                  <Button type="submit" form="noticeForm">
+                      Post Notice
+                  </Button>
+              </>
+          }
+      >
+          {/* AI Drafter Section */}
+          <div className="bg-gradient-to-r from-indigo-50 to-purple-50 dark:from-indigo-900/20 dark:to-purple-900/20 p-4 rounded-xl border border-indigo-100 dark:border-indigo-800 mb-6">
+              <div className="flex items-center gap-2 mb-2">
+                  <i className="fa-solid fa-wand-magic-sparkles text-indigo-600 dark:text-indigo-400"></i>
+                  <h4 className="font-bold text-indigo-900 dark:text-indigo-300 text-sm">AI Magic Draft</h4>
+              </div>
+              <div className="flex gap-2 mb-2">
+                  <input
+                      type="text"
+                      value={aiPrompt}
+                      onChange={(e) => setAiPrompt(e.target.value)}
+                      placeholder="E.g., 'Notify students about early closure on Friday due to sports'"
+                      className="flex-1 px-3 py-2 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                  <select
+                      value={aiTone}
+                      onChange={(e) => setAiTone(e.target.value as 'FORMAL' | 'URGENT' | 'FRIENDLY' | 'STRICT')}
+                      className="px-3 py-2 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-sm text-slate-700 dark:text-slate-300"
+                  >
+                      <option value="FORMAL">Formal</option>
+                      <option value="URGENT">Urgent</option>
+                      <option value="FRIENDLY">Friendly</option>
+                      <option value="STRICT">Strict</option>
+                  </select>
+              </div>
+              <Button
+                  fullWidth
+                  loading={isDrafting}
+                  disabled={isDrafting || !aiPrompt}
+                  icon="fa-solid fa-pen-nib"
+                  onClick={handleAiDraft}
+                  className="bg-indigo-600 hover:bg-indigo-700 focus:ring-indigo-500 border-transparent"
+              >
+                  Generate Draft
+              </Button>
+              {aiDraftError && (
+                  <p className="text-xs text-red-600 dark:text-red-400 mt-1">{aiDraftError}</p>
+              )}
+          </div>
 
-                  <div className="flex-1 overflow-y-auto p-6 space-y-6">
-                      
-                      {/* AI Drafter Section */}
-                      <div className="bg-gradient-to-r from-indigo-50 to-purple-50 dark:from-indigo-900/20 dark:to-purple-900/20 p-4 rounded-xl border border-indigo-100 dark:border-indigo-800">
-                          <div className="flex items-center gap-2 mb-2">
-                              <i className="fa-solid fa-wand-magic-sparkles text-indigo-600 dark:text-indigo-400"></i>
-                              <h4 className="font-bold text-indigo-900 dark:text-indigo-300 text-sm">AI Magic Draft</h4>
-                          </div>
-                          <div className="flex gap-2 mb-2">
-                              <input 
-                                  type="text" 
-                                  value={aiPrompt}
-                                  onChange={(e) => setAiPrompt(e.target.value)}
-                                  placeholder="E.g., 'Notify students about early closure on Friday due to sports'"
-                                  className="flex-1 px-3 py-2 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
-                              />
-                              <select 
-                                  value={aiTone}
-                                  onChange={(e) => setAiTone(e.target.value as 'FORMAL' | 'URGENT' | 'FRIENDLY' | 'STRICT')}
-                                  className="px-3 py-2 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-sm text-slate-700 dark:text-slate-300"
-                              >
-                                  <option value="FORMAL">Formal</option>
-                                  <option value="URGENT">Urgent</option>
-                                  <option value="FRIENDLY">Friendly</option>
-                                  <option value="STRICT">Strict</option>
-                              </select>
-                          </div>
-                          <button
-                              onClick={handleAiDraft}
-                              disabled={isDrafting || !aiPrompt}
-                              className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-bold transition flex justify-center items-center gap-2 disabled:opacity-50"
-                          >
-                              {isDrafting ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-pen-nib"></i>}
-                              Generate Draft
-                          </button>
-                          {aiDraftError && (
-                              <p className="text-xs text-red-600 dark:text-red-400 mt-1">{aiDraftError}</p>
-                          )}
-                      </div>
+          <div className="border-t border-slate-100 dark:border-slate-800 mb-6"></div>
 
-                      <div className="border-t border-slate-100 dark:border-slate-800"></div>
-
-                      <form id="noticeForm" onSubmit={handlePostAnnouncement} className="space-y-4">
-                          <div className="grid grid-cols-2 gap-4">
-                              <div>
-                                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Audience</label>
-                                  <select 
-                                      value={formData.audience}
-                                      onChange={(e) => setFormData({...formData, audience: e.target.value as AnnouncementAudience})}
-                                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 dark:text-white"
-                                  >
-                                      {Object.values(AnnouncementAudience).map(a => <option key={a} value={a}>{a}</option>)}
-                                  </select>
-                              </div>
-                              <div>
-                                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Priority</label>
-                                  <select 
-                                      value={formData.priority}
-                                      onChange={(e) => setFormData({...formData, priority: e.target.value as AnnouncementPriority})}
-                                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 dark:text-white"
-                                  >
-                                      {Object.values(AnnouncementPriority).map(p => <option key={p} value={p}>{p}</option>)}
-                                  </select>
-                              </div>
-                          </div>
-
-                          <div>
-                              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Title</label>
-                              <input 
-                                  type="text" 
-                                  required
-                                  value={formData.title}
-                                  onChange={(e) => setFormData({...formData, title: e.target.value})}
-                                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"
-                              />
-                          </div>
-
-                          <div>
-                              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Content</label>
-                              <textarea 
-                                  required
-                                  rows={6}
-                                  value={formData.content}
-                                  onChange={(e) => setFormData({...formData, content: e.target.value})}
-                                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"
-                              />
-                          </div>
-                      </form>
-                  </div>
-
-                  <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 flex gap-3 bg-white dark:bg-slate-900">
-                      <button 
-                          type="button" 
-                          onClick={() => setShowCreateModal(false)}
-                          className="flex-1 py-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg dark:bg-slate-800 dark:text-slate-300"
+          <form id="noticeForm" onSubmit={handlePostAnnouncement} className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                  <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Audience</label>
+                      <select
+                          value={formData.audience}
+                          onChange={(e) => setFormData({...formData, audience: e.target.value as AnnouncementAudience})}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 dark:text-white"
                       >
-                          Cancel
-                      </button>
-                      <button 
-                          type="submit"
-                          form="noticeForm"
-                          className="flex-1 py-2 text-white bg-brand-600 hover:bg-brand-700 rounded-lg shadow-lg"
+                          {Object.values(AnnouncementAudience).map(a => <option key={a} value={a}>{a}</option>)}
+                      </select>
+                  </div>
+                  <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Priority</label>
+                      <select
+                          value={formData.priority}
+                          onChange={(e) => setFormData({...formData, priority: e.target.value as AnnouncementPriority})}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 dark:text-white"
                       >
-                          Post Notice
-                      </button>
+                          {Object.values(AnnouncementPriority).map(p => <option key={p} value={p}>{p}</option>)}
+                      </select>
                   </div>
               </div>
-          </div>
-      )}
+
+              <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Title</label>
+                  <input
+                      type="text"
+                      required
+                      value={formData.title}
+                      onChange={(e) => setFormData({...formData, title: e.target.value})}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"
+                  />
+              </div>
+
+              <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Content</label>
+                  <textarea
+                      required
+                      rows={6}
+                      value={formData.content}
+                      onChange={(e) => setFormData({...formData, content: e.target.value})}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"
+                  />
+              </div>
+          </form>
+      </Modal>
     </div>
   );
 };

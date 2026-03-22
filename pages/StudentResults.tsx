@@ -8,6 +8,7 @@ import { useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import ApiErrorBanner from '../components/ApiErrorBanner';
 import { ApiError } from '../services/apiClient';
+import { PageHeader, Badge, Button, EmptyState, Modal, Card } from '../components/ui';
 import { downloadPDF } from '../services/pdfService';
 import TranscriptPDF, { TranscriptSession, TranscriptSessionRow } from '../components/pdf/TranscriptPDF';
 import {
@@ -20,6 +21,8 @@ import {
     getAuditLogsForDocument,
 } from '../services/firebaseService';
 import AssessmentGate from '../components/AssessmentGate';
+import { useFeatures } from '../context/FeatureContext';
+import { Link } from 'react-router-dom';
 
 // Typed shape used by the session grouping and GPA calculation in this component.
 interface SessionCourseRow {
@@ -57,54 +60,42 @@ const AuditHistoryModal: React.FC<{ resultId: string; onClose: () => void }> = (
     };
 
     return (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={onClose}>
-            <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[80vh] overflow-hidden" onClick={e => e.stopPropagation()}>
-                <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
-                    <div>
-                        <h2 className="text-base font-bold text-slate-900 dark:text-white">Result History</h2>
-                        <p className="text-xs text-slate-400 font-mono mt-0.5">{resultId}</p>
-                    </div>
-                    <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition">
-                        <i className="fa-solid fa-xmark text-lg"></i>
-                    </button>
-                </div>
-                <div className="overflow-y-auto max-h-[60vh] p-4 space-y-3">
-                    {loading && <div className="text-center py-8 text-slate-400"><i className="fa-solid fa-spinner fa-spin"></i></div>}
-                    {!loading && logs.length === 0 && (
-                        <p className="text-center text-slate-400 py-8 text-sm">No audit entries found for this result.</p>
-                    )}
-                    {!loading && logs.map(log => (
-                        <div key={log.id} className="border border-slate-100 dark:border-slate-700 rounded-lg p-3">
-                            <div className="flex items-center justify-between gap-2 mb-1">
-                                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-                                    {log.action.replace(/_/g, ' ')}
-                                </span>
-                                <span className="text-[10px] text-slate-400 font-mono whitespace-nowrap">{formatTs(log.timestamp)}</span>
-                            </div>
-                            <p className="text-xs text-slate-500">Actor: <span className="font-mono text-slate-700 dark:text-slate-300">{log.userId}</span></p>
-                            {log.details && <p className="text-xs text-slate-500 mt-0.5">{log.details}</p>}
-                            {(log.oldValue || log.newValue) && (
-                                <details className="mt-2">
-                                    <summary className="cursor-pointer text-brand-600 text-[10px] font-bold">View diff</summary>
-                                    <div className="mt-1 space-y-1">
-                                        {log.oldValue && (
-                                            <pre className="bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 rounded p-1.5 text-[10px] overflow-x-auto">
-                                                {JSON.stringify(log.oldValue, null, 2)}
-                                            </pre>
-                                        )}
-                                        {log.newValue && (
-                                            <pre className="bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 rounded p-1.5 text-[10px] overflow-x-auto">
-                                                {JSON.stringify(log.newValue, null, 2)}
-                                            </pre>
-                                        )}
-                                    </div>
-                                </details>
-                            )}
+        <Modal isOpen={true} onClose={onClose} title="Result History" size="xl">
+            <p className="text-xs text-slate-400 font-mono -mt-2 mb-4">{resultId}</p>
+            <div className="space-y-3">
+                {loading && <div className="text-center py-8 text-slate-400"><i className="fa-solid fa-spinner fa-spin"></i></div>}
+                {!loading && logs.length === 0 && (
+                    <p className="text-center text-slate-400 py-8 text-sm">No audit entries found for this result.</p>
+                )}
+                {!loading && logs.map(log => (
+                    <div key={log.id} className="border border-slate-100 dark:border-slate-700 rounded-lg p-3">
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                            <Badge variant="neutral" size="sm">{log.action.replace(/_/g, ' ')}</Badge>
+                            <span className="text-[10px] text-slate-400 font-mono whitespace-nowrap">{formatTs(log.timestamp)}</span>
                         </div>
-                    ))}
-                </div>
+                        <p className="text-xs text-slate-500">Actor: <span className="font-mono text-slate-700 dark:text-slate-300">{log.userId}</span></p>
+                        {log.details && <p className="text-xs text-slate-500 mt-0.5">{log.details}</p>}
+                        {(log.oldValue || log.newValue) && (
+                            <details className="mt-2">
+                                <summary className="cursor-pointer text-brand-600 text-[10px] font-bold">View diff</summary>
+                                <div className="mt-1 space-y-1">
+                                    {log.oldValue && (
+                                        <pre className="bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 rounded p-1.5 text-[10px] overflow-x-auto">
+                                            {JSON.stringify(log.oldValue, null, 2)}
+                                        </pre>
+                                    )}
+                                    {log.newValue && (
+                                        <pre className="bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 rounded p-1.5 text-[10px] overflow-x-auto">
+                                            {JSON.stringify(log.newValue, null, 2)}
+                                        </pre>
+                                    )}
+                                </div>
+                            </details>
+                        )}
+                    </div>
+                ))}
             </div>
-        </div>
+        </Modal>
     );
 };
 
@@ -121,6 +112,7 @@ const StudentResults: React.FC = () => {
   // Django API error state — shown when VITE_USE_DJANGO_BACKEND=true and a request fails.
   const [apiError, setApiError] = useState<ApiError | null>(null);
 
+  const { flags: featureFlags } = useFeatures();
   const isManagement = user?.role === UserRole.HOD || user?.role === UserRole.ADMIN;
   const [targetStudent, setTargetStudent] = useState<{id: string, name: string, studentId?: string} | null>(null);
   const [historyResultId, setHistoryResultId] = useState<string | null>(null);
@@ -230,8 +222,7 @@ const StudentResults: React.FC = () => {
             isApproved: !!(result && (
                 result.status === ResultStatus.APPROVED ||
                 result.status === ResultStatus.DEPT_APPROVED ||
-                result.status === ResultStatus.EXAMS_APPROVED ||
-                result.status === ResultStatus.BOARD_APPROVED
+                result.status === ResultStatus.PRINCIPAL_APPROVED
             )),
             // CA (quiz+midsem) visible to students once tutor submits (isCAPublished set on SUBMITTED)
             isCAVisible: !!(result && result.isCAPublished),
@@ -274,28 +265,50 @@ const StudentResults: React.FC = () => {
   // Rule Check: If no results are released for the ACTIVE session but registrations exist.
   const activeSessionKey = `${activeConfig?.academicYear} Session (Semester ${activeConfig?.semester})`;
   const hasReleasedResultsInActiveSession = groupedSessions[activeSessionKey]?.some(r => r.isReleased) || false;
+  const hasCAVisibleInActiveSession = groupedSessions[activeSessionKey]?.some(r => r.isCAVisible) || false;
 
   return (
     <AssessmentGate studentId={effectiveStudentId || ''} registeredCourses={allRegistrations} isHOD={isManagement}>
+        {/* Tutor Evaluation Prompt — shown to students when feature is active */}
+        {!isManagement && featureFlags.student_lecturer_assessment && (
+            <div className="flex items-center gap-4 p-4 mb-2 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-2xl shadow-sm">
+                <div className="flex-shrink-0 w-10 h-10 bg-amber-100 dark:bg-amber-800/40 rounded-xl flex items-center justify-center text-amber-600 dark:text-amber-400">
+                    <i className="fa-solid fa-star text-lg"></i>
+                </div>
+                <div className="flex-1 min-w-0">
+                    <p className="text-sm font-bold text-amber-900 dark:text-amber-200">Tutor Evaluation Open</p>
+                    <p className="text-xs text-amber-700 dark:text-amber-400">Rate your tutors for this semester before viewing your results.</p>
+                </div>
+                <Link
+                    to="/evaluation"
+                    className="flex-shrink-0 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg transition-colors"
+                >
+                    Rate Now
+                </Link>
+            </div>
+        )}
         {historyResultId && (
             <AuditHistoryModal resultId={historyResultId} onClose={() => setHistoryResultId(null)} />
         )}
         {/* Django API error banner — only visible when VITE_USE_DJANGO_BACKEND=true and a request fails */}
         <ApiErrorBanner error={apiError} onDismiss={() => setApiError(null)} />
         <div className="space-y-8 pb-20">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                    <h1 className="text-3xl font-black text-slate-900 dark:text-white tracking-tight">Academic Records</h1>
-                    <p className="text-slate-500 font-medium">{isManagement ? `Viewing: ${effectiveStudentName}` : 'Your complete academic history.'}</p>
-                </div>
-                {sessionKeys.length > 0 && (
+            <PageHeader
+                title="Academic Records"
+                icon="fa-solid fa-scroll"
+                subtitle={isManagement ? `Viewing: ${effectiveStudentName}` : 'Your complete academic history.'}
+                actions={sessionKeys.length > 0 ? (
                     <div className="bg-white dark:bg-slate-800 px-6 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-4">
                         <div className="text-right border-r border-slate-100 dark:border-slate-700 pr-4">
                             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Cumulative GPA</p>
                             <p className="text-2xl font-black text-brand-600">{cumulativeGPA}</p>
                         </div>
                         {isManagement && (
-                        <button
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            icon="fa-solid fa-file-csv"
+                            title="Export transcript as CSV"
                             onClick={() => {
                                 const lines: string[] = [
                                     `Student,${effectiveStudentName || ''}`,
@@ -325,13 +338,12 @@ const StudentResults: React.FC = () => {
                                 document.body.removeChild(a);
                                 URL.revokeObjectURL(url);
                             }}
-                            title="Export transcript as CSV"
-                            className="p-2 text-slate-400 hover:text-brand-600 transition"
-                        >
-                            <i className="fa-solid fa-file-csv text-xl"></i>
-                        </button>
+                        />
                         )}
-                        <button
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            icon={pdfLoading ? "fa-solid fa-spinner fa-spin" : "fa-solid fa-file-pdf"}
                             title="Download PDF transcript"
                             disabled={pdfLoading}
                             onClick={async () => {
@@ -365,23 +377,21 @@ const StudentResults: React.FC = () => {
                                     setPdfLoading(false);
                                 }
                             }}
-                            className="p-2 text-slate-400 hover:text-red-600 transition disabled:opacity-50"
-                        >
-                            {pdfLoading
-                                ? <i className="fa-solid fa-spinner fa-spin text-xl"></i>
-                                : <i className="fa-solid fa-file-pdf text-xl"></i>
-                            }
-                        </button>
-                        <button onClick={() => window.print()} title="Print transcript" className="p-2 text-slate-400 hover:text-slate-600 transition">
-                            <i className="fa-solid fa-print text-xl"></i>
-                        </button>
+                        />
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            icon="fa-solid fa-print"
+                            title="Print transcript"
+                            onClick={() => window.print()}
+                        />
                     </div>
-                )}
-            </div>
+                ) : undefined}
+            />
 
             {/* GPA TREND HISTORY */}
             {gpaHistory.length > 0 && (
-                <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-6">
+                <Card className="p-6">
                     <div className="flex items-center gap-2 mb-4">
                         <i className="fa-solid fa-chart-line text-brand-600"></i>
                         <h3 className="text-sm font-bold text-slate-500 uppercase tracking-widest">GPA Trend</h3>
@@ -401,11 +411,11 @@ const StudentResults: React.FC = () => {
                             );
                         })}
                     </div>
-                </div>
+                </Card>
             )}
 
             {/* SPLASH SCREEN FOR CURRENT SESSION IF NO RESULTS PUBLISHED */}
-            {!hasReleasedResultsInActiveSession && !isManagement && allRegistrations.some(r => (r as HydratedCourseOffering).academicYear === activeConfig?.academicYear) && (
+            {!hasReleasedResultsInActiveSession && !hasCAVisibleInActiveSession && !isManagement && allRegistrations.some(r => (r as HydratedCourseOffering).academicYear === activeConfig?.academicYear) && (
                 <div className="bg-gradient-to-br from-brand-600 to-indigo-700 p-1 rounded-3xl shadow-2xl shadow-brand-500/20">
                     <div className="bg-white dark:bg-slate-900 rounded-[calc(1.5rem-2px)] p-8 md:p-12 text-center overflow-hidden relative">
                         <div className="absolute top-0 right-0 p-8 opacity-5">
@@ -449,13 +459,12 @@ const StudentResults: React.FC = () => {
             )}
 
             {sessionKeys.length === 0 ? (
-                <div className="p-20 text-center bg-white dark:bg-slate-800 rounded-3xl border-2 border-dashed border-slate-200 dark:border-slate-700">
-                    <div className="w-20 h-20 bg-slate-50 dark:bg-slate-900 rounded-full flex items-center justify-center mx-auto mb-6 text-slate-300">
-                        <i className="fa-solid fa-graduation-cap text-4xl"></i>
-                    </div>
-                    <h3 className="text-xl font-bold text-slate-400">No Records Found</h3>
-                    <p className="text-slate-500 max-w-sm mx-auto mt-2">The academic history is currently empty for this student account. Please ensure course registrations are completed.</p>
-                </div>
+                <EmptyState
+                    icon="fa-solid fa-graduation-cap"
+                    title="No Records Found"
+                    description="The academic history is currently empty for this student account. Please ensure course registrations are completed."
+                    className="bg-white dark:bg-slate-800 rounded-3xl border-2 border-dashed border-slate-200 dark:border-slate-700 py-20"
+                />
             ) : (
                 filteredSessionKeys.map((sessionName) => {
                     const records = groupedSessions[sessionName];
@@ -463,7 +472,7 @@ const StudentResults: React.FC = () => {
                     
                     // Hide the table entirely for the current session if results aren't released,
                     // BUT only for students (management should always see the data).
-                    if (isCurrentSession && !hasReleasedResultsInActiveSession && !isManagement) {
+                    if (isCurrentSession && !hasReleasedResultsInActiveSession && !hasCAVisibleInActiveSession && !isManagement) {
                         return null; 
                     }
 
@@ -475,7 +484,7 @@ const StudentResults: React.FC = () => {
                     );
 
                     return (
-                        <div key={sessionName} className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden animate-slide-up">
+                        <Card key={sessionName} className="overflow-hidden animate-slide-up !p-0">
                             <div className="px-6 py-4 bg-slate-50 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-700 flex flex-wrap justify-between items-center gap-4">
                                 <div className="flex items-center gap-3">
                                     <div className="w-1.5 h-6 bg-brand-500 rounded-full"></div>
@@ -510,14 +519,10 @@ const StudentResults: React.FC = () => {
                                                     <div className="flex items-center gap-2">
                                                         <span>{rec.course?.code || 'N/A'}</span>
                                                         {isResit && (
-                                                            <span className="px-1.5 py-0.5 bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400 text-[8px] font-black uppercase tracking-wider rounded">
-                                                                Resit
-                                                            </span>
+                                                            <Badge variant="warning" size="sm">Resit</Badge>
                                                         )}
                                                         {isOriginalWithResit && (
-                                                            <span className="px-1.5 py-0.5 bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-400 text-[8px] font-black uppercase tracking-wider rounded">
-                                                                Original
-                                                            </span>
+                                                            <Badge variant="neutral" size="sm">Original</Badge>
                                                         )}
                                                     </div>
                                                 </td>
@@ -550,23 +555,21 @@ const StudentResults: React.FC = () => {
                                                 </td>
                                                 <td className="px-6 py-4 text-right">
                                                     <div className="flex items-center justify-end gap-2">
-                                                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-tighter shadow-sm border ${
-                                                            rec.isReleased
-                                                            ? 'bg-emerald-50 text-emerald-600 border-emerald-100 dark:bg-emerald-900/20'
-                                                            : rec.isApproved
-                                                            ? 'bg-blue-50 text-blue-600 border-blue-100 dark:bg-blue-900/20'
-                                                            : 'bg-amber-50 text-amber-600 border-amber-100 dark:bg-amber-900/20'
-                                                        }`}>
+                                                        <Badge
+                                                            variant={rec.isReleased ? 'success' : rec.isApproved ? 'info' : 'warning'}
+                                                            size="sm"
+                                                        >
                                                             {rec.isReleased ? 'Verified' : rec.isApproved ? 'Approved' : 'Pending'}
-                                                        </span>
+                                                        </Badge>
                                                         {isManagement && rec.result?.id && (
-                                                            <button
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                icon="fa-solid fa-clock-rotate-left"
                                                                 onClick={() => setHistoryResultId(rec.result!.id)}
                                                                 title="View audit history"
-                                                                className="text-slate-300 hover:text-brand-500 transition opacity-0 group-hover:opacity-100"
-                                                            >
-                                                                <i className="fa-solid fa-clock-rotate-left text-xs"></i>
-                                                            </button>
+                                                                className="opacity-0 group-hover:opacity-100"
+                                                            />
                                                         )}
                                                     </div>
                                                 </td>
@@ -576,7 +579,7 @@ const StudentResults: React.FC = () => {
                                     </tbody>
                                 </table>
                             </div>
-                        </div>
+                        </Card>
                     );
                 })
             )}

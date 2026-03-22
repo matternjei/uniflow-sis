@@ -11,6 +11,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import AssessmentModal from '../components/AssessmentModal';
 import { useToast } from '../components/Toast';
+import { PageHeader, Badge, Button, PageLoader, EmptyState, Card } from '../components/ui';
 
 interface CourseRow {
   mountId: string;
@@ -133,25 +134,17 @@ const TutorEvaluation: React.FC = () => {
     }
   };
 
-  if (loading) return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh]">
-      <div className="w-12 h-12 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin mb-4"></div>
-      <p className="text-slate-500 font-medium">Loading evaluations...</p>
-    </div>
-  );
+  if (loading) return <PageLoader />;
 
   // ── Not Active ──────────────────────────────────────────────────────────────
   if (!isActive) {
     return (
-      <div className="max-w-lg mx-auto mt-20 text-center space-y-4">
-        <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center mx-auto">
-          <i className="fa-solid fa-lock text-2xl text-slate-400"></i>
-        </div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Evaluations Not Open</h2>
-        <p className="text-slate-500">
-          Tutor evaluations are not currently open. Check back when your HOD activates the assessment period.
-        </p>
-      </div>
+      <EmptyState
+        icon={<i className="fa-solid fa-lock text-2xl text-slate-400"></i>}
+        title="Evaluations Not Open"
+        description="Tutor evaluations are not currently open. Check back when your HOD activates the assessment period."
+        className="max-w-lg mx-auto mt-20"
+      />
     );
   }
 
@@ -160,21 +153,23 @@ const TutorEvaluation: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-20 max-w-3xl mx-auto">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Rate My Tutors</h1>
-        <p className="text-slate-500">
-          Tutor Evaluation — Semester {config?.semester || '—'}
-          {submittedCount > 0 && (
-            <span className="ml-2 text-emerald-600 font-medium">
-              · {submittedCount}/{courseRows.length} submitted
-            </span>
-          )}
-        </p>
-      </div>
+      <PageHeader
+        title="Rate My Tutors"
+        subtitle={
+          <>
+            Tutor Evaluation — Semester {config?.semester || '—'}
+            {submittedCount > 0 && (
+              <span className="ml-2 text-emerald-600 font-medium">
+                · {submittedCount}/{courseRows.length} submitted
+              </span>
+            )}
+          </>
+        }
+      />
 
       {/* Progress bar */}
       {courseRows.length > 0 && (
-        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
+        <Card padding="sm">
           <div className="flex justify-between text-xs font-bold text-slate-500 mb-2">
             <span>Progress</span>
             <span>{submittedCount} / {courseRows.length}</span>
@@ -185,21 +180,21 @@ const TutorEvaluation: React.FC = () => {
               style={{ width: courseRows.length > 0 ? `${(submittedCount / courseRows.length) * 100}%` : '0%' }}
             />
           </div>
-        </div>
+        </Card>
       )}
 
       {courseRows.length === 0 ? (
-        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-12 text-center">
-          <i className="fa-solid fa-clipboard-list text-4xl text-slate-300 mb-4"></i>
-          <h3 className="font-semibold text-slate-700 dark:text-slate-300 mb-1">No Evaluation Data</h3>
-          <p className="text-slate-400 text-sm">No evaluation data available for this period.</p>
-        </div>
+        <EmptyState
+          icon={<i className="fa-solid fa-clipboard-list text-4xl text-slate-300"></i>}
+          title="No Evaluation Data"
+          description="No evaluation data available for this period."
+        />
       ) : (
         <div className="space-y-3">
           {courseRows.map(row => {
             const submitted = submittedIds.has(row.mountId);
             return (
-              <div key={row.mountId} className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between gap-4">
+              <Card key={row.mountId} padding="sm" className="flex items-center justify-between gap-4">
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-slate-900 dark:text-white">{row.courseCode} — {row.courseTitle}</p>
                   <p className="text-sm text-slate-500 mt-0.5">
@@ -207,19 +202,21 @@ const TutorEvaluation: React.FC = () => {
                   </p>
                 </div>
                 {submitted ? (
-                  <span className="flex items-center gap-1.5 text-sm font-bold text-emerald-600 whitespace-nowrap">
-                    <i className="fa-solid fa-circle-check"></i> Submitted
-                  </span>
+                  <Badge variant="success">
+                    <i className="fa-solid fa-circle-check mr-1"></i> Submitted
+                  </Badge>
                 ) : (
-                  <button
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    icon={<i className="fa-solid fa-star"></i>}
                     onClick={() => handleRateNow(row)}
-                    className="flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-lg transition whitespace-nowrap"
+                    className="whitespace-nowrap"
                   >
-                    <i className="fa-solid fa-star"></i>
                     Rate Now
-                  </button>
+                  </Button>
                 )}
-              </div>
+              </Card>
             );
           })}
         </div>

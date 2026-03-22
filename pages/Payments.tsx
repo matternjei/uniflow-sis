@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import PaystackPop from '@paystack/inline-js';
 import { useAuth } from '../context/AuthContext';
+import { PageHeader, Card, Button, Badge, DataTable, Modal, EmptyState } from '../components/ui';
 import {
     recordPayment,
     fetchStudentPayments,
@@ -11,7 +12,10 @@ import {
     updateBillPayment,
     checkHoldsForAction,
 } from '../services/firebaseService';
-import { PaymentRecord, StudentBill, StudentBillItem, UserRole, SessionConfig } from '../types';
+import { PaymentRecord, StudentBill, StudentBillItem, UserRole, SessionConfig, Student } from '../types';
+import { pdf } from '@react-pdf/renderer';
+import PaymentReceiptPDF from '../components/pdf/PaymentReceiptPDF';
+import { SCHOOL_ASSETS } from '../services/mockData';
 
 const PAYSTACK_KEY = import.meta.env.VITE_PAYSTACK_PUBLIC_KEY as string;
 const paystackMisconfigured = !PAYSTACK_KEY || PAYSTACK_KEY === 'your_key_here';
@@ -209,28 +213,31 @@ const Payments: React.FC = () => {
     return (
         <div className="space-y-6 pb-20">
             {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Financial Portal</h1>
-                    <p className="text-slate-500">Manage tuition fees and view transaction history.</p>
-                </div>
-                {paystackMisconfigured ? (
-                    user?.role !== UserRole.ADMIN && (
-                        <p className="text-sm text-slate-500 italic px-4 py-2.5 bg-slate-100 dark:bg-slate-700 rounded-lg">
-                            <i className="fa-solid fa-circle-pause mr-2"></i>
-                            Payment processing is temporarily unavailable.
-                        </p>
+            <PageHeader
+                title="Financial Portal"
+                subtitle="Manage tuition fees and view transaction history."
+                icon="fa-solid fa-wallet"
+                actions={
+                    paystackMisconfigured ? (
+                        user?.role !== UserRole.ADMIN && (
+                            <p className="text-sm text-slate-500 italic px-4 py-2.5 bg-slate-100 dark:bg-slate-700 rounded-lg">
+                                <i className="fa-solid fa-circle-pause mr-2"></i>
+                                Payment processing is temporarily unavailable.
+                            </p>
+                        )
+                    ) : (
+                        <Button
+                            variant="primary"
+                            size="lg"
+                            icon="fa-regular fa-credit-card"
+                            onClick={() => { setShowPayModal(true); setPayError(null); }}
+                            className="shadow-lg shadow-brand-500/30"
+                        >
+                            Make Payment
+                        </Button>
                     )
-                ) : (
-                    <button
-                        onClick={() => { setShowPayModal(true); setPayError(null); }}
-                        className="px-6 py-2.5 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition shadow-lg shadow-brand-500/30 flex items-center gap-2 font-medium"
-                    >
-                        <i className="fa-regular fa-credit-card"></i>
-                        <span>Make Payment</span>
-                    </button>
-                )}
-            </div>
+                }
+            />
 
             {/* Paystack misconfiguration warning — admin only */}
             {paystackMisconfigured && user?.role === UserRole.ADMIN && (
@@ -276,7 +283,7 @@ const Payments: React.FC = () => {
                     </div>
                 </div>
 
-                <div className="bg-white dark:bg-slate-800 rounded-xl p-6 border border-slate-200 dark:border-slate-700 shadow-sm">
+                <Card>
                     <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Total Billed</p>
                     {loadingBill ? (
                         <div className="h-9 w-32 bg-slate-200 dark:bg-slate-700 rounded animate-pulse mt-1" />
@@ -289,9 +296,9 @@ const Payments: React.FC = () => {
                     {!loadingBill && bill === null && (
                         <p className="text-xs text-amber-600 mt-1">No bill generated yet for this semester.</p>
                     )}
-                </div>
+                </Card>
 
-                <div className="bg-white dark:bg-slate-800 rounded-xl p-6 border border-slate-200 dark:border-slate-700 shadow-sm">
+                <Card>
                     <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Total Paid</p>
                     {loadingTx ? (
                         <div className="h-9 w-28 bg-slate-200 dark:bg-slate-700 rounded animate-pulse mt-1" />
@@ -305,13 +312,13 @@ const Payments: React.FC = () => {
                             ? `Last payment: ${formatTimestamp(lastPayment.timestamp)}`
                             : loadingTx ? '' : 'No payments yet'}
                     </p>
-                </div>
+                </Card>
             </div>
 
             {/* Fee Breakdown + Transaction History */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* Fee Breakdown */}
-                <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 p-6 h-fit">
+                <Card className="h-fit">
                     <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Fee Structure</h3>
                     {loadingBill ? (
                         <div className="space-y-3">
@@ -335,146 +342,189 @@ const Payments: React.FC = () => {
                             )}
                         </div>
                     ) : (
-                        <div className="text-center text-slate-400 text-sm py-6">
-                            <i className="fa-solid fa-file-invoice-dollar text-2xl mb-2 block opacity-30"></i>
-                            {bill ? 'No fee items on record.' : 'No bill generated for this semester. Contact the finance office.'}
-                        </div>
+                        <EmptyState
+                            icon="fa-solid fa-file-invoice-dollar"
+                            title={bill ? 'No fee items on record.' : 'No bill generated for this semester.'}
+                            description={bill ? undefined : 'Contact the finance office.'}
+                        />
                     )}
-                </div>
+                </Card>
 
                 {/* Transaction History */}
-                <div className="lg:col-span-2 bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden">
-                    <div className="p-6 border-b border-slate-100 dark:border-slate-700">
-                        <h3 className="text-lg font-bold text-slate-900 dark:text-white">Transaction History</h3>
-                    </div>
-
+                <div className="lg:col-span-2">
                     {fetchError && (
-                        <div className="p-6 text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30">
+                        <div className="mb-4 p-4 text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 rounded-xl border border-red-200 dark:border-red-800">
                             <i className="fa-solid fa-triangle-exclamation mr-2"></i>{fetchError}
                         </div>
                     )}
 
-                    {loadingTx ? (
-                        <div className="p-10 text-center text-slate-400 text-sm">
-                            <i className="fa-solid fa-circle-notch fa-spin text-2xl mb-3 block"></i>
-                            Loading transactions…
-                        </div>
-                    ) : transactions.length === 0 && !fetchError ? (
-                        <div className="p-10 text-center text-slate-400 text-sm">
-                            <i className="fa-regular fa-receipt text-3xl mb-3 block opacity-40"></i>
-                            No transactions found. Make your first payment above.
-                        </div>
-                    ) : (
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-left text-sm">
-                                <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
-                                    <tr>
-                                        <th className="px-6 py-4">Date</th>
-                                        <th className="px-6 py-4">Description</th>
-                                        <th className="px-6 py-4">Reference</th>
-                                        <th className="px-6 py-4">Amount</th>
-                                        <th className="px-6 py-4 text-right">Status</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
-                                    {transactions.map((tx) => (
-                                        <tr key={tx.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                                            <td className="px-6 py-4 text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                                                {formatTimestamp(tx.timestamp)}
-                                            </td>
-                                            <td className="px-6 py-4 font-medium text-slate-900 dark:text-white">
-                                                {tx.description}
-                                            </td>
-                                            <td className="px-6 py-4 text-slate-500 dark:text-slate-400 font-mono text-xs">
-                                                {tx.reference}
-                                            </td>
-                                            <td className="px-6 py-4 text-slate-900 dark:text-white font-medium whitespace-nowrap">
-                                                GH₵{tx.amount.toFixed(2)}
-                                            </td>
-                                            <td className="px-6 py-4 text-right">
-                                                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
-                                                    {tx.status}
-                                                </span>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
+                    <DataTable<PaymentRecord>
+                        columns={[
+                            {
+                                key: 'timestamp',
+                                header: 'Date',
+                                sortable: true,
+                                render: (tx) => (
+                                    <span className="whitespace-nowrap">{formatTimestamp(tx.timestamp)}</span>
+                                ),
+                            },
+                            {
+                                key: 'description',
+                                header: 'Description',
+                                render: (tx) => (
+                                    <span className="font-medium text-slate-900 dark:text-white">{tx.description}</span>
+                                ),
+                            },
+                            {
+                                key: 'reference',
+                                header: 'Reference',
+                                render: (tx) => (
+                                    <span className="font-mono text-xs">{tx.reference}</span>
+                                ),
+                            },
+                            {
+                                key: 'amount',
+                                header: 'Amount',
+                                sortable: true,
+                                render: (tx) => (
+                                    <span className="font-medium text-slate-900 dark:text-white whitespace-nowrap">
+                                        GH₵{tx.amount.toFixed(2)}
+                                    </span>
+                                ),
+                            },
+                            {
+                                key: 'status',
+                                header: 'Status',
+                                render: (tx) => (
+                                    <Badge variant="success">{tx.status}</Badge>
+                                ),
+                            },
+                            {
+                                key: 'actions',
+                                header: '',
+                                className: 'text-right',
+                                headerClassName: 'text-right',
+                                render: (tx) => (
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        icon="fa-solid fa-download"
+                                        onClick={async (e) => {
+                                            e.stopPropagation();
+                                            const stu = user as Student;
+                                            const blob = await pdf(
+                                                <PaymentReceiptPDF
+                                                    schoolName={SCHOOL_ASSETS.schoolName}
+                                                    studentName={user?.name || ''}
+                                                    studentId={stu?.studentId || user?.id || ''}
+                                                    programme={stu?.programme}
+                                                    level={stu?.level ? `Level ${stu.level}00` : undefined}
+                                                    transactionRef={tx.reference}
+                                                    date={formatTimestamp(tx.timestamp)}
+                                                    amount={tx.amount}
+                                                    description={tx.description}
+                                                    method={tx.method}
+                                                />
+                                            ).toBlob();
+                                            const url = URL.createObjectURL(blob);
+                                            const a = document.createElement('a');
+                                            a.href = url;
+                                            a.download = `Receipt_${tx.reference}.pdf`;
+                                            a.click();
+                                            URL.revokeObjectURL(url);
+                                        }}
+                                    >
+                                        Receipt
+                                    </Button>
+                                ),
+                            },
+                        ]}
+                        data={transactions}
+                        loading={loadingTx}
+                        rowKey={(tx) => tx.id}
+                        pageSize={10}
+                        emptyIcon="fa-regular fa-receipt"
+                        emptyTitle="No transactions found"
+                        emptyDescription="Make your first payment above."
+                    />
                 </div>
             </div>
 
             {/* Payment Modal */}
-            {showPayModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-                    <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => !processing && setShowPayModal(false)} />
-                    <div className="relative bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
-                        <div className="bg-brand-600 p-6 text-white text-center">
-                            <i className="fa-solid fa-wallet text-4xl mb-3 opacity-80"></i>
-                            <h3 className="text-xl font-bold">Secure Payment</h3>
-                            <p className="text-brand-100 text-sm">Powered by Paystack</p>
-                        </div>
-
-                        <form onSubmit={handlePaystackPayment} className="p-6 space-y-4">
-                            {payError && (
-                                <div className="rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 p-3 text-sm text-red-700 dark:text-red-400">
-                                    <i className="fa-solid fa-triangle-exclamation mr-2"></i>{payError}
-                                </div>
-                            )}
-
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                                    Payment Amount
-                                </label>
-                                <div className="relative">
-                                    <span className="absolute left-4 top-3.5 text-slate-500 font-bold">GH₵</span>
-                                    <input
-                                        type="number"
-                                        value={amount}
-                                        onChange={(e) => setAmount(e.target.value)}
-                                        placeholder={outstanding !== null && outstanding > 0 ? outstanding.toFixed(2) : '0.00'}
-                                        min="0.01"
-                                        step="0.01"
-                                        className="w-full pl-14 pr-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500 text-lg font-bold text-slate-900 dark:text-white"
-                                        required
-                                        disabled={processing}
-                                    />
-                                </div>
-                                {outstanding !== null && outstanding > 0 && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setAmount(outstanding.toFixed(2))}
-                                        className="mt-1.5 text-xs text-brand-600 dark:text-brand-400 hover:underline"
-                                    >
-                                        Pay full outstanding balance (GH₵{outstanding.toFixed(2)})
-                                    </button>
-                                )}
-                            </div>
-
-                            <div className="pt-4">
-                                <button
-                                    type="submit"
-                                    disabled={processing || !amount}
-                                    className="w-full py-3 bg-brand-600 text-white rounded-xl font-bold hover:bg-brand-700 transition flex justify-center items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
-                                >
-                                    {processing
-                                        ? <><i className="fa-solid fa-circle-notch fa-spin"></i><span>Processing…</span></>
-                                        : <><i className="fa-solid fa-lock"></i><span>Pay Now</span></>}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setShowPayModal(false)}
-                                    disabled={processing}
-                                    className="w-full mt-3 py-2 text-slate-500 hover:text-slate-700 text-sm font-medium disabled:opacity-50"
-                                >
-                                    Cancel
-                                </button>
-                            </div>
-                        </form>
-                    </div>
+            <Modal
+                isOpen={showPayModal}
+                onClose={() => !processing && setShowPayModal(false)}
+                closeOnBackdrop={!processing}
+                closeOnEscape={!processing}
+                size="md"
+            >
+                <div className="bg-brand-600 -mx-6 -mt-4 mb-6 p-6 text-white text-center">
+                    <i className="fa-solid fa-wallet text-4xl mb-3 opacity-80"></i>
+                    <h3 className="text-xl font-bold">Secure Payment</h3>
+                    <p className="text-brand-100 text-sm">Powered by Paystack</p>
                 </div>
-            )}
+
+                <form onSubmit={handlePaystackPayment} className="space-y-4">
+                    {payError && (
+                        <div className="rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 p-3 text-sm text-red-700 dark:text-red-400">
+                            <i className="fa-solid fa-triangle-exclamation mr-2"></i>{payError}
+                        </div>
+                    )}
+
+                    <div>
+                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                            Payment Amount
+                        </label>
+                        <div className="relative">
+                            <span className="absolute left-4 top-3.5 text-slate-500 font-bold">GH₵</span>
+                            <input
+                                type="number"
+                                value={amount}
+                                onChange={(e) => setAmount(e.target.value)}
+                                placeholder={outstanding !== null && outstanding > 0 ? outstanding.toFixed(2) : '0.00'}
+                                min="0.01"
+                                step="0.01"
+                                className="w-full pl-14 pr-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500 text-lg font-bold text-slate-900 dark:text-white"
+                                required
+                                disabled={processing}
+                            />
+                        </div>
+                        {outstanding !== null && outstanding > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setAmount(outstanding.toFixed(2))}
+                                className="mt-1.5 text-xs text-brand-600 dark:text-brand-400 hover:underline"
+                            >
+                                Pay full outstanding balance (GH₵{outstanding.toFixed(2)})
+                            </button>
+                        )}
+                    </div>
+
+                    <div className="pt-4">
+                        <Button
+                            type="submit"
+                            variant="primary"
+                            size="lg"
+                            fullWidth
+                            loading={processing}
+                            icon={processing ? undefined : 'fa-solid fa-lock'}
+                            disabled={processing || !amount}
+                        >
+                            {processing ? 'Processing…' : 'Pay Now'}
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            fullWidth
+                            onClick={() => setShowPayModal(false)}
+                            disabled={processing}
+                            className="mt-3"
+                        >
+                            Cancel
+                        </Button>
+                    </div>
+                </form>
+            </Modal>
         </div>
     );
 };

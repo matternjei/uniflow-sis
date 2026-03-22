@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { bulkCreateUsers, purgeAllStudents, SystemIntegrity, fetchRegisteredStudentIds, fetchStudents, fetchStaffUsers, updateStudentProfile } from '../services/firebaseService';
 import { useToast } from '../components/Toast';
+import { PageHeader, Badge, Button, Modal, Input, Select, Card, EmptyState } from '../components/ui';
 
 const UserManagement: React.FC = () => {
   const { user, login } = useAuth();
@@ -608,7 +609,7 @@ const UserManagement: React.FC = () => {
     <div className="space-y-6 pb-24">
       {/* SYSTEM HEALTH SECTION */}
       {user?.role === UserRole.ADMIN && (
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
+          <Card>
               <div className="flex flex-col md:flex-row justify-between items-center gap-4">
                   <div>
                       <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -617,81 +618,75 @@ const UserManagement: React.FC = () => {
                       <p className="text-sm text-slate-500">Scan database for orphaned results and missing course references.</p>
                   </div>
                   <div className="flex gap-3">
-                      <button 
+                      <Button
                           onClick={handleIntegrityScan}
                           disabled={isProcessing}
-                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-medium shadow-sm flex items-center gap-2 transition"
+                          loading={isProcessing}
+                          icon="fa-solid fa-check-double"
+                          className="bg-emerald-600 hover:bg-emerald-700 border-transparent"
                       >
-                          {isProcessing ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-check-double"></i>}
                           Run Integrity Scan
-                      </button>
-                      <button 
+                      </Button>
+                      <Button
                           onClick={handlePurgeGhosts}
                           disabled={isProcessing}
-                          className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-medium shadow-sm flex items-center gap-2 transition"
+                          icon="fa-solid fa-broom"
+                          className="bg-amber-600 hover:bg-amber-700 border-transparent"
                       >
-                          <i className="fa-solid fa-broom"></i>
                           Purge Ghosts
-                      </button>
+                      </Button>
                   </div>
               </div>
-          </div>
+          </Card>
       )}
 
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">User Management</h1>
-          <p className="text-slate-500">
-              {user?.role === UserRole.HOD ? `Managing ${user.department} Department` : 'Manage and configure system users.'}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-3">
-             <input 
-                type="file"
-                ref={fileInputRef}
-                onChange={handleFileChange}
-                accept=".csv"
-                className="hidden"
-             />
-
+      <input
+          type="file"
+          ref={fileInputRef}
+          onChange={handleFileChange}
+          accept=".csv"
+          className="hidden"
+      />
+      <PageHeader
+        title="User Management"
+        icon="fa-solid fa-users-gear"
+        subtitle={user?.role === UserRole.HOD ? `Managing ${user.department} Department` : 'Manage and configure system users.'}
+        actions={
+          <div className="flex flex-wrap gap-3">
              {user?.role === UserRole.ADMIN && (
                 <div className="relative" ref={templateMenuRef}>
-                    <button 
+                    <Button
+                        variant="outline"
                         onClick={() => setShowTemplateMenu(!showTemplateMenu)}
-                        className="px-4 py-2 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-sm flex items-center gap-2"
+                        icon="fa-solid fa-file-arrow-down"
+                        iconRight="fa-solid fa-chevron-down"
                     >
-                        <i className="fa-solid fa-file-arrow-down"></i>
                         <span className="hidden sm:inline">Templates</span>
-                        <i className="fa-solid fa-chevron-down text-xs ml-1"></i>
-                    </button>
-                    
+                    </Button>
+
                     {showTemplateMenu && (
                         <div className="absolute right-0 mt-2 w-72 bg-white dark:bg-slate-800 rounded-lg shadow-xl border border-slate-100 dark:border-slate-700 z-50 overflow-hidden">
                             <div className="py-1">
                             <div className="px-4 py-2 text-xs font-bold text-slate-400 uppercase tracking-wider bg-slate-50 dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800">
                                 Data Integrity Mode
                             </div>
-                            
+
                             <div className="p-3 border-b border-slate-100 dark:border-slate-800">
-                                <label className="block text-xs text-slate-500 mb-1">Select Target Program (Required)</label>
-                                <select 
+                                <Select
+                                    label="Select Target Program (Required)"
                                     value={selectedProgramForTemplate}
                                     onChange={(e) => setSelectedProgramForTemplate(e.target.value)}
-                                    className="w-full text-sm p-2 border rounded-md dark:bg-slate-900 dark:border-slate-700 dark:text-white"
-                                >
-                                    <option value="">-- Choose Program --</option>
-                                    {allPrograms.map(p => (
-                                        <option key={p} value={p}>{p}</option>
-                                    ))}
-                                </select>
+                                    placeholder="-- Choose Program --"
+                                    options={allPrograms.map(p => ({ value: p, label: p }))}
+                                />
                             </div>
 
-                            <button 
-                                onClick={() => downloadTemplate('STUDENT')} 
+                            <button
+                                onClick={() => downloadTemplate('STUDENT')}
                                 disabled={!selectedProgramForTemplate}
                                 className={`w-full text-left px-4 py-3 text-sm flex items-center transition ${
-                                    !selectedProgramForTemplate 
-                                    ? 'opacity-50 cursor-not-allowed bg-slate-50 text-slate-400' 
+                                    !selectedProgramForTemplate
+                                    ? 'opacity-50 cursor-not-allowed bg-slate-50 text-slate-400'
                                     : 'hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
                                 }`}
                             >
@@ -719,27 +714,30 @@ const UserManagement: React.FC = () => {
              )}
 
              {user?.role === UserRole.ADMIN && (
-                <button 
+                <Button
+                    variant="outline"
                     onClick={handleBulkUploadClick}
                     disabled={isProcessing}
-                    className="px-4 py-2 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-sm flex items-center gap-2"
+                    loading={isProcessing}
+                    icon="fa-solid fa-file-csv"
                 >
-                    {isProcessing ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-file-csv"></i>}
                     <span className="hidden sm:inline">Bulk Import</span>
-                </button>
+                </Button>
              )}
-            
-            <button 
+
+            <Button
+                variant="primary"
                 onClick={openCreateModal}
-                className="px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition shadow-sm flex items-center gap-2"
+                icon="fa-solid fa-user-plus"
             >
-                <i className="fa-solid fa-user-plus"></i> Add User
-            </button>
-        </div>
-      </div>
+                Add User
+            </Button>
+          </div>
+        }
+      />
 
       {importStep === 'PREVIEW' && (
-          <div className="bg-white dark:bg-slate-800 rounded-xl shadow-lg border border-slate-200 dark:border-slate-700 overflow-hidden animate-slide-up">
+          <Card padding="none" className="shadow-lg animate-slide-up">
               <div className="p-4 bg-brand-50 dark:bg-brand-900/20 border-b border-brand-100 dark:border-brand-800 flex justify-between items-center">
                   <div>
                       <h3 className="font-bold text-brand-800 dark:text-brand-300">Import Preview</h3>
@@ -748,22 +746,24 @@ const UserManagement: React.FC = () => {
                       </p>
                   </div>
                   <div className="flex gap-2">
-                      <button 
+                      <Button
+                        variant="ghost"
+                        size="sm"
                         onClick={() => { setImportStep('IDLE'); setImportPreview([]); setImportErrors([]); }}
-                        className="px-3 py-1.5 text-sm text-slate-600 hover:text-slate-800 dark:text-slate-400"
                       >
                           Cancel
-                      </button>
-                      <button 
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
                         onClick={handleCommitImport}
                         disabled={importPreview.length === 0}
-                        className="px-4 py-1.5 bg-brand-600 text-white rounded-lg hover:bg-brand-700 font-bold text-sm shadow-sm disabled:opacity-50"
                       >
                           Commit Import
-                      </button>
+                      </Button>
                   </div>
               </div>
-              
+
               <div className="grid grid-cols-1 md:grid-cols-2">
                   <div className="p-4 border-r border-slate-200 dark:border-slate-700 max-h-60 overflow-y-auto">
                       <h4 className="text-xs font-bold uppercase text-slate-500 mb-2">Valid Records ({importPreview.length})</h4>
@@ -805,7 +805,7 @@ const UserManagement: React.FC = () => {
                       )}
                   </div>
               </div>
-          </div>
+          </Card>
       )}
 
       {/* TABS & SEARCH */}
@@ -833,23 +833,22 @@ const UserManagement: React.FC = () => {
               </button>
           </div>
 
-          <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 p-4">
+          <Card>
               <div className="flex flex-col md:flex-row gap-4 items-center">
-                  <div className="relative flex-1">
-                      <i className="fa-solid fa-magnifying-glass absolute left-3 top-3 text-slate-400"></i>
-                      <input 
-                        type="text" 
+                  <div className="flex-1">
+                      <Input
+                        type="text"
+                        icon="fa-solid fa-magnifying-glass"
                         placeholder={activeTab === 'STUDENTS' ? "Search Students by Name, Index Number or Email..." : "Search Staff..."}
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full pl-10 pr-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                       />
                   </div>
                   {activeTab === 'STUDENTS' && (
                       <label className="flex items-center gap-2 cursor-pointer bg-slate-50 dark:bg-slate-900 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700">
-                          <input 
-                            type="checkbox" 
-                            checked={showUnregisteredOnly} 
+                          <input
+                            type="checkbox"
+                            checked={showUnregisteredOnly}
                             onChange={(e) => setShowUnregisteredOnly(e.target.checked)}
                             className="rounded text-brand-600 focus:ring-brand-500"
                           />
@@ -860,10 +859,10 @@ const UserManagement: React.FC = () => {
                       </label>
                   )}
               </div>
-          </div>
+          </Card>
       </div>
 
-      <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
+      <Card padding="none">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
@@ -889,15 +888,18 @@ const UserManagement: React.FC = () => {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
               {filteredUsers.length === 0 ? (
                   <tr>
-                      <td colSpan={6} className="px-6 py-12 text-center text-slate-500">
-                          <i className="fa-solid fa-user-slash text-3xl mb-3 opacity-20"></i>
-                          <p>No matching users found.</p>
+                      <td colSpan={6}>
+                          <EmptyState
+                            icon="fa-solid fa-user-slash"
+                            title="No matching users found"
+                            description="Try adjusting your search or filters."
+                          />
                       </td>
                   </tr>
               ) : (
                 filteredUsers.map((u) => {
                     const isRegistered = registeredIds.includes((u as Student).studentId || u.id);
-                    
+
                     return (
                         <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
                         {activeTab === 'STUDENTS' ? (
@@ -924,13 +926,9 @@ const UserManagement: React.FC = () => {
                                     </div>
                                 </td>
                                 <td className="px-6 py-4">
-                                    <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-tighter border ${
-                                        isRegistered 
-                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-100 dark:bg-emerald-900/20' 
-                                        : 'bg-amber-50 text-amber-700 border-amber-100 dark:bg-amber-900/20'
-                                    }`}>
+                                    <Badge variant={isRegistered ? 'success' : 'warning'} size="sm">
                                         {isRegistered ? 'Registered' : 'Pending'}
-                                    </span>
+                                    </Badge>
                                 </td>
                             </>
                         ) : (
@@ -945,34 +943,31 @@ const UserManagement: React.FC = () => {
                                     </div>
                                 </td>
                                 <td className="px-6 py-4">
-                                    <span className={`px-2 py-1 rounded text-xs font-bold uppercase ${getRoleBadge(u.role)}`}>
-                                    {u.role}
-                                    </span>
+                                    <Badge variant={
+                                        u.role === UserRole.ADMIN ? 'danger' :
+                                        u.role === UserRole.HOD ? 'default' :
+                                        u.role === UserRole.TUTOR ? 'info' :
+                                        u.role === UserRole.STUDENT ? 'success' : 'neutral'
+                                    }>
+                                        {u.role}
+                                    </Badge>
                                 </td>
                                 <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-sm">
                                     {u.department || 'General'}
                                 </td>
                             </>
                         )}
-                        
+
                         <td className="px-6 py-4 text-right flex justify-end gap-2">
-                            <button onClick={() => openEditModal(u)} className="p-2 text-slate-400 hover:text-brand-600 transition" title="Edit">
-                            <i className="fa-solid fa-pen"></i>
-                            </button>
+                            <Button variant="ghost" size="sm" onClick={() => openEditModal(u)} title="Edit" icon="fa-solid fa-pen" />
                             {u.role === UserRole.TUTOR && user?.role === UserRole.ADMIN && (
-                                <button onClick={() => handlePromoteToHOD(u)} className="p-2 text-slate-400 hover:text-emerald-600 transition" title="Promote to HOD">
-                                    <i className="fa-solid fa-arrow-up-right-dots"></i>
-                                </button>
+                                <Button variant="ghost" size="sm" onClick={() => handlePromoteToHOD(u)} title="Promote to HOD" icon="fa-solid fa-arrow-up-right-dots" className="hover:text-emerald-600" />
                             )}
                             {u.id !== user?.id && (
-                                <button onClick={() => handleImpersonate(u)} className="p-2 text-slate-400 hover:text-purple-600 transition" title="Impersonate">
-                                <i className="fa-solid fa-mask"></i>
-                                </button>
+                                <Button variant="ghost" size="sm" onClick={() => handleImpersonate(u)} title="Impersonate" icon="fa-solid fa-mask" className="hover:text-purple-600" />
                             )}
                             {u.id !== user?.id && user?.role === UserRole.ADMIN && (
-                                <button onClick={() => handleDelete(u.id)} className="p-2 text-slate-400 hover:text-red-600 transition" title="Delete">
-                                <i className="fa-solid fa-trash"></i>
-                                </button>
+                                <Button variant="ghost" size="sm" onClick={() => handleDelete(u.id)} title="Delete" icon="fa-solid fa-trash" className="hover:text-red-600" />
                             )}
                         </td>
                         </tr>
@@ -982,88 +977,85 @@ const UserManagement: React.FC = () => {
             </tbody>
           </table>
         </div>
-      </div>
+      </Card>
 
-      {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowModal(false)} />
-          <div className="relative bg-white dark:bg-slate-900 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-zoom-in">
-            <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">{isEditing ? 'Edit User' : 'Add New User'}</h3>
-              <button onClick={() => setShowModal(false)}><i className="fa-solid fa-xmark text-slate-400 hover:text-slate-600"></i></button>
-            </div>
-            <form onSubmit={handleSubmitUser} className="p-6 space-y-4">
-              
-              <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      {formData.role === UserRole.STUDENT ? 'Index Number (Student ID)' : 'Staff ID'}
-                  </label>
-                  <input 
-                    type="text" 
-                    value={formData.id} 
-                    onChange={(e) => setFormData({...formData, id: e.target.value})} 
-                    className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white font-mono ${isEditing ? 'bg-slate-100 dark:bg-slate-700 cursor-not-allowed opacity-70' : ''}`}
-                    placeholder={isEditing ? '' : 'Leave empty to auto-generate'}
-                    readOnly={isEditing}
-                    disabled={isEditing}
-                  />
-                  {isEditing && (
-                      <p className="text-xs text-amber-600 mt-1">
-                          <i className="fa-solid fa-lock mr-1"></i> ID cannot be changed.
-                      </p>
-                  )}
-              </div>
+      <Modal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title={isEditing ? 'Edit User' : 'Add New User'}
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowModal(false)}>Cancel</Button>
+            <Button variant="primary" onClick={handleSubmitUser}>{isEditing ? 'Save Changes' : 'Create User'}</Button>
+          </>
+        }
+      >
+            <form onSubmit={handleSubmitUser} className="space-y-4">
 
-              <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Full Name</label>
-                <input type="text" required value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 dark:text-white" />
-              </div>
-              
+              <Input
+                label={formData.role === UserRole.STUDENT ? 'Index Number (Student ID)' : 'Staff ID'}
+                type="text"
+                value={formData.id}
+                onChange={(e) => setFormData({...formData, id: e.target.value})}
+                className={isEditing ? 'font-mono opacity-70' : 'font-mono'}
+                placeholder={isEditing ? '' : 'Leave empty to auto-generate'}
+                readOnly={isEditing}
+                disabled={isEditing}
+                helperText={isEditing ? 'ID cannot be changed.' : undefined}
+              />
+
+              <Input
+                label="Full Name"
+                type="text"
+                required
+                value={formData.name}
+                onChange={(e) => setFormData({...formData, name: e.target.value})}
+              />
+
               {formData.role === UserRole.STUDENT && (
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Date of Birth</label>
-                    <input 
-                        type="date" 
-                        required 
-                        value={formData.dateOfBirth} 
-                        onChange={(e) => setFormData({...formData, dateOfBirth: e.target.value})} 
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 dark:text-white" 
-                    />
-                  </div>
+                  <Input
+                    label="Date of Birth"
+                    type="date"
+                    required
+                    value={formData.dateOfBirth}
+                    onChange={(e) => setFormData({...formData, dateOfBirth: e.target.value})}
+                  />
               )}
 
-              <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Email</label>
-                <input type="email" required value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 dark:text-white" />
-              </div>
-              
+              <Input
+                label="Email"
+                type="email"
+                required
+                value={formData.email}
+                onChange={(e) => setFormData({...formData, email: e.target.value})}
+              />
+
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Role</label>
                   {activeTab === 'STUDENTS' ? (
-                    <input
+                    <Input
+                      label="Role"
                       value="STUDENT"
                       disabled
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 dark:text-white text-slate-500 cursor-not-allowed"
                     />
                   ) : (
-                    <select
+                    <Select
+                      label="Role"
                       value={formData.role}
                       onChange={(e) => setFormData({...formData, role: e.target.value as UserRole})}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 dark:text-white"
                       disabled={isEditing && formData.role === UserRole.STUDENT}
-                    >
-                      {[UserRole.TUTOR, UserRole.HOD, UserRole.REGISTRAR, UserRole.ADMIN].map(r => <option key={r} value={r}>{r}</option>)}
-                    </select>
+                      options={[UserRole.TUTOR, UserRole.HOD, UserRole.ADMIN].map(r => ({ value: r, label: r }))}
+                    />
                   )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Departments</label>
-                  <div className="border border-slate-200 dark:border-slate-700 rounded-lg p-2 max-h-32 overflow-y-auto bg-slate-50 dark:bg-slate-800">
+                  <div className="border border-slate-200 dark:border-slate-600 rounded-lg p-2 max-h-32 overflow-y-auto bg-white dark:bg-slate-700">
                       {DEPARTMENTS_MOCK.map(dept => (
-                          <label key={dept.id} className="flex items-center space-x-2 p-1 hover:bg-slate-100 dark:hover:bg-slate-700 rounded cursor-pointer">
-                              <input 
-                                type="checkbox" 
+                          <label key={dept.id} className="flex items-center space-x-2 p-1 hover:bg-slate-100 dark:hover:bg-slate-600 rounded cursor-pointer">
+                              <input
+                                type="checkbox"
                                 checked={selectedDepartments.includes(dept.name)}
                                 onChange={() => toggleDepartment(dept.name)}
                                 className="rounded text-brand-600 focus:ring-brand-500"
@@ -1074,34 +1066,21 @@ const UserManagement: React.FC = () => {
                   </div>
                 </div>
               </div>
-              
-              {formData.role === UserRole.STUDENT && (
-                  <div>
-                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Program of Study</label>
-                      <select 
-                        value={formData.program} 
-                        onChange={(e) => setFormData({...formData, program: e.target.value})} 
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 dark:text-white"
-                      >
-                          <option value="">-- Select Program --</option>
-                          {DEPARTMENTS_MOCK.flatMap(d => d.programs || []).map((prog, idx) => (
-                              <option key={idx} value={prog}>{prog}</option>
-                          ))}
-                      </select>
-                  </div>
-              )}
 
-              <div className="pt-4 flex justify-end gap-3">
-                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-lg">Cancel</button>
-                <button type="submit" className="px-4 py-2 text-white bg-brand-600 rounded-lg hover:bg-brand-700">{isEditing ? 'Save Changes' : 'Create User'}</button>
-              </div>
+              {formData.role === UserRole.STUDENT && (
+                  <Select
+                    label="Program of Study"
+                    value={formData.program}
+                    onChange={(e) => setFormData({...formData, program: e.target.value})}
+                    placeholder="-- Select Program --"
+                    options={DEPARTMENTS_MOCK.flatMap(d => d.programs || []).map((prog) => ({ value: prog, label: prog }))}
+                  />
+              )}
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {activeTab === 'STUDENTS' && user?.role === UserRole.ADMIN && (
-        <div className="mt-12 p-6 border-2 border-red-100 dark:border-red-900/30 rounded-xl bg-red-50/50 dark:bg-red-900/10">
+        <Card className="mt-12 border-2 border-red-100 dark:border-red-900/30 bg-red-50/50 dark:bg-red-900/10">
             <div className="flex items-start gap-4">
                 <div className="p-3 bg-red-100 dark:bg-red-900/50 rounded-full text-red-600 dark:text-red-400">
                     <i className="fa-solid fa-triangle-exclamation text-xl"></i>
@@ -1111,65 +1090,73 @@ const UserManagement: React.FC = () => {
                     <p className="text-sm text-red-700 dark:text-red-400 mt-1">
                         Ready to Go Live? Use this feature to wipe all <strong>Student</strong> data (users, registrations, results) while keeping Admin and HOD accounts intact.
                     </p>
-                    <button 
+                    <Button
+                        variant="danger"
                         onClick={() => setShowPurgeModal(true)}
                         disabled={isProcessing}
-                        className="mt-4 px-6 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold shadow-lg shadow-red-500/20 transition-all flex items-center gap-2"
+                        loading={isProcessing}
+                        icon="fa-solid fa-trash-can"
+                        className="mt-4 shadow-lg shadow-red-500/20"
                     >
-                        {isProcessing ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-trash-can"></i>}
                         Purge Student Database
-                    </button>
+                    </Button>
                 </div>
             </div>
-        </div>
+        </Card>
       )}
 
-      {showPurgeModal && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 animate-fade-in">
-              <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setShowPurgeModal(false)} />
-              <div className="relative bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md shadow-2xl p-6 border-2 border-red-500 animate-zoom-in">
+      <Modal
+          isOpen={showPurgeModal}
+          onClose={() => { setShowPurgeModal(false); setPurgeConfirmationText(''); }}
+          size="md"
+          footer={
+            <div className="flex gap-3 w-full">
+                <Button
+                    variant="secondary"
+                    fullWidth
+                    size="lg"
+                    onClick={() => { setShowPurgeModal(false); setPurgeConfirmationText(''); }}
+                >
+                    Cancel
+                </Button>
+                <Button
+                    variant="danger"
+                    fullWidth
+                    size="lg"
+                    onClick={handleSystemPurge}
+                    disabled={purgeConfirmationText !== 'DELETE' || isProcessing}
+                    loading={isProcessing}
+                    icon="fa-solid fa-trash-can"
+                    className="shadow-lg shadow-red-500/30"
+                >
+                    Purge Data
+                </Button>
+            </div>
+          }
+      >
                   <div className="flex flex-col items-center text-center">
                       <div className="w-16 h-16 rounded-full bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-500 flex items-center justify-center mb-4 animate-pulse">
                           <i className="fa-solid fa-radiation text-3xl"></i>
                       </div>
                       <h3 className="text-xl font-bold text-red-600 dark:text-red-500 mb-2">System Reset Imminent</h3>
                       <p className="text-slate-600 dark:text-slate-300 text-sm mb-4">
-                          You are about to permanently delete <strong>ALL STUDENT RECORDS</strong>. This includes users, academic results, and course registrations. 
+                          You are about to permanently delete <strong>ALL STUDENT RECORDS</strong>. This includes users, academic results, and course registrations.
                           <br/><br/>
                           <span className="font-bold text-red-600">This action cannot be undone.</span>
                       </p>
-                      
+
                       <div className="w-full bg-slate-100 dark:bg-slate-800 p-4 rounded-lg mb-4">
-                          <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Type "DELETE" to confirm</label>
-                          <input 
-                              type="text" 
+                          <Input
+                              label='Type "DELETE" to confirm'
+                              type="text"
                               value={purgeConfirmationText}
                               onChange={(e) => setPurgeConfirmationText(e.target.value)}
                               placeholder="DELETE"
-                              className="w-full text-center font-bold text-red-600 tracking-widest border border-slate-300 dark:border-slate-600 rounded-lg p-2 uppercase outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500"
+                              className="text-center font-bold text-red-600 tracking-widest uppercase"
                           />
                       </div>
-
-                      <div className="flex gap-3 w-full">
-                          <button 
-                              onClick={() => { setShowPurgeModal(false); setPurgeConfirmationText(''); }}
-                              className="flex-1 py-3 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg font-bold hover:bg-slate-300 dark:hover:bg-slate-600 transition"
-                          >
-                              Cancel
-                          </button>
-                          <button 
-                              onClick={handleSystemPurge}
-                              disabled={purgeConfirmationText !== 'DELETE' || isProcessing}
-                              className="flex-1 py-3 bg-red-600 text-white rounded-lg font-bold hover:bg-red-700 transition disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-red-500/30 flex items-center justify-center gap-2"
-                          >
-                              {isProcessing ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-trash-can"></i>}
-                              Purge Data
-                          </button>
-                      </div>
                   </div>
-              </div>
-          </div>
-      )}
+      </Modal>
     </div>
   );
 };

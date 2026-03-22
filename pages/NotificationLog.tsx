@@ -3,6 +3,7 @@ import { Navigate } from 'react-router-dom';
 import { UserRole } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { fetchMailQueue, MailQueueEntry } from '../services/notificationService';
+import { PageHeader, Badge, Button, PageLoader, EmptyState, Card } from '../components/ui';
 
 const STATE_COLORS: Record<string, string> = {
     PENDING:    'bg-amber-100 text-amber-700',
@@ -46,24 +47,21 @@ const NotificationLog: React.FC = () => {
 
     return (
         <div className="space-y-6 pb-20">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Notification Log</h1>
-                    <p className="text-slate-500">Email queue from the <code className="text-xs bg-slate-100 dark:bg-slate-700 px-1 py-0.5 rounded">mail_queue</code> collection.</p>
-                </div>
-                <div className="flex items-center gap-3">
-                    <span className={`px-3 py-1.5 rounded-full text-xs font-bold ${emailEnabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
-                        <i className={`fa-solid ${emailEnabled ? 'fa-envelope-circle-check' : 'fa-envelope-open'} mr-1.5`}></i>
-                        Email Service: {emailEnabled ? 'ENABLED' : 'DISABLED'}
-                    </span>
-                    <button
-                        onClick={load}
-                        className="text-xs font-bold uppercase px-3 py-1.5 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400 rounded-full border border-slate-200 dark:border-slate-700 hover:bg-slate-100 transition"
-                    >
-                        <i className="fa-solid fa-rotate mr-1"></i> Refresh
-                    </button>
-                </div>
-            </div>
+            <PageHeader
+                title="Notification Log"
+                subtitle={<>Email queue from the <code className="text-xs bg-slate-100 dark:bg-slate-700 px-1 py-0.5 rounded">mail_queue</code> collection.</>}
+                actions={
+                    <div className="flex items-center gap-3">
+                        <Badge variant={emailEnabled ? 'success' : 'neutral'}>
+                            <i className={`fa-solid ${emailEnabled ? 'fa-envelope-circle-check' : 'fa-envelope-open'} mr-1.5`}></i>
+                            Email Service: {emailEnabled ? 'ENABLED' : 'DISABLED'}
+                        </Badge>
+                        <Button variant="secondary" size="sm" onClick={load} icon={<i className="fa-solid fa-rotate"></i>}>
+                            Refresh
+                        </Button>
+                    </div>
+                }
+            />
 
             {!emailEnabled && (
                 <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded-xl p-4 flex items-start gap-3">
@@ -78,23 +76,20 @@ const NotificationLog: React.FC = () => {
             )}
 
             {loading ? (
-                <div className="p-20 text-center">
-                    <div className="w-10 h-10 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin mx-auto mb-4"></div>
-                    <p className="text-slate-500">Loading mail queue...</p>
-                </div>
+                <PageLoader />
             ) : error ? (
                 <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-center text-red-700 text-sm">
                     <i className="fa-solid fa-circle-exclamation text-2xl mb-2 block"></i>
                     {error}
                 </div>
             ) : entries.length === 0 ? (
-                <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-16 text-center">
-                    <i className="fa-solid fa-inbox text-4xl text-slate-300 mb-4"></i>
-                    <h3 className="font-semibold text-slate-600 dark:text-slate-300">No emails queued</h3>
-                    <p className="text-slate-400 text-sm mt-1">The mail queue is empty. Emails are added here when notifications are triggered.</p>
-                </div>
+                <EmptyState
+                    icon={<i className="fa-solid fa-inbox text-4xl text-slate-300"></i>}
+                    title="No emails queued"
+                    description="The mail queue is empty. Emails are added here when notifications are triggered."
+                />
             ) : (
-                <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
+                <Card padding="none">
                     <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
                         <span className="text-sm font-medium text-slate-600 dark:text-slate-400">{entries.length} entries (most recent first)</span>
                     </div>
@@ -123,9 +118,18 @@ const NotificationLog: React.FC = () => {
                                                 {entry.message?.subject}
                                             </td>
                                             <td className="px-4 py-3">
-                                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${STATE_COLORS[deliveryState] || 'bg-slate-100 text-slate-600'}`}>
+                                                <Badge
+                                                    size="sm"
+                                                    variant={
+                                                        deliveryState === 'SUCCESS' ? 'success'
+                                                        : deliveryState === 'PENDING' ? 'warning'
+                                                        : deliveryState === 'PROCESSING' ? 'info'
+                                                        : deliveryState === 'ERROR' ? 'danger'
+                                                        : 'neutral'
+                                                    }
+                                                >
                                                     {deliveryState}
-                                                </span>
+                                                </Badge>
                                                 {entry.delivery?.error && (
                                                     <p className="text-[10px] text-red-500 mt-0.5 max-w-[200px] truncate" title={entry.delivery.error}>
                                                         {entry.delivery.error}
@@ -138,7 +142,7 @@ const NotificationLog: React.FC = () => {
                             </tbody>
                         </table>
                     </div>
-                </div>
+                </Card>
             )}
         </div>
     );

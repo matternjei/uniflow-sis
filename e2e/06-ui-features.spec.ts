@@ -1,0 +1,224 @@
+import { test, expect } from '@playwright/test';
+import {
+  login, navigateTo, clearPWACache, clickButton,
+  expectMainContent, expectNoVisibleErrors,
+} from './helpers';
+
+test.describe('UI features', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+    await clearPWACache(page);
+  });
+
+  // ── Dark mode toggle ────────────────────────────────────────────────────
+
+  test('dark mode toggles correctly', async ({ page }) => {
+    await login(page, 'admin');
+
+    // Find and click dark mode toggle
+    const toggled = await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll('button'))
+        .find(b => b.textContent?.includes('🌙') || b.textContent?.includes('☀')
+          || b.getAttribute('aria-label')?.includes('dark')
+          || b.getAttribute('aria-label')?.includes('theme'));
+      if (btn) {
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        return true;
+      }
+      return false;
+    });
+
+    if (toggled) {
+      await page.waitForTimeout(500);
+      // Check if dark class was added to html element
+      const isDark = await page.evaluate(() =>
+        document.documentElement.classList.contains('dark')
+      );
+      // Toggle back
+      await page.evaluate(() => {
+        const btn = Array.from(document.querySelectorAll('button'))
+          .find(b => b.textContent?.includes('🌙') || b.textContent?.includes('☀')
+            || b.getAttribute('aria-label')?.includes('dark')
+            || b.getAttribute('aria-label')?.includes('theme'));
+        btn?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      });
+      await page.waitForTimeout(500);
+      const isDarkAfter = await page.evaluate(() =>
+        document.documentElement.classList.contains('dark')
+      );
+      // Dark state should have changed
+      expect(isDark).not.toBe(isDarkAfter);
+    }
+  });
+
+  // ── Mobile responsive sidebar ────────────────────────────────────────────
+
+  test('sidebar collapses on mobile viewport', async ({ page }) => {
+    await login(page, 'admin');
+
+    // Resize to mobile
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.waitForTimeout(1_000);
+
+    // Sidebar nav should be hidden or collapsed on mobile
+    const navVisible = await page.evaluate(() => {
+      const nav = document.querySelector('nav');
+      if (!nav) return false;
+      const rect = nav.getBoundingClientRect();
+      const style = getComputedStyle(nav);
+      return rect.width > 0 && style.display !== 'none' && style.visibility !== 'hidden';
+    });
+
+    // On mobile, sidebar should either be hidden or overlay-style
+    // The main content should still be visible
+    const mainVisible = await page.locator('main').isVisible();
+    expect(mainVisible).toBe(true);
+
+    // Reset viewport
+    await page.setViewportSize({ width: 1280, height: 800 });
+  });
+
+  // ── Invalid route redirects ──────────────────────────────────────────────
+
+  test('invalid route redirects to dashboard', async ({ page }) => {
+    await login(page, 'admin');
+    await page.evaluate(() => { window.location.hash = '#/nonexistent-page-xyz'; });
+    await page.waitForTimeout(3_000);
+
+    // Should redirect to root dashboard (wildcard route: * → /)
+    const hash = await page.evaluate(() => window.location.hash);
+    expect(hash).not.toContain('nonexistent');
+  });
+
+  // ── Page error boundaries ────────────────────────────────────────────────
+
+  test('error boundary catches render errors gracefully', async ({ page }) => {
+    await login(page, 'admin');
+    // Navigate through several pages quickly to stress-test
+    const routes = ['#/academic-setup', '#/student-directory', '#/approvals', '#/clinical'];
+    for (const route of routes) {
+      await navigateTo(page, route);
+      await expectNoVisibleErrors(page);
+    }
+  });
+
+  // ── Loading states ───────────────────────────────────────────────────────
+
+  test('pages show loading state then content', async ({ page }) => {
+    await login(page, 'admin');
+    await page.evaluate(() => { window.location.hash = '#/student-directory'; });
+
+    // Should eventually show content (not stuck on loading)
+    await page.waitForFunction(
+      () => {
+        const main = document.querySelector('main');
+        return main && !main.textContent?.includes('Loading...');
+      },
+      { timeout: 15_000 },
+    );
+    await expectNoVisibleErrors(page);
+  });
+
+  // ── Empty states ──────────────────────────────────────────────────────────
+
+  test('empty state pages render gracefully', async ({ page }) => {
+    await login(page, 'admin');
+
+    // Pages likely to have empty states — verify they render with content (not blank)
+    const emptyStatePages = [
+      '#/returned-results',
+      '#/clinical/facilities',
+    ];
+
+    for (const route of emptyStatePages) {
+      await navigateTo(page, route);
+      const mainText = await page.locator('main').textContent();
+      // Should have some content (empty state message or data)
+      expect(mainText!.trim().length).toBeGreaterThan(10);
+      await expectNoVisibleErrors(page);
+    }
+  });
+
+  // ── Command palette ──────────────────────────────────────────────────────
+
+  test('command palette opens with Ctrl+K', async ({ page }) => {
+    await login(page, 'admin');
+
+    // Try opening command palette with Ctrl+K
+    await page.keyboard.press('Control+k');
+    await page.waitForTimeout(1_000);
+
+    // Check if a modal/overlay appeared (command palette)
+    const hasOverlay = await page.evaluate(() => {
+      const overlays = document.querySelectorAll('[role="dialog"], [role="listbox"], .fixed, .modal');
+      return Array.from(overlays).some(el => {
+        const style = getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+      });
+    });
+
+    // If command palette exists, close it
+    if (hasOverlay) {
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(500);
+    }
+    // Not asserting hasOverlay=true since command palette may not be implemented
+    await expectNoVisibleErrors(page);
+  });
+
+  // ── Permission-denied redirect ───────────────────────────────────────────
+
+  test('student accessing admin page gets redirected', async ({ page }) => {
+    await login(page, 'student');
+
+    // Try navigating to admin-only page
+    await page.evaluate(() => { window.location.hash = '#/admin/users'; });
+    await page.waitForTimeout(3_000);
+
+    // Should redirect away from admin page or show access denied
+    const hash = await page.evaluate(() => window.location.hash);
+    const mainText = await page.locator('main').textContent();
+    // Either redirected to dashboard or shows unauthorized message
+    const isRedirected = !hash.includes('admin/users');
+    const hasAccessDenied = /unauthorized|access denied|not allowed/i.test(mainText || '');
+    expect(isRedirected || hasAccessDenied).toBe(true);
+  });
+
+  // ── Concurrent sessions (two students) ──────────────────────────────────
+
+  test('different students see their own data', async ({ browser }) => {
+    // Create two separate browser contexts
+    const ctx1 = await browser.newContext();
+    const ctx2 = await browser.newContext();
+    const page1 = await ctx1.newPage();
+    const page2 = await ctx2.newPage();
+
+    try {
+      await page1.goto('/');
+      await page2.goto('/');
+      await clearPWACache(page1);
+      await clearPWACache(page2);
+
+      await login(page1, 'student');
+      await login(page2, 'student2');
+
+      // Both should land on dashboards
+      expect(page1.url()).not.toContain('login');
+      expect(page2.url()).not.toContain('login');
+
+      // Navigate both to profile
+      await navigateTo(page1, '#/profile');
+      await navigateTo(page2, '#/profile');
+
+      const text1 = await page1.locator('main').textContent();
+      const text2 = await page2.locator('main').textContent();
+
+      // Each should see their own name
+      expect(text1).toMatch(/Alex|S1001/i);
+      expect(text2).toMatch(/Maria|S1002/i);
+    } finally {
+      await ctx1.close();
+      await ctx2.close();
+    }
+  });
+});

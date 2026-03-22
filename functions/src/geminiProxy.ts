@@ -1,5 +1,6 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { GoogleGenAI, Type } from "@google/genai";
+import { checkRateLimit } from "./rateLimiter";
 
 // API key is read from the server-side Functions environment variable.
 // Set it with: firebase functions:secrets:set GEMINI_API_KEY
@@ -20,10 +21,12 @@ type GeminiAction =
   | { action: "generateAcademicInsights"; studentName: string; courses: CourseEntry[]; gpa: string }
   | { action: "draftAnnouncement"; rawInput: string; tone: string; senderRole: string; audience: string };
 
-export const geminiProxy = onCall(async (request) => {
+export const geminiProxy = onCall({ enforceAppCheck: true }, async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Must be signed in to use AI features");
   }
+
+  await checkRateLimit(request.auth.uid, "geminiProxy", { maxCalls: 20, windowSeconds: 60 });
 
   const data = request.data as GeminiAction;
   const ai = getAiClient();
@@ -93,7 +96,7 @@ export const geminiProxy = onCall(async (request) => {
 
     case "draftAnnouncement": {
       const prompt =
-        `You are a professional university communications assistant.\n` +
+        `You are a professional college communications assistant.\n` +
         `Draft an announcement based on the following details:\n\n` +
         `Raw Input: "${data.rawInput}"\nTone: ${data.tone}\nSender Role: ${data.senderRole}\nTarget Audience: ${data.audience}\n\n` +
         `Output Requirements:\n` +

@@ -27,8 +27,8 @@ import {
     updatePassword,
     signOut
 } from "firebase/auth";
-import { db, authReady, auth, secondaryAuth, storage } from "../firebaseConfig";
-import { getFunctions, httpsCallable } from "firebase/functions";
+import { db, authReady, auth, secondaryAuth, storage, functionUrls } from "../firebaseConfig";
+import { getFunctions, httpsCallableFromURL } from "firebase/functions";
 import { ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
 import {
     AcademicResult, Student, CourseOffering, UserRole, ResultStatus,
@@ -193,18 +193,20 @@ const _seedDemoUser = async (cleanId: string, cleanPw: string): Promise<User | n
         return { ...docData, id: 'admin' };
     }
 
-    // Staff — match by ID ("u2") or by email
+    // Staff — match by ID ("u2") or by email ("j.oconnell@ntcbolga.edu")
+    const mockStaffEntry = Object.values(CURRENT_USER_MOCKS).find(m => (m.id.toLowerCase() === cleanId || m.email.toLowerCase() === cleanId) && m.role !== UserRole.STUDENT && m.role !== UserRole.ADMIN);
     const mockStaff = STAFF_LIST_MOCK.find(s =>
         s.id.toLowerCase() === cleanId ||
-        `${s.name.split(' ')[1]?.toLowerCase() || s.id}@ntcbolga.edu` === cleanId
+        (mockStaffEntry && s.id.toLowerCase() === mockStaffEntry.id.toLowerCase())
     );
     if (mockStaff) {
+        const resolvedStaffEmail = mockStaffEntry?.email || `${mockStaff.id}@ntcbolga.edu`;
         try {
             const existingStaffSnap = await getDoc(doc(db, "users", mockStaff.id));
             if (existingStaffSnap.exists()) {
                 const existingStaffData = existingStaffSnap.data() as any;
                 if (!existingStaffData.authUid) {
-                    const staffEmail = existingStaffData.email || `${mockStaff.name.split(' ')[1]?.toLowerCase() || mockStaff.id}@ntcbolga.edu`;
+                    const staffEmail = existingStaffData.email || resolvedStaffEmail;
                     const uid = await _createFirebaseAuthAccount(staffEmail, cleanPw);
                     if (uid) {
                         try {
@@ -217,7 +219,7 @@ const _seedDemoUser = async (cleanId: string, cleanPw: string): Promise<User | n
             }
         } catch { /* Firestore read failed — proceed to create auth account */ }
 
-        const email = `${mockStaff.name.split(' ')[1]?.toLowerCase() || mockStaff.id}@ntcbolga.edu`;
+        const email = resolvedStaffEmail;
         const uid = await _createFirebaseAuthAccount(email, cleanPw);
         const fullUser: User = {
             id: mockStaff.id, name: mockStaff.name, email,
@@ -289,13 +291,33 @@ export const loginUser = async (identifier: string, password: string): Promise<U
         } else {
             const mockStaff = STAFF_LIST_MOCK.find(s => s.id.toLowerCase() === cleanId);
             if (mockStaff) {
-                emailToSignIn = `${mockStaff.name.split(' ')[1]?.toLowerCase() || mockStaff.id}@ntcbolga.edu`;
+                // Look up the correct email from CURRENT_USER_MOCKS first
+                const mockEntry = Object.values(CURRENT_USER_MOCKS).find(m => m.id.toLowerCase() === cleanId);
+                emailToSignIn = mockEntry?.email || `${mockStaff.id}@ntcbolga.edu`;
             } else {
                 const mockStudent = STUDENTS_LIST_MOCK.find(s => s.id.toLowerCase() === cleanId);
                 if (mockStudent) {
                     emailToSignIn = mockStudent.email;
                 }
             }
+        }
+    }
+
+    // If not found in mock data, resolve email via Cloud Function (Admin SDK lookup)
+    // This handles real students with index numbers like NTCBGRGN240001
+    if (!emailToSignIn) {
+        try {
+            const resolveUrl = functionUrls.resolveUserEmail;
+            if (resolveUrl) {
+                const fns = getFunctions();
+                const resolve = httpsCallableFromURL<{ identifier: string }, { email: string | null }>(fns, resolveUrl);
+                const result = await resolve({ identifier: identifier.trim() });
+                if (result.data.email) {
+                    emailToSignIn = result.data.email;
+                }
+            }
+        } catch (e) {
+            console.warn('resolveUserEmail Cloud Function failed:', e);
         }
     }
 
@@ -340,10 +362,24 @@ export const loginUser = async (identifier: string, password: string): Promise<U
     // This solves the chicken-and-egg problem: security rules need user_auth_map
     // to exist, but user_auth_map can only be written by admin (who also needs it).
     // The Cloud Function uses Admin SDK which bypasses security rules.
+    // Always resolve mock data so bootstrapAuthMap can create user docs when needed.
+    let bootstrapUserData: Record<string, unknown> | undefined;
+    if (seedUser) {
+        bootstrapUserData = { id: seedUser.id, name: seedUser.name, email: seedUser.email, role: seedUser.role, department: seedUser.department };
+    } else {
+        // Resolve from mock data by email or ID (covers case where auth account existed but user doc doesn't)
+        const mockEntry = Object.values(CURRENT_USER_MOCKS).find(m => m.email.toLowerCase() === emailToSignIn.toLowerCase() || m.id.toLowerCase() === cleanId);
+        if (mockEntry) {
+            const staffMock = STAFF_LIST_MOCK.find(s => s.id.toLowerCase() === mockEntry.id.toLowerCase());
+            const studentMock = STUDENTS_LIST_MOCK.find(s => s.id.toLowerCase() === mockEntry.id.toLowerCase());
+            const mock = staffMock || studentMock;
+            bootstrapUserData = { id: mockEntry.id, name: mock?.name || mockEntry.name || '', email: mockEntry.email, role: mockEntry.role, department: mock?.department || '' };
+        }
+    }
     try {
         const functions = getFunctions();
-        const bootstrap = httpsCallable<unknown, { status: string; userId: string }>(functions, 'bootstrapAuthMap');
-        const result = await bootstrap({});
+        const bootstrap = httpsCallableFromURL<unknown, { status: string; userId: string }>(functions, functionUrls.bootstrapAuthMap);
+        const result = await bootstrap(bootstrapUserData ? { userData: bootstrapUserData } : {});
         // Use the userId from the bootstrap result for profile lookup
         if (result.data.userId) {
             const userSnap = await getDoc(doc(db, "users", result.data.userId));
@@ -491,7 +527,7 @@ export const fetchStudents = async (): Promise<Student[]> => {
     await authReady;
     const q = query(collection(db, "users"), where("role", "==", UserRole.STUDENT));
     const snapshot = await getDocs(q);
-    return snapshot.docs.map(d => d.data() as Student);
+    return snapshot.docs.map(d => ({ ...d.data(), id: d.id } as Student));
 };
 
 export const fetchStaffUsers = async (): Promise<User[]> => {
@@ -564,25 +600,37 @@ export const seedCoursesCatalog = async (): Promise<void> => {
 };
 
 export const fetchActiveCoursesForEntry = async (role: UserRole, userId: string): Promise<CourseOffering[]> => {
-    const [mountedData, staffList] = await Promise.all([
+    const [mountedData, staffList, catalog] = await Promise.all([
         fetchMountedCourses(),
         fetchStaffUsers(),
+        fetchCourses(),
     ]);
     const staffMap = new Map(staffList.map(s => [s.id, s.name]));
+    const catalogMap = new Map(catalog.map(c => [c.id, c]));
 
     // Filter mounted instances based on role
     const relevantMounts = role === UserRole.TUTOR
         ? mountedData.raw.filter(m => m.tutorId === userId)
         : mountedData.raw;
 
-    // Build CourseOffering objects from the catalog + mounted metadata
+    // Build CourseOffering objects from the Firestore catalog + mounted metadata
     const offerings: CourseOffering[] = [];
     for (const mount of relevantMounts) {
-        const catalogEntry = COURSE_CATALOG_MOCK.find(c => c.id === mount.courseId);
-        if (!catalogEntry) continue;
+        const catalogEntry = catalogMap.get(mount.courseId)
+            || COURSE_CATALOG_MOCK.find(c => c.id === mount.courseId);
+
+        // Build course info from catalog or directly from mount data
+        const courseInfo = catalogEntry?.course || {
+            code: (mount.courseCode as string) || mount.courseId || 'Unknown',
+            title: (mount.courseTitle as string) || 'Unknown Course',
+            credits: (mount.credits as number) || 0,
+            department: 'Nursing',
+            description: ''
+        };
+
         offerings.push({
             id: mount.courseId,
-            course: catalogEntry.course,
+            course: courseInfo,
             tutorId: mount.tutorId || '',
             tutorName: staffMap.get(mount.tutorId) || 'Unassigned',
             semester: mount.semester,
@@ -675,8 +723,8 @@ export const fetchReturnedResultsForTutor = async (tutorId: string): Promise<Aca
     for (let i = 0; i < tutorCourseCodes.length; i += 10) {
         chunks.push(tutorCourseCodes.slice(i, i + 10));
     }
-    // P5-T4: include DEPT_RETURNED and EXAMS_RETURNED in addition to legacy DRAFT+returnReason
-    const returnedStatuses = [ResultStatus.DRAFT, ResultStatus.DEPT_RETURNED, ResultStatus.EXAMS_RETURNED];
+    // Include DEPT_RETURNED in addition to legacy DRAFT+returnReason
+    const returnedStatuses = [ResultStatus.DRAFT, ResultStatus.DEPT_RETURNED];
     const snaps = await Promise.all(
         chunks.map(chunk =>
             getDocs(query(
@@ -687,10 +735,9 @@ export const fetchReturnedResultsForTutor = async (tutorId: string): Promise<Aca
         )
     );
     const all: AcademicResult[] = snaps.flatMap(s => s.docs.map(d => d.data() as AcademicResult));
-    // For DRAFT, keep only those with a returnReason (legacy flow). DEPT_RETURNED / EXAMS_RETURNED always have one.
+    // For DRAFT, keep only those with a returnReason (legacy flow). DEPT_RETURNED always has one.
     return all.filter(r =>
         r.status === ResultStatus.DEPT_RETURNED ||
-        r.status === ResultStatus.EXAMS_RETURNED ||
         (r.status === ResultStatus.DRAFT && !!r.returnReason)
     );
 };
@@ -1033,13 +1080,47 @@ export const subscribeToStudentRegistrations = (studentId: string, callback: (co
 
 export const fetchCourseRegistrations = async (courseId: string) => {
     await authReady;
-    const q = query(collection(db, "registrations"), where("courseId", "==", courseId));
-    const snap = await getDocs(q);
-    return snap.docs.map(d => ({
-        studentId: d.data().studentId,
-        registrationType: d.data().registrationType || 'REGULAR',
-        registrationStatus: (d.data().registrationStatus || 'REGISTERED') as RegistrationStatus
-    }));
+
+    // courseId might be a mount ID (e.g. "2025_2026_1_HAP111") or a base course ID.
+    // Registrations are stored by base courseId, so resolve from mounted_courses if needed.
+    let baseCourseId = courseId;
+    const mountDoc = await getDoc(doc(db, "mounted_courses", courseId));
+    if (mountDoc.exists()) {
+        const mountData = mountDoc.data();
+        baseCourseId = mountData.courseId || mountData.courseCode || courseId;
+    }
+
+    // Query with both the base courseId and the original mount ID to catch all registrations
+    const q1 = query(collection(db, "registrations"), where("courseId", "==", baseCourseId));
+    const snap1 = await getDocs(q1);
+    const results = new Map<string, { studentId: string; registrationType: string; registrationStatus: RegistrationStatus }>();
+
+    for (const d of snap1.docs) {
+        const data = d.data();
+        results.set(data.studentId, {
+            studentId: data.studentId,
+            registrationType: data.registrationType || 'REGULAR',
+            registrationStatus: (data.registrationStatus || 'REGISTERED') as RegistrationStatus,
+        });
+    }
+
+    // Also query with original courseId if different (covers both ID formats)
+    if (baseCourseId !== courseId) {
+        const q2 = query(collection(db, "registrations"), where("courseId", "==", courseId));
+        const snap2 = await getDocs(q2);
+        for (const d of snap2.docs) {
+            const data = d.data();
+            if (!results.has(data.studentId)) {
+                results.set(data.studentId, {
+                    studentId: data.studentId,
+                    registrationType: data.registrationType || 'REGULAR',
+                    registrationStatus: (data.registrationStatus || 'REGISTERED') as RegistrationStatus,
+                });
+            }
+        }
+    }
+
+    return Array.from(results.values());
 };
 
 export const updateRegistrationStatus = async (studentId: string, courseId: string, status: RegistrationStatus): Promise<void> => {
@@ -1435,6 +1516,17 @@ export const fetchAllAssessments = async (): Promise<TutorAssessment[]> => {
     return snap.docs.map(d => d.data() as TutorAssessment);
 };
 
+/** Fetch assessments for a specific tutor (matches Firestore rule: tutorId == getUserId). */
+export const fetchAssessmentsForTutor = async (tutorId: string): Promise<TutorAssessment[]> => {
+    await authReady;
+    const snap = await getDocs(query(
+        collection(db, "tutor_assessments"),
+        where("tutorId", "==", tutorId),
+        limit(500)
+    ));
+    return snap.docs.map(d => d.data() as TutorAssessment);
+};
+
 export const subscribeToAssessmentRules = (callback: (active: boolean) => void) => {
     const docRef = doc(db, "system_settings", "assessment_config");
     return onSnapshot(docRef, (snap) => {
@@ -1541,7 +1633,7 @@ export const fetchAnnouncementsPaged = async (
         data = data.filter(a => {
             if (a.audience === 'ALL') return true;
             if (a.audience === 'STUDENTS' && options.role === UserRole.STUDENT) return true;
-            if (a.audience === 'STAFF' && (options.role === UserRole.TUTOR || options.role === UserRole.HOD || options.role === UserRole.REGISTRAR || options.role === UserRole.ADMIN)) return true;
+            if (a.audience === 'STAFF' && (options.role === UserRole.TUTOR || options.role === UserRole.HOD || options.role === UserRole.ADMIN)) return true;
             if (a.audience === 'DEPT' && options.department && a.department === options.department) return true;
             return false;
         });
@@ -1559,7 +1651,7 @@ export const fetchAnnouncements = async (role?: UserRole, department?: string): 
         announcements = announcements.filter(a => {
             if (a.audience === 'ALL') return true;
             if (a.audience === 'STUDENTS' && role === UserRole.STUDENT) return true;
-            if (a.audience === 'STAFF' && (role === UserRole.TUTOR || role === UserRole.HOD || role === UserRole.REGISTRAR || role === UserRole.ADMIN)) return true;
+            if (a.audience === 'STAFF' && (role === UserRole.TUTOR || role === UserRole.HOD || role === UserRole.ADMIN)) return true;
             if (a.audience === 'DEPT' && department && a.department === department) return true;
             return false;
         });
@@ -3443,27 +3535,32 @@ export const checkResultHolds = async (
 
 /** Fetch all request type configurations. */
 export const fetchRequestTypes = async (): Promise<RequestTypeConfig[]> => {
+    // Hard-coded defaults — used as fallback when the collection is empty or unreadable
+    const defaults: RequestTypeConfig[] = [
+        { id: 'rt_transcript', name: 'TRANSCRIPT', label: 'Academic Transcript', description: 'Official or unofficial academic transcript', isActive: true, createdAt: new Date().toISOString() },
+        { id: 'rt_recommendation', name: 'RECOMMENDATION', label: 'Recommendation Letter', description: 'Letter of recommendation from faculty', isActive: true, createdAt: new Date().toISOString() },
+        { id: 'rt_english_proficiency', name: 'ENGLISH_PROFICIENCY', label: 'English Proficiency Certificate', description: 'Certificate of English language proficiency', isActive: true, createdAt: new Date().toISOString() },
+    ];
     try {
         await authReady;
         const snap = await getDocs(collection(db, "request_types"));
         if (snap.empty) {
-            // Seed defaults from the enum
-            const defaults: RequestTypeConfig[] = [
-                { id: 'rt_transcript', name: 'TRANSCRIPT', label: 'Academic Transcript', description: 'Official or unofficial academic transcript', isActive: true, createdAt: new Date().toISOString() },
-                { id: 'rt_recommendation', name: 'RECOMMENDATION', label: 'Recommendation Letter', description: 'Letter of recommendation from faculty', isActive: true, createdAt: new Date().toISOString() },
-                { id: 'rt_english_proficiency', name: 'ENGLISH_PROFICIENCY', label: 'English Proficiency Certificate', description: 'Certificate of English language proficiency', isActive: true, createdAt: new Date().toISOString() },
-            ];
-            const batch = writeBatch(db);
-            for (const rt of defaults) {
-                batch.set(doc(db, "request_types", rt.id), rt);
+            // Attempt to seed defaults (only succeeds for admin)
+            try {
+                const batch = writeBatch(db);
+                for (const rt of defaults) {
+                    batch.set(doc(db, "request_types", rt.id), rt);
+                }
+                await batch.commit();
+            } catch {
+                // Non-admin can't write — fall through to defaults
             }
-            await batch.commit();
             return defaults;
         }
         return snap.docs.map(d => ({ id: d.id, ...d.data() } as RequestTypeConfig));
     } catch (e) {
         console.error("fetchRequestTypes:", e);
-        return [];
+        return defaults;
     }
 };
 
@@ -3538,7 +3635,7 @@ export const recordManualPayment = async (payment: {
 };
 
 // ============================================================================
-// PHASE 5 — THREE-TIER RESULT APPROVAL
+// TWO-TIER RESULT APPROVAL: HOD → Principal/Admin
 // ============================================================================
 
 /** Fetch SUBMITTED results — pending at Department level (HOD). */
@@ -3549,10 +3646,10 @@ export const fetchDeptPendingResults = async (): Promise<AcademicResult[]> => {
 };
 
 /**
- * Fetch results pending at Exams Office level.
+ * Fetch results pending at Principal/Admin level.
  * Returns DEPT_APPROVED + legacy APPROVED (backward compat — old single-tier data).
  */
-export const fetchExamsPendingResults = async (): Promise<AcademicResult[]> => {
+export const fetchPrincipalPendingResults = async (): Promise<AcademicResult[]> => {
     await authReady;
     const [deptSnap, legacySnap] = await Promise.all([
         getDocs(query(collection(db, "results"), where("status", "==", ResultStatus.DEPT_APPROVED))),
@@ -3562,13 +3659,6 @@ export const fetchExamsPendingResults = async (): Promise<AcademicResult[]> => {
         ...deptSnap.docs.map(d => d.data() as AcademicResult),
         ...legacySnap.docs.map(d => d.data() as AcademicResult),
     ];
-};
-
-/** Fetch EXAMS_APPROVED results — pending at Academic Board level. */
-export const fetchBoardPendingResults = async (): Promise<AcademicResult[]> => {
-    await authReady;
-    const snap = await getDocs(query(collection(db, "results"), where("status", "==", ResultStatus.EXAMS_APPROVED)));
-    return snap.docs.map(d => d.data() as AcademicResult);
 };
 
 /** Department (HOD) approves one or more SUBMITTED results → DEPT_APPROVED. */
@@ -3609,59 +3699,22 @@ export const deptReturnResult = async (
         { status: ResultStatus.SUBMITTED }, { status: ResultStatus.DEPT_RETURNED, returnReason: reason });
 };
 
-/** Exams Office approves DEPT_APPROVED / APPROVED results → EXAMS_APPROVED. */
-export const examsApproveResults = async (resultIds: string[], approvedBy: string): Promise<void> => {
+/** Principal/Admin approves DEPT_APPROVED results → PRINCIPAL_APPROVED (ready to publish). */
+export const principalApproveResults = async (resultIds: string[], approvedBy: string): Promise<void> => {
     await authReady;
     const approvedAt = new Date().toISOString();
     const batch = writeBatch(db);
     resultIds.forEach(id => {
         batch.update(doc(db, "results", id), {
-            status: ResultStatus.EXAMS_APPROVED,
-            examsApprovedAt: approvedAt,
-            examsApprovedBy: approvedBy,
+            status: ResultStatus.PRINCIPAL_APPROVED,
+            principalApprovedAt: approvedAt,
+            principalApprovedBy: approvedBy,
         });
     });
     await batch.commit();
     for (const id of resultIds) {
-        await logAudit(approvedBy, AuditAction.RESULT_EXAMS_APPROVED, 'results', id,
-            { status: ResultStatus.DEPT_APPROVED }, { status: ResultStatus.EXAMS_APPROVED });
-    }
-};
-
-/** Exams Office returns a DEPT_APPROVED result → EXAMS_RETURNED. */
-export const examsReturnResult = async (
-    resultId: string,
-    returnedBy: string,
-    reason: string
-): Promise<void> => {
-    await authReady;
-    await updateDoc(doc(db, "results", resultId), {
-        status: ResultStatus.EXAMS_RETURNED,
-        returnReason: reason,
-        returnedByTier: 'EXAMS',
-        returnedAt: new Date().toISOString(),
-        returnedBy,
-    });
-    await logAudit(returnedBy, AuditAction.RESULT_EXAMS_RETURNED, 'results', resultId,
-        { status: ResultStatus.DEPT_APPROVED }, { status: ResultStatus.EXAMS_RETURNED, returnReason: reason });
-};
-
-/** Academic Board approves EXAMS_APPROVED results → BOARD_APPROVED (ready to publish). */
-export const boardApproveResults = async (resultIds: string[], approvedBy: string): Promise<void> => {
-    await authReady;
-    const approvedAt = new Date().toISOString();
-    const batch = writeBatch(db);
-    resultIds.forEach(id => {
-        batch.update(doc(db, "results", id), {
-            status: ResultStatus.BOARD_APPROVED,
-            boardApprovedAt: approvedAt,
-            boardApprovedBy: approvedBy,
-        });
-    });
-    await batch.commit();
-    for (const id of resultIds) {
-        await logAudit(approvedBy, AuditAction.RESULT_BOARD_APPROVED, 'results', id,
-            { status: ResultStatus.EXAMS_APPROVED }, { status: ResultStatus.BOARD_APPROVED });
+        await logAudit(approvedBy, AuditAction.RESULT_PRINCIPAL_APPROVED, 'results', id,
+            { status: ResultStatus.DEPT_APPROVED }, { status: ResultStatus.PRINCIPAL_APPROVED });
     }
 };
 

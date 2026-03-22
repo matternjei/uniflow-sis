@@ -7,36 +7,70 @@ interface StatCardProps {
   trend?: string;
   trendUp?: boolean;
   color: 'blue' | 'green' | 'amber' | 'purple';
+  variant?: 'flat' | 'gradient';
 }
 
-const colorMap = {
-  blue: 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400',
-  green: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400',
-  amber: 'bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400',
-  purple: 'bg-purple-50 text-purple-600 dark:bg-purple-900/20 dark:text-purple-400',
+// Soft pastel card backgrounds — matches reference design
+const cardBgMap = {
+  blue: 'bg-blue-50 dark:bg-blue-950/40 border-blue-100 dark:border-blue-900/40',
+  green: 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-100 dark:border-emerald-900/40',
+  amber: 'bg-orange-50 dark:bg-orange-950/40 border-orange-100 dark:border-orange-900/40',
+  purple: 'bg-violet-50 dark:bg-violet-950/40 border-violet-100 dark:border-violet-900/40',
+};
+
+// Darker icon circle
+const iconBgMap = {
+  blue: 'bg-blue-500',
+  green: 'bg-emerald-500',
+  amber: 'bg-orange-500',
+  purple: 'bg-violet-500',
+};
+
+// Cutout geometry — larger circle matching reference proportions
+const BTN_SIZE = 48;              // w-12 h-12 = 48px
+const BTN_RADIUS = BTN_SIZE / 2;  // 24px
+const GAP = 5;
+const CUTOUT_R = BTN_RADIUS + GAP; // 29px
+const OFFSET = 16;
+
+const maskStyle: React.CSSProperties = {
+  WebkitMaskImage: `radial-gradient(circle ${CUTOUT_R}px at calc(100% - ${OFFSET}px) ${OFFSET}px, transparent ${CUTOUT_R - 1}px, black ${CUTOUT_R}px)`,
+  maskImage: `radial-gradient(circle ${CUTOUT_R}px at calc(100% - ${OFFSET}px) ${OFFSET}px, transparent ${CUTOUT_R - 1}px, black ${CUTOUT_R}px)`,
 };
 
 const StatCard: React.FC<StatCardProps> = ({ title, value, icon, trend, trendUp, color }) => {
   return (
-    <div className="bg-white dark:bg-slate-800 rounded-xl p-6 shadow-sm border border-slate-100 dark:border-slate-700">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{title}</p>
-          <h3 className="text-2xl font-bold text-slate-900 dark:text-white mt-1">{value}</h3>
-        </div>
-        <div className={`p-3 rounded-lg ${colorMap[color]}`}>
-          <i className={`${icon} text-lg`}></i>
-        </div>
+    <div className="relative">
+      {/* ── Icon circle — overlaps card at top-right with concave cutout ── */}
+      <div
+        className={`absolute z-20 w-12 h-12 rounded-full flex items-center justify-center shadow-md shadow-black/10 ${iconBgMap[color]}`}
+        style={{ top: -(BTN_RADIUS - OFFSET), right: -(BTN_RADIUS - OFFSET) }}
+      >
+        <i className={`${icon} text-lg text-white`} />
       </div>
-      {trend && (
-        <div className="mt-4 flex items-center text-sm">
-          <span className={`font-medium ${trendUp ? 'text-emerald-600' : 'text-red-600'}`}>
-            {trendUp ? <i className="fa-solid fa-arrow-up mr-1"></i> : <i className="fa-solid fa-arrow-down mr-1"></i>}
-            {trend}
-          </span>
-          <span className="text-slate-400 ml-2">vs last month</span>
-        </div>
-      )}
+
+      {/* ── Pastel card with concave cutout ── */}
+      <div
+        className={`rounded-2xl px-5 py-5 border ${cardBgMap[color]} hover:shadow-sm transition-shadow duration-200`}
+        style={maskStyle}
+      >
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 leading-none">
+          {title}
+        </p>
+        <h3 className="text-[26px] font-extrabold mt-3 leading-none text-slate-800 dark:text-white tracking-tight">
+          {value}
+        </h3>
+
+        {trend && (
+          <div className="mt-3 flex items-center gap-1 text-[11px]">
+            <span className={`font-semibold ${trendUp ? 'text-emerald-500' : 'text-red-500'}`}>
+              <i className={`fa-solid fa-arrow-trend-${trendUp ? 'up' : 'down'} mr-0.5`} />
+              {trend}
+            </span>
+            <span className="text-slate-400">vs last month</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

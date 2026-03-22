@@ -9,6 +9,7 @@ import {
     detectClashes,
     getStudentExamTimetable
 } from '../services/firebaseService';
+import { PageHeader, Badge, Button, Modal, EmptyState, PageLoader } from '../components/ui';
 
 const LEVELS = [1, 2, 3, 4];
 
@@ -206,151 +207,132 @@ const ExamTimetable: React.FC = () => {
         return dt.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     };
 
-    if (loading) return (
-        <div className="flex flex-col items-center justify-center min-h-[60vh]">
-            <div className="w-12 h-12 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin mb-4"></div>
-            <p className="text-slate-500 font-medium">Loading exam timetable...</p>
-        </div>
-    );
+    if (loading) return <PageLoader />;
 
     return (
         <div className="space-y-6 pb-20">
             {/* Delete Confirm Modal */}
-            {deleteTarget && (
-                <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-                    <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setDeleteTarget(null)} />
-                    <div className="relative bg-white dark:bg-slate-900 rounded-xl max-w-sm w-full p-6 shadow-2xl">
-                        <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-2">Delete Exam Slot</h3>
-                        <p className="text-sm text-slate-500 mb-6">Delete <strong>{deleteTarget.courseCode}</strong> on {formatDate(deleteTarget.date)}? This cannot be undone.</p>
-                        <div className="flex gap-3">
-                            <button onClick={() => setDeleteTarget(null)} className="flex-1 py-2.5 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-lg font-bold">Cancel</button>
-                            <button onClick={handleDelete} disabled={deleting} className="flex-1 py-2.5 bg-red-600 text-white rounded-lg font-bold hover:bg-red-700 disabled:opacity-50">
-                                {deleting ? <i className="fa-solid fa-spinner fa-spin mr-2"></i> : null}Delete
-                            </button>
-                        </div>
+            <Modal
+                isOpen={!!deleteTarget}
+                onClose={() => setDeleteTarget(null)}
+                title="Delete Exam Slot"
+                size="sm"
+                footer={
+                    <div className="flex gap-3">
+                        <Button variant="secondary" className="flex-1" onClick={() => setDeleteTarget(null)}>Cancel</Button>
+                        <Button variant="danger" className="flex-1" onClick={handleDelete} loading={deleting}>Delete</Button>
                     </div>
-                </div>
-            )}
+                }
+            >
+                <p className="text-sm text-slate-500">Delete <strong>{deleteTarget?.courseCode}</strong> on {deleteTarget ? formatDate(deleteTarget.date) : ''}? This cannot be undone.</p>
+            </Modal>
 
             {/* Add/Edit Modal */}
-            {showModal && (
-                <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-                    <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowModal(false)} />
-                    <div className="relative bg-white dark:bg-slate-900 rounded-xl max-w-lg w-full p-6 shadow-2xl flex flex-col max-h-[90vh] overflow-y-auto">
-                        <div className="flex items-center justify-between mb-5">
-                            <h3 className="text-lg font-bold text-slate-900 dark:text-white">{editingSlot ? 'Edit Exam Slot' : 'Add Exam Slot'}</h3>
-                            <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-700"><i className="fa-solid fa-xmark text-lg"></i></button>
+            <Modal
+                isOpen={showModal}
+                onClose={() => setShowModal(false)}
+                title={editingSlot ? 'Edit Exam Slot' : 'Add Exam Slot'}
+                size="md"
+                footer={
+                    <div className="flex gap-3">
+                        <Button variant="secondary" className="flex-1" onClick={() => setShowModal(false)}>Cancel</Button>
+                        <Button variant="primary" className="flex-1" onClick={handleSave} loading={saving}
+                            icon={!saving ? <i className="fa-solid fa-floppy-disk"></i> : undefined}>
+                            {editingSlot ? 'Update' : 'Add Slot'}
+                        </Button>
+                    </div>
+                }
+            >
+                <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-4">
+                        <div>
+                            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Course Code *</label>
+                            <input value={form.courseCode} onChange={e => setForm(p => ({ ...p, courseCode: e.target.value }))}
+                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm" placeholder="e.g. NRS 301" />
                         </div>
-
-                        <div className="space-y-4">
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Course Code *</label>
-                                    <input value={form.courseCode} onChange={e => setForm(p => ({ ...p, courseCode: e.target.value }))}
-                                        className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm" placeholder="e.g. NRS 301" />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Level</label>
-                                    <select value={form.level ?? ''} onChange={e => setForm(p => ({ ...p, level: e.target.value ? parseInt(e.target.value) : undefined }))}
-                                        className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm">
-                                        <option value="">All Levels</option>
-                                        {LEVELS.map(l => <option key={l} value={l}>Level {l}</option>)}
-                                    </select>
-                                </div>
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Course Title</label>
-                                <input value={form.courseTitle} onChange={e => setForm(p => ({ ...p, courseTitle: e.target.value }))}
-                                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm" placeholder="e.g. Pharmacology I" />
-                            </div>
-                            <div className="grid grid-cols-3 gap-4">
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Date *</label>
-                                    <input type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))}
-                                        className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm" />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Start *</label>
-                                    <input type="time" value={form.startTime} onChange={e => setForm(p => ({ ...p, startTime: e.target.value }))}
-                                        className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm" />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">End *</label>
-                                    <input type="time" value={form.endTime} onChange={e => setForm(p => ({ ...p, endTime: e.target.value }))}
-                                        className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm" />
-                                </div>
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Venue *</label>
-                                <input value={form.venue} onChange={e => setForm(p => ({ ...p, venue: e.target.value }))}
-                                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm" placeholder="e.g. Lecture Hall A" />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Invigilators</label>
-                                <div className="flex gap-2 mb-2">
-                                    <input value={invigilatorInput} onChange={e => setInvigilatorInput(e.target.value)}
-                                        onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addInvigilator())}
-                                        className="flex-1 px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm" placeholder="Name, press Enter to add" />
-                                    <button type="button" onClick={addInvigilator} className="px-3 py-2 bg-brand-600 text-white rounded-lg text-sm font-bold"><i className="fa-solid fa-plus"></i></button>
-                                </div>
-                                <div className="flex flex-wrap gap-2">
-                                    {(form.invigilators || []).map(name => (
-                                        <span key={name} className="flex items-center gap-1 px-2 py-1 bg-brand-100 dark:bg-brand-900/30 text-brand-700 dark:text-brand-300 rounded text-xs font-medium">
-                                            {name}
-                                            <button onClick={() => removeInvigilator(name)} className="hover:text-red-600"><i className="fa-solid fa-xmark"></i></button>
-                                        </span>
-                                    ))}
-                                </div>
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Notes</label>
-                                <textarea value={form.notes ?? ''} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} rows={2}
-                                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm resize-none" placeholder="Any special instructions..." />
-                            </div>
-                        </div>
-
-                        {formError && <p className="mt-3 text-xs text-red-600 font-medium">{formError}</p>}
-
-                        <div className="flex gap-3 mt-6">
-                            <button onClick={() => setShowModal(false)} className="flex-1 py-2.5 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-lg font-bold">Cancel</button>
-                            <button onClick={handleSave} disabled={saving} className="flex-1 py-2.5 bg-brand-600 text-white rounded-lg font-bold hover:bg-brand-700 disabled:opacity-50">
-                                {saving ? <i className="fa-solid fa-spinner fa-spin mr-2"></i> : <i className="fa-solid fa-floppy-disk mr-2"></i>}
-                                {editingSlot ? 'Update' : 'Add Slot'}
-                            </button>
+                        <div>
+                            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Level</label>
+                            <select value={form.level ?? ''} onChange={e => setForm(p => ({ ...p, level: e.target.value ? parseInt(e.target.value) : undefined }))}
+                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm">
+                                <option value="">All Levels</option>
+                                {LEVELS.map(l => <option key={l} value={l}>Level {l}</option>)}
+                            </select>
                         </div>
                     </div>
+                    <div>
+                        <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Course Title</label>
+                        <input value={form.courseTitle} onChange={e => setForm(p => ({ ...p, courseTitle: e.target.value }))}
+                            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm" placeholder="e.g. Pharmacology I" />
+                    </div>
+                    <div className="grid grid-cols-3 gap-4">
+                        <div>
+                            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Date *</label>
+                            <input type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))}
+                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm" />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Start *</label>
+                            <input type="time" value={form.startTime} onChange={e => setForm(p => ({ ...p, startTime: e.target.value }))}
+                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm" />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">End *</label>
+                            <input type="time" value={form.endTime} onChange={e => setForm(p => ({ ...p, endTime: e.target.value }))}
+                                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm" />
+                        </div>
+                    </div>
+                    <div>
+                        <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Venue *</label>
+                        <input value={form.venue} onChange={e => setForm(p => ({ ...p, venue: e.target.value }))}
+                            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm" placeholder="e.g. Lecture Hall A" />
+                    </div>
+                    <div>
+                        <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Invigilators</label>
+                        <div className="flex gap-2 mb-2">
+                            <input value={invigilatorInput} onChange={e => setInvigilatorInput(e.target.value)}
+                                onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addInvigilator())}
+                                className="flex-1 px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm" placeholder="Name, press Enter to add" />
+                            <Button type="button" variant="primary" size="sm" onClick={addInvigilator} icon={<i className="fa-solid fa-plus"></i>} />
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            {(form.invigilators || []).map(name => (
+                                <span key={name} className="flex items-center gap-1 px-2 py-1 bg-brand-100 dark:bg-brand-900/30 text-brand-700 dark:text-brand-300 rounded text-xs font-medium">
+                                    {name}
+                                    <button onClick={() => removeInvigilator(name)} className="hover:text-red-600"><i className="fa-solid fa-xmark"></i></button>
+                                </span>
+                            ))}
+                        </div>
+                    </div>
+                    <div>
+                        <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Notes</label>
+                        <textarea value={form.notes ?? ''} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} rows={2}
+                            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm resize-none" placeholder="Any special instructions..." />
+                    </div>
+                    {formError && <p className="text-xs text-red-600 font-medium">{formError}</p>}
                 </div>
-            )}
+            </Modal>
 
-            {/* Page Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Exam Timetable</h1>
-                    <p className="text-slate-500">{isStudent ? 'Your upcoming examinations.' : 'Manage and publish examination schedules.'}</p>
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                    {clashPairs.length > 0 && (
-                        <span className="flex items-center gap-1.5 px-3 py-1.5 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 rounded-full text-xs font-bold">
-                            <i className="fa-solid fa-triangle-exclamation"></i>
-                            {clashPairs.length} Clash{clashPairs.length > 1 ? 'es' : ''} Detected
-                        </span>
-                    )}
-                    <button onClick={handleCSVExport} className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-slate-700 dark:text-slate-300 hover:bg-slate-50 text-sm font-medium flex items-center gap-2">
-                        <i className="fa-solid fa-file-csv"></i> CSV
-                    </button>
-                    <button onClick={handlePrint} className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-slate-700 dark:text-slate-300 hover:bg-slate-50 text-sm font-medium flex items-center gap-2">
-                        <i className="fa-solid fa-print"></i> Print
-                    </button>
-                    {isHODOrAdmin && (
-                        <button onClick={openAdd} className="px-4 py-2 bg-brand-600 text-white rounded-lg font-bold hover:bg-brand-700 text-sm flex items-center gap-2 shadow-sm">
-                            <i className="fa-solid fa-plus"></i> Add Slot
-                        </button>
-                    )}
-                </div>
-            </div>
+            <PageHeader
+                title="Exam Timetable"
+                subtitle={isStudent ? 'Your upcoming examinations.' : 'Manage and publish examination schedules.'}
+                actions={
+                    <div className="flex items-center gap-2 flex-wrap">
+                        {clashPairs.length > 0 && (
+                            <Badge variant="danger" dot>
+                                {clashPairs.length} Clash{clashPairs.length > 1 ? 'es' : ''} Detected
+                            </Badge>
+                        )}
+                        <Button variant="secondary" size="sm" icon={<i className="fa-solid fa-file-csv"></i>} onClick={handleCSVExport}>CSV</Button>
+                        <Button variant="secondary" size="sm" icon={<i className="fa-solid fa-print"></i>} onClick={handlePrint}>Print</Button>
+                        {isHODOrAdmin && (
+                            <Button variant="primary" size="sm" icon={<i className="fa-solid fa-plus"></i>} onClick={openAdd}>Add Slot</Button>
+                        )}
+                    </div>
+                }
+            />
 
             {/* Filters */}
-            <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-wrap gap-3 items-end">
+            <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-wrap gap-3 items-end">
                 <div>
                     <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Search</label>
                     <input value={filterSearch} onChange={e => setFilterSearch(e.target.value)} placeholder="Course, venue..."
@@ -380,19 +362,17 @@ const ExamTimetable: React.FC = () => {
 
             {/* Timetable */}
             {filtered.length === 0 ? (
-                <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-12 text-center text-slate-400">
-                    <i className="fa-solid fa-calendar-xmark text-4xl mb-4"></i>
-                    <p className="font-medium">{slots.length === 0 ? 'No exam slots scheduled yet.' : 'No results match your filters.'}</p>
-                    {isHODOrAdmin && slots.length === 0 && (
-                        <button onClick={openAdd} className="mt-4 px-5 py-2 bg-brand-600 text-white rounded-lg font-bold hover:bg-brand-700 text-sm">
-                            <i className="fa-solid fa-plus mr-2"></i>Add First Slot
-                        </button>
-                    )}
-                </div>
+                <EmptyState
+                    icon={<i className="fa-solid fa-calendar-xmark text-4xl text-slate-300"></i>}
+                    title={slots.length === 0 ? 'No exam slots scheduled yet.' : 'No results match your filters.'}
+                    actionLabel={isHODOrAdmin && slots.length === 0 ? 'Add First Slot' : undefined}
+                    actionIcon={isHODOrAdmin && slots.length === 0 ? <i className="fa-solid fa-plus"></i> : undefined}
+                    onAction={isHODOrAdmin && slots.length === 0 ? openAdd : undefined}
+                />
             ) : (
                 <div className="space-y-6">
                     {byDate.map(([date, dateSlots]) => (
-                        <div key={date} className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
+                        <div key={date} className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
                             <div className="px-5 py-3 bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700">
                                 <h3 className="font-bold text-slate-800 dark:text-white text-sm">{formatDate(date)}</h3>
                             </div>
@@ -411,8 +391,8 @@ const ExamTimetable: React.FC = () => {
                                                 <div className="flex items-center gap-2 flex-wrap">
                                                     <span className="font-bold text-slate-900 dark:text-white">{slot.courseCode}</span>
                                                     {slot.courseTitle && <span className="text-slate-500 text-sm">{slot.courseTitle}</span>}
-                                                    {slot.level && <span className="px-1.5 py-0.5 bg-brand-100 dark:bg-brand-900/30 text-brand-700 dark:text-brand-300 rounded text-[10px] font-bold uppercase">Level {slot.level}</span>}
-                                                    {hasClash && <span className="px-1.5 py-0.5 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 rounded text-[10px] font-bold uppercase">CLASH</span>}
+                                                    {slot.level && <Badge variant="info" size="sm">Level {slot.level}</Badge>}
+                                                    {hasClash && <Badge variant="danger" size="sm">CLASH</Badge>}
                                                 </div>
                                                 <div className="flex items-center gap-3 mt-1 text-xs text-slate-500 flex-wrap">
                                                     <span><i className="fa-solid fa-location-dot mr-1"></i>{slot.venue}</span>
@@ -424,12 +404,12 @@ const ExamTimetable: React.FC = () => {
                                             </div>
                                             {isHODOrAdmin && (
                                                 <div className="flex gap-2 shrink-0">
-                                                    <button onClick={() => openEdit(slot)} className="p-2 text-slate-400 hover:text-brand-600 hover:bg-brand-50 rounded-lg transition" title="Edit">
+                                                    <Button variant="ghost" size="sm" onClick={() => openEdit(slot)} className="text-slate-400 hover:text-brand-600" title="Edit">
                                                         <i className="fa-solid fa-pen-to-square"></i>
-                                                    </button>
-                                                    <button onClick={() => setDeleteTarget(slot)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition" title="Delete">
+                                                    </Button>
+                                                    <Button variant="ghost" size="sm" onClick={() => setDeleteTarget(slot)} className="text-slate-400 hover:text-red-600" title="Delete">
                                                         <i className="fa-solid fa-trash-can"></i>
-                                                    </button>
+                                                    </Button>
                                                 </div>
                                             )}
                                         </div>

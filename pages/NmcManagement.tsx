@@ -6,6 +6,7 @@ import { useToast } from '../components/Toast';
 import { UserRole, NmcRecord, NmcExamStatus } from '../types';
 import { getNmcRecord, addNmcRecord, generateNmcExportData } from '../services/firebaseService';
 import { getStudentById } from '../services/firebaseService';
+import { PageHeader, Badge, Button, Card, EmptyState } from '../components/ui';
 
 // ── Status badge helpers ──────────────────────────────────────────────────────
 const STATUS_STYLES: Record<NmcExamStatus, string> = {
@@ -60,8 +61,7 @@ const NmcManagement: React.FC = () => {
     // ── Role guard ──
     if (
         user?.role !== UserRole.ADMIN &&
-        user?.role !== UserRole.HOD &&
-        user?.role !== UserRole.REGISTRAR
+        user?.role !== UserRole.HOD
     ) {
         return <Navigate to="/" replace />;
     }
@@ -257,17 +257,20 @@ const NmcManagement: React.FC = () => {
     return (
         <div className="space-y-8">
             {/* Header */}
-            <div>
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-white">NMC Management</h1>
-                <p className="text-slate-500">Manage Nursing & Midwifery Council exam records and generate submission exports.</p>
-            </div>
+            <PageHeader
+                title="NMC Management"
+                subtitle="Manage Nursing & Midwifery Council exam records and generate submission exports."
+                icon="fa-solid fa-user-nurse"
+            />
 
             {/* ── Section 1: Student Search & Record Entry ── */}
-            <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 p-6 space-y-6">
+            <Card padding="md" header={
                 <h2 className="text-lg font-semibold text-slate-800 dark:text-white flex items-center gap-2">
                     <i className="fa-solid fa-user-nurse text-brand-600"></i>
                     Student NMC Record
                 </h2>
+            }>
+              <div className="space-y-6">
 
                 {/* Search */}
                 <div className="flex gap-3">
@@ -279,16 +282,14 @@ const NmcManagement: React.FC = () => {
                         onKeyDown={e => e.key === 'Enter' && handleSearch()}
                         className="flex-1 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
                     />
-                    <button
+                    <Button
                         onClick={handleSearch}
-                        disabled={searchLoading || !searchId.trim()}
-                        className="px-5 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition text-sm font-medium disabled:opacity-50 flex items-center gap-2"
+                        disabled={!searchId.trim()}
+                        loading={searchLoading}
+                        icon="fa-solid fa-magnifying-glass"
                     >
-                        {searchLoading
-                            ? <i className="fa-solid fa-circle-notch fa-spin"></i>
-                            : <i className="fa-solid fa-magnifying-glass"></i>}
                         Search
-                    </button>
+                    </Button>
                 </div>
 
                 {/* Results / Form */}
@@ -373,9 +374,14 @@ const NmcManagement: React.FC = () => {
 
                         {/* Status preview badge */}
                         <div className="flex items-center gap-3">
-                            <span className={`px-3 py-1 rounded-full text-xs font-bold ${STATUS_STYLES[formStatus]}`}>
+                            <Badge variant={
+                                formStatus === 'PASSED' ? 'success' :
+                                formStatus === 'REGISTERED' ? 'info' :
+                                formStatus === 'REFERRED' ? 'warning' :
+                                formStatus === 'FAILED' ? 'danger' : 'neutral'
+                            } size="md">
                                 {formStatus.replace(/_/g, ' ')}
-                            </span>
+                            </Badge>
                             {saveSuccess && (
                                 <span className="text-emerald-600 text-sm flex items-center gap-1">
                                     <i className="fa-solid fa-check"></i> Saved successfully
@@ -383,26 +389,26 @@ const NmcManagement: React.FC = () => {
                             )}
                         </div>
 
-                        <button
+                        <Button
                             onClick={handleSave}
-                            disabled={saving}
-                            className="px-6 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition text-sm font-medium disabled:opacity-50 flex items-center gap-2"
+                            loading={saving}
+                            icon="fa-solid fa-floppy-disk"
                         >
-                            {saving
-                                ? <><i className="fa-solid fa-circle-notch fa-spin"></i> Saving...</>
-                                : <><i className="fa-solid fa-floppy-disk"></i> Save NMC Record</>
-                            }
-                        </button>
+                            {saving ? 'Saving...' : 'Save NMC Record'}
+                        </Button>
                     </>
                 )}
-            </div>
+              </div>
+            </Card>
 
             {/* ── Section 2: CSV Bulk Import ── */}
-            <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 p-6 space-y-4">
+            <Card padding="md" header={
                 <h2 className="text-lg font-semibold text-slate-800 dark:text-white flex items-center gap-2">
                     <i className="fa-solid fa-file-import text-brand-600"></i>
                     CSV Bulk Import
                 </h2>
+            }>
+              <div className="space-y-4">
                 <p className="text-sm text-slate-500">
                     Import multiple NMC records at once. The CSV must have a header row with at least:
                     <code className="ml-1 px-1 bg-slate-100 dark:bg-slate-700 rounded text-xs">StudentID, ExamStatus</code>.
@@ -417,7 +423,9 @@ const NmcManagement: React.FC = () => {
                         onChange={handleCsvFile}
                         className="hidden"
                     />
-                    <button
+                    <Button
+                        variant="outline"
+                        icon="fa-solid fa-download"
                         onClick={() => {
                             const template = [
                                 'StudentID,Name,NMCIndexNumber,ExamStatus,ExamYear,LicenseNumber,LicenseDate,Notes',
@@ -434,18 +442,16 @@ const NmcManagement: React.FC = () => {
                             document.body.removeChild(a);
                             URL.revokeObjectURL(url);
                         }}
-                        className="px-4 py-2 border border-brand-300 dark:border-brand-700 rounded-lg text-sm text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-900/20 transition flex items-center gap-2"
                     >
-                        <i className="fa-solid fa-download"></i>
                         Download Template
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                        variant="outline"
+                        icon="fa-solid fa-upload"
                         onClick={() => csvRef.current?.click()}
-                        className="px-4 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition flex items-center gap-2"
                     >
-                        <i className="fa-solid fa-upload"></i>
                         Choose CSV File
-                    </button>
+                    </Button>
                     {csvPreview.length > 0 && (
                         <span className="text-sm text-slate-500">{csvPreview.length} rows loaded</span>
                     )}
@@ -478,16 +484,14 @@ const NmcManagement: React.FC = () => {
                             <p className="text-xs text-slate-400">Showing first 10 of {csvPreview.length} rows.</p>
                         )}
 
-                        <button
+                        <Button
                             onClick={handleCsvImport}
-                            disabled={csvImporting}
-                            className="px-5 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition text-sm font-medium disabled:opacity-50 flex items-center gap-2"
+                            loading={csvImporting}
+                            icon="fa-solid fa-cloud-arrow-up"
+                            className="bg-emerald-600 hover:bg-emerald-700 border-transparent"
                         >
-                            {csvImporting
-                                ? <><i className="fa-solid fa-circle-notch fa-spin"></i> Importing...</>
-                                : <><i className="fa-solid fa-cloud-arrow-up"></i> Import {csvPreview.length} Records</>
-                            }
-                        </button>
+                            {csvImporting ? 'Importing...' : `Import ${csvPreview.length} Records`}
+                        </Button>
                     </>
                 )}
 
@@ -504,14 +508,17 @@ const NmcManagement: React.FC = () => {
                         )}
                     </div>
                 )}
-            </div>
+              </div>
+            </Card>
 
             {/* ── Section 3: NMC Export ── */}
-            <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 p-6 space-y-4">
+            <Card padding="md" header={
                 <h2 className="text-lg font-semibold text-slate-800 dark:text-white flex items-center gap-2">
                     <i className="fa-solid fa-file-export text-brand-600"></i>
                     Export for NMC Submission
                 </h2>
+            }>
+              <div className="space-y-4">
                 <p className="text-sm text-slate-500">
                     Generate the 13-column CSV required for NMC submission. Data is joined from graduation records,
                     student profiles, and NMC records.
@@ -538,24 +545,21 @@ const NmcManagement: React.FC = () => {
                             className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 w-52"
                         />
                     </div>
-                    <button
+                    <Button
+                        variant="outline"
+                        icon="fa-solid fa-chart-simple"
                         onClick={handleExportCheck}
                         disabled={exportLoading}
-                        className="px-4 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition flex items-center gap-2"
                     >
-                        <i className="fa-solid fa-chart-simple"></i>
                         Check Completeness
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                        icon="fa-solid fa-file-csv"
                         onClick={handleExportCsv}
-                        disabled={exportLoading}
-                        className="px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition text-sm font-medium disabled:opacity-50 flex items-center gap-2"
+                        loading={exportLoading}
                     >
-                        {exportLoading
-                            ? <i className="fa-solid fa-circle-notch fa-spin"></i>
-                            : <i className="fa-solid fa-file-csv"></i>}
                         Export CSV
-                    </button>
+                    </Button>
                 </div>
 
                 {/* Completeness indicator */}
@@ -603,7 +607,8 @@ const NmcManagement: React.FC = () => {
                         ))}
                     </div>
                 </details>
-            </div>
+              </div>
+            </Card>
         </div>
     );
 };

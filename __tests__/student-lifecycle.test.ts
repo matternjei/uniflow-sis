@@ -9,8 +9,8 @@
  *  4. Payment & Hold System (payment recording, auto-hold, auto-lift)
  *  5. Course Registration (regular + trail, hold gate)
  *  6. Results Entry (bulk upload, scoring, grading)
- *  7. Three-Tier Approval Flow (SUBMITTED → DEPT → EXAMS → BOARD → PUBLISHED)
- *  8. Return/Resubmit Workflow (dept return, exams return)
+ *  7. Two-Tier Approval Flow (SUBMITTED → DEPT_APPROVED → PRINCIPAL_APPROVED → PUBLISHED)
+ *  8. Return/Resubmit Workflow (dept return)
  *  9. GPA Calculation & Academic Standing
  * 10. Promotion (eligibility checks, level advancement)
  * 11. Clearance Management (5-office clearance)
@@ -36,9 +36,7 @@ import {
   resubmitResult,
   deptApproveResults,
   deptReturnResult,
-  examsApproveResults,
-  examsReturnResult,
-  boardApproveResults,
+  principalApproveResults,
   publishResultsWithGPAUpdate,
   updateStudentGPA,
   updateStudentAcademicStanding,
@@ -94,8 +92,7 @@ import {
   addNmcRecord,
   getNmcRecord,
   fetchDeptPendingResults,
-  fetchExamsPendingResults,
-  fetchBoardPendingResults,
+  fetchPrincipalPendingResults,
   checkDatabaseHealth,
   calculateStudentBillTotal,
   getExamTimetable,
@@ -687,38 +684,20 @@ describe('Student Lifecycle — Complete Workflow', () => {
       expect(stored['r1'].approvedBy).toBe('hod01');
     });
 
-    it('should advance DEPT_APPROVED → EXAMS_APPROVED (Registrar)', async () => {
+    it('should advance DEPT_APPROVED → PRINCIPAL_APPROVED (Principal/Admin)', async () => {
       await deptApproveResults(['r1', 'r2'], 'hod01');
-      await examsApproveResults(['r1', 'r2'], 'registrar01');
+      await principalApproveResults(['r1', 'r2'], 'admin01');
 
       const stored = __firestoreStore['results'];
-      expect(stored['r1'].status).toBe(ResultStatus.EXAMS_APPROVED);
-      expect(stored['r2'].status).toBe(ResultStatus.EXAMS_APPROVED);
+      expect(stored['r1'].status).toBe(ResultStatus.PRINCIPAL_APPROVED);
+      expect(stored['r2'].status).toBe(ResultStatus.PRINCIPAL_APPROVED);
     });
 
-    it('should fetch DEPT_APPROVED results as exams-pending', async () => {
+    it('should fetch DEPT_APPROVED results as principal-pending', async () => {
       await deptApproveResults(['r1', 'r2'], 'hod01');
 
-      const pending = await fetchExamsPendingResults();
+      const pending = await fetchPrincipalPendingResults();
       expect(pending.length).toBe(2);
-    });
-
-    it('should advance EXAMS_APPROVED → BOARD_APPROVED (Board)', async () => {
-      await deptApproveResults(['r1', 'r2'], 'hod01');
-      await examsApproveResults(['r1', 'r2'], 'registrar01');
-      await boardApproveResults(['r1', 'r2'], 'admin01');
-
-      const stored = __firestoreStore['results'];
-      expect(stored['r1'].status).toBe(ResultStatus.BOARD_APPROVED);
-      expect(stored['r2'].status).toBe(ResultStatus.BOARD_APPROVED);
-    });
-
-    it('should fetch EXAMS_APPROVED results as board-pending', async () => {
-      await deptApproveResults(['r1'], 'hod01');
-      await examsApproveResults(['r1'], 'registrar01');
-
-      const pending = await fetchBoardPendingResults();
-      expect(pending.length).toBe(1);
     });
 
     it('should complete full approval chain to PUBLISHED', async () => {
@@ -726,14 +705,13 @@ describe('Student Lifecycle — Complete Workflow', () => {
         makeResult({ id: 'r1', studentId: 'S001', courseCode: 'HAP111', score: 85, grade: 'A', status: ResultStatus.SUBMITTED }),
       ];
 
-      // Full chain: SUBMITTED → DEPT → EXAMS → BOARD → PUBLISHED
+      // Full chain: SUBMITTED → DEPT_APPROVED → PRINCIPAL_APPROVED → PUBLISHED
       await deptApproveResults(['r1'], 'hod01');
-      await examsApproveResults(['r1'], 'registrar01');
-      await boardApproveResults(['r1'], 'admin01');
+      await principalApproveResults(['r1'], 'admin01');
 
       // Now publish
-      const boardApproved = [{ ...results[0], status: ResultStatus.BOARD_APPROVED }];
-      await publishResultsWithGPAUpdate(boardApproved, 'admin01');
+      const principalApproved = [{ ...results[0], status: ResultStatus.PRINCIPAL_APPROVED }];
+      await publishResultsWithGPAUpdate(principalApproved, 'admin01');
 
       const stored = __firestoreStore['results'];
       expect(stored['r1'].status).toBe(ResultStatus.PUBLISHED);
@@ -772,15 +750,6 @@ describe('Student Lifecycle — Complete Workflow', () => {
       expect(stored.returnedBy).toBeUndefined();
     });
 
-    it('should return result at exams level (DEPT_APPROVED → EXAMS_RETURNED)', async () => {
-      await deptApproveResults(['r1'], 'hod01');
-      await examsReturnResult('r1', 'registrar01', 'Missing exam scores');
-
-      const stored = __firestoreStore['results']['r1'];
-      expect(stored.status).toBe(ResultStatus.EXAMS_RETURNED);
-      expect(stored.returnedByTier).toBe('EXAMS');
-      expect(stored.returnReason).toBe('Missing exam scores');
-    });
   });
 
   // =========================================================================
@@ -794,13 +763,13 @@ describe('Student Lifecycle — Complete Workflow', () => {
     it('should calculate CGPA from published results', async () => {
       // Upload and publish results
       const results: AcademicResult[] = [
-        makeResult({ id: 'r1', studentId: 'S001', courseCode: 'HAP111', score: 85, grade: 'A', status: ResultStatus.BOARD_APPROVED }),
-        makeResult({ id: 'r2', studentId: 'S001', courseCode: 'BNS111', score: 72, grade: 'B', status: ResultStatus.BOARD_APPROVED }),
+        makeResult({ id: 'r1', studentId: 'S001', courseCode: 'HAP111', score: 85, grade: 'A', status: ResultStatus.PRINCIPAL_APPROVED }),
+        makeResult({ id: 'r2', studentId: 'S001', courseCode: 'BNS111', score: 72, grade: 'B', status: ResultStatus.PRINCIPAL_APPROVED }),
       ];
       await bulkUploadResults(results, SEMESTER_ID);
 
       // Publish
-      await publishResultsWithGPAUpdate(results.map(r => ({ ...r, status: ResultStatus.BOARD_APPROVED })), 'admin01');
+      await publishResultsWithGPAUpdate(results.map(r => ({ ...r, status: ResultStatus.PRINCIPAL_APPROVED })), 'admin01');
 
       // Check CGPA was updated on the user document
       const student = __firestoreStore['users']['S001'];
@@ -844,10 +813,10 @@ describe('Student Lifecycle — Complete Workflow', () => {
 
     it('should create GPA snapshot on publish', async () => {
       const results = [
-        makeResult({ id: 'r1', studentId: 'S001', courseCode: 'HAP111', score: 85, grade: 'A', status: ResultStatus.BOARD_APPROVED }),
+        makeResult({ id: 'r1', studentId: 'S001', courseCode: 'HAP111', score: 85, grade: 'A', status: ResultStatus.PRINCIPAL_APPROVED }),
       ];
       await bulkUploadResults(results, SEMESTER_ID);
-      await publishResultsWithGPAUpdate(results.map(r => ({ ...r, status: ResultStatus.BOARD_APPROVED })), 'admin01');
+      await publishResultsWithGPAUpdate(results.map(r => ({ ...r, status: ResultStatus.PRINCIPAL_APPROVED })), 'admin01');
 
       const snapshots = __firestoreStore['gpa_history'];
       expect(snapshots).toBeDefined();
@@ -858,10 +827,10 @@ describe('Student Lifecycle — Complete Workflow', () => {
 
     it('should create in-app notification on publish', async () => {
       const results = [
-        makeResult({ id: 'r1', studentId: 'S001', courseCode: 'HAP111', score: 85, grade: 'A', status: ResultStatus.BOARD_APPROVED }),
+        makeResult({ id: 'r1', studentId: 'S001', courseCode: 'HAP111', score: 85, grade: 'A', status: ResultStatus.PRINCIPAL_APPROVED }),
       ];
       await bulkUploadResults(results, SEMESTER_ID);
-      await publishResultsWithGPAUpdate(results.map(r => ({ ...r, status: ResultStatus.BOARD_APPROVED })), 'admin01');
+      await publishResultsWithGPAUpdate(results.map(r => ({ ...r, status: ResultStatus.PRINCIPAL_APPROVED })), 'admin01');
 
       const notifications = __firestoreStore['notifications'];
       expect(notifications).toBeDefined();
@@ -1569,18 +1538,15 @@ describe('Student Lifecycle — Complete Workflow', () => {
       ];
       await bulkUploadResults(results, SEMESTER_ID);
 
-      // STEP 7: Three-tier approval
+      // STEP 7: Two-tier approval
       await deptApproveResults(['r1', 'r2', 'r3'], 'hod01');
       expect(__firestoreStore['results']['r1'].status).toBe(ResultStatus.DEPT_APPROVED);
 
-      await examsApproveResults(['r1', 'r2', 'r3'], 'registrar01');
-      expect(__firestoreStore['results']['r1'].status).toBe(ResultStatus.EXAMS_APPROVED);
-
-      await boardApproveResults(['r1', 'r2', 'r3'], 'admin01');
-      expect(__firestoreStore['results']['r1'].status).toBe(ResultStatus.BOARD_APPROVED);
+      await principalApproveResults(['r1', 'r2', 'r3'], 'admin01');
+      expect(__firestoreStore['results']['r1'].status).toBe(ResultStatus.PRINCIPAL_APPROVED);
 
       // STEP 8: Publish results (triggers GPA calculation)
-      const toPublish = results.map(r => ({ ...r, status: ResultStatus.BOARD_APPROVED }));
+      const toPublish = results.map(r => ({ ...r, status: ResultStatus.PRINCIPAL_APPROVED }));
       await publishResultsWithGPAUpdate(toPublish, 'admin01');
       expect(__firestoreStore['results']['r1'].status).toBe(ResultStatus.PUBLISHED);
 

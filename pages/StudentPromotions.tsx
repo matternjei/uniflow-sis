@@ -3,6 +3,7 @@ import { STUDENTS_LIST_MOCK } from '../services/mockData';
 import { Student, AcademicStanding, UserRole, getGraduatingLevel } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { Navigate } from 'react-router-dom';
+import { PageHeader, Badge, Button, Card, Modal, EmptyState } from '../components/ui';
 import {
     fetchStudents,
     updateStudentAcademicStanding,
@@ -234,15 +235,15 @@ const StudentPromotions: React.FC = () => {
       thirdClass: students.filter(s => getDegreeClassification(s.cgpa) === 'THIRD_CLASS').length,
   };
 
-  const getStatusBadge = (status: AcademicStanding) => {
+  const getStatusBadgeVariant = (status: AcademicStanding): 'success' | 'warning' | 'danger' | 'info' | 'neutral' => {
     switch (status) {
-        case AcademicStanding.GOOD_STANDING: return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300';
-        case AcademicStanding.REPEAT: return 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300';
-        case AcademicStanding.WITHDRAWN: return 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300';
-        case AcademicStanding.BARRED_EXAM: return 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300';
-        case AcademicStanding.DEFERRED: return 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300';
-        case AcademicStanding.GRADUATED: return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300';
-        default: return 'bg-slate-100 text-slate-800';
+        case AcademicStanding.GOOD_STANDING: return 'success';
+        case AcademicStanding.REPEAT: return 'warning';
+        case AcademicStanding.WITHDRAWN: return 'danger';
+        case AcademicStanding.BARRED_EXAM: return 'warning';
+        case AcademicStanding.DEFERRED: return 'info';
+        case AcademicStanding.GRADUATED: return 'success';
+        default: return 'neutral';
     }
   };
 
@@ -275,23 +276,37 @@ const StudentPromotions: React.FC = () => {
     <div className="space-y-6">
 
       {/* ELIGIBILITY MODAL */}
-      {eligibilityModal && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setEligibilityModal(null)} />
-          <div className="relative bg-white dark:bg-slate-900 rounded-xl max-w-md w-full p-6 shadow-2xl">
-            <div className="flex items-center gap-3 mb-1">
-              <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${eligibilityModal.type === 'graduate' ? 'bg-emerald-100' : 'bg-brand-100'}`}>
-                <i className={`fa-solid ${eligibilityModal.type === 'graduate' ? 'fa-graduation-cap text-emerald-600' : 'fa-arrow-up text-brand-600'}`}></i>
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                  {eligibilityModal.type === 'graduate' ? 'Graduation Check' : 'Promotion Check'}
-                </h3>
-                <p className="text-sm text-slate-500">{eligibilityModal.studentName}</p>
-              </div>
-            </div>
-
-            <div className="mt-4 space-y-2">
+      <Modal
+        isOpen={!!eligibilityModal}
+        onClose={() => setEligibilityModal(null)}
+        title={eligibilityModal ? (eligibilityModal.type === 'graduate' ? 'Graduation Check' : 'Promotion Check') : ''}
+        size="md"
+        footer={eligibilityModal ? (
+          <>
+            <Button variant="secondary" onClick={() => setEligibilityModal(null)}>Cancel</Button>
+            <Button
+              variant={eligibilityModal.type === 'graduate' ? 'primary' : 'primary'}
+              onClick={handleConfirmAction}
+              disabled={!eligibilityModal.result.eligible || savingId === eligibilityModal.studentId}
+              loading={savingId === eligibilityModal.studentId}
+              icon={eligibilityModal.result.eligible
+                ? `fa-solid ${eligibilityModal.type === 'graduate' ? 'fa-graduation-cap' : 'fa-arrow-up'}`
+                : 'fa-solid fa-lock'}
+              className={eligibilityModal.type === 'graduate' ? 'bg-emerald-600 hover:bg-emerald-700' : ''}
+            >
+              {savingId === eligibilityModal.studentId
+                ? 'Processing...'
+                : eligibilityModal.result.eligible
+                  ? `Confirm ${eligibilityModal.type === 'graduate' ? 'Graduation' : 'Promotion'}`
+                  : 'Not Eligible'}
+            </Button>
+          </>
+        ) : undefined}
+      >
+        {eligibilityModal && (
+          <>
+            <p className="text-sm text-slate-500 mb-4">{eligibilityModal.studentName}</p>
+            <div className="space-y-2">
               {eligibilityModal.result.checks.map((check, i) => (
                 <div key={i} className={`flex items-start gap-3 p-2.5 rounded-lg text-sm ${check.passed ? 'bg-emerald-50 dark:bg-emerald-900/20' : 'bg-red-50 dark:bg-red-900/20'}`}>
                   <i className={`fa-solid mt-0.5 shrink-0 ${check.passed ? 'fa-circle-check text-emerald-600' : 'fa-circle-xmark text-red-500'}`}></i>
@@ -302,38 +317,19 @@ const StudentPromotions: React.FC = () => {
                 </div>
               ))}
             </div>
-
-            <div className="mt-5 flex gap-3">
-              <button onClick={() => setEligibilityModal(null)} className="flex-1 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg font-bold text-sm">
-                Cancel
-              </button>
-              <button
-                onClick={handleConfirmAction}
-                disabled={!eligibilityModal.result.eligible || savingId === eligibilityModal.studentId}
-                className={`flex-1 py-2.5 rounded-lg font-bold text-sm text-white flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed ${eligibilityModal.type === 'graduate' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-brand-600 hover:bg-brand-700'}`}
-              >
-                {savingId === eligibilityModal.studentId
-                  ? <><i className="fa-solid fa-spinner fa-spin"></i> Processing...</>
-                  : eligibilityModal.result.eligible
-                    ? <><i className={`fa-solid ${eligibilityModal.type === 'graduate' ? 'fa-graduation-cap' : 'fa-arrow-up'}`}></i> Confirm {eligibilityModal.type === 'graduate' ? 'Graduation' : 'Promotion'}</>
-                    : <><i className="fa-solid fa-lock"></i> Not Eligible</>
-                }
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Promotions & Demotions</h1>
-          <p className="text-slate-500">Manage academic standing and view degree classifications.</p>
-        </div>
-        <div className="flex gap-2">
-            <button onClick={() => window.print()} className="px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300 hover:bg-slate-50 transition shadow-sm">
-                <i className="fa-solid fa-print mr-2"></i> Print List
-            </button>
-        </div>
-      </div>
+          </>
+        )}
+      </Modal>
+      <PageHeader
+        title="Promotions & Demotions"
+        subtitle="Manage academic standing and view degree classifications."
+        icon="fa-solid fa-ranking-star"
+        actions={
+          <Button variant="outline" icon="fa-solid fa-print" onClick={() => window.print()}>
+            Print List
+          </Button>
+        }
+      />
 
       {/* SMART FILTER DASHBOARD */}
       <div className="space-y-2">
@@ -353,34 +349,39 @@ const StudentPromotions: React.FC = () => {
       </div>
 
       {/* SEARCH AND RESULTS */}
-      <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 p-4">
+      <Card padding="sm">
          <div className="flex items-center gap-4">
             <div className="relative flex-1">
                 <i className="fa-solid fa-magnifying-glass absolute left-3 top-3 text-slate-400"></i>
-                <input 
-                type="text" 
-                placeholder="Search within this list..." 
+                <input
+                type="text"
+                placeholder="Search within this list..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-10 pr-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                 />
             </div>
             {activeFilter !== 'ALL' && (
-                <button 
+                <Button
+                    variant="ghost"
+                    size="sm"
                     onClick={() => setActiveFilter('ALL')}
-                    className="px-3 py-2 text-sm text-slate-500 hover:text-slate-700 underline"
                 >
                     Clear Filter
-                </button>
+                </Button>
             )}
          </div>
-      </div>
+      </Card>
 
       <div className="grid grid-cols-1 gap-6">
          {filteredStudents.length === 0 ? (
-             <div className="text-center py-10 bg-white dark:bg-slate-800 rounded-xl border border-dashed border-slate-300 dark:border-slate-700">
-                 <p className="text-slate-500">No students found matching the selected criteria.</p>
-             </div>
+             <Card>
+               <EmptyState
+                 icon="fa-solid fa-users-slash"
+                 title="No Students Found"
+                 description="No students found matching the selected criteria."
+               />
+             </Card>
          ) : (
             filteredStudents.map((student) => {
                 const suggested = student.suggestedStanding;
@@ -388,7 +389,7 @@ const StudentPromotions: React.FC = () => {
                 const degreeClass = getDegreeClassification(student.cgpa);
                 
                 return (
-                    <div key={student.id} className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden flex flex-col md:flex-row">
+                    <Card key={student.id} padding="none" className="overflow-hidden flex flex-col md:flex-row">
                         {/* Student Info */}
                         <div className="p-6 flex-1 border-b md:border-b-0 md:border-r border-slate-100 dark:border-slate-700">
                             <div className="flex items-start justify-between">
@@ -398,12 +399,12 @@ const StudentPromotions: React.FC = () => {
                                         <h3 className="text-lg font-bold text-slate-900 dark:text-white">{student.name}</h3>
                                         <p className="text-sm text-slate-500">{student.studentId} • {student.department || 'Nursing'}</p>
                                         <div className="mt-2 flex gap-2 flex-wrap">
-                                            <span className={`px-2 py-1 rounded-md text-xs font-bold uppercase ${getStatusBadge(student.academicStanding)}`}>
+                                            <Badge variant={getStatusBadgeVariant(student.academicStanding)}>
                                                 {student.academicStanding.replace('_', ' ')}
-                                            </span>
-                                            <span className="px-2 py-1 rounded-md text-xs font-bold uppercase bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-600">
+                                            </Badge>
+                                            <Badge variant="neutral">
                                                 {degreeClass.replace('_', ' ')}
-                                            </span>
+                                            </Badge>
                                         </div>
                                     </div>
                                 </div>
@@ -444,13 +445,16 @@ const StudentPromotions: React.FC = () => {
                                     {suggested === AcademicStanding.REPEAT && "CGPA < 1.5 or 3 fails. Repeat/Demote."}
                                     {suggested === AcademicStanding.WITHDRAWN && "CGPA <= 1.0 or >3 fails. Withdraw."}
                                     
-                                    <button
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        fullWidth
                                         onClick={() => handleAction(student.id, suggested, 'Auto-detected rule violation')}
                                         disabled={savingId === student.id}
-                                        className="mt-2 w-full py-1 bg-amber-100 text-amber-700 hover:bg-amber-200 rounded font-bold disabled:opacity-50"
+                                        className="mt-2 bg-amber-100 text-amber-700 hover:bg-amber-200 border-amber-200"
                                     >
                                         Apply {suggested.replace('_', ' ')}
-                                    </button>
+                                    </Button>
                                 </div>
                             )}
 
@@ -460,53 +464,65 @@ const StudentPromotions: React.FC = () => {
                                 const isAtFinalLevel = (student.level ?? 100) >= finalLevel;
                                 const isAlreadyGraduated = student.academicStanding === AcademicStanding.GRADUATED || student.status === 'Alumni';
                                 return !isAlreadyGraduated && (
-                                    <button
+                                    <Button
+                                        variant="primary"
+                                        fullWidth
                                         onClick={() => handleCheckEligibility(student, isAtFinalLevel ? 'graduate' : 'promote')}
                                         disabled={savingId === student.id || checkingId === student.id}
-                                        className={`w-full py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-50 text-white shadow-sm ${isAtFinalLevel ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-brand-600 hover:bg-brand-700'}`}
+                                        loading={checkingId === student.id}
+                                        icon={isAtFinalLevel ? 'fa-solid fa-graduation-cap' : 'fa-solid fa-arrow-up'}
+                                        className={isAtFinalLevel ? 'bg-emerald-600 hover:bg-emerald-700' : ''}
                                     >
                                         {checkingId === student.id
-                                            ? <><i className="fa-solid fa-spinner fa-spin"></i> Checking...</>
+                                            ? 'Checking...'
                                             : isAtFinalLevel
-                                                ? <><i className="fa-solid fa-graduation-cap"></i> Graduate Student</>
-                                                : <><i className="fa-solid fa-arrow-up"></i> Promote to Level {(student.level ?? 100) + 100}</>
+                                                ? 'Graduate Student'
+                                                : `Promote to Level ${(student.level ?? 100) + 100}`
                                         }
-                                    </button>
+                                    </Button>
                                 );
                             })()}
 
                             <div className="grid grid-cols-2 gap-2">
-                                <button
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     onClick={() => handleAction(student.id, AcademicStanding.REPEAT, 'Manual Demotion')}
                                     disabled={savingId === student.id}
-                                    className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 rounded text-xs font-medium text-slate-700 dark:text-slate-300 disabled:opacity-50"
+                                    loading={savingId === student.id}
                                 >
-                                    {savingId === student.id ? <i className="fa-solid fa-spinner fa-spin"></i> : 'Force Repeat'}
-                                </button>
-                                <button
+                                    Force Repeat
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     onClick={() => handleAction(student.id, AcademicStanding.WITHDRAWN, 'Manual Withdrawal')}
                                     disabled={savingId === student.id}
-                                    className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 rounded text-xs font-medium text-red-600 disabled:opacity-50"
+                                    className="text-red-600 hover:text-red-700"
                                 >
                                     Withdraw
-                                </button>
-                                <button
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     onClick={() => handleAction(student.id, AcademicStanding.DEFERRED, 'Student Request')}
                                     disabled={savingId === student.id}
-                                    className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 rounded text-xs font-medium text-blue-600 disabled:opacity-50"
+                                    className="text-blue-600 hover:text-blue-700"
                                 >
                                     Defer
-                                </button>
-                                <button
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     onClick={() => handleRejoin(student.id)}
                                     disabled={savingId === student.id}
-                                    className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 rounded text-xs font-medium text-emerald-600 disabled:opacity-50"
+                                    className="text-emerald-600 hover:text-emerald-700"
                                 >
                                     Rejoin
-                                </button>
+                                </Button>
                             </div>
                         </div>
-                    </div>
+                    </Card>
                 );
             })
          )}

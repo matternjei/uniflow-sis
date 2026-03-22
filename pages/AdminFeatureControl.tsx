@@ -5,6 +5,7 @@ import { checkDatabaseHealth, performDatabaseWriteTest } from '../services/fireb
 import { checkBackendHealth } from '../services/apiService';
 import { generateAssistantResponse } from '../services/geminiService';
 import { useToast } from '../components/Toast';
+import { PageHeader, Card, Badge, Button } from '../components/ui';
 
 const AdminFeatureControl: React.FC = () => {
   const { flags, setFlag } = useFeatures();
@@ -93,18 +94,18 @@ const AdminFeatureControl: React.FC = () => {
     const isProcessing = processingKey === flagKey;
 
     return (
-      <div className="flex items-center justify-between p-4 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm transition-all hover:shadow-md">
+      <Card hover padding="sm" className="flex items-center justify-between">
         <div className="flex-1 pr-4">
           <div className="flex items-center gap-2 mb-1">
             <h4 className="font-bold text-slate-900 dark:text-white">{label}</h4>
             {isEnabled ? (
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${flagKey === 'maintenance_mode' ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>
+              <Badge variant={flagKey === 'maintenance_mode' ? 'danger' : 'success'} size="sm">
                 {flagKey === 'maintenance_mode' ? 'Active' : 'Enabled'}
-              </span>
+              </Badge>
             ) : (
-              <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold uppercase">
+              <Badge variant="neutral" size="sm">
                 Disabled
-              </span>
+              </Badge>
             )}
           </div>
           <p className="text-xs text-slate-500 leading-relaxed">{description}</p>
@@ -125,7 +126,7 @@ const AdminFeatureControl: React.FC = () => {
             </div>
           )}
         </label>
-      </div>
+      </Card>
     );
   };
 
@@ -140,16 +141,16 @@ const AdminFeatureControl: React.FC = () => {
 
   return (
     <div className="max-w-4xl mx-auto space-y-8 pb-20">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Feature Control</h1>
-          <p className="text-slate-500">Real-time module management and cloud health.</p>
-        </div>
-        <div className={`px-4 py-2 rounded-lg border flex items-center gap-2 ${flags.maintenance_mode ? 'bg-red-50 border-red-200 text-red-700 animate-pulse' : 'bg-emerald-50 border-emerald-200 text-emerald-700'}`}>
-          <i className={`fa-solid ${flags.maintenance_mode ? 'fa-shield-virus' : 'fa-circle-check'}`}></i>
-          <span className="text-sm font-bold uppercase">{flags.maintenance_mode ? 'Maintenance Active' : 'System Online'}</span>
-        </div>
-      </div>
+      <PageHeader
+        title="Feature Control"
+        subtitle="Real-time module management and cloud health."
+        icon="fa-solid fa-sliders"
+        actions={
+          <Badge variant={flags.maintenance_mode ? 'danger' : 'success'} dot size="md" className={flags.maintenance_mode ? 'animate-pulse' : ''}>
+            {flags.maintenance_mode ? 'Maintenance Active' : 'System Online'}
+          </Badge>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-8">
         {/* Connectivity Diagnostics */}
@@ -160,32 +161,37 @@ const AdminFeatureControl: React.FC = () => {
                 <h3 className="text-xs font-bold text-slate-400 uppercase tracking-widest">Connectivity Diagnostics</h3>
              </div>
              <div className="flex gap-2">
-                <button 
+                <Button
+                    variant="outline"
+                    size="sm"
                     onClick={handleWriteTest}
                     disabled={diagnostics.writeTest.status === 'RUNNING'}
-                    className={`text-[10px] font-bold uppercase px-3 py-1 rounded-full transition border ${
+                    loading={diagnostics.writeTest.status === 'RUNNING'}
+                    icon="fa-solid fa-pencil"
+                    className={`text-[10px] font-bold uppercase rounded-full ${
                         diagnostics.writeTest.status === 'SUCCESS' ? 'bg-emerald-50 text-emerald-600 border-emerald-200' :
                         diagnostics.writeTest.status === 'FAILED' ? 'bg-red-50 text-red-600 border-red-200' :
-                        'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        ''
                     }`}
                 >
-                    {diagnostics.writeTest.status === 'RUNNING' ? <i className="fa-solid fa-spinner fa-spin mr-1"></i> : <i className="fa-solid fa-pencil mr-1"></i>}
-                    {diagnostics.writeTest.status === 'SUCCESS' ? 'Write Test Passed' : 
+                    {diagnostics.writeTest.status === 'SUCCESS' ? 'Write Test Passed' :
                      diagnostics.writeTest.status === 'FAILED' ? 'Write Test Failed' : 'Test Write Access'}
-                </button>
-                <button 
+                </Button>
+                <Button
+                    variant="primary"
+                    size="sm"
                     onClick={runDiagnostics}
-                    disabled={diagnostics.isRunning}
-                    className="text-[10px] font-bold uppercase px-3 py-1 bg-brand-50 text-brand-600 rounded-full hover:bg-brand-100 transition disabled:opacity-50"
+                    loading={diagnostics.isRunning}
+                    icon="fa-solid fa-rotate"
+                    className="text-[10px] font-bold uppercase rounded-full bg-brand-50 text-brand-600 hover:bg-brand-100"
                 >
-                    {diagnostics.isRunning ? <i className="fa-solid fa-spinner fa-spin mr-1"></i> : <i className="fa-solid fa-rotate mr-1"></i>}
                     Run Heartbeat Test
-                </button>
+                </Button>
              </div>
           </div>
           
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-col gap-2">
+              <Card padding="sm" className="flex flex-col gap-2">
                   <div className="flex justify-between items-center">
                     <span className="text-xs font-bold text-slate-500">Cloud Firestore</span>
                     <i className={`fa-solid fa-circle text-[8px] ${getStatusColor(diagnostics.db.status)}`}></i>
@@ -195,9 +201,9 @@ const AdminFeatureControl: React.FC = () => {
                     {diagnostics.db.latency && <span className="text-[10px] text-slate-400 font-mono">{diagnostics.db.latency}ms</span>}
                   </div>
                   {diagnostics.db.error && <p className="text-[10px] text-red-500 font-medium italic">{diagnostics.db.error}</p>}
-              </div>
+              </Card>
 
-              <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-col gap-2">
+              <Card padding="sm" className="flex flex-col gap-2">
                   <div className="flex justify-between items-center">
                     <span className="text-xs font-bold text-slate-500">Core API</span>
                     <i className={`fa-solid fa-circle text-[8px] ${getStatusColor(diagnostics.api.status)}`}></i>
@@ -206,9 +212,9 @@ const AdminFeatureControl: React.FC = () => {
                     <span className={`text-lg font-bold ${getStatusColor(diagnostics.api.status)}`}>{diagnostics.api.status}</span>
                     {diagnostics.api.latency && <span className="text-[10px] text-slate-400 font-mono">{diagnostics.api.latency}ms</span>}
                   </div>
-              </div>
+              </Card>
 
-              <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-col gap-2">
+              <Card padding="sm" className="flex flex-col gap-2">
                   <div className="flex justify-between items-center">
                     <span className="text-xs font-bold text-slate-500">AI Engine</span>
                     <i className={`fa-solid fa-circle text-[8px] ${diagnostics.ai.status === 'CHECKING' ? 'text-slate-300' : getStatusColor(diagnostics.ai.status)}`}></i>
@@ -231,14 +237,17 @@ const AdminFeatureControl: React.FC = () => {
                       <p className="text-[10px] text-red-500 font-medium italic">{diagnostics.ai.error}</p>
                   )}
                   {diagnostics.ai.status !== 'CHECKING' && diagnostics.ai.status !== 'ONLINE' && (
-                      <button
+                      <Button
+                          variant="ghost"
+                          size="sm"
                           onClick={checkAiHealth}
-                          className="text-[10px] font-bold uppercase px-2 py-1 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 transition self-start"
+                          icon="fa-solid fa-rotate-right"
+                          className="text-[10px] font-bold uppercase self-start"
                       >
-                          <i className="fa-solid fa-rotate-right mr-1"></i>Retry
-                      </button>
+                          Retry
+                      </Button>
                   )}
-              </div>
+              </Card>
           </div>
         </section>
 

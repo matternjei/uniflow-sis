@@ -1,4 +1,4 @@
-import { getFunctions, httpsCallable } from 'firebase/functions';
+import { getFunctions, httpsCallableFromURL } from 'firebase/functions';
 import { signInWithCustomToken } from 'firebase/auth';
 import { startRegistration, startAuthentication } from '@simplewebauthn/browser';
 import type {
@@ -7,7 +7,7 @@ import type {
     PublicKeyCredentialCreationOptionsJSON,
     PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/types';
-import { auth } from '../firebaseConfig';
+import { auth, functionUrls } from '../firebaseConfig';
 
 // ─── Support check ─────────────────────────────────────────────────────────
 
@@ -36,8 +36,8 @@ export const registerPasskey = async (deviceName: string): Promise<void> => {
     const functions = getFunctions();
 
     // Step 1 — get options from server
-    const genOpts = httpsCallable<{ deviceName: string }, Record<string, unknown>>(
-        functions, 'webauthnGenerateRegistrationOptions'
+    const genOpts = httpsCallableFromURL<{ deviceName: string }, Record<string, unknown>>(
+        functions, functionUrls.webauthnGenerateRegistrationOptions
     );
     const { data: optionsJSON } = await genOpts({ deviceName });
 
@@ -47,10 +47,10 @@ export const registerPasskey = async (deviceName: string): Promise<void> => {
     );
 
     // Step 3 — verify on server
-    const verifyFn = httpsCallable<
+    const verifyFn = httpsCallableFromURL<
         { response: RegistrationResponseJSON; deviceName: string },
         { verified: boolean }
-    >(functions, 'webauthnVerifyRegistration');
+    >(functions, functionUrls.webauthnVerifyRegistration);
     const { data: result } = await verifyFn({ response: regResponse, deviceName });
 
     if (!result.verified) {
@@ -75,8 +75,8 @@ export const authenticateWithPasskey = async (): Promise<void> => {
     const functions = getFunctions();
 
     // Step 1 — get authentication options (challenge) from server
-    const genOpts = httpsCallable<Record<string, never>, Record<string, unknown>>(
-        functions, 'webauthnGenerateAuthOptions'
+    const genOpts = httpsCallableFromURL<Record<string, never>, Record<string, unknown>>(
+        functions, functionUrls.webauthnGenerateAuthOptions
     );
     const { data: optionsJSON } = await genOpts({});
 
@@ -86,10 +86,10 @@ export const authenticateWithPasskey = async (): Promise<void> => {
     );
 
     // Step 3 — verify on server and receive Firebase custom token
-    const verifyFn = httpsCallable<
+    const verifyFn = httpsCallableFromURL<
         { response: AuthenticationResponseJSON },
         { verified: boolean; customToken: string }
-    >(functions, 'webauthnVerifyAuthentication');
+    >(functions, functionUrls.webauthnVerifyAuthentication);
     const { data: result } = await verifyFn({ response: authResponse });
 
     if (!result.verified || !result.customToken) {
@@ -106,8 +106,8 @@ export const authenticateWithPasskey = async (): Promise<void> => {
 /** Lists all passkeys registered for the currently signed-in user. */
 export const listPasskeys = async (): Promise<PasskeyInfo[]> => {
     const functions = getFunctions();
-    const listFn = httpsCallable<Record<string, never>, PasskeyInfo[]>(
-        functions, 'webauthnListCredentials'
+    const listFn = httpsCallableFromURL<Record<string, never>, PasskeyInfo[]>(
+        functions, functionUrls.webauthnListCredentials
     );
     const { data } = await listFn({});
     return data;
@@ -116,8 +116,8 @@ export const listPasskeys = async (): Promise<PasskeyInfo[]> => {
 /** Removes a single registered passkey by its credential ID. */
 export const removePasskey = async (credentialId: string): Promise<void> => {
     const functions = getFunctions();
-    const removeFn = httpsCallable<{ credentialId: string }, { success: boolean }>(
-        functions, 'webauthnRemoveCredential'
+    const removeFn = httpsCallableFromURL<{ credentialId: string }, { success: boolean }>(
+        functions, functionUrls.webauthnRemoveCredential
     );
     await removeFn({ credentialId });
 };

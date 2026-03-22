@@ -3,14 +3,16 @@ import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types';
 import { Navigate } from 'react-router-dom';
 import AdminAssessmentConfig from '../components/AdminAssessmentConfig';
+import AdminCourseMounting from '../components/AdminCourseMounting';
 import AdminSystemMaintenance from '../components/AdminSystemMaintenance';
 import { fetchDebarmentThreshold } from '../services/firebaseService';
 import { doc, setDoc } from 'firebase/firestore';
 import { db, authReady } from '../firebaseConfig';
+import { PageHeader, Card, Badge, Button, Input } from '../components/ui';
 
 const AcademicSetup: React.FC = () => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<'ASSESSMENT' | 'ATTENDANCE' | 'MAINTENANCE'>('ASSESSMENT');
+  const [activeTab, setActiveTab] = useState<'COURSES' | 'ASSESSMENT' | 'ATTENDANCE' | 'MAINTENANCE'>('COURSES');
 
   // Attendance debarment threshold
   const [threshold, setThreshold] = useState<number>(21);
@@ -51,54 +53,72 @@ const AcademicSetup: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-20">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Academic Setup</h1>
-          <p className="text-slate-500">Configure system parameters and manage academic cycles.</p>
-        </div>
-      </div>
+      <PageHeader
+        title="Academic Setup"
+        subtitle="Configure system parameters and manage academic cycles."
+        icon="fa-solid fa-gear"
+      />
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 dark:border-slate-700">
-          <button
+      <div className="flex border-b border-slate-200 dark:border-slate-700 overflow-x-auto">
+          <Button
+              variant="ghost"
+              onClick={() => setActiveTab('COURSES')}
+              icon="fa-solid fa-book-open"
+              className={`px-6 py-3 text-sm font-bold uppercase tracking-wide rounded-none border-b-2 whitespace-nowrap ${
+                  activeTab === 'COURSES'
+                  ? 'border-brand-600 text-brand-700 dark:text-brand-400 dark:border-brand-500'
+                  : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 dark:text-slate-400'
+              }`}
+          >
+              Courses
+          </Button>
+          <Button
+              variant="ghost"
               onClick={() => setActiveTab('ASSESSMENT')}
-              className={`px-6 py-3 text-sm font-bold uppercase tracking-wide transition-all border-b-2 ${
+              icon="fa-solid fa-clipboard-question"
+              className={`px-6 py-3 text-sm font-bold uppercase tracking-wide rounded-none border-b-2 ${
                   activeTab === 'ASSESSMENT'
                   ? 'border-brand-600 text-brand-700 dark:text-brand-400 dark:border-brand-500'
                   : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 dark:text-slate-400'
               }`}
           >
-              <i className="fa-solid fa-clipboard-question mr-2"></i> Assessments
-          </button>
-          <button
+              Assessments
+          </Button>
+          <Button
+              variant="ghost"
               onClick={() => setActiveTab('ATTENDANCE')}
-              className={`px-6 py-3 text-sm font-bold uppercase tracking-wide transition-all border-b-2 ${
+              icon="fa-solid fa-clipboard-user"
+              className={`px-6 py-3 text-sm font-bold uppercase tracking-wide rounded-none border-b-2 ${
                   activeTab === 'ATTENDANCE'
                   ? 'border-brand-600 text-brand-700 dark:text-brand-400 dark:border-brand-500'
                   : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 dark:text-slate-400'
               }`}
           >
-              <i className="fa-solid fa-clipboard-user mr-2"></i> Attendance
-          </button>
-          <button
+              Attendance
+          </Button>
+          <Button
+              variant="ghost"
               onClick={() => setActiveTab('MAINTENANCE')}
-              className={`px-6 py-3 text-sm font-bold uppercase tracking-wide transition-all border-b-2 ${
+              icon="fa-solid fa-screwdriver-wrench"
+              className={`px-6 py-3 text-sm font-bold uppercase tracking-wide rounded-none border-b-2 ${
                   activeTab === 'MAINTENANCE'
                   ? 'border-red-600 text-red-700 dark:text-red-400 dark:border-red-500'
                   : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 dark:text-slate-400'
               }`}
           >
-              <i className="fa-solid fa-screwdriver-wrench mr-2"></i> Maintenance
-          </button>
+              Maintenance
+          </Button>
       </div>
 
-      <div className="bg-white dark:bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
-          {activeTab === 'ASSESSMENT' ? <AdminAssessmentConfig /> :
+      <Card padding="md">
+          {activeTab === 'COURSES' ? <AdminCourseMounting /> :
+           activeTab === 'ASSESSMENT' ? <AdminAssessmentConfig /> :
            activeTab === 'ATTENDANCE' ? (
               <div className="max-w-xl">
                   <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Absence Debarment Threshold</h2>
                   <p className="text-sm text-slate-500 mb-6">
-                      Students who accumulate this many absences in a course will be automatically marked as <span className="font-bold text-red-600">DEBARRED</span> when the debarment check is run from the Attendance Summary tab.
+                      Students who accumulate this many absences in a course will be automatically marked as <Badge variant="danger" size="sm">DEBARRED</Badge> when the debarment check is run from the Attendance Summary tab.
                   </p>
 
                   <div className="flex items-end gap-4">
@@ -119,18 +139,17 @@ const AcademicSetup: React.FC = () => {
                   </div>
 
                   <div className="mt-6 flex items-center gap-4">
-                      <button
+                      <Button
+                          variant="primary"
                           onClick={handleSaveThreshold}
                           disabled={thresholdSaving || parseInt(thresholdInput, 10) === threshold}
-                          className="px-6 py-2.5 bg-brand-600 text-white rounded-lg font-bold hover:bg-brand-700 transition disabled:opacity-50 flex items-center gap-2"
+                          loading={thresholdSaving}
+                          icon="fa-solid fa-floppy-disk"
                       >
-                          {thresholdSaving ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-floppy-disk"></i>}
                           Save Threshold
-                      </button>
+                      </Button>
                       {thresholdSaved && (
-                          <span className="flex items-center gap-2 text-emerald-600 text-sm font-medium">
-                              <i className="fa-solid fa-check-circle"></i> Saved successfully
-                          </span>
+                          <Badge variant="success"><i className="fa-solid fa-check-circle mr-1"></i> Saved successfully</Badge>
                       )}
                   </div>
 
@@ -145,7 +164,7 @@ const AcademicSetup: React.FC = () => {
                   </div>
               </div>
            ) : <AdminSystemMaintenance />}
-      </div>
+      </Card>
     </div>
   );
 };

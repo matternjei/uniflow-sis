@@ -1,5 +1,7 @@
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { pdf } from '@react-pdf/renderer';
+import CourseRegistrationPDF from '../components/pdf/CourseRegistrationPDF';
 import { COURSE_CATALOG_MOCK } from '../services/mockData';
 import { UserRole, CourseOffering, AcademicResult, RegistrationType, Programme, User, SessionConfig } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -21,6 +23,7 @@ import {
     checkHoldsForAction,
     fetchDepartments,
     getStudentBill,
+    fetchActiveCoursesForEntry,
 } from '../services/firebaseService';
 import { 
     mountCourseInstance, 
@@ -33,6 +36,7 @@ import { getCurrentAcademicYear } from '../utils/dateUtils';
 import RegistrationStatus from '../components/dashboard/RegistrationStatus';
 import CourseMounting from '../components/admin/CourseMounting';
 import { useToast } from '../components/Toast';
+import { PageHeader, Badge, Button } from '../components/ui';
 
 const CourseRegistration: React.FC = () => {
   const { user } = useAuth();
@@ -79,6 +83,7 @@ const CourseRegistration: React.FC = () => {
   // Mounted Metadata
   const [mountedInstances, setMountedInstances] = useState<any[]>([]);
   const [adminChecklist, setAdminChecklist] = useState<string[]>([]);
+  const [tutorCourses, setTutorCourses] = useState<CourseOffering[]>([]);
 
   const loadGlobalData = async () => {
       try {
@@ -97,19 +102,30 @@ const CourseRegistration: React.FC = () => {
           const mountedData = await fetchMountedMetadata();
           setMountedInstances(mountedData.instances);
 
-          let progs = await fetchProgrammes();
-          // HOD only sees programmes in their department
-          if (user?.role === UserRole.HOD) {
-            const depts = await fetchDepartments();
-            const hodDept = depts.find(d => d.hodId === user.id);
-            if (hodDept) {
-              progs = progs.filter(p => p.departmentId === hodDept.id);
-            }
-          }
-          setProgrammes(progs);
+          if (isAdminOrHod) {
+              let progs = await fetchProgrammes();
+              // HOD only sees programmes in their department
+              if (user?.role === UserRole.HOD) {
+                const depts = await fetchDepartments();
+                const hodDept = depts.find(d => d.hodId === user.id);
+                if (hodDept) {
+                  progs = progs.filter(p => p.departmentId === hodDept.id);
+                }
+              }
+              setProgrammes(progs);
 
-          const staff = await fetchStaffUsers();
-          setStaffUsers(staff);
+              const staff = await fetchStaffUsers();
+              setStaffUsers(staff);
+          }
+
+          if (user?.role === UserRole.TUTOR) {
+              try {
+                  const courses = await fetchActiveCoursesForEntry(UserRole.TUTOR, user.id);
+                  setTutorCourses(courses);
+              } catch (e) {
+                  console.error('Failed to load tutor courses', e);
+              }
+          }
 
           if (user?.role === UserRole.STUDENT) {
               const allRegs = await fetchStudentRegisteredCourseIds(user.id, activeYear, activeSem);
@@ -143,12 +159,16 @@ const CourseRegistration: React.FC = () => {
                   setSelectedResitCourses([]);
               }
           }
-      } catch (error) {
+      } catch (error: any) {
           // Surface Django API errors via banner; show toast for other errors.
           if (error instanceof ApiError) {
               setApiError(error);
+          } else if (error?.code === 'permission-denied') {
+              showToast("Permission denied while syncing records. Your account may not have access to this session's data.", 'error');
+          } else if (error instanceof Error) {
+              showToast(`Failed to sync records: ${error.message}`, 'error');
           } else {
-              showToast("Failed to sync records.", 'error');
+              showToast("Failed to sync records. Please refresh and try again.", 'error');
           }
       } finally {
           setHasLoaded(true);
@@ -407,35 +427,26 @@ const CourseRegistration: React.FC = () => {
         {/* Django API error banner — only visible when VITE_USE_DJANGO_BACKEND=true and a request fails */}
         <ApiErrorBanner error={apiError} onDismiss={() => setApiError(null)} />
 
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-            <div>
-                <h1 className="text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-                    {configMode ? 'Academic Configuration' : 'Course Registration'}
-                </h1>
-                <p className="text-slate-500 font-medium mt-1">
-                    {masterConfig.academicYear} Session • Semester {masterConfig.semester}
-                </p>
-            </div>
-            {isAdminOrHod && (
-                <button 
-                  onClick={() => {
-                      if (!configMode) {
-                          setTargetYear(masterConfig.academicYear);
-                          setTargetSemester(masterConfig.semester);
-                      }
-                      setConfigMode(!configMode);
-                  }}
-                  className={`px-5 py-2.5 rounded-xl font-bold transition-all flex items-center gap-2 shadow-sm ${
-                      configMode 
-                      ? 'bg-slate-900 text-white hover:bg-slate-800' 
-                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-                  }`}
+        <PageHeader
+            title={configMode ? 'Academic Configuration' : user?.role === UserRole.TUTOR ? 'My Courses' : 'Course Registration'}
+            subtitle={`${masterConfig.academicYear} Session \u2022 Semester ${masterConfig.semester}`}
+            icon={configMode ? 'fa-solid fa-sliders' : user?.role === UserRole.TUTOR ? 'fa-solid fa-chalkboard-user' : 'fa-solid fa-book-open'}
+            actions={isAdminOrHod ? (
+                <Button
+                    variant={configMode ? 'primary' : 'outline'}
+                    icon={`fa-solid ${configMode ? 'fa-arrow-left' : 'fa-sliders'}`}
+                    onClick={() => {
+                        if (!configMode) {
+                            setTargetYear(masterConfig.academicYear);
+                            setTargetSemester(masterConfig.semester);
+                        }
+                        setConfigMode(!configMode);
+                    }}
                 >
-                    <i className={`fa-solid ${configMode ? 'fa-arrow-left' : 'fa-sliders'}`}></i>
                     {configMode ? 'Exit Admin Mode' : 'Admin Panel'}
-                </button>
-            )}
-        </div>
+                </Button>
+            ) : undefined}
+        />
 
         {configMode && (
             <div className="bg-slate-100 dark:bg-slate-900/50 p-6 md:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-8 animate-slide-up shadow-inner">
@@ -493,12 +504,16 @@ const CourseRegistration: React.FC = () => {
                                 <span className="text-lg font-black">{staffingSummary.unassigned}</span>
                             </div>
                             {staffingSummary.unassigned > 0 && (
-                                <button 
+                                <Button
+                                    variant="danger"
+                                    size="sm"
+                                    fullWidth
+                                    icon="fa-solid fa-exclamation-triangle"
                                     onClick={() => setAdminFilterType('UNASSIGNED')}
-                                    className="w-full py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[10px] font-black uppercase tracking-widest transition-all"
+                                    className="text-[10px] font-black uppercase tracking-widest !bg-amber-600 hover:!bg-amber-700"
                                 >
                                     View Staffing Gaps
-                                </button>
+                                </Button>
                             )}
                         </div>
                     </div>
@@ -519,27 +534,74 @@ const CourseRegistration: React.FC = () => {
                             Unassigned Only
                         </button>
                     </div>
-                    <button 
+                    <Button
+                        variant="primary"
+                        size="lg"
+                        loading={processing}
+                        disabled={!targetYear}
+                        icon="fa-solid fa-check-double"
                         onClick={handleConfigSaveAndExit}
-                        disabled={processing || !targetYear}
-                        className="w-full sm:w-auto px-10 py-4 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-2xl font-black uppercase tracking-widest shadow-xl hover:opacity-90 active:scale-95 transition-all"
+                        className="w-full sm:w-auto px-10 rounded-2xl font-black uppercase tracking-widest shadow-xl"
                     >
-                        {processing ? <i className="fa-solid fa-spinner fa-spin mr-2"></i> : <i className="fa-solid fa-check-double mr-2"></i>}
                         Save Session Settings
-                    </button>
+                    </Button>
                 </div>
             </div>
         )}
 
         {!configMode && user?.role === UserRole.STUDENT && (
             <div className="space-y-6">
-                <RegistrationStatus 
+                <RegistrationStatus
                     academicYear={masterConfig.academicYear}
                     semester={masterConfig.semester}
-                    closeDate={currentSessionConfig.registrationCloseDate} 
-                    isOpenManual={currentSessionConfig.isOpen} 
+                    closeDate={currentSessionConfig.registrationCloseDate}
+                    isOpenManual={currentSessionConfig.isOpen}
                     isRegistered={isRegisteredInSession}
                 />
+
+                {isRegisteredInSession && (
+                    <div className="flex justify-end">
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            icon="fa-solid fa-file-pdf"
+                            onClick={async () => {
+                                const regCourses = selectedCourses.map(cId => {
+                                    const off = offerings.find(o => o.id === cId);
+                                    return {
+                                        courseCode: off?.course?.code || cId,
+                                        courseTitle: off?.course?.title || 'Unknown',
+                                        credits: off?.course?.credits || 0,
+                                        type: off?.type || 'CORE',
+                                        registrationType: 'REGULAR',
+                                        registrationStatus: 'REGISTERED',
+                                    };
+                                });
+                                const blob = await pdf(
+                                    <CourseRegistrationPDF
+                                        studentName={user?.name || ''}
+                                        studentId={user?.id || ''}
+                                        programme={user?.program || user?.department || ''}
+                                        level={user?.level || '100'}
+                                        academicYear={masterConfig.academicYear}
+                                        semester={masterConfig.semester}
+                                        courses={regCourses}
+                                        date={new Date().toLocaleDateString('en-GB')}
+                                    />
+                                ).toBlob();
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement('a');
+                                a.href = url;
+                                a.download = `Registration_${user?.id}_${masterConfig.semester}.pdf`;
+                                a.click();
+                                URL.revokeObjectURL(url);
+                            }}
+                            className="text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-900/20"
+                        >
+                            Download Registration PDF
+                        </Button>
+                    </div>
+                )}
 
                 {!isRegisteredInSession && !isExpired && currentSessionConfig.isOpen && (
                     <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col md:flex-row justify-between items-center gap-6 animate-slide-up">
@@ -554,14 +616,17 @@ const CourseRegistration: React.FC = () => {
                                 <p className="text-2xl font-black text-slate-900 dark:text-white">{totalCredits} <span className="text-sm font-medium text-slate-400 uppercase tracking-tighter">Units</span></p>
                             </div>
                         </div>
-                        <button 
+                        <Button
+                            variant="primary"
+                            size="lg"
+                            loading={processing}
+                            disabled={selectedCourses.length === 0}
+                            icon="fa-solid fa-cloud-arrow-up"
                             onClick={handleRegister}
-                            disabled={processing || selectedCourses.length === 0}
-                            className="w-full md:w-auto px-10 py-4 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-black uppercase tracking-widest transition-all shadow-lg shadow-brand-500/20 active:scale-95 flex items-center justify-center gap-3 disabled:opacity-50"
+                            className="w-full md:w-auto px-10 rounded-xl font-black uppercase tracking-widest shadow-lg shadow-brand-500/20 active:scale-95"
                         >
-                            {processing ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-cloud-arrow-up"></i>}
                             Submit Registration
-                        </button>
+                        </Button>
                     </div>
                 )}
             </div>
@@ -572,9 +637,9 @@ const CourseRegistration: React.FC = () => {
             <div className="space-y-4 animate-slide-up">
                 <div className="flex items-center gap-3">
                     <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
-                    <span className="px-3 py-1 bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 text-[10px] font-black uppercase tracking-widest rounded-full">
+                    <Badge variant="warning" size="md" className="text-[10px] font-black uppercase tracking-widest">
                         Resit Registration
-                    </span>
+                    </Badge>
                     <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
                 </div>
 
@@ -619,9 +684,9 @@ const CourseRegistration: React.FC = () => {
                                         >
                                             <div className="flex justify-between items-start mb-2">
                                                 <span className="text-[9px] font-mono font-bold text-slate-400">{offering.course.code}</span>
-                                                <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded ${referred?.grade === 'F' ? 'bg-red-100 text-red-600' : 'bg-orange-100 text-orange-600'}`}>
-                                                    Grade {referred?.grade ?? '–'}
-                                                </span>
+                                                <Badge variant={referred?.grade === 'F' ? 'danger' : 'warning'} size="sm" className="text-[9px] font-black uppercase">
+                                                    Grade {referred?.grade ?? '\u2013'}
+                                                </Badge>
                                             </div>
                                             <p className="text-sm font-bold text-slate-900 dark:text-white leading-tight line-clamp-2">{offering.course.title}</p>
                                             <div className="flex items-center gap-2 mt-3">
@@ -638,16 +703,17 @@ const CourseRegistration: React.FC = () => {
                             </div>
 
                             {!resitRegistered && (
-                                <button
+                                <Button
+                                    variant="primary"
+                                    size="lg"
+                                    loading={resitProcessing}
+                                    disabled={selectedResitCourses.length === 0}
+                                    icon="fa-solid fa-rotate-right"
                                     onClick={handleResitRegister}
-                                    disabled={resitProcessing || selectedResitCourses.length === 0}
-                                    className="w-full sm:w-auto px-8 py-3 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-black uppercase tracking-widest shadow-lg shadow-amber-500/20 active:scale-95 transition-all flex items-center gap-3 disabled:opacity-50"
+                                    className="w-full sm:w-auto px-8 rounded-xl font-black uppercase tracking-widest shadow-lg shadow-amber-500/20 active:scale-95 !bg-amber-600 hover:!bg-amber-700"
                                 >
-                                    {resitProcessing
-                                        ? <i className="fa-solid fa-spinner fa-spin"></i>
-                                        : <i className="fa-solid fa-rotate-right"></i>}
                                     Register for Resit ({selectedResitCourses.length})
-                                </button>
+                                </Button>
                             )}
 
                             {resitRegistered && (
@@ -667,9 +733,9 @@ const CourseRegistration: React.FC = () => {
                                 {referredCourses
                                     .filter(r => !resitOfferings.some(o => o.course.code === r.courseCode))
                                     .map(r => (
-                                        <span key={r.id} className="px-2 py-1 bg-slate-100 dark:bg-slate-700 text-slate-500 text-[10px] font-bold rounded">
+                                        <Badge key={r.id} variant="neutral" size="sm" className="text-[10px] font-bold">
                                             {r.courseCode} (Grade {r.grade})
-                                        </span>
+                                        </Badge>
                                     ))}
                             </div>
                         </div>
@@ -678,7 +744,49 @@ const CourseRegistration: React.FC = () => {
             </div>
         )}
 
-        <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 ${isExpired || (isRegisteredInSession && !configMode) ? 'opacity-60 grayscale-[0.5]' : ''}`}>
+        {/* TUTOR VIEW — shows assigned courses only */}
+        {!configMode && user?.role === UserRole.TUTOR && (
+            <div className="space-y-6">
+                {tutorCourses.length === 0 ? (
+                    <div className="text-center py-16">
+                        <div className="w-20 h-20 bg-slate-100 dark:bg-slate-800 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                            <i className="fa-solid fa-chalkboard text-3xl text-slate-300"></i>
+                        </div>
+                        <h3 className="text-lg font-bold text-slate-600 dark:text-slate-300">No Courses Assigned</h3>
+                        <p className="text-sm text-slate-400 mt-2">You have not been assigned any courses for this session yet.<br/>Please contact the HOD or Admin.</p>
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+                        {tutorCourses.map(offering => (
+                            <div key={offering.id} className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-5 hover:shadow-md hover:border-brand-200 dark:hover:border-brand-700 transition-all cursor-pointer group"
+                                onClick={() => window.location.hash = '#/results-entry'}
+                            >
+                                <div className="flex items-start justify-between mb-3">
+                                    <div className="w-10 h-10 rounded-xl bg-brand-50 dark:bg-brand-900/30 flex items-center justify-center shrink-0">
+                                        <i className={`fa-solid ${offering.type === 'CLINICAL' ? 'fa-stethoscope' : 'fa-book-open'} text-brand-600 dark:text-brand-400`}></i>
+                                    </div>
+                                    <Badge variant={offering.type === 'CORE' ? 'warning' : 'info'} size="sm" className="text-[9px] font-black uppercase">
+                                        {offering.type}
+                                    </Badge>
+                                </div>
+                                <span className="text-[10px] font-mono font-bold text-slate-400">{offering.course.code}</span>
+                                <h4 className="font-bold text-slate-900 dark:text-white leading-tight mt-1 line-clamp-2 min-h-[2.5rem]">{offering.course.title}</h4>
+                                <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700 flex justify-between items-center">
+                                    <span className="text-[10px] font-bold text-slate-400 uppercase">{offering.course.credits} Units</span>
+                                    <span className="text-[10px] font-bold text-brand-600 dark:text-brand-400 uppercase tracking-wider group-hover:underline">
+                                        Enter Results <i className="fa-solid fa-arrow-right ml-1"></i>
+                                    </span>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </div>
+        )}
+
+        {/* STUDENT / ADMIN COURSE GRID — hidden from tutors */}
+        {user?.role !== UserRole.TUTOR && (
+        <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 ${!configMode && (isExpired || isRegisteredInSession) ? 'opacity-75' : ''}`}>
             {visibleCourses.map(offering => {
                 const isSelected = selectedCourses.includes(offering.id);
                 const currentChecklistYear = configMode ? targetYear : masterConfig.academicYear;
@@ -697,11 +805,11 @@ const CourseRegistration: React.FC = () => {
                     const isChecked = adminChecklist.includes(offering.id);
                     return (
                         <div key={offering.id} className={`p-4 rounded-xl border-2 transition-all flex flex-col gap-3 ${
-                            isMounted 
-                            ? needsAssignment 
-                                ? 'border-amber-300 bg-amber-50/20 shadow-md ring-2 ring-amber-500/20 animate-pulse-subtle' 
-                                : 'border-emerald-100 bg-emerald-50/20 shadow-sm' 
-                            : 'border-slate-100 bg-white dark:bg-slate-800'
+                            isMounted
+                            ? needsAssignment
+                                ? 'border-amber-400 bg-amber-50 dark:bg-amber-900/30 shadow-md ring-2 ring-amber-500/20 animate-pulse-subtle'
+                                : 'border-emerald-300 bg-emerald-50 dark:bg-emerald-900/20 shadow-sm'
+                            : 'border-slate-200 bg-white dark:bg-slate-800'
                         }`}>
                             <div className="flex items-start gap-3">
                                 {!isMounted && (
@@ -722,14 +830,11 @@ const CourseRegistration: React.FC = () => {
                                 <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-700">
                                     <div className="flex justify-between items-center">
                                         <div className="flex items-center gap-2">
-                                            <span className={`text-[9px] font-black uppercase ${needsAssignment ? 'text-amber-600' : 'text-emerald-600'}`}>
+                                            <Badge variant={needsAssignment ? 'warning' : 'success'} size="sm" dot className="text-[9px] font-black uppercase">
                                                 {needsAssignment ? 'Assignment Pending' : 'Mounted'}
-                                            </span>
-                                            {needsAssignment && <i className="fa-solid fa-circle-exclamation text-amber-500 text-[10px] animate-bounce"></i>}
+                                            </Badge>
                                         </div>
-                                        <button onClick={() => handleUnmount(mount.id)} className="text-red-500 hover:text-red-700 p-1 transition" title="Unmount">
-                                            <i className="fa-solid fa-trash-can text-xs"></i>
-                                        </button>
+                                        <Button variant="ghost" size="sm" icon="fa-solid fa-trash-can" onClick={() => handleUnmount(mount.id)} title="Unmount" className="!text-red-500 hover:!text-red-700 !p-1" />
                                     </div>
                                     <div>
                                         <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-1">Assign Lecturer</label>
@@ -751,10 +856,10 @@ const CourseRegistration: React.FC = () => {
                                 </div>
                             ) : (
                                 <div className="flex justify-between items-center mt-2">
-                                    <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded ${offering.type === 'CORE' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'}`}>
+                                    <Badge variant={offering.type === 'CORE' ? 'warning' : 'info'} size="sm" className="text-[9px] font-black uppercase tracking-widest">
                                         {offering.type}
-                                    </span>
-                                    <span className="text-[10px] text-slate-400 italic">Not Mounted</span>
+                                    </Badge>
+                                    <Badge variant="neutral" size="sm" className="text-[10px] italic">Not Mounted</Badge>
                                 </div>
                             )}
                         </div>
@@ -805,39 +910,31 @@ const CourseRegistration: React.FC = () => {
                                 {offering.course.title}
                             </h3>
                             <div className="mt-4 flex justify-between items-center text-xs text-slate-400 font-bold uppercase tracking-wider">
-                                <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest ${offering.type === 'CORE' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'}`}>
+                                <Badge variant={offering.type === 'CORE' ? 'warning' : 'info'} size="sm" className="text-[9px] font-black uppercase tracking-widest">
                                     {offering.type}
-                                </span>
+                                </Badge>
                                 <span>{offering.course.credits} Units</span>
                             </div>
                         </div>
 
                         {!isRegisteredInSession && !isExpired && (
                             <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-700">
-                                <button 
+                                <Button
+                                    variant={isSelected ? 'primary' : 'secondary'}
+                                    size="sm"
+                                    fullWidth
+                                    icon={isSelected ? 'fa-solid fa-check-double' : 'fa-solid fa-plus-circle'}
+                                    disabled={offering.type === 'CORE'}
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         toggleStudentSelection(offering.id);
                                     }}
-                                    disabled={offering.type === 'CORE'}
-                                    className={`w-full py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2 ${
-                                        isSelected 
-                                        ? 'bg-brand-600 text-white shadow-lg shadow-brand-500/30' 
-                                        : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-brand-50 dark:hover:bg-brand-900/20 hover:text-brand-600'
-                                    } ${offering.type === 'CORE' ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                    className={`rounded-xl font-black text-[10px] uppercase tracking-widest ${
+                                        isSelected ? 'shadow-lg shadow-brand-500/30' : ''
+                                    }`}
                                 >
-                                    {isSelected ? (
-                                        <>
-                                            <i className="fa-solid fa-check-double"></i>
-                                            Course Added
-                                        </>
-                                    ) : (
-                                        <>
-                                            <i className="fa-solid fa-plus-circle"></i>
-                                            Add Course
-                                        </>
-                                    )}
-                                </button>
+                                    {isSelected ? 'Course Added' : 'Add Course'}
+                                </Button>
                                 {offering.type === 'CORE' && (
                                     <p className="text-[8px] text-center text-slate-400 mt-2 font-black uppercase tracking-widest">
                                         Mandatory Enrollment
@@ -855,7 +952,8 @@ const CourseRegistration: React.FC = () => {
                 );
             })}
         </div>
-        
+        )}
+
         <style dangerouslySetInnerHTML={{ __html: `
             @keyframes pulse-subtle {
                 0%, 100% { transform: scale(1); box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); }

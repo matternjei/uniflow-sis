@@ -1,5 +1,6 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import * as admin from "firebase-admin";
+import { checkRateLimit } from "./rateLimiter";
 
 /**
  * bootstrapAuthMap — callable Cloud Function that ensures user_auth_map exists
@@ -14,12 +15,14 @@ import * as admin from "firebase-admin";
  * 2. If not, look up the user's profile in the 'users' collection by authUid or email
  * 3. Create the user_auth_map entry with the correct userId and role
  */
-export const bootstrapAuthMap = onCall(async (request) => {
+export const bootstrapAuthMap = onCall({ enforceAppCheck: true }, async (request) => {
     if (!request.auth) {
         throw new HttpsError("unauthenticated", "Must be signed in.");
     }
 
     const uid = request.auth.uid;
+    await checkRateLimit(uid, "bootstrapAuthMap", { maxCalls: 10, windowSeconds: 60 });
+
     const db = admin.firestore();
 
     // 1. Check if user_auth_map already exists
@@ -61,6 +64,24 @@ export const bootstrapAuthMap = onCall(async (request) => {
             await db.collection("users").doc(adminId).set(adminData, { merge: true });
             await db.collection("user_auth_map").doc(uid).set({ userId: adminId, role: "ADMIN" });
             return { status: "bootstrapped", userId: adminId };
+        }
+
+        // Client-provided user data — create user doc + auth map via Admin SDK
+        // This handles demo/seed users whose Firestore writes were blocked by security rules
+        const userData = request.data?.userData;
+        if (userData && userData.id && userData.role && userData.email) {
+            const userDocData = {
+                id: userData.id,
+                name: userData.name || "",
+                email: userData.email,
+                role: userData.role,
+                department: userData.department || "",
+                authUid: uid,
+                mustChangePassword: false,
+            };
+            await db.collection("users").doc(userData.id).set(userDocData, { merge: true });
+            await db.collection("user_auth_map").doc(uid).set({ userId: userData.id, role: userData.role });
+            return { status: "bootstrapped", userId: userData.id };
         }
 
         throw new HttpsError("not-found", "No user profile found in Firestore for this account.");

@@ -12,6 +12,7 @@ import {
     fetchAcademicConfig,
 } from '../services/firebaseService';
 import { useToast } from '../components/Toast';
+import { PageHeader, Badge, Button, Card, DataTable, EmptyState } from '../components/ui';
 
 type StudentResult = Pick<Student, 'id' | 'name' | 'email'> & { studentId?: string };
 
@@ -61,7 +62,7 @@ const PaymentManagement: React.FC = () => {
     const [payDescription, setPayDescription] = useState('');
     const [recording, setRecording] = useState(false);
 
-    if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.REGISTRAR) {
+    if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD) {
         return <Navigate to="/" replace />;
     }
 
@@ -150,13 +151,14 @@ const PaymentManagement: React.FC = () => {
     return (
         <div className="space-y-6 pb-20">
             {/* Header */}
-            <div>
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Payment Management</h1>
-                <p className="text-slate-500 text-sm">Search for a student to view their bill and record payments.</p>
-            </div>
+            <PageHeader
+                title="Payment Management"
+                subtitle="Search for a student to view their bill and record payments."
+                icon="fa-solid fa-credit-card"
+            />
 
             {/* Student Search */}
-            <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-6">
+            <Card>
                 <form onSubmit={handleSearch} className="flex gap-3">
                     <input
                         type="text"
@@ -165,14 +167,9 @@ const PaymentManagement: React.FC = () => {
                         placeholder="Search by name, student ID, or email…"
                         className="flex-1 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
                     />
-                    <button
-                        type="submit"
-                        disabled={searching}
-                        className="px-5 py-2.5 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition font-medium text-sm flex items-center gap-2 disabled:opacity-60"
-                    >
-                        {searching ? <i className="fa-solid fa-circle-notch fa-spin"></i> : <i className="fa-solid fa-search"></i>}
+                    <Button type="submit" loading={searching} icon="fa-solid fa-search">
                         Search
-                    </button>
+                    </Button>
                 </form>
                 {searchResults.length > 0 && (
                     <div className="mt-2 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-lg">
@@ -191,61 +188,66 @@ const PaymentManagement: React.FC = () => {
                         ))}
                     </div>
                 )}
-            </div>
+            </Card>
 
             {/* Student Financial Summary */}
             {selectedStudent && (
                 <>
                     {loadingBill ? (
-                        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-10 text-center text-slate-400 text-sm shadow-sm">
+                        <Card className="p-10 text-center text-slate-400 text-sm">
                             <i className="fa-solid fa-circle-notch fa-spin text-2xl mb-3 block"></i>Loading financial data…
-                        </div>
+                        </Card>
                     ) : (
                         <>
                             {/* Summary Cards */}
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5 shadow-sm">
+                                <Card>
                                     <p className="text-xs font-bold uppercase text-slate-400 mb-1">Total Billed</p>
                                     <p className="text-2xl font-black text-slate-900 dark:text-white">
                                         GH₵{bill ? bill.totalAmount.toFixed(2) : '—'}
                                     </p>
                                     {bill && (
-                                        <span className={`mt-2 inline-block px-2.5 py-0.5 rounded-full text-xs font-bold ${BILL_STATUS_COLORS[bill.status]}`}>
+                                        <Badge variant={bill.status === 'PAID' ? 'success' : bill.status === 'PARTIAL' ? 'warning' : 'danger'} className="mt-2">
                                             {bill.status}
-                                        </span>
+                                        </Badge>
                                     )}
                                     {!bill && <p className="text-xs text-slate-400 mt-1">No bill generated for current semester.</p>}
-                                </div>
-                                <div className="bg-emerald-50 dark:bg-emerald-900/20 rounded-xl border border-emerald-100 dark:border-emerald-900/30 p-5 shadow-sm">
+                                </Card>
+                                <Card className="bg-emerald-50 dark:bg-emerald-900/20 border-emerald-100 dark:border-emerald-900/30">
                                     <p className="text-xs font-bold uppercase text-emerald-600 mb-1">Total Paid</p>
                                     <p className="text-2xl font-black text-emerald-700 dark:text-emerald-400">
                                         GH₵{bill ? bill.paidAmount.toFixed(2) : '0.00'}
                                     </p>
                                     <p className="text-xs text-emerald-600/70 mt-1">{payments.length} payment(s)</p>
-                                </div>
-                                <div className="bg-red-50 dark:bg-red-900/20 rounded-xl border border-red-100 dark:border-red-900/30 p-5 shadow-sm">
+                                </Card>
+                                <Card className="bg-red-50 dark:bg-red-900/20 border-red-100 dark:border-red-900/30">
                                     <p className="text-xs font-bold uppercase text-red-600 mb-1">Outstanding</p>
                                     <p className="text-2xl font-black text-red-700 dark:text-red-400">
                                         GH₵{bill ? bill.outstandingAmount.toFixed(2) : '—'}
                                     </p>
-                                </div>
+                                </Card>
                             </div>
 
                             {/* Bill Line Items & Record Payment */}
                             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                                 {/* Bill Line Items */}
-                                <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-                                    <div className="p-5 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-                                        <h3 className="font-bold text-slate-900 dark:text-white">
-                                            Bill: <span className="font-mono text-sm text-brand-600">{semesterId}</span>
-                                        </h3>
-                                        <span className="text-sm font-medium text-slate-500">{selectedStudent.name}</span>
-                                    </div>
-                                    {billItems.length === 0 ? (
-                                        <div className="p-6 text-center text-slate-400 text-sm">
-                                            <i className="fa-solid fa-file-invoice-dollar text-2xl mb-2 block opacity-30"></i>
-                                            {bill ? 'No line items found.' : 'No bill generated for this semester.'}
+                                <Card
+                                    padding="none"
+                                    header={
+                                        <div className="flex items-center justify-between">
+                                            <h3 className="font-bold text-slate-900 dark:text-white">
+                                                Bill: <span className="font-mono text-sm text-brand-600">{semesterId}</span>
+                                            </h3>
+                                            <span className="text-sm font-medium text-slate-500">{selectedStudent.name}</span>
                                         </div>
+                                    }
+                                >
+                                    {billItems.length === 0 ? (
+                                        <EmptyState
+                                            icon="fa-solid fa-file-invoice-dollar"
+                                            title={bill ? 'No line items found' : 'No bill generated'}
+                                            description={bill ? 'No line items found.' : 'No bill generated for this semester.'}
+                                        />
                                     ) : (
                                         <div className="divide-y divide-slate-100 dark:divide-slate-700">
                                             {billItems.map(item => (
@@ -262,10 +264,10 @@ const PaymentManagement: React.FC = () => {
                                             )}
                                         </div>
                                     )}
-                                </div>
+                                </Card>
 
                                 {/* Record Payment Panel */}
-                                <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-5">
+                                <Card>
                                     <h3 className="font-bold text-slate-900 dark:text-white mb-4">Record Payment</h3>
                                     <form onSubmit={handleRecordPayment} className="space-y-4">
                                         <div>
@@ -322,60 +324,41 @@ const PaymentManagement: React.FC = () => {
                                                 className="w-full px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                                             />
                                         </div>
-                                        <button
+                                        <Button
                                             type="submit"
+                                            fullWidth
+                                            size="lg"
+                                            loading={recording}
                                             disabled={recording || !payAmount}
-                                            className="w-full py-3 bg-brand-600 text-white rounded-xl font-bold hover:bg-brand-700 transition disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                                            icon="fa-solid fa-money-bill-wave"
                                         >
-                                            {recording
-                                                ? <><i className="fa-solid fa-circle-notch fa-spin"></i> Recording…</>
-                                                : <><i className="fa-solid fa-money-bill-wave"></i> Record Payment</>}
-                                        </button>
+                                            {recording ? 'Recording…' : 'Record Payment'}
+                                        </Button>
                                     </form>
-                                </div>
+                                </Card>
                             </div>
 
                             {/* Payment History */}
-                            <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-                                <div className="p-5 border-b border-slate-100 dark:border-slate-700">
-                                    <h3 className="font-bold text-slate-900 dark:text-white">Payment History</h3>
-                                </div>
-                                {payments.length === 0 ? (
-                                    <div className="p-8 text-center text-slate-400 text-sm">
-                                        <i className="fa-regular fa-receipt text-3xl mb-3 block opacity-30"></i>
-                                        No payments on record.
-                                    </div>
-                                ) : (
-                                    <div className="overflow-x-auto">
-                                        <table className="w-full text-sm text-left">
-                                            <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 font-medium">
-                                                <tr>
-                                                    <th className="px-5 py-3">Date</th>
-                                                    <th className="px-5 py-3">Channel</th>
-                                                    <th className="px-5 py-3">Description</th>
-                                                    <th className="px-5 py-3">Reference</th>
-                                                    <th className="px-5 py-3 text-right">Amount</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
-                                                {payments.map(p => (
-                                                    <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                                                        <td className="px-5 py-3 text-slate-500 whitespace-nowrap">{formatTimestamp(p.timestamp)}</td>
-                                                        <td className="px-5 py-3">
-                                                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400">
-                                                                {p.channel ? CHANNEL_LABELS[p.channel as PaymentChannel] : 'Paystack'}
-                                                            </span>
-                                                        </td>
-                                                        <td className="px-5 py-3 text-slate-700 dark:text-slate-300">{p.description}</td>
-                                                        <td className="px-5 py-3 text-slate-400 font-mono text-xs">{p.reference}</td>
-                                                        <td className="px-5 py-3 text-right font-bold text-slate-900 dark:text-white">GH₵{p.amount.toFixed(2)}</td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                )}
-                            </div>
+                            <Card
+                                padding="none"
+                                header={<h3 className="font-bold text-slate-900 dark:text-white">Payment History</h3>}
+                            >
+                                <DataTable
+                                    columns={[
+                                        { key: 'timestamp', header: 'Date', render: (p: PaymentRecord) => <span className="text-slate-500 whitespace-nowrap">{formatTimestamp(p.timestamp)}</span> },
+                                        { key: 'channel', header: 'Channel', render: (p: PaymentRecord) => <Badge variant="neutral" size="sm">{p.channel ? CHANNEL_LABELS[p.channel as PaymentChannel] : 'Paystack'}</Badge> },
+                                        { key: 'description', header: 'Description' },
+                                        { key: 'reference', header: 'Reference', className: 'text-slate-400 font-mono text-xs' },
+                                        { key: 'amount', header: 'Amount', headerClassName: 'text-right', className: 'text-right font-bold text-slate-900 dark:text-white', render: (p: PaymentRecord) => `GH₵${p.amount.toFixed(2)}` },
+                                    ]}
+                                    data={payments}
+                                    rowKey={(p: PaymentRecord) => p.id}
+                                    emptyIcon="fa-regular fa-receipt"
+                                    emptyTitle="No payments on record"
+                                    emptyDescription="No payments have been recorded for this student."
+                                    pageSize={20}
+                                />
+                            </Card>
                         </>
                     )}
                 </>

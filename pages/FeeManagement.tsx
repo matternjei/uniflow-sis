@@ -9,6 +9,7 @@ import {
     fetchAcademicConfig
 } from '../services/firebaseService';
 import { useToast } from '../components/Toast';
+import { PageHeader, Badge, Button, Card, Modal, DataTable, Input, EmptyState } from '../components/ui';
 
 const FeeManagement: React.FC = () => {
     const { user } = useAuth();
@@ -169,104 +170,76 @@ const FeeManagement: React.FC = () => {
     return (
         <div className="space-y-6 pb-20">
             {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Fee Management</h1>
-                    <p className="text-slate-500 text-sm">
-                        Semester: <span className="font-mono font-bold text-brand-600">{semesterId || '…'}</span>
-                    </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                    <button
-                        onClick={() => setShowCopyModal(true)}
-                        className="px-4 py-2 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition text-sm font-medium flex items-center gap-2"
-                    >
-                        <i className="fa-solid fa-copy"></i> Copy from Previous Year
-                    </button>
-                    <button
-                        onClick={openAdd}
-                        className="px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition text-sm font-medium flex items-center gap-2"
-                    >
-                        <i className="fa-solid fa-plus"></i> Add Fee Item
-                    </button>
-                    <button
-                        onClick={handleGenerateBills}
-                        disabled={generating || activeItems.length === 0}
-                        className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition text-sm font-bold flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
-                    >
-                        {generating
-                            ? <><i className="fa-solid fa-circle-notch fa-spin"></i> Generating…</>
-                            : <><i className="fa-solid fa-file-invoice-dollar"></i> Generate Bills for All Students</>}
-                    </button>
-                </div>
-            </div>
+            <PageHeader
+                title="Fee Management"
+                subtitle={`Semester: ${semesterId || '…'}`}
+                icon="fa-solid fa-money-bill-wave"
+                actions={
+                    <>
+                        <Button variant="outline" icon="fa-solid fa-copy" onClick={() => setShowCopyModal(true)}>
+                            Copy from Previous Year
+                        </Button>
+                        <Button variant="primary" icon="fa-solid fa-plus" onClick={openAdd}>
+                            Add Fee Item
+                        </Button>
+                        <Button
+                            variant="primary"
+                            icon="fa-solid fa-file-invoice-dollar"
+                            loading={generating}
+                            disabled={generating || activeItems.length === 0}
+                            onClick={handleGenerateBills}
+                            className="bg-emerald-600 hover:bg-emerald-700 focus:ring-emerald-500"
+                        >
+                            {generating ? 'Generating…' : 'Generate Bills for All Students'}
+                        </Button>
+                    </>
+                }
+            />
 
             {/* Active Fee Items */}
-            <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-                <div className="p-6 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">Active Fee Items</h3>
-                    <span className="text-sm font-mono font-bold text-brand-600">Total: GH₵{total.toFixed(2)}</span>
-                </div>
-                {loading ? (
-                    <div className="p-10 text-center text-slate-400 text-sm">
-                        <i className="fa-solid fa-circle-notch fa-spin text-2xl mb-3 block"></i>Loading…
+            <Card
+                padding="none"
+                header={
+                    <div className="flex items-center justify-between">
+                        <h3 className="text-lg font-bold text-slate-900 dark:text-white">Active Fee Items</h3>
+                        <span className="text-sm font-mono font-bold text-brand-600">Total: GH₵{total.toFixed(2)}</span>
                     </div>
-                ) : activeItems.length === 0 ? (
-                    <div className="p-10 text-center text-slate-400 text-sm">
-                        <i className="fa-solid fa-tags text-3xl mb-3 block opacity-30"></i>
-                        No active fee items for this semester. Add one or copy from a previous year.
-                    </div>
-                ) : (
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-sm text-left">
-                            <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 font-medium">
-                                <tr>
-                                    <th className="px-6 py-4">Fee Name</th>
-                                    <th className="px-6 py-4">Description</th>
-                                    <th className="px-6 py-4 text-right">Amount (GH₵)</th>
-                                    <th className="px-6 py-4 text-right">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
-                                {activeItems.map(item => (
-                                    <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                                        <td className="px-6 py-4 font-medium text-slate-900 dark:text-white">{item.name}</td>
-                                        <td className="px-6 py-4 text-slate-500">{item.description || '—'}</td>
-                                        <td className="px-6 py-4 text-right font-bold text-slate-900 dark:text-white">{item.amount.toFixed(2)}</td>
-                                        <td className="px-6 py-4 text-right">
-                                            <div className="flex items-center justify-end gap-2">
-                                                <button
-                                                    onClick={() => openEdit(item)}
-                                                    className="px-3 py-1 text-xs rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-brand-50 hover:text-brand-700 transition font-medium"
-                                                >
-                                                    Edit
-                                                </button>
-                                                <button
-                                                    onClick={() => handleDeactivate(item)}
-                                                    className="px-3 py-1 text-xs rounded-lg bg-red-50 dark:bg-red-900/20 text-red-600 hover:bg-red-600 hover:text-white transition font-medium"
-                                                >
-                                                    Deactivate
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                            <tfoot>
-                                <tr className="bg-slate-50 dark:bg-slate-900/50 font-bold">
-                                    <td className="px-6 py-4 text-slate-900 dark:text-white" colSpan={2}>Total</td>
-                                    <td className="px-6 py-4 text-right text-brand-600">GH₵{total.toFixed(2)}</td>
-                                    <td />
-                                </tr>
-                            </tfoot>
-                        </table>
+                }
+            >
+                <DataTable
+                    columns={[
+                        { key: 'name', header: 'Fee Name', sortable: true, render: (item: FeeItem) => <span className="font-medium text-slate-900 dark:text-white">{item.name}</span> },
+                        { key: 'description', header: 'Description', render: (item: FeeItem) => <span className="text-slate-500">{item.description || '—'}</span> },
+                        { key: 'amount', header: 'Amount (GH₵)', sortable: true, headerClassName: 'text-right', className: 'text-right font-bold text-slate-900 dark:text-white', render: (item: FeeItem) => item.amount.toFixed(2) },
+                        {
+                            key: 'actions', header: 'Actions', headerClassName: 'text-right', className: 'text-right',
+                            render: (item: FeeItem) => (
+                                <div className="flex items-center justify-end gap-2">
+                                    <Button variant="secondary" size="sm" onClick={() => openEdit(item)}>Edit</Button>
+                                    <Button variant="danger" size="sm" onClick={() => handleDeactivate(item)}>Deactivate</Button>
+                                </div>
+                            ),
+                        },
+                    ]}
+                    data={activeItems}
+                    loading={loading}
+                    rowKey={(item: FeeItem) => item.id}
+                    emptyIcon="fa-solid fa-tags"
+                    emptyTitle="No active fee items"
+                    emptyDescription="No active fee items for this semester. Add one or copy from a previous year."
+                    pageSize={50}
+                />
+                {!loading && activeItems.length > 0 && (
+                    <div className="px-6 py-3 bg-slate-50 dark:bg-slate-900/50 flex justify-between font-bold border-t border-slate-100 dark:border-slate-700">
+                        <span className="text-slate-900 dark:text-white">Total</span>
+                        <span className="text-brand-600">GH₵{total.toFixed(2)}</span>
                     </div>
                 )}
-            </div>
+            </Card>
 
             {/* Inactive Items (collapsed) */}
             {inactiveItems.length > 0 && (
-                <details className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
+                <details className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
                     <summary className="px-6 py-4 cursor-pointer text-sm font-medium text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
                         <i className="fa-solid fa-eye-slash mr-2"></i>
                         {inactiveItems.length} inactive fee item(s)
@@ -280,12 +253,9 @@ const FeeManagement: React.FC = () => {
                                         <td className="px-6 py-3 text-slate-400">{item.description || '—'}</td>
                                         <td className="px-6 py-3 text-right text-slate-500">{item.amount.toFixed(2)}</td>
                                         <td className="px-6 py-3 text-right">
-                                            <button
-                                                onClick={() => handleReactivate(item)}
-                                                className="px-3 py-1 text-xs rounded-lg bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 hover:bg-emerald-600 hover:text-white transition font-medium"
-                                            >
+                                            <Button variant="primary" size="sm" onClick={() => handleReactivate(item)} className="bg-emerald-600 hover:bg-emerald-700">
                                                 Reactivate
-                                            </button>
+                                            </Button>
                                         </td>
                                     </tr>
                                 ))}
@@ -296,116 +266,83 @@ const FeeManagement: React.FC = () => {
             )}
 
             {/* Add / Edit Modal */}
-            {showModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-                    <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => !saving && setShowModal(false)} />
-                    <div className="relative bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md shadow-2xl p-6">
-                        <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-5">
-                            {editingItem ? 'Edit Fee Item' : 'Add Fee Item'}
-                        </h3>
-                        <form onSubmit={handleSave} className="space-y-4">
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Fee Name</label>
-                                <input
-                                    type="text"
-                                    value={formName}
-                                    onChange={e => setFormName(e.target.value)}
-                                    placeholder="e.g. Tuition Fee"
-                                    required
-                                    className="w-full px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Amount (GH₵)</label>
-                                <input
-                                    type="number"
-                                    value={formAmount}
-                                    onChange={e => setFormAmount(e.target.value)}
-                                    placeholder="0.00"
-                                    min="0.01"
-                                    step="0.01"
-                                    required
-                                    className="w-full px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Description <span className="text-slate-400">(optional)</span></label>
-                                <input
-                                    type="text"
-                                    value={formDescription}
-                                    onChange={e => setFormDescription(e.target.value)}
-                                    placeholder="Brief description"
-                                    className="w-full px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
-                                />
-                            </div>
-                            <div className="flex gap-3 pt-2">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowModal(false)}
-                                    disabled={saving}
-                                    className="flex-1 py-2.5 text-slate-500 font-medium hover:text-slate-700 transition disabled:opacity-50"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={saving}
-                                    className="flex-[2] py-2.5 bg-brand-600 text-white rounded-xl font-bold hover:bg-brand-700 transition disabled:opacity-60 flex items-center justify-center gap-2"
-                                >
-                                    {saving ? <i className="fa-solid fa-circle-notch fa-spin"></i> : null}
-                                    {editingItem ? 'Save Changes' : 'Add Fee Item'}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+            <Modal
+                isOpen={showModal}
+                onClose={() => !saving && setShowModal(false)}
+                title={editingItem ? 'Edit Fee Item' : 'Add Fee Item'}
+                size="md"
+                footer={
+                    <>
+                        <Button variant="ghost" onClick={() => setShowModal(false)} disabled={saving}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" form="feeItemForm" loading={saving}>
+                            {editingItem ? 'Save Changes' : 'Add Fee Item'}
+                        </Button>
+                    </>
+                }
+            >
+                <form id="feeItemForm" onSubmit={handleSave} className="space-y-4">
+                    <Input
+                        label="Fee Name"
+                        type="text"
+                        value={formName}
+                        onChange={e => setFormName(e.target.value)}
+                        placeholder="e.g. Tuition Fee"
+                        required
+                    />
+                    <Input
+                        label="Amount (GH₵)"
+                        type="number"
+                        value={formAmount}
+                        onChange={e => setFormAmount(e.target.value)}
+                        placeholder="0.00"
+                        min={0.01}
+                        step={0.01}
+                        required
+                    />
+                    <Input
+                        label="Description (optional)"
+                        type="text"
+                        value={formDescription}
+                        onChange={e => setFormDescription(e.target.value)}
+                        placeholder="Brief description"
+                    />
+                </form>
+            </Modal>
 
             {/* Copy from Previous Year Modal */}
-            {showCopyModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-                    <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => !copying && setShowCopyModal(false)} />
-                    <div className="relative bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md shadow-2xl p-6">
-                        <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-2">Copy from Previous Year</h3>
-                        <p className="text-sm text-slate-500 mb-5">
-                            Enter the semester ID to copy active fee items from. All active items from that semester will be duplicated for <span className="font-mono font-bold text-brand-600">{semesterId}</span>.
-                        </p>
-                        <form onSubmit={handleCopy} className="space-y-4">
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                                    Source Semester ID
-                                </label>
-                                <input
-                                    type="text"
-                                    value={copySource}
-                                    onChange={e => setCopySource(e.target.value)}
-                                    placeholder="e.g. 2023_2024_1"
-                                    required
-                                    className="w-full px-4 py-2.5 rounded-lg font-mono border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
-                                />
-                            </div>
-                            <div className="flex gap-3 pt-2">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowCopyModal(false)}
-                                    disabled={copying}
-                                    className="flex-1 py-2.5 text-slate-500 font-medium hover:text-slate-700 transition disabled:opacity-50"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={copying}
-                                    className="flex-[2] py-2.5 bg-brand-600 text-white rounded-xl font-bold hover:bg-brand-700 transition disabled:opacity-60 flex items-center justify-center gap-2"
-                                >
-                                    {copying ? <i className="fa-solid fa-circle-notch fa-spin"></i> : <i className="fa-solid fa-copy"></i>}
-                                    Copy Items
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+            <Modal
+                isOpen={showCopyModal}
+                onClose={() => !copying && setShowCopyModal(false)}
+                title="Copy from Previous Year"
+                size="md"
+                footer={
+                    <>
+                        <Button variant="ghost" onClick={() => setShowCopyModal(false)} disabled={copying}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" form="copyFeeForm" loading={copying} icon="fa-solid fa-copy">
+                            Copy Items
+                        </Button>
+                    </>
+                }
+            >
+                <p className="text-sm text-slate-500 mb-5">
+                    Enter the semester ID to copy active fee items from. All active items from that semester will be duplicated for <span className="font-mono font-bold text-brand-600">{semesterId}</span>.
+                </p>
+                <form id="copyFeeForm" onSubmit={handleCopy} className="space-y-4">
+                    <Input
+                        label="Source Semester ID"
+                        type="text"
+                        value={copySource}
+                        onChange={e => setCopySource(e.target.value)}
+                        placeholder="e.g. 2023_2024_1"
+                        required
+                        className="font-mono"
+                    />
+                </form>
+            </Modal>
         </div>
     );
 };

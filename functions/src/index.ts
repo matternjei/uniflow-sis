@@ -14,3 +14,4 @@ export {
     webauthnRemoveCredential,
 } from "./webauthnVerify";
 export { cleanupWebauthnChallenges } from "./cleanupChallenges";
+export { resolveUserEmail } from "./resolveUserEmail";

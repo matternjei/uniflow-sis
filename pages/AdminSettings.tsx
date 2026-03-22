@@ -5,6 +5,7 @@ import { Navigate } from 'react-router-dom';
 import { performActivityReset, performFullAcademicReset } from '../services/adminResetService';
 import { checkDatabaseHealth, fetchAcademicConfig, fetchAuditLogs } from '../services/firebaseService';
 import { useToast } from '../components/Toast';
+import { PageHeader, Badge, Button, Modal, Card } from '../components/ui';
 
 type ResetMode = 'ACTIVITY' | 'FULL' | null;
 
@@ -81,16 +82,14 @@ const AdminSettings: React.FC = () => {
 
   return (
     <div className="space-y-8 pb-20">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">System Administration</h1>
-          <p className="text-slate-500">Configure core parameters and database maintenance.</p>
-        </div>
-      </div>
+      <PageHeader
+        title="System Administration"
+        subtitle="Configure core parameters and database maintenance."
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Portal Configuration — Firebase Console settings */}
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200 dark:border-slate-700">
+          <Card padding="lg">
               <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Portal Configuration</h3>
               <div className="space-y-4">
                   {/* MFA info card */}
@@ -119,9 +118,9 @@ const AdminSettings: React.FC = () => {
                   </div>
               </div>
               <p className="text-[10px] text-slate-400 mt-4 italic">v1.0.8 Cloud Distribution</p>
-          </div>
+          </Card>
 
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200 dark:border-slate-700">
+          <Card padding="lg">
               <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Cloud Statistics</h3>
               <div className="grid grid-cols-2 gap-4">
                   <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
@@ -137,13 +136,13 @@ const AdminSettings: React.FC = () => {
                       </p>
                   </div>
               </div>
-          </div>
+          </Card>
       </div>
 
       {/* Academic Calendar & Institution Profile */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Academic Calendar */}
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200 dark:border-slate-700">
+          <Card padding="lg">
               <div className="flex items-center gap-2 mb-4">
                   <i className="fa-solid fa-calendar-days text-brand-500"></i>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">Academic Calendar</h3>
@@ -160,9 +159,9 @@ const AdminSettings: React.FC = () => {
                       </div>
                       <div className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
                           <span className="text-xs font-bold text-slate-400 uppercase">Registration</span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${academicConfig.isOpen ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>
+                          <Badge size="sm" variant={academicConfig.isOpen ? 'success' : 'danger'}>
                               {academicConfig.isOpen ? 'OPEN' : 'CLOSED'}
-                          </span>
+                          </Badge>
                       </div>
                       {academicConfig.registrationCloseDate && (
                           <div className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
@@ -176,10 +175,10 @@ const AdminSettings: React.FC = () => {
                       <i className="fa-solid fa-circle-notch fa-spin mr-2"></i>Loading…
                   </div>
               )}
-          </div>
+          </Card>
 
           {/* Institution Profile */}
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200 dark:border-slate-700">
+          <Card padding="lg">
               <div className="flex items-center gap-2 mb-4">
                   <i className="fa-solid fa-building-columns text-brand-500"></i>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">Institution Profile</h3>
@@ -203,13 +202,13 @@ const AdminSettings: React.FC = () => {
                       <span className="text-xs font-mono text-slate-500">gen-lang-client-0681402585</span>
                   </div>
               </div>
-          </div>
+          </Card>
       </div>
 
       {/* Session Management & Data Management */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Session Activity */}
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200 dark:border-slate-700">
+          <Card padding="lg">
               <div className="flex items-center gap-2 mb-4">
                   <i className="fa-solid fa-chart-line text-brand-500"></i>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">Recent Activity</h3>
@@ -231,16 +230,22 @@ const AdminSettings: React.FC = () => {
                       <i className="fa-solid fa-circle-notch fa-spin mr-2"></i>Loading…
                   </div>
               )}
-          </div>
+          </Card>
 
           {/* Data Management */}
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200 dark:border-slate-700">
+          <Card padding="lg">
               <div className="flex items-center gap-2 mb-4">
                   <i className="fa-solid fa-hard-drive text-brand-500"></i>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">Data Management</h3>
               </div>
               <div className="space-y-3">
-                  <button
+                  <Button
+                      variant="secondary"
+                      fullWidth
+                      loading={exporting}
+                      disabled={exporting}
+                      icon={<i className="fa-solid fa-file-csv text-brand-500"></i>}
+                      className="p-3 justify-start gap-3 text-left"
                       onClick={async () => {
                           setExporting(true);
                           try {
@@ -265,15 +270,12 @@ const AdminSettings: React.FC = () => {
                               setExporting(false);
                           }
                       }}
-                      disabled={exporting}
-                      className="w-full p-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-900/50 transition flex items-center gap-3 text-left disabled:opacity-50"
                   >
-                      {exporting ? <i className="fa-solid fa-spinner fa-spin text-brand-500"></i> : <i className="fa-solid fa-file-csv text-brand-500"></i>}
                       <div>
                           <p className="text-sm font-bold text-slate-900 dark:text-white">Export Audit Log</p>
                           <p className="text-[10px] text-slate-400">Download recent audit entries as CSV.</p>
                       </div>
-                  </button>
+                  </Button>
                   <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center gap-3">
                       <i className="fa-solid fa-cloud-arrow-up text-slate-400"></i>
                       <div>
@@ -282,7 +284,7 @@ const AdminSettings: React.FC = () => {
                       </div>
                   </div>
               </div>
-          </div>
+          </Card>
       </div>
 
       {/* DANGER ZONE */}
@@ -304,13 +306,14 @@ const AdminSettings: React.FC = () => {
                   <p className="text-xs text-slate-500 mb-6 leading-relaxed">
                       Wipes all <strong>Registrations, Grades, and Assessments</strong>. Resets student profiles to 'Unregistered'. Keeps Course Catalog and User Accounts intact. Use for Iterative Testing.
                   </p>
-                  <button 
+                  <Button
+                    variant="danger"
+                    fullWidth
+                    icon={<i className="fa-solid fa-trash-can-arrow-up"></i>}
                     onClick={() => setResetMode('ACTIVITY')}
-                    className="w-full py-3 bg-red-50 dark:bg-red-900/10 text-red-600 dark:text-red-400 font-bold rounded-xl hover:bg-red-600 hover:text-white transition-all flex items-center justify-center gap-2"
                   >
-                      <i className="fa-solid fa-trash-can-arrow-up"></i>
                       Clear All Session Data
-                  </button>
+                  </Button>
               </div>
 
               {/* Option B */}
@@ -319,62 +322,70 @@ const AdminSettings: React.FC = () => {
                   <p className="text-xs text-slate-400 mb-6 leading-relaxed">
                       Wipes everything from Option A <strong>PLUS</strong> the entire Course Catalog. This returns the database to a blank-canvas state. Users are preserved for login.
                   </p>
-                  <button 
+                  <Button
+                    variant="danger"
+                    fullWidth
+                    icon={<i className="fa-solid fa-bomb"></i>}
                     onClick={() => setResetMode('FULL')}
-                    className="w-full py-3 bg-red-600 text-white font-black rounded-xl hover:bg-red-700 transition-all flex items-center justify-center gap-2 shadow-lg shadow-red-600/30"
+                    className="shadow-lg shadow-red-600/30"
                   >
-                      <i className="fa-solid fa-bomb"></i>
                       Wipe Everything (Inc. Courses)
-                  </button>
+                  </Button>
               </div>
           </div>
       </div>
 
       {/* SAFETY MODAL */}
-      {resetMode && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 animate-fade-in">
-              <div className="absolute inset-0 bg-black/80 backdrop-blur-md" onClick={() => !isProcessing && setResetMode(null)} />
-              <div className="relative bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-8 shadow-2xl animate-zoom-in text-center border-t-8 border-red-600">
-                  <div className="w-20 h-20 bg-red-100 dark:bg-red-900/30 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6 text-3xl">
-                      <i className="fa-solid fa-shield-virus fa-beat-low"></i>
-                  </div>
-                  <h3 className="text-2xl font-black text-slate-900 dark:text-white mb-2 uppercase">Confirm Reset</h3>
-                  <p className="text-sm text-slate-500 mb-8">
-                      This will permanently purge your data from Cloud Firestore. To proceed, please type the phrase below exactly:
-                      <br/>
-                      <span className="font-mono font-bold text-red-600 text-lg block mt-2 select-none">
-                          {resetMode === 'ACTIVITY' ? 'WIPE-ACTIVITY' : 'FULL-RESET'}
-                      </span>
-                  </p>
-                  
-                  <input 
-                    type="text"
-                    value={confirmText}
-                    onChange={(e) => setConfirmText(e.target.value)}
-                    placeholder="Enter confirmation phrase"
-                    className="w-full p-4 bg-slate-100 dark:bg-slate-800 rounded-xl border-2 border-slate-200 dark:border-slate-700 text-center font-bold tracking-widest text-slate-900 dark:text-white focus:border-red-500 outline-none mb-6"
-                  />
+      <Modal
+          isOpen={!!resetMode}
+          onClose={() => !isProcessing && setResetMode(null)}
+          title="Confirm Reset"
+          size="sm"
+          closeOnBackdrop={!isProcessing}
+          closeOnEscape={!isProcessing}
+      >
+          <div className="p-8 text-center border-t-8 border-red-600 rounded-b-2xl">
+              <div className="w-20 h-20 bg-red-100 dark:bg-red-900/30 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6 text-3xl">
+                  <i className="fa-solid fa-shield-virus fa-beat-low"></i>
+              </div>
+              <p className="text-sm text-slate-500 mb-8">
+                  This will permanently purge your data from Cloud Firestore. To proceed, please type the phrase below exactly:
+                  <br/>
+                  <span className="font-mono font-bold text-red-600 text-lg block mt-2 select-none">
+                      {resetMode === 'ACTIVITY' ? 'WIPE-ACTIVITY' : 'FULL-RESET'}
+                  </span>
+              </p>
 
-                  <div className="flex gap-4">
-                      <button 
-                        onClick={() => setResetMode(null)}
-                        disabled={isProcessing}
-                        className="flex-1 py-4 text-slate-500 font-bold hover:text-slate-700 dark:hover:text-slate-300 transition disabled:opacity-50"
-                      >
-                          Cancel
-                      </button>
-                      <button 
-                        onClick={handleExecuteReset}
-                        disabled={isProcessing || confirmText !== (resetMode === 'ACTIVITY' ? 'WIPE-ACTIVITY' : 'FULL-RESET')}
-                        className="flex-[2] py-4 bg-red-600 text-white font-black rounded-xl hover:bg-red-700 shadow-xl disabled:opacity-30 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2"
-                      >
-                          {isProcessing ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-check"></i>}
-                          Execute Wipe
-                      </button>
-                  </div>
+              <input
+                type="text"
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+                placeholder="Enter confirmation phrase"
+                className="w-full p-4 bg-slate-100 dark:bg-slate-800 rounded-xl border-2 border-slate-200 dark:border-slate-700 text-center font-bold tracking-widest text-slate-900 dark:text-white focus:border-red-500 outline-none mb-6"
+              />
+
+              <div className="flex gap-4">
+                  <Button
+                    variant="ghost"
+                    onClick={() => setResetMode(null)}
+                    disabled={isProcessing}
+                    className="flex-1 py-4"
+                  >
+                      Cancel
+                  </Button>
+                  <Button
+                    variant="danger"
+                    loading={isProcessing}
+                    onClick={handleExecuteReset}
+                    disabled={isProcessing || confirmText !== (resetMode === 'ACTIVITY' ? 'WIPE-ACTIVITY' : 'FULL-RESET')}
+                    icon={<i className="fa-solid fa-check"></i>}
+                    className="flex-[2] py-4"
+                  >
+                      Execute Wipe
+                  </Button>
               </div>
           </div>
-      )}
+      </Modal>
     </div>
   );
 };

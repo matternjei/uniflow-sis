@@ -10,6 +10,7 @@ import {
   deleteProgrammeCourse,
 } from '../services/firebaseService';
 import { useToast } from '../components/Toast';
+import { PageHeader, Badge, Button, Card, PageLoader } from '../components/ui';
 
 const CurriculumMap: React.FC = () => {
   const { user } = useAuth();
@@ -81,22 +82,17 @@ const CurriculumMap: React.FC = () => {
     })).filter(s => s.courses.length > 0),
   })).filter(g => g.semesters.length > 0);
 
-  if (loading) return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] animate-fade-in">
-      <div className="w-12 h-12 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin mb-4"></div>
-      <p className="text-slate-500 font-medium">Loading programmes...</p>
-    </div>
-  );
+  if (loading) return <PageLoader />;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Curriculum Map</h1>
-        <p className="text-slate-500">Map courses to programmes by level and semester.</p>
-      </div>
+      <PageHeader
+        title="Curriculum Map"
+        subtitle="Map courses to programmes by level and semester."
+      />
 
       {/* Programme selector */}
-      <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 p-6">
+      <Card padding="lg">
         <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Select Programme</label>
         <select
           value={curriculumProgId}
@@ -106,21 +102,18 @@ const CurriculumMap: React.FC = () => {
           <option value="">-- Choose a programme --</option>
           {programmes.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
-      </div>
+      </Card>
 
       {/* Curriculum table */}
       {curriculumProgId && (
-        <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
+        <Card padding="none">
           <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
             <h3 className="font-bold text-slate-900 dark:text-white">
               {programmes.find(p => p.id === curriculumProgId)?.name}
             </h3>
-            <button
-              onClick={() => setAddingCourse(true)}
-              className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 transition"
-            >
-              <i className="fa-solid fa-plus mr-2"></i>Add Course
-            </button>
+            <Button variant="primary" size="sm" icon={<i className="fa-solid fa-plus"></i>} onClick={() => setAddingCourse(true)}>
+              Add Course
+            </Button>
           </div>
 
           {curriculumLoading ? (
@@ -163,18 +156,8 @@ const CurriculumMap: React.FC = () => {
                     />
                     Compulsory
                   </label>
-                  <button
-                    onClick={handleAddCurriculumCourse}
-                    className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 transition"
-                  >
-                    Add
-                  </button>
-                  <button
-                    onClick={() => setAddingCourse(false)}
-                    className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-200 transition"
-                  >
-                    Cancel
-                  </button>
+                  <Button variant="primary" size="sm" onClick={handleAddCurriculumCourse}>Add</Button>
+                  <Button variant="secondary" size="sm" onClick={() => setAddingCourse(false)}>Cancel</Button>
                 </div>
               )}
 
@@ -197,16 +180,13 @@ const CurriculumMap: React.FC = () => {
                               <td className="flex-1 text-slate-900 dark:text-white">{getCourseLabel(pc.courseId)}</td>
                               <td className="px-4">
                                 {pc.isCompulsory
-                                  ? <span className="text-xs px-2 py-0.5 bg-red-100 text-red-700 rounded font-bold">Core</span>
-                                  : <span className="text-xs px-2 py-0.5 bg-slate-100 text-slate-600 rounded font-bold">Elective</span>}
+                                  ? <Badge variant="danger" size="sm">Core</Badge>
+                                  : <Badge variant="neutral" size="sm">Elective</Badge>}
                               </td>
                               <td>
-                                <button
-                                  onClick={() => handleRemoveCurriculumCourse(pc.id)}
-                                  className="text-red-500 hover:text-red-700 text-xs px-2 py-1 rounded hover:bg-red-50 dark:hover:bg-red-900/20 transition"
-                                >
+                                <Button variant="ghost" size="sm" onClick={() => handleRemoveCurriculumCourse(pc.id)} className="text-red-500 hover:text-red-700">
                                   <i className="fa-solid fa-xmark"></i>
-                                </button>
+                                </Button>
                               </td>
                             </tr>
                           ))}
@@ -218,7 +198,7 @@ const CurriculumMap: React.FC = () => {
               ))}
             </div>
           )}
-        </div>
+        </Card>
       )}
     </div>
   );

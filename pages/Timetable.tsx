@@ -8,6 +8,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { COURSE_CATALOG_MOCK, STAFF_LIST_MOCK } from '../services/mockData';
 import { useToast } from '../components/Toast';
+import { PageHeader, Button, Modal, EmptyState, PageLoader } from '../components/ui';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 const TIME_SLOTS = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00'];
@@ -180,34 +181,21 @@ const Timetable: React.FC = () => {
     }
   };
 
-  if (loading) return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh]">
-      <div className="w-12 h-12 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin mb-4"></div>
-      <p className="text-slate-500 font-medium">Loading timetable...</p>
-    </div>
-  );
+  if (loading) return <PageLoader />;
 
   const hasAnySlot = schedules.length > 0;
 
   return (
     <div className="space-y-6 pb-20">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Weekly Timetable</h1>
-          <p className="text-slate-500">
-            {isStudent ? 'Your class schedule for registered courses.' : isTutor ? 'Your teaching schedule.' : 'Manage course schedule slots.'}
-          </p>
-        </div>
-        {canWrite && (
-          <button
-            onClick={openAddModal}
-            className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg font-medium transition"
-          >
-            <i className="fa-solid fa-plus"></i>Add Slot
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Weekly Timetable"
+        subtitle={isStudent ? 'Your class schedule for registered courses.' : isTutor ? 'Your teaching schedule.' : 'Manage course schedule slots.'}
+        actions={canWrite ? (
+          <Button variant="primary" icon={<i className="fa-solid fa-plus"></i>} onClick={openAddModal}>
+            Add Slot
+          </Button>
+        ) : undefined}
+      />
 
       {/* Today banner */}
       {TODAY_DAY && (
@@ -223,11 +211,11 @@ const Timetable: React.FC = () => {
       )}
 
       {!hasAnySlot ? (
-        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-16 text-center">
-          <i className="fa-solid fa-calendar-xmark text-4xl text-slate-300 mb-4"></i>
-          <h3 className="font-semibold text-slate-700 dark:text-slate-300 mb-1">No Classes Scheduled</h3>
-          <p className="text-slate-400 text-sm">No classes scheduled for this semester yet.</p>
-        </div>
+        <EmptyState
+          icon={<i className="fa-solid fa-calendar-xmark text-4xl text-slate-300"></i>}
+          title="No Classes Scheduled"
+          description="No classes scheduled for this semester yet."
+        />
       ) : (
         /* Weekly Grid */
         <div className="overflow-x-auto">
@@ -262,12 +250,12 @@ const Timetable: React.FC = () => {
                             <p className="text-slate-400 font-mono">{entry.startTime}–{entry.endTime}</p>
                             {canWrite && (
                               <div className="flex gap-1.5 mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <button onClick={() => openEditModal(entry)} className="text-slate-400 hover:text-brand-600">
+                                <Button variant="ghost" size="sm" onClick={() => openEditModal(entry)} className="text-slate-400 hover:text-brand-600 !p-0">
                                   <i className="fa-solid fa-pen-to-square text-[10px]"></i>
-                                </button>
-                                <button onClick={() => setDeleteId(entry.id)} className="text-slate-400 hover:text-red-500">
+                                </Button>
+                                <Button variant="ghost" size="sm" onClick={() => setDeleteId(entry.id)} className="text-slate-400 hover:text-red-500 !p-0">
                                   <i className="fa-solid fa-trash text-[10px]"></i>
-                                </button>
+                                </Button>
                               </div>
                             )}
                           </div>
@@ -283,114 +271,99 @@ const Timetable: React.FC = () => {
       )}
 
       {/* Add/Edit Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-            <div className="p-6 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                {editing ? 'Edit Schedule Slot' : 'Add Schedule Slot'}
-              </h2>
-              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600">
-                <i className="fa-solid fa-xmark text-xl"></i>
-              </button>
+      <Modal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title={editing ? 'Edit Schedule Slot' : 'Add Schedule Slot'}
+        size="md"
+        footer={
+          <div className="flex justify-end gap-3">
+            <Button variant="secondary" onClick={() => setShowModal(false)}>Cancel</Button>
+            <Button variant="primary" onClick={handleSave} loading={saving}>
+              {editing ? 'Save Changes' : 'Add Slot'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {conflictWarning && (
+            <div className="flex items-center gap-2 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3 text-sm text-amber-800 dark:text-amber-400">
+              <i className="fa-solid fa-triangle-exclamation shrink-0"></i>
+              <span>{conflictWarning}</span>
             </div>
+          )}
 
-            <div className="p-6 space-y-4">
-              {conflictWarning && (
-                <div className="flex items-center gap-2 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3 text-sm text-amber-800 dark:text-amber-400">
-                  <i className="fa-solid fa-triangle-exclamation shrink-0"></i>
-                  <span>{conflictWarning}</span>
-                </div>
-              )}
+          <div>
+            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Course *</label>
+            <select
+              value={form.courseId}
+              onChange={e => handleFormChange({ courseId: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+            >
+              <option value="">Select a course...</option>
+              {mountedCourses.map(c => (
+                <option key={c.id} value={c.id}>{c.course.code} — {c.course.title}</option>
+              ))}
+            </select>
+          </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Course *</label>
-                <select
-                  value={form.courseId}
-                  onChange={e => handleFormChange({ courseId: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-                >
-                  <option value="">Select a course...</option>
-                  {mountedCourses.map(c => (
-                    <option key={c.id} value={c.id}>{c.course.code} — {c.course.title}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Day of Week *</label>
-                  <select
-                    value={form.dayOfWeek}
-                    onChange={e => handleFormChange({ dayOfWeek: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-                  >
-                    {DAYS.map(d => <option key={d} value={d}>{d}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Venue *</label>
-                  <input
-                    value={form.venue}
-                    onChange={e => handleFormChange({ venue: e.target.value })}
-                    placeholder="e.g. Lecture Hall A"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Start Time *</label>
-                  <input
-                    type="time"
-                    value={form.startTime}
-                    onChange={e => handleFormChange({ startTime: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">End Time *</label>
-                  <input
-                    type="time"
-                    value={form.endTime}
-                    onChange={e => handleFormChange({ endTime: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-                  />
-                </div>
-              </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Day of Week *</label>
+              <select
+                value={form.dayOfWeek}
+                onChange={e => handleFormChange({ dayOfWeek: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              >
+                {DAYS.map(d => <option key={d} value={d}>{d}</option>)}
+              </select>
             </div>
-
-            <div className="p-6 border-t border-slate-200 dark:border-slate-700 flex justify-end gap-3">
-              <button onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-600 text-slate-600 hover:bg-slate-50 transition">
-                Cancel
-              </button>
-              <button onClick={handleSave} disabled={saving} className="px-6 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg font-medium transition disabled:opacity-50">
-                {saving ? <i className="fa-solid fa-spinner fa-spin mr-2"></i> : null}
-                {editing ? 'Save Changes' : 'Add Slot'}
-              </button>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Venue *</label>
+              <input
+                value={form.venue}
+                onChange={e => handleFormChange({ venue: e.target.value })}
+                placeholder="e.g. Lecture Hall A"
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Start Time *</label>
+              <input
+                type="time"
+                value={form.startTime}
+                onChange={e => handleFormChange({ startTime: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">End Time *</label>
+              <input
+                type="time"
+                value={form.endTime}
+                onChange={e => handleFormChange({ endTime: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              />
             </div>
           </div>
         </div>
-      )}
+      </Modal>
 
       {/* Delete Confirm */}
-      {deleteId && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-sm p-6 text-center space-y-4">
-            <div className="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center mx-auto">
-              <i className="fa-solid fa-trash text-red-600"></i>
-            </div>
-            <h3 className="font-bold text-slate-900 dark:text-white">Remove Schedule Slot?</h3>
-            <p className="text-sm text-slate-500">This slot will be permanently removed from the timetable.</p>
-            <div className="flex gap-3">
-              <button onClick={() => setDeleteId(null)} className="flex-1 px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 transition">
-                Cancel
-              </button>
-              <button onClick={handleDelete} disabled={deleting} className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-medium transition disabled:opacity-50">
-                {deleting ? <i className="fa-solid fa-spinner fa-spin"></i> : 'Remove'}
-              </button>
-            </div>
+      <Modal
+        isOpen={!!deleteId}
+        onClose={() => setDeleteId(null)}
+        title="Remove Schedule Slot?"
+        size="sm"
+        footer={
+          <div className="flex gap-3">
+            <Button variant="secondary" className="flex-1" onClick={() => setDeleteId(null)}>Cancel</Button>
+            <Button variant="danger" className="flex-1" onClick={handleDelete} loading={deleting}>Remove</Button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <p className="text-sm text-slate-500">This slot will be permanently removed from the timetable.</p>
+      </Modal>
     </div>
   );
 };

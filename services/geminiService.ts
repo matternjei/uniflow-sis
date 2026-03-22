@@ -1,6 +1,7 @@
 
-import { getFunctions, httpsCallable } from "firebase/functions";
+import { getFunctions, httpsCallableFromURL } from "firebase/functions";
 import { getApp } from "firebase/app";
+import { functionUrls } from "../firebaseConfig";
 
 // All Gemini calls are routed through the server-side Firebase Cloud Function
 // (functions/src/geminiProxy.ts) so the API key never touches the client bundle.
@@ -15,7 +16,7 @@ type GeminiProxyRequest =
 
 function getProxy() {
   const functions = getFunctions(getApp());
-  return httpsCallable<GeminiProxyRequest, GeminiProxyResponse>(functions, "geminiProxy");
+  return httpsCallableFromURL<GeminiProxyRequest, GeminiProxyResponse>(functions, functionUrls.geminiProxy);
 }
 
 // 1. General Assistant Chat

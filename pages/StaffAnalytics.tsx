@@ -4,6 +4,7 @@ import {
   ResponsiveContainer, LineChart, Line, Legend
 } from 'recharts';
 import StatCard from '../components/StatCard';
+import { PageHeader, Card, Badge, Button, EmptyState } from '../components/ui';
 import { ResultStatus, User } from '../types';
 import {
   fetchAllResults, fetchAllAssessments, fetchMountedCourses, fetchStaffUsers
@@ -111,15 +112,16 @@ const StaffAnalytics: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-20">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Staff Analytics</h1>
-          <p className="text-slate-500">Department performance overview from published results.</p>
-        </div>
-        <button onClick={loadData} className="text-xs font-bold uppercase px-3 py-1 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400 rounded-full border border-slate-200 dark:border-slate-700 hover:bg-slate-100 transition">
-          <i className="fa-solid fa-rotate mr-1"></i>Refresh
-        </button>
-      </div>
+      <PageHeader
+        title="Staff Analytics"
+        subtitle="Department performance overview from published results."
+        icon="fa-solid fa-chart-line"
+        actions={
+          <Button variant="outline" size="sm" icon="fa-solid fa-rotate" onClick={loadData}>
+            Refresh
+          </Button>
+        }
+      />
 
       {loadError && (
           <div className="px-4 py-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 text-sm">
@@ -140,11 +142,13 @@ const StaffAnalytics: React.FC = () => {
             <StatCard title="Published Results" value="0" icon="fa-solid fa-chart-pie" color="purple" />
             <StatCard title="Avg Pass Rate" value="N/A" icon="fa-solid fa-percent" color="green" />
           </div>
-          <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-16 text-center">
-            <i className="fa-solid fa-chart-bar text-4xl text-slate-300 mb-4"></i>
-            <h3 className="font-semibold text-slate-600 dark:text-slate-300">No Results Data Yet</h3>
-            <p className="text-slate-400 text-sm mt-1">Analytics will appear once results are published by tutors.</p>
-          </div>
+          <Card>
+            <EmptyState
+              icon="fa-solid fa-chart-bar"
+              title="No Results Data Yet"
+              description="Analytics will appear once results are published by tutors."
+            />
+          </Card>
         </>
       ) : (
         <>
@@ -158,7 +162,7 @@ const StaffAnalytics: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Course Pass/Fail Chart */}
             {courseStats.length > 0 && (
-              <div className="bg-white dark:bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
+              <Card>
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Course Pass / Fail Rates</h3>
                 <p className="text-xs text-slate-400 mb-4">Based on published results</p>
                 <div className="h-72">
@@ -177,12 +181,12 @@ const StaffAnalytics: React.FC = () => {
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
-              </div>
+              </Card>
             )}
 
             {/* Staff Pass Rate Chart */}
             {tutorStats.length > 0 && (
-              <div className="bg-white dark:bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
+              <Card>
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Tutor Pass Rates</h3>
                 <p className="text-xs text-slate-400 mb-4">% of students passing courses per tutor</p>
                 <div className="h-72">
@@ -206,15 +210,12 @@ const StaffAnalytics: React.FC = () => {
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
-              </div>
+              </Card>
             )}
           </div>
 
           {/* Staff table */}
-          <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700">
-              <h3 className="font-bold text-slate-900 dark:text-white">Staff Performance Summary</h3>
-            </div>
+          <Card padding="none" header={<h3 className="font-bold text-slate-900 dark:text-white">Staff Performance Summary</h3>}>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 dark:bg-slate-900/50">
@@ -255,7 +256,7 @@ const StaffAnalytics: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          </div>
+          </Card>
         </>
       )}
     </div>

@@ -7,6 +7,7 @@ import {
 } from '../services/firebaseService';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
+import { PageHeader, Card, Badge, Button, Modal, EmptyState, PageLoader } from '../components/ui';
 
 type Tab = 'entry' | 'stations';
 
@@ -196,31 +197,26 @@ const OsceEntry: React.FC = () => {
     }
   };
 
-  if (loading) return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh]">
-      <div className="w-12 h-12 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin mb-4"></div>
-      <p className="text-slate-500 font-medium">Loading OSCE data...</p>
-    </div>
-  );
+  if (loading) return <PageLoader />;
 
   return (
     <div className="space-y-6 pb-20">
       {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">OSCE Score Entry</h1>
-          <p className="text-slate-500">Objective Structured Clinical Examination — manage stations and enter student scores.</p>
-        </div>
-        {canManage && (
-          <button
-            onClick={() => setActiveTab(t => t === 'entry' ? 'stations' : 'entry')}
-            className="flex items-center gap-2 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 px-4 py-2 rounded-lg font-medium transition"
-          >
-            <i className={`fa-solid ${activeTab === 'entry' ? 'fa-map-pin' : 'fa-table'}`}></i>
-            {activeTab === 'entry' ? 'Manage Stations' : 'Score Entry'}
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="OSCE Score Entry"
+        subtitle="Objective Structured Clinical Examination — manage stations and enter student scores."
+        actions={
+          canManage ? (
+            <Button
+              variant="secondary"
+              onClick={() => setActiveTab(t => t === 'entry' ? 'stations' : 'entry')}
+              icon={<i className={`fa-solid ${activeTab === 'entry' ? 'fa-map-pin' : 'fa-table'}`}></i>}
+            >
+              {activeTab === 'entry' ? 'Manage Stations' : 'Score Entry'}
+            </Button>
+          ) : undefined
+        }
+      />
 
       {/* ── SCORE ENTRY TAB ──────────────────────────────────────────────────── */}
       {activeTab === 'entry' && (
@@ -245,22 +241,20 @@ const OsceEntry: React.FC = () => {
           </div>
 
           {!selectedMount ? (
-            <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-12 text-center">
-              <i className="fa-solid fa-clipboard-list text-4xl text-slate-300 mb-4"></i>
-              <p className="text-slate-500">Select a course above to enter OSCE scores.</p>
-            </div>
+            <EmptyState
+              icon={<i className="fa-solid fa-clipboard-list text-4xl text-slate-300"></i>}
+              title="No Course Selected"
+              description="Select a course above to enter OSCE scores."
+            />
           ) : stations.length === 0 ? (
-            <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-12 text-center">
-              <i className="fa-solid fa-map-pin text-4xl text-slate-300 mb-4"></i>
-              <p className="text-slate-500">No OSCE stations configured.</p>
-              {canManage && (
-                <button onClick={() => setActiveTab('stations')} className="mt-2 text-brand-600 text-sm font-medium hover:underline">
-                  Add stations first
-                </button>
-              )}
-            </div>
+            <EmptyState
+              icon={<i className="fa-solid fa-map-pin text-4xl text-slate-300"></i>}
+              title="No OSCE Stations Configured"
+              actionLabel={canManage ? 'Add stations first' : undefined}
+              onAction={canManage ? () => setActiveTab('stations') : undefined}
+            />
           ) : (
-            <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
+            <Card padding="none">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-slate-50 dark:bg-slate-900/50">
@@ -324,7 +318,9 @@ const OsceEntry: React.FC = () => {
                     Scores are capped at each station's maximum. Click "Calculate Totals" to refresh the % column.
                   </p>
                   <div className="flex gap-3">
-                    <button
+                    <Button
+                      variant="secondary"
+                      size="sm"
                       onClick={async () => {
                         const newTotals: Record<string, number | null> = {};
                         for (const s of displayStudents) {
@@ -332,23 +328,24 @@ const OsceEntry: React.FC = () => {
                         }
                         setTotals(newTotals);
                       }}
-                      className="flex items-center gap-2 px-4 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-lg font-medium transition text-sm"
+                      icon={<i className="fa-solid fa-calculator"></i>}
                     >
-                      <i className="fa-solid fa-calculator"></i>
                       Calculate Totals
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
                       onClick={handleSaveScores}
                       disabled={saving}
-                      className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white px-6 py-2 rounded-lg font-medium transition disabled:opacity-50 text-sm"
+                      loading={saving}
+                      icon={saving ? undefined : <i className="fa-solid fa-floppy-disk"></i>}
                     >
-                      {saving ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-floppy-disk"></i>}
                       Save All Scores
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
-            </div>
+            </Card>
           )}
         </div>
       )}
@@ -357,22 +354,23 @@ const OsceEntry: React.FC = () => {
       {activeTab === 'stations' && canManage && (
         <div className="space-y-4">
           <div className="flex justify-end">
-            <button
+            <Button
+              variant="primary"
               onClick={openAddStation}
-              className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg font-medium transition"
+              icon={<i className="fa-solid fa-plus"></i>}
             >
-              <i className="fa-solid fa-plus"></i>
               Add Station
-            </button>
+            </Button>
           </div>
 
           {stations.length === 0 ? (
-            <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-12 text-center">
-              <i className="fa-solid fa-map-pin text-4xl text-slate-300 mb-4"></i>
-              <p className="text-slate-500">No OSCE stations yet. Add stations to start scoring.</p>
-            </div>
+            <EmptyState
+              icon={<i className="fa-solid fa-map-pin text-4xl text-slate-300"></i>}
+              title="No OSCE Stations Yet"
+              description="Add stations to start scoring."
+            />
           ) : (
-            <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
+            <Card padding="none">
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 dark:bg-slate-900/50">
                   <tr>
@@ -390,9 +388,9 @@ const OsceEntry: React.FC = () => {
                       <td className="px-4 py-3 text-slate-500 text-xs max-w-xs truncate">{s.description || '—'}</td>
                       <td className="px-4 py-3 text-center font-bold text-slate-700 dark:text-slate-300">{s.maxScore}</td>
                       <td className="px-4 py-3 text-center">
-                        <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${s.isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                        <Badge variant={s.isActive ? 'success' : 'neutral'} size="sm">
                           {s.isActive ? 'Active' : 'Inactive'}
-                        </span>
+                        </Badge>
                       </td>
                       <td className="px-4 py-3 text-center">
                         <div className="flex justify-center gap-2">
@@ -412,79 +410,72 @@ const OsceEntry: React.FC = () => {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </Card>
           )}
         </div>
       )}
 
       {/* Station Modal */}
-      {showStationModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg">
-            <div className="p-6 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                {editingStationId ? 'Edit OSCE Station' : 'Add OSCE Station'}
-              </h2>
-              <button onClick={() => setShowStationModal(false)} className="text-slate-400 hover:text-slate-600 transition">
-                <i className="fa-solid fa-xmark text-xl"></i>
-              </button>
-            </div>
-            <div className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Station Name *</label>
-                <input
-                  value={stationForm.name}
-                  onChange={e => setStationForm(f => ({ ...f, name: e.target.value }))}
-                  placeholder="e.g. Hand Hygiene, Physical Assessment"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Description</label>
-                <textarea
-                  value={stationForm.description || ''}
-                  onChange={e => setStationForm(f => ({ ...f, description: e.target.value }))}
-                  rows={2}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none resize-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Maximum Score *</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={stationForm.maxScore}
-                  onChange={e => setStationForm(f => ({ ...f, maxScore: parseInt(e.target.value) || 1 }))}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-                />
-              </div>
-              <label className="flex items-center gap-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={stationForm.isActive}
-                  onChange={e => setStationForm(f => ({ ...f, isActive: e.target.checked }))}
-                  className="w-4 h-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                />
-                <span className="text-sm text-slate-700 dark:text-slate-300 font-medium">Station is active</span>
-              </label>
-            </div>
-            <div className="p-6 border-t border-slate-200 dark:border-slate-700 flex justify-end gap-3">
-              <button onClick={() => setShowStationModal(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:bg-slate-50 transition">
-                Cancel
-              </button>
-              <button
-                onClick={handleSaveStation}
-                disabled={stationSaving || !stationForm.name.trim()}
-                className="px-6 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg font-medium transition disabled:opacity-50"
-              >
-                {stationSaving ? <i className="fa-solid fa-spinner fa-spin mr-2"></i> : null}
-                {editingStationId ? 'Save Changes' : 'Add Station'}
-              </button>
-            </div>
+      <Modal
+        isOpen={showStationModal}
+        onClose={() => setShowStationModal(false)}
+        title={editingStationId ? 'Edit OSCE Station' : 'Add OSCE Station'}
+        size="md"
+        footer={
+          <div className="flex justify-end gap-3">
+            <Button variant="secondary" onClick={() => setShowStationModal(false)}>Cancel</Button>
+            <Button
+              variant="primary"
+              onClick={handleSaveStation}
+              disabled={stationSaving || !stationForm.name.trim()}
+              loading={stationSaving}
+            >
+              {editingStationId ? 'Save Changes' : 'Add Station'}
+            </Button>
           </div>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Station Name *</label>
+            <input
+              value={stationForm.name}
+              onChange={e => setStationForm(f => ({ ...f, name: e.target.value }))}
+              placeholder="e.g. Hand Hygiene, Physical Assessment"
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Description</label>
+            <textarea
+              value={stationForm.description || ''}
+              onChange={e => setStationForm(f => ({ ...f, description: e.target.value }))}
+              rows={2}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none resize-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Maximum Score *</label>
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={stationForm.maxScore}
+              onChange={e => setStationForm(f => ({ ...f, maxScore: parseInt(e.target.value) || 1 }))}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+            />
+          </div>
+          <label className="flex items-center gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={stationForm.isActive}
+              onChange={e => setStationForm(f => ({ ...f, isActive: e.target.checked }))}
+              className="w-4 h-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+            />
+            <span className="text-sm text-slate-700 dark:text-slate-300 font-medium">Station is active</span>
+          </label>
         </div>
-      )}
+      </Modal>
     </div>
   );
 };

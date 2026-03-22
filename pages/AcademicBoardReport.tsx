@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { getAcademicBoardReport, AcademicBoardReport as BoardReport, AcademicBoardReportRow } from '../services/firebaseService';
 import { downloadPDF } from '../services/pdfService';
 import BoardReportPDF from '../components/pdf/BoardReportPDF';
+import { PageHeader, Badge, Button, PageLoader } from '../components/ui';
 
 const STANDING_COLORS: Record<string, string> = {
     GOOD_STANDING: 'bg-emerald-100 text-emerald-700',
@@ -117,52 +118,40 @@ const AcademicBoardReport: React.FC = () => {
 
     return (
         <div className="space-y-6 pb-20">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Academic Board Report</h1>
-                    <p className="text-slate-500">Student academic standing summary for board review.</p>
-                </div>
-                <div className="flex items-center gap-2">
-                    <button onClick={generateMinutesText} className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition">
-                        <i className="fa-solid fa-file-lines"></i> Generate Board Minutes
-                    </button>
-                    <button onClick={exportCSV} disabled={!report} className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 disabled:opacity-50 transition">
-                        <i className="fa-solid fa-file-csv"></i> Export CSV
-                    </button>
-                    <button
-                        disabled={!report || pdfLoading}
-                        onClick={async () => {
-                            if (!report) return;
-                            setPdfLoading(true);
-                            try {
-                                await downloadPDF(
-                                    <BoardReportPDF report={report} />,
-                                    `academic_board_report_${new Date().toISOString().slice(0, 10)}.pdf`,
-                                );
-                            } finally {
-                                setPdfLoading(false);
-                            }
-                        }}
-                        className="flex items-center gap-2 px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700 disabled:opacity-50 transition"
-                    >
-                        {pdfLoading
-                            ? <i className="fa-solid fa-spinner fa-spin"></i>
-                            : <i className="fa-solid fa-file-pdf"></i>
-                        }
-                        Download PDF
-                    </button>
-                    <button onClick={() => window.print()} className="flex items-center gap-2 px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-sm font-medium hover:bg-slate-200 transition">
-                        <i className="fa-solid fa-print"></i> Print
-                    </button>
-                </div>
-            </div>
+            <PageHeader
+                title="Academic Board Report"
+                subtitle="Student academic standing summary for board review."
+                actions={
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <Button variant="secondary" size="sm" icon={<i className="fa-solid fa-file-lines"></i>} onClick={generateMinutesText}>Generate Board Minutes</Button>
+                        <Button variant="secondary" size="sm" icon={<i className="fa-solid fa-file-csv"></i>} onClick={exportCSV} disabled={!report}>Export CSV</Button>
+                        <Button
+                            variant="danger"
+                            size="sm"
+                            icon={<i className="fa-solid fa-file-pdf"></i>}
+                            disabled={!report || pdfLoading}
+                            loading={pdfLoading}
+                            onClick={async () => {
+                                if (!report) return;
+                                setPdfLoading(true);
+                                try {
+                                    await downloadPDF(
+                                        <BoardReportPDF report={report} />,
+                                        `academic_board_report_${new Date().toISOString().slice(0, 10)}.pdf`,
+                                    );
+                                } finally {
+                                    setPdfLoading(false);
+                                }
+                            }}
+                        >
+                            Download PDF
+                        </Button>
+                        <Button variant="secondary" size="sm" icon={<i className="fa-solid fa-print"></i>} onClick={() => window.print()}>Print</Button>
+                    </div>
+                }
+            />
 
-            {loading && (
-                <div className="p-20 text-center">
-                    <div className="w-10 h-10 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin mx-auto mb-4"></div>
-                    <p className="text-slate-500">Generating academic board report...</p>
-                </div>
-            )}
+            {loading && <PageLoader />}
 
             {error && (
                 <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-700 text-sm flex items-center gap-2">
@@ -189,7 +178,7 @@ const AcademicBoardReport: React.FC = () => {
                     </div>
 
                     {/* Filters */}
-                    <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
+                    <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4">
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div className="relative">
                                 <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
@@ -232,7 +221,7 @@ const AcademicBoardReport: React.FC = () => {
                     </div>
 
                     {/* Student Table */}
-                    <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+                    <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
                         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-700 flex items-center gap-2">
                             <i className="fa-solid fa-users text-slate-400"></i>
                             <span className="text-sm font-medium text-slate-600 dark:text-slate-400">{filteredRows.length} students</span>
@@ -274,14 +263,20 @@ const AcademicBoardReport: React.FC = () => {
                                                 {row.failedCoursesCount === 0 && '—'}
                                             </td>
                                             <td className="px-4 py-3 text-center">
-                                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${STANDING_COLORS[row.academicStanding] || 'bg-slate-100 text-slate-600'}`}>
+                                                <Badge
+                                                    variant={row.academicStanding === 'GOOD_STANDING' ? 'success' : row.academicStanding === 'PROBATION' ? 'warning' : row.academicStanding === 'WITHDRAWN' || row.academicStanding === 'BARRED_EXAM' || row.academicStanding === 'SUSPENDED' ? 'danger' : row.academicStanding === 'GRADUATED' ? 'info' : 'neutral'}
+                                                    size="sm"
+                                                >
                                                     {row.academicStanding.replace(/_/g, ' ')}
-                                                </span>
+                                                </Badge>
                                             </td>
                                             <td className="px-4 py-3 text-center">
-                                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${RECOMMEND_COLORS[row.recommendation] || 'bg-slate-100 text-slate-600'}`}>
+                                                <Badge
+                                                    variant={row.recommendation === 'PROMOTE' || row.recommendation === 'NORMAL' || row.recommendation === 'GRADUATE' ? 'success' : row.recommendation === 'REPEAT' ? 'warning' : row.recommendation === 'WITHDRAW' ? 'danger' : 'neutral'}
+                                                    size="sm"
+                                                >
                                                     {row.recommendation}
-                                                </span>
+                                                </Badge>
                                             </td>
                                         </tr>
                                     ))}

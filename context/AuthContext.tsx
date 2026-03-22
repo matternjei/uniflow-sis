@@ -1,5 +1,5 @@
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebaseConfig';
@@ -73,22 +73,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => unsubscribe();
   }, []);
 
-  const login = (userData: User) => {
+  const login = useCallback((userData: User) => {
     if (userData) {
       setUser(userData);
       sessionStorage.setItem('uniflow_active_user', JSON.stringify(userData));
     }
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     await logoutUser();
     setUser(null);
     sessionStorage.removeItem('uniflow_active_user');
     sessionStorage.removeItem('uni_role');
-  };
+  }, []);
+
+  const value = useMemo(() => ({
+    user, login, logout, isAuthenticated: !!user, isLoading
+  }), [user, login, logout, isLoading]);
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, isAuthenticated: !!user, isLoading }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

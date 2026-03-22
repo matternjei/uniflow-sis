@@ -11,14 +11,21 @@ import {
 } from '../services/firebaseService';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
+import { PageHeader, Card, Badge, Button, Modal, EmptyState, PageLoader } from '../components/ui';
 
 type FilterTab = 'ALL' | ClinicalPostingStatus;
 
-const STATUS_COLORS: Record<ClinicalPostingStatus, string> = {
-  UPCOMING:  'bg-blue-100 text-blue-700',
-  ACTIVE:    'bg-emerald-100 text-emerald-700',
-  COMPLETED: 'bg-slate-100 text-slate-600',
-  CANCELLED: 'bg-red-100 text-red-700',
+const STATUS_BADGE_VARIANT: Record<ClinicalPostingStatus, 'info' | 'success' | 'neutral' | 'danger'> = {
+  UPCOMING:  'info',
+  ACTIVE:    'success',
+  COMPLETED: 'neutral',
+  CANCELLED: 'danger',
+};
+
+const ALLOC_BADGE_VARIANT: Record<ClinicalAllocationStatus, 'warning' | 'success' | 'danger'> = {
+  PENDING:   'warning',
+  CONFIRMED: 'success',
+  WITHDRAWN: 'danger',
 };
 
 const EMPTY_POSTING: Omit<ClinicalPosting, 'id' | 'createdBy' | 'createdAt'> = {
@@ -32,12 +39,6 @@ const EMPTY_POSTING: Omit<ClinicalPosting, 'id' | 'createdBy' | 'createdAt'> = {
   status: 'UPCOMING',
   studentIds: [],
   notes: '',
-};
-
-const ALLOC_STATUS_COLORS: Record<ClinicalAllocationStatus, string> = {
-  PENDING: 'bg-amber-100 text-amber-700',
-  CONFIRMED: 'bg-emerald-100 text-emerald-700',
-  WITHDRAWN: 'bg-red-100 text-red-700',
 };
 
 const ClinicalPostings: React.FC = () => {
@@ -247,61 +248,56 @@ const ClinicalPostings: React.FC = () => {
 
   const filtered = filterTab === 'ALL' ? postings : postings.filter(p => p.status === filterTab);
 
-  if (loading) return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh]">
-      <div className="w-12 h-12 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin mb-4"></div>
-      <p className="text-slate-500 font-medium">Loading clinical postings...</p>
-    </div>
-  );
+  if (loading) return <PageLoader />;
 
   // ── Student View ────────────────────────────────────────────────────────────
   if (isStudent) {
     return (
       <div className="space-y-6 pb-20">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Clinical Postings</h1>
-          <p className="text-slate-500">Your assigned ward postings for this programme.</p>
-        </div>
+        <PageHeader
+          title="Clinical Postings"
+          subtitle="Your assigned ward postings for this programme."
+        />
 
         {postings.length === 0 ? (
-          <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-12 text-center">
-            <i className="fa-solid fa-hospital text-4xl text-slate-300 mb-4"></i>
-            <h3 className="font-semibold text-slate-700 dark:text-slate-300 mb-1">No Postings Assigned</h3>
-            <p className="text-slate-400 text-sm">You have no clinical ward postings yet. Check back after your coordinator assigns placements.</p>
-          </div>
+          <EmptyState
+            icon={<i className="fa-solid fa-hospital text-4xl text-slate-300" />}
+            title="No Postings Assigned"
+            description="You have no clinical ward postings yet. Check back after your coordinator assigns placements."
+          />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {postings.map(p => (
-              <div key={p.id} className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-3">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <h3 className="font-bold text-slate-900 dark:text-white">{p.hospitalName}</h3>
-                    <p className="text-sm text-slate-500">{p.wardName}{p.wardLocation ? ` · ${p.wardLocation}` : ''}</p>
+              <Card key={p.id} padding="md">
+                <div className="space-y-3">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <h3 className="font-bold text-slate-900 dark:text-white">{p.hospitalName}</h3>
+                      <p className="text-sm text-slate-500">{p.wardName}{p.wardLocation ? ` · ${p.wardLocation}` : ''}</p>
+                    </div>
+                    <Badge variant={STATUS_BADGE_VARIANT[p.status]} size="sm">{p.status}</Badge>
                   </div>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${STATUS_COLORS[p.status]}`}>
-                    {p.status}
-                  </span>
+                  <div className="grid grid-cols-2 gap-2 text-sm">
+                    <div>
+                      <p className="text-xs text-slate-400">Supervisor</p>
+                      <p className="font-medium text-slate-700 dark:text-slate-300">{p.supervisorName}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-slate-400">Cohort</p>
+                      <p className="font-medium text-slate-700 dark:text-slate-300">{p.cohortLabel}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-slate-400">Start Date</p>
+                      <p className="font-medium text-slate-700 dark:text-slate-300">{p.startDate}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-slate-400">End Date</p>
+                      <p className="font-medium text-slate-700 dark:text-slate-300">{p.endDate}</p>
+                    </div>
+                  </div>
+                  {p.notes && <p className="text-xs text-slate-500 italic border-t border-slate-100 dark:border-slate-700 pt-2">{p.notes}</p>}
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-sm">
-                  <div>
-                    <p className="text-xs text-slate-400">Supervisor</p>
-                    <p className="font-medium text-slate-700 dark:text-slate-300">{p.supervisorName}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-slate-400">Cohort</p>
-                    <p className="font-medium text-slate-700 dark:text-slate-300">{p.cohortLabel}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-slate-400">Start Date</p>
-                    <p className="font-medium text-slate-700 dark:text-slate-300">{p.startDate}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-slate-400">End Date</p>
-                    <p className="font-medium text-slate-700 dark:text-slate-300">{p.endDate}</p>
-                  </div>
-                </div>
-                {p.notes && <p className="text-xs text-slate-500 italic border-t border-slate-100 dark:border-slate-700 pt-2">{p.notes}</p>}
-              </div>
+              </Card>
             ))}
           </div>
         )}
@@ -314,21 +310,15 @@ const ClinicalPostings: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-20">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Clinical Postings</h1>
-          <p className="text-slate-500">Manage ward placements for student cohorts.</p>
-        </div>
-        {canWrite && (
-          <button
-            onClick={openAddModal}
-            className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg font-medium transition"
-          >
-            <i className="fa-solid fa-plus"></i>
+      <PageHeader
+        title="Clinical Postings"
+        subtitle="Manage ward placements for student cohorts."
+        actions={canWrite ? (
+          <Button variant="primary" icon={<i className="fa-solid fa-plus" />} onClick={openAddModal}>
             Add Posting
-          </button>
-        )}
-      </div>
+          </Button>
+        ) : undefined}
+      />
 
       {/* Filter tabs */}
       <div className="flex gap-1 border-b border-slate-200 dark:border-slate-700">
@@ -350,12 +340,13 @@ const ClinicalPostings: React.FC = () => {
 
       {/* Postings table */}
       {filtered.length === 0 ? (
-        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-12 text-center">
-          <i className="fa-solid fa-hospital-user text-4xl text-slate-300 mb-4"></i>
-          <p className="text-slate-500">No postings found for this filter.</p>
-        </div>
+        <EmptyState
+          icon={<i className="fa-solid fa-hospital-user text-4xl text-slate-300" />}
+          title="No postings found"
+          description="No postings found for this filter."
+        />
       ) : (
-        <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
+        <Card padding="none">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 dark:bg-slate-900/50">
@@ -384,9 +375,7 @@ const ClinicalPostings: React.FC = () => {
                     </td>
                     <td className="px-4 py-3 text-slate-600 dark:text-slate-400">{p.supervisorName}</td>
                     <td className="px-4 py-3 text-center">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${STATUS_COLORS[p.status]}`}>
-                        {p.status}
-                      </span>
+                      <Badge variant={STATUS_BADGE_VARIANT[p.status]} size="sm">{p.status}</Badge>
                     </td>
                     {canWrite && (
                       <td className="px-4 py-3 text-center">
@@ -415,358 +404,342 @@ const ClinicalPostings: React.FC = () => {
               </tbody>
             </table>
           </div>
-        </div>
+        </Card>
       )}
 
       {/* Add/Edit Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-            <div className="p-6 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                {editingPosting ? 'Edit Posting' : 'New Clinical Posting'}
-              </h2>
-              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600 transition">
-                <i className="fa-solid fa-xmark text-xl"></i>
-              </button>
+      <Modal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title={editingPosting ? 'Edit Posting' : 'New Clinical Posting'}
+        size="lg"
+        footer={
+          <div className="flex justify-end gap-3">
+            <Button variant="outline" onClick={() => setShowModal(false)}>Cancel</Button>
+            <Button variant="primary" onClick={handleSave} loading={saving}>
+              {editingPosting ? 'Save Changes' : 'Create Posting'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="md:col-span-2">
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Cohort Label *</label>
+              <input value={form.cohortLabel} onChange={e => setForm(f => ({ ...f, cohortLabel: e.target.value }))}
+                placeholder="e.g. Level 200 — Sem 1 2024/2025"
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
             </div>
-
-            <div className="p-6 space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="md:col-span-2">
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Cohort Label *</label>
-                  <input value={form.cohortLabel} onChange={e => setForm(f => ({ ...f, cohortLabel: e.target.value }))}
-                    placeholder="e.g. Level 200 — Sem 1 2024/2025"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Hospital Name *</label>
-                  <input value={form.hospitalName} onChange={e => setForm(f => ({ ...f, hospitalName: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Ward Name *</label>
-                  <input value={form.wardName} onChange={e => setForm(f => ({ ...f, wardName: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Ward Location</label>
-                  <input value={form.wardLocation || ''} onChange={e => setForm(f => ({ ...f, wardLocation: e.target.value }))}
-                    placeholder="Building / Floor"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Supervisor Name *</label>
-                  <input value={form.supervisorName} onChange={e => setForm(f => ({ ...f, supervisorName: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Start Date *</label>
-                  <input type="date" value={form.startDate} onChange={e => setForm(f => ({ ...f, startDate: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">End Date *</label>
-                  <input type="date" value={form.endDate} onChange={e => setForm(f => ({ ...f, endDate: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Status</label>
-                  <select value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value as ClinicalPostingStatus }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none">
-                    {(['UPCOMING', 'ACTIVE', 'COMPLETED', 'CANCELLED'] as ClinicalPostingStatus[]).map(s => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Students multi-select */}
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
-                  Assigned Students ({form.studentIds.length} selected)
-                </label>
-                <div className="max-h-40 overflow-y-auto border border-slate-200 dark:border-slate-600 rounded-lg divide-y divide-slate-100 dark:divide-slate-700">
-                  {students.map(s => (
-                    <label key={s.id} className="flex items-center gap-3 px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/50 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={form.studentIds.includes(s.id)}
-                        onChange={e => {
-                          setForm(f => ({
-                            ...f,
-                            studentIds: e.target.checked
-                              ? [...f.studentIds, s.id]
-                              : f.studentIds.filter(id => id !== s.id)
-                          }));
-                        }}
-                        className="rounded"
-                      />
-                      <span className="text-sm text-slate-700 dark:text-slate-300">{s.name}</span>
-                      <span className="text-xs text-slate-400">{s.id}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Notes</label>
-                <textarea value={form.notes || ''} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
-                  rows={3} placeholder="Any additional instructions..."
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none resize-none" />
-              </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Hospital Name *</label>
+              <input value={form.hospitalName} onChange={e => setForm(f => ({ ...f, hospitalName: e.target.value }))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
             </div>
-
-            <div className="p-6 border-t border-slate-200 dark:border-slate-700 flex justify-end gap-3">
-              <button onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:bg-slate-50 transition">
-                Cancel
-              </button>
-              <button onClick={handleSave} disabled={saving} className="px-6 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg font-medium transition disabled:opacity-50">
-                {saving ? <i className="fa-solid fa-spinner fa-spin mr-2"></i> : null}
-                {editingPosting ? 'Save Changes' : 'Create Posting'}
-              </button>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Ward Name *</label>
+              <input value={form.wardName} onChange={e => setForm(f => ({ ...f, wardName: e.target.value }))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Ward Location</label>
+              <input value={form.wardLocation || ''} onChange={e => setForm(f => ({ ...f, wardLocation: e.target.value }))}
+                placeholder="Building / Floor"
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Supervisor Name *</label>
+              <input value={form.supervisorName} onChange={e => setForm(f => ({ ...f, supervisorName: e.target.value }))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Start Date *</label>
+              <input type="date" value={form.startDate} onChange={e => setForm(f => ({ ...f, startDate: e.target.value }))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">End Date *</label>
+              <input type="date" value={form.endDate} onChange={e => setForm(f => ({ ...f, endDate: e.target.value }))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Status</label>
+              <select value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value as ClinicalPostingStatus }))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none">
+                {(['UPCOMING', 'ACTIVE', 'COMPLETED', 'CANCELLED'] as ClinicalPostingStatus[]).map(s => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
             </div>
           </div>
+
+          {/* Students multi-select */}
+          <div>
+            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
+              Assigned Students ({form.studentIds.length} selected)
+            </label>
+            <div className="max-h-40 overflow-y-auto border border-slate-200 dark:border-slate-600 rounded-lg divide-y divide-slate-100 dark:divide-slate-700">
+              {students.map(s => (
+                <label key={s.id} className="flex items-center gap-3 px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/50 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.studentIds.includes(s.id)}
+                    onChange={e => {
+                      setForm(f => ({
+                        ...f,
+                        studentIds: e.target.checked
+                          ? [...f.studentIds, s.id]
+                          : f.studentIds.filter(id => id !== s.id)
+                      }));
+                    }}
+                    className="rounded"
+                  />
+                  <span className="text-sm text-slate-700 dark:text-slate-300">{s.name}</span>
+                  <span className="text-xs text-slate-400">{s.id}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Notes</label>
+            <textarea value={form.notes || ''} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
+              rows={3} placeholder="Any additional instructions..."
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none resize-none" />
+          </div>
         </div>
-      )}
+      </Modal>
 
       {/* Allocation Panel */}
-      {allocationPosting && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-            <div className="p-6 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">Allocate Students</h2>
-                <p className="text-sm text-slate-500">{allocationPosting.hospitalName} — {allocationPosting.wardName}</p>
-              </div>
-              <button onClick={() => setAllocationPosting(null)} className="text-slate-400 hover:text-slate-600 transition">
-                <i className="fa-solid fa-xmark text-xl"></i>
-              </button>
+      <Modal
+        isOpen={!!allocationPosting}
+        onClose={() => setAllocationPosting(null)}
+        title="Allocate Students"
+        size="lg"
+        footer={
+          <div className="flex justify-end">
+            <Button variant="primary" onClick={() => setAllocationPosting(null)}>Done</Button>
+          </div>
+        }
+      >
+        {allocationPosting && (
+          <div className="space-y-5">
+            <p className="text-sm text-slate-500">{allocationPosting.hospitalName} — {allocationPosting.wardName}</p>
+
+            {/* Quick status change */}
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-bold text-slate-500 uppercase">Posting Status:</span>
+              <select
+                value={allocationPosting.status}
+                onChange={e => {
+                  const newStatus = e.target.value as ClinicalPostingStatus;
+                  handleQuickStatusChange(allocationPosting.id, newStatus);
+                  setAllocationPosting(prev => prev ? { ...prev, status: newStatus } : null);
+                }}
+                className="px-2 py-1 text-sm rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              >
+                {(['UPCOMING', 'ACTIVE', 'COMPLETED', 'CANCELLED'] as ClinicalPostingStatus[]).map(s => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
             </div>
-            <div className="p-6 space-y-5">
-              {/* Quick status change */}
-              <div className="flex items-center gap-3">
-                <span className="text-xs font-bold text-slate-500 uppercase">Posting Status:</span>
+
+            {/* Current allocations */}
+            <div>
+              <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">
+                Allocated Students ({allocations.length})
+              </h3>
+              {allocLoading ? (
+                <p className="text-slate-400 text-sm text-center py-4">Loading allocations...</p>
+              ) : allocations.length === 0 ? (
+                <p className="text-slate-400 text-sm italic">No students allocated yet.</p>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
+                  {allocations.map(a => (
+                    <div key={a.id} className="flex items-center justify-between px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/50">
+                      <div>
+                        <p className="text-sm font-medium text-slate-900 dark:text-white">{a.studentName}</p>
+                        <p className="text-xs text-slate-400">{a.studentId}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={a.status}
+                          onChange={e => handleUpdateAllocStatus(a.id, e.target.value as ClinicalAllocationStatus)}
+                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border-0 cursor-pointer`}
+                        >
+                          {(['PENDING', 'CONFIRMED', 'WITHDRAWN'] as ClinicalAllocationStatus[]).map(s => (
+                            <option key={s} value={s}>{s}</option>
+                          ))}
+                        </select>
+                        <button
+                          onClick={() => handleRemoveAlloc(a.id)}
+                          className="text-slate-300 hover:text-red-500 transition"
+                          title="Remove"
+                        >
+                          <i className="fa-solid fa-xmark text-xs"></i>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Add student */}
+            <div>
+              <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">Add Students</h3>
+
+              {/* Search input */}
+              <div className="relative mb-2">
+                <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                <input
+                  value={allocStudentSearch}
+                  onChange={e => setAllocStudentSearch(e.target.value)}
+                  placeholder="Search by name or ID..."
+                  className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none text-sm"
+                />
+              </div>
+
+              {/* Level and Programme filter dropdowns */}
+              <div className="flex gap-2 mb-2">
                 <select
-                  value={allocationPosting.status}
+                  value={allocLevelFilter}
                   onChange={e => {
-                    const newStatus = e.target.value as ClinicalPostingStatus;
-                    handleQuickStatusChange(allocationPosting.id, newStatus);
-                    setAllocationPosting(prev => prev ? { ...prev, status: newStatus } : null);
+                    setAllocLevelFilter(e.target.value === '' ? '' : Number(e.target.value));
+                    setSelectedForAlloc(new Set());
                   }}
-                  className="px-2 py-1 text-sm rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                  className="flex-1 px-2 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
                 >
-                  {(['UPCOMING', 'ACTIVE', 'COMPLETED', 'CANCELLED'] as ClinicalPostingStatus[]).map(s => (
-                    <option key={s} value={s}>{s}</option>
+                  <option value="">All Levels</option>
+                  {[100, 200, 300, 400].map(lvl => (
+                    <option key={lvl} value={lvl}>Level {lvl}</option>
+                  ))}
+                </select>
+                <select
+                  value={allocProgFilter}
+                  onChange={e => {
+                    setAllocProgFilter(e.target.value);
+                    setSelectedForAlloc(new Set());
+                  }}
+                  className="flex-1 px-2 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                >
+                  <option value="">All Programmes</option>
+                  {allocUniquePrograms.map(prog => (
+                    <option key={prog} value={prog}>{prog}</option>
                   ))}
                 </select>
               </div>
 
-              {/* Current allocations */}
-              <div>
-                <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">
-                  Allocated Students ({allocations.length})
-                </h3>
-                {allocLoading ? (
-                  <p className="text-slate-400 text-sm text-center py-4">Loading allocations...</p>
-                ) : allocations.length === 0 ? (
-                  <p className="text-slate-400 text-sm italic">No students allocated yet.</p>
-                ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
-                    {allocations.map(a => (
-                      <div key={a.id} className="flex items-center justify-between px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/50">
-                        <div>
-                          <p className="text-sm font-medium text-slate-900 dark:text-white">{a.studentName}</p>
-                          <p className="text-xs text-slate-400">{a.studentId}</p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <select
-                            value={a.status}
-                            onChange={e => handleUpdateAllocStatus(a.id, e.target.value as ClinicalAllocationStatus)}
-                            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border-0 cursor-pointer ${ALLOC_STATUS_COLORS[a.status]}`}
-                          >
-                            {(['PENDING', 'CONFIRMED', 'WITHDRAWN'] as ClinicalAllocationStatus[]).map(s => (
-                              <option key={s} value={s}>{s}</option>
-                            ))}
-                          </select>
-                          <button
-                            onClick={() => handleRemoveAlloc(a.id)}
-                            className="text-slate-300 hover:text-red-500 transition"
-                            title="Remove"
-                          >
-                            <i className="fa-solid fa-xmark text-xs"></i>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Add student */}
-              <div>
-                <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">Add Students</h3>
-
-                {/* Search input */}
-                <div className="relative mb-2">
-                  <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
-                  <input
-                    value={allocStudentSearch}
-                    onChange={e => setAllocStudentSearch(e.target.value)}
-                    placeholder="Search by name or ID..."
-                    className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none text-sm"
-                  />
+              {/* Student list with multi-select */}
+              <div className="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
+                {/* Select All header row */}
+                <div className="flex items-center justify-between px-3 py-2 bg-slate-50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-700">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={allocSelectAllChecked}
+                      ref={el => { if (el) el.indeterminate = allocSelectAllIndeterminate; }}
+                      onChange={e => {
+                        if (e.target.checked) {
+                          setSelectedForAlloc(prev => {
+                            const next = new Set(prev);
+                            allocSearchFiltered.forEach(s => next.add(s.id));
+                            return next;
+                          });
+                        } else {
+                          setSelectedForAlloc(prev => {
+                            const next = new Set(prev);
+                            allocSearchFiltered.forEach(s => next.delete(s.id));
+                            return next;
+                          });
+                        }
+                      }}
+                      className="rounded"
+                    />
+                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                      Select All Visible ({allocSearchFiltered.length})
+                    </span>
+                  </label>
+                  {selectedForAlloc.size > 0 && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={handleBulkAllocate}
+                      loading={allocSaving}
+                      icon={<i className="fa-solid fa-user-plus" />}
+                    >
+                      Allocate Selected ({selectedForAlloc.size})
+                    </Button>
+                  )}
                 </div>
 
-                {/* Level and Programme filter dropdowns */}
-                <div className="flex gap-2 mb-2">
-                  <select
-                    value={allocLevelFilter}
-                    onChange={e => {
-                      setAllocLevelFilter(e.target.value === '' ? '' : Number(e.target.value));
-                      setSelectedForAlloc(new Set());
-                    }}
-                    className="flex-1 px-2 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-                  >
-                    <option value="">All Levels</option>
-                    {[100, 200, 300, 400].map(lvl => (
-                      <option key={lvl} value={lvl}>Level {lvl}</option>
-                    ))}
-                  </select>
-                  <select
-                    value={allocProgFilter}
-                    onChange={e => {
-                      setAllocProgFilter(e.target.value);
-                      setSelectedForAlloc(new Set());
-                    }}
-                    className="flex-1 px-2 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-                  >
-                    <option value="">All Programmes</option>
-                    {allocUniquePrograms.map(prog => (
-                      <option key={prog} value={prog}>{prog}</option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Student list with multi-select */}
-                <div className="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
-                  {/* Select All header row */}
-                  <div className="flex items-center justify-between px-3 py-2 bg-slate-50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-700">
-                    <label className="flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={allocSelectAllChecked}
-                        ref={el => { if (el) el.indeterminate = allocSelectAllIndeterminate; }}
-                        onChange={e => {
-                          if (e.target.checked) {
-                            setSelectedForAlloc(prev => {
-                              const next = new Set(prev);
-                              allocSearchFiltered.forEach(s => next.add(s.id));
-                              return next;
-                            });
-                          } else {
-                            setSelectedForAlloc(prev => {
-                              const next = new Set(prev);
-                              allocSearchFiltered.forEach(s => next.delete(s.id));
-                              return next;
-                            });
-                          }
-                        }}
-                        className="rounded"
-                      />
-                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-                        Select All Visible ({allocSearchFiltered.length})
-                      </span>
-                    </label>
-                    {selectedForAlloc.size > 0 && (
-                      <button
-                        onClick={handleBulkAllocate}
-                        disabled={allocSaving}
-                        className="flex items-center gap-1.5 px-3 py-1 bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold rounded-lg transition disabled:opacity-50"
+                {/* Student rows */}
+                <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700">
+                  {allocSearchFiltered.length === 0 ? (
+                    <p className="text-slate-400 text-sm text-center py-4">
+                      {students.filter(s => s.status === 'Active').length === 0
+                        ? 'No active students found.'
+                        : 'No matching students (not already allocated).'}
+                    </p>
+                  ) : (
+                    allocSearchFiltered.map(s => (
+                      <div
+                        key={s.id}
+                        className="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/50"
                       >
-                        {allocSaving ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-user-plus"></i>}
-                        Allocate Selected ({selectedForAlloc.size})
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Student rows */}
-                  <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700">
-                    {allocSearchFiltered.length === 0 ? (
-                      <p className="text-slate-400 text-sm text-center py-4">
-                        {students.filter(s => s.status === 'Active').length === 0
-                          ? 'No active students found.'
-                          : 'No matching students (not already allocated).'}
-                      </p>
-                    ) : (
-                      allocSearchFiltered.map(s => (
-                        <div
-                          key={s.id}
-                          className="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/50"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={selectedForAlloc.has(s.id)}
-                            onChange={e => {
-                              setSelectedForAlloc(prev => {
-                                const next = new Set(prev);
-                                e.target.checked ? next.add(s.id) : next.delete(s.id);
-                                return next;
-                              });
-                            }}
-                            className="rounded flex-shrink-0"
-                          />
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-medium text-slate-900 dark:text-white truncate">{s.name}</p>
-                            <p className="text-xs text-slate-400">{s.id}{s.program ? ` · ${s.program}` : ''}{s.level ? ` · Lvl ${s.level}` : ''}</p>
-                          </div>
-                          <button
-                            onClick={() => handleAllocateStudent(s)}
-                            disabled={allocSaving}
-                            title="Add individually"
-                            className="text-brand-500 hover:text-brand-700 transition flex-shrink-0 disabled:opacity-50"
-                          >
-                            <i className="fa-solid fa-plus text-xs"></i>
-                          </button>
+                        <input
+                          type="checkbox"
+                          checked={selectedForAlloc.has(s.id)}
+                          onChange={e => {
+                            setSelectedForAlloc(prev => {
+                              const next = new Set(prev);
+                              e.target.checked ? next.add(s.id) : next.delete(s.id);
+                              return next;
+                            });
+                          }}
+                          className="rounded flex-shrink-0"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium text-slate-900 dark:text-white truncate">{s.name}</p>
+                          <p className="text-xs text-slate-400">{s.id}{s.program ? ` · ${s.program}` : ''}{s.level ? ` · Lvl ${s.level}` : ''}</p>
                         </div>
-                      ))
-                    )}
-                  </div>
+                        <button
+                          onClick={() => handleAllocateStudent(s)}
+                          disabled={allocSaving}
+                          title="Add individually"
+                          className="text-brand-500 hover:text-brand-700 transition flex-shrink-0 disabled:opacity-50"
+                        >
+                          <i className="fa-solid fa-plus text-xs"></i>
+                        </button>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
-            </div>
-            <div className="p-6 border-t border-slate-200 dark:border-slate-700 flex justify-end">
-              <button
-                onClick={() => setAllocationPosting(null)}
-                className="px-6 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg font-medium transition"
-              >
-                Done
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {/* Delete Confirm */}
-      {deleteId && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-sm p-6 text-center space-y-4">
-            <div className="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center mx-auto">
-              <i className="fa-solid fa-trash text-red-600"></i>
-            </div>
-            <h3 className="font-bold text-slate-900 dark:text-white">Delete Posting?</h3>
-            <p className="text-sm text-slate-500">This will permanently remove the posting. Students assigned to it will no longer see it.</p>
-            <div className="flex gap-3">
-              <button onClick={() => setDeleteId(null)} className="flex-1 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-600 text-slate-600 hover:bg-slate-50 transition">
-                Cancel
-              </button>
-              <button onClick={handleDelete} disabled={deleting} className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-medium transition disabled:opacity-50">
-                {deleting ? <i className="fa-solid fa-spinner fa-spin"></i> : 'Delete'}
-              </button>
-            </div>
+      <Modal
+        isOpen={!!deleteId}
+        onClose={() => setDeleteId(null)}
+        size="sm"
+        footer={
+          <div className="flex gap-3">
+            <Button variant="outline" className="flex-1" onClick={() => setDeleteId(null)}>Cancel</Button>
+            <Button variant="danger" className="flex-1" onClick={handleDelete} loading={deleting}>Delete</Button>
           </div>
+        }
+      >
+        <div className="text-center space-y-4">
+          <div className="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center mx-auto">
+            <i className="fa-solid fa-trash text-red-600"></i>
+          </div>
+          <h3 className="font-bold text-slate-900 dark:text-white">Delete Posting?</h3>
+          <p className="text-sm text-slate-500">This will permanently remove the posting. Students assigned to it will no longer see it.</p>
         </div>
-      )}
+      </Modal>
     </div>
   );
 };

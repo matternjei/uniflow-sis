@@ -5,6 +5,7 @@ import { UserRole, CourseOffering, CourseType } from '../types';
 import { Navigate } from 'react-router-dom';
 import { getAllCourses, addCourse, updateCourse, deleteCourse, seedCoursesCatalog, fetchDepartments } from '../services/firebaseService';
 import { Department } from '../types';
+import { PageHeader, Badge, Button, Card, Modal, EmptyState, PageLoader } from '../components/ui';
 
 interface CourseForm {
   code: string;
@@ -129,29 +130,21 @@ const CourseCatalog: React.FC = () => {
     c.course.department.toLowerCase().includes(search.toLowerCase())
   );
 
-  if (loading) return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] animate-fade-in">
-      <div className="w-12 h-12 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin mb-4"></div>
-      <p className="text-slate-500 font-medium">Loading course catalog...</p>
-    </div>
-  );
+  if (loading) return <PageLoader />;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Course Catalog</h1>
-          <p className="text-slate-500">{courses.length} course{courses.length !== 1 ? 's' : ''} in the system.</p>
-        </div>
-        <button
-          onClick={() => openModal()}
-          className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 transition flex items-center gap-2"
-        >
-          <i className="fa-solid fa-plus"></i> Add Course
-        </button>
-      </div>
+      <PageHeader
+        title="Course Catalog"
+        subtitle={`${courses.length} course${courses.length !== 1 ? 's' : ''} in the system.`}
+        actions={
+          <Button variant="primary" icon={<i className="fa-solid fa-plus"></i>} onClick={() => openModal()}>
+            Add Course
+          </Button>
+        }
+      />
 
-      <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
+      <Card padding="none">
         <div className="p-4 border-b border-slate-100 dark:border-slate-700">
           <input
             type="text"
@@ -163,9 +156,9 @@ const CourseCatalog: React.FC = () => {
         </div>
 
         {filtered.length === 0 ? (
-          <div className="p-12 text-center text-slate-400 italic">
-            {search ? 'No courses match your search.' : 'No courses in catalog. Click Add Course to begin.'}
-          </div>
+          <EmptyState
+            title={search ? 'No courses match your search.' : 'No courses in catalog. Click Add Course to begin.'}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -187,23 +180,13 @@ const CourseCatalog: React.FC = () => {
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{course.course.department}</td>
                     <td className="px-6 py-4 text-center">{course.course.credits}</td>
                     <td className="px-6 py-4 text-center">
-                      <span className={`px-2 py-0.5 rounded text-xs font-bold ${course.type === 'CORE' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}`}>
+                      <Badge variant={course.type === 'CORE' ? 'danger' : 'neutral'} size="sm">
                         {course.type}
-                      </span>
+                      </Badge>
                     </td>
                     <td className="px-6 py-4 text-right flex gap-2 justify-end">
-                      <button
-                        onClick={() => openModal(course)}
-                        className="text-brand-600 hover:text-brand-800 font-medium text-sm border border-brand-200 dark:border-brand-800 px-3 py-1 rounded hover:bg-brand-50 dark:hover:bg-brand-900/20 transition"
-                      >
-                        <i className="fa-solid fa-pen mr-1"></i>Edit
-                      </button>
-                      <button
-                        onClick={() => handleDelete(course)}
-                        className="text-red-500 hover:text-red-700 font-medium text-sm border border-red-200 dark:border-red-900/50 px-3 py-1 rounded hover:bg-red-50 dark:hover:bg-red-900/20 transition"
-                      >
-                        <i className="fa-solid fa-trash mr-1"></i>Delete
-                      </button>
+                      <Button variant="outline" size="sm" icon={<i className="fa-solid fa-pen"></i>} onClick={() => openModal(course)}>Edit</Button>
+                      <Button variant="danger" size="sm" icon={<i className="fa-solid fa-trash"></i>} onClick={() => handleDelete(course)}>Delete</Button>
                     </td>
                   </tr>
                 ))}
@@ -211,15 +194,23 @@ const CourseCatalog: React.FC = () => {
             </table>
           </div>
         )}
-      </div>
+      </Card>
 
       {/* Add / Edit Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setShowModal(false)}>
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl p-6 w-full max-w-lg" onClick={e => e.stopPropagation()}>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">
-              {editingCourse ? 'Edit Course' : 'Add Course'}
-            </h3>
+      <Modal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title={editingCourse ? 'Edit Course' : 'Add Course'}
+        size="md"
+        footer={
+          <div className="flex gap-3 justify-end">
+            <Button variant="secondary" onClick={() => setShowModal(false)}>Cancel</Button>
+            <Button variant="primary" onClick={handleSave} loading={saving}>
+              {editingCourse ? 'Save Changes' : 'Add Course'}
+            </Button>
+          </div>
+        }
+      >
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -286,24 +277,7 @@ const CourseCatalog: React.FC = () => {
                 />
               </div>
             </div>
-            <div className="flex gap-3 mt-6 justify-end">
-              <button
-                onClick={() => setShowModal(false)}
-                className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-200 transition"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSave}
-                disabled={saving}
-                className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 transition disabled:opacity-70"
-              >
-                {saving ? 'Saving...' : editingCourse ? 'Save Changes' : 'Add Course'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 };

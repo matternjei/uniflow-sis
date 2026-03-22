@@ -6,6 +6,7 @@ import { Navigate } from 'react-router-dom';
 import { getGraduationList } from '../services/firebaseService';
 import { downloadPDF } from '../services/pdfService';
 import GraduationListPDF from '../components/pdf/GraduationListPDF';
+import { PageHeader, Badge, Button, Card, DataTable, EmptyState } from '../components/ui';
 
 const AWARD_STYLES: Record<string, string> = {
     Distinction: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
@@ -22,7 +23,7 @@ const GraduationList: React.FC = () => {
     const [filterAward, setFilterAward] = useState<string>('ALL');
     const [pdfLoading, setPdfLoading] = useState(false);
 
-    if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD && user?.role !== UserRole.REGISTRAR) {
+    if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD) {
         return <Navigate to="/" replace />;
     }
 
@@ -75,62 +76,66 @@ const GraduationList: React.FC = () => {
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Graduation List</h1>
-                    <p className="text-slate-500">All graduated students with degree classification and award.</p>
-                </div>
-                <div className="flex items-center gap-2">
-                    <button
-                        onClick={handleExportCSV}
-                        disabled={filteredRecords.length === 0}
-                        className="px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition shadow-sm flex items-center gap-2 disabled:opacity-50"
-                    >
-                        <i className="fa-solid fa-file-csv"></i>
-                        Export CSV
-                    </button>
-                    <button
-                        disabled={filteredRecords.length === 0 || pdfLoading}
-                        onClick={async () => {
-                            setPdfLoading(true);
-                            try {
-                                const year = filteredRecords[0]?.graduationYear ?? new Date().getFullYear();
-                                await downloadPDF(
-                                    <GraduationListPDF records={filteredRecords} ceremonyYear={year} />,
-                                    `graduation_list_${year}.pdf`,
-                                );
-                            } finally {
-                                setPdfLoading(false);
-                            }
-                        }}
-                        className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition shadow-sm flex items-center gap-2 disabled:opacity-50"
-                    >
-                        {pdfLoading
-                            ? <i className="fa-solid fa-spinner fa-spin"></i>
-                            : <i className="fa-solid fa-file-pdf"></i>
-                        }
-                        Download PDF
-                    </button>
-                </div>
-            </div>
+            <PageHeader
+                title="Graduation List"
+                subtitle="All graduated students with degree classification and award."
+                icon="fa-solid fa-graduation-cap"
+                actions={
+                    <div className="flex items-center gap-2">
+                        <Button
+                            icon="fa-solid fa-file-csv"
+                            onClick={handleExportCSV}
+                            disabled={filteredRecords.length === 0}
+                        >
+                            Export CSV
+                        </Button>
+                        <Button
+                            variant="danger"
+                            icon="fa-solid fa-file-pdf"
+                            loading={pdfLoading}
+                            disabled={filteredRecords.length === 0}
+                            onClick={async () => {
+                                setPdfLoading(true);
+                                try {
+                                    const year = filteredRecords[0]?.graduationYear ?? new Date().getFullYear();
+                                    await downloadPDF(
+                                        <GraduationListPDF records={filteredRecords} ceremonyYear={year} />,
+                                        `graduation_list_${year}.pdf`,
+                                    );
+                                } finally {
+                                    setPdfLoading(false);
+                                }
+                            }}
+                        >
+                            Download PDF
+                        </Button>
+                    </div>
+                }
+            />
 
             {/* Award Summary Cards */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 {(Object.entries(awardCounts) as [string, number][]).map(([award, count]) => (
-                    <button
+                    <Card
                         key={award}
+                        hover
+                        padding="sm"
                         onClick={() => setFilterAward(filterAward === award ? 'ALL' : award)}
-                        className={`p-4 rounded-xl border transition-all text-left ${
+                        className={`text-left ${
                             filterAward === award
                                 ? 'border-brand-500 ring-1 ring-brand-500 shadow-sm'
-                                : 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 hover:bg-slate-50'
-                        } bg-white dark:bg-slate-800`}
+                                : ''
+                        }`}
                     >
                         <p className="text-2xl font-black text-slate-900 dark:text-white">{count}</p>
-                        <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-bold ${AWARD_STYLES[award]}`}>
+                        <Badge variant={
+                            award === 'Distinction' ? 'warning' :
+                            award === 'Merit' ? 'info' :
+                            award === 'Credit' ? 'success' : 'neutral'
+                        } className="mt-1">
                             {award}
-                        </span>
-                    </button>
+                        </Badge>
+                    </Card>
                 ))}
             </div>
 
@@ -147,73 +152,79 @@ const GraduationList: React.FC = () => {
                     />
                 </div>
                 {filterAward !== 'ALL' && (
-                    <button
-                        onClick={() => setFilterAward('ALL')}
-                        className="text-sm text-slate-500 hover:text-slate-700 underline"
-                    >
+                    <Button variant="ghost" size="sm" onClick={() => setFilterAward('ALL')}>
                         Clear filter
-                    </button>
+                    </Button>
                 )}
                 <p className="text-sm text-slate-500 shrink-0">{filteredRecords.length} graduate{filteredRecords.length !== 1 ? 's' : ''}</p>
             </div>
 
             {/* Table */}
-            <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
-                {loading ? (
-                    <div className="p-12 text-center text-slate-500">
-                        <i className="fa-solid fa-circle-notch fa-spin text-2xl mb-3 text-brand-600"></i>
-                        <p>Loading graduation records...</p>
-                    </div>
-                ) : filteredRecords.length === 0 ? (
-                    <div className="p-12 text-center">
-                        <i className="fa-solid fa-graduation-cap text-5xl text-slate-300 mb-4"></i>
-                        <h3 className="text-lg font-medium text-slate-900 dark:text-white">No graduation records found</h3>
-                        <p className="text-slate-500">Graduate students using the Promotions page to generate records here.</p>
-                    </div>
-                ) : (
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm">
-                            <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium text-xs uppercase tracking-wider">
-                                <tr>
-                                    <th className="px-6 py-4">Student</th>
-                                    <th className="px-6 py-4 text-center">CGPA</th>
-                                    <th className="px-6 py-4 text-center">Award</th>
-                                    <th className="px-6 py-4">Programme</th>
-                                    <th className="px-6 py-4 text-center">Year</th>
-                                    <th className="px-6 py-4 text-center">Credits</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
-                                {filteredRecords.map(record => (
-                                    <tr key={record.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-                                        <td className="px-6 py-4">
-                                            <p className="font-medium text-slate-900 dark:text-white">{record.studentName}</p>
-                                            <p className="text-xs text-slate-500 font-mono">{record.studentId}</p>
-                                        </td>
-                                        <td className="px-6 py-4 text-center font-bold text-brand-600">
-                                            {record.cgpa.toFixed(2)}
-                                        </td>
-                                        <td className="px-6 py-4 text-center">
-                                            <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${AWARD_STYLES[record.award] || ''}`}>
-                                                {record.award}
-                                            </span>
-                                        </td>
-                                        <td className="px-6 py-4 text-slate-600 dark:text-slate-400">
-                                            {record.programName || '—'}
-                                        </td>
-                                        <td className="px-6 py-4 text-center text-slate-600 dark:text-slate-400">
-                                            {record.graduationYear}
-                                        </td>
-                                        <td className="px-6 py-4 text-center text-slate-600 dark:text-slate-400">
-                                            {record.creditsEarned ?? '—'}
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-            </div>
+            <DataTable<GraduationRecord>
+                columns={[
+                    {
+                        key: 'studentName',
+                        header: 'Student',
+                        sortable: true,
+                        render: (record) => (
+                            <div>
+                                <p className="font-medium text-slate-900 dark:text-white">{record.studentName}</p>
+                                <p className="text-xs text-slate-500 font-mono">{record.studentId}</p>
+                            </div>
+                        ),
+                    },
+                    {
+                        key: 'cgpa',
+                        header: 'CGPA',
+                        sortable: true,
+                        headerClassName: 'text-center',
+                        className: 'text-center font-bold text-brand-600',
+                        render: (record) => record.cgpa.toFixed(2),
+                    },
+                    {
+                        key: 'award',
+                        header: 'Award',
+                        sortable: true,
+                        headerClassName: 'text-center',
+                        className: 'text-center',
+                        render: (record) => (
+                            <Badge variant={
+                                record.award === 'Distinction' ? 'warning' :
+                                record.award === 'Merit' ? 'info' :
+                                record.award === 'Credit' ? 'success' : 'neutral'
+                            }>
+                                {record.award}
+                            </Badge>
+                        ),
+                    },
+                    {
+                        key: 'programName',
+                        header: 'Programme',
+                        render: (record) => record.programName || '\u2014',
+                    },
+                    {
+                        key: 'graduationYear',
+                        header: 'Year',
+                        sortable: true,
+                        headerClassName: 'text-center',
+                        className: 'text-center',
+                    },
+                    {
+                        key: 'creditsEarned',
+                        header: 'Credits',
+                        headerClassName: 'text-center',
+                        className: 'text-center',
+                        render: (record) => record.creditsEarned ?? '\u2014',
+                    },
+                ]}
+                data={filteredRecords}
+                loading={loading}
+                rowKey={(record) => record.id}
+                emptyIcon="fa-solid fa-graduation-cap"
+                emptyTitle="No graduation records found"
+                emptyDescription="Graduate students using the Promotions page to generate records here."
+                pageSize={20}
+            />
         </div>
     );
 };

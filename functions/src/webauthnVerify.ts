@@ -7,6 +7,7 @@ import {
     verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
 import type { AuthenticatorTransportFuture } from "@simplewebauthn/types";
+import { checkRateLimit } from "./rateLimiter";
 
 // Environment variables — set via:
 //   firebase functions:secrets:set WEBAUTHN_RP_ID
@@ -23,11 +24,12 @@ const db = () => admin.firestore();
 const adminAuth = () => admin.auth();
 
 // ─── Generate Registration Options ────────────────────────────────────────
-export const webauthnGenerateRegistrationOptions = onCall(async (request) => {
+export const webauthnGenerateRegistrationOptions = onCall({ enforceAppCheck: true }, async (request) => {
     if (!request.auth) {
         throw new HttpsError("unauthenticated", "You must be signed in to register a passkey.");
     }
     const uid = request.auth.uid;
+    await checkRateLimit(uid, "webauthnGenRegOptions", { maxCalls: 10, windowSeconds: 60 });
     const { rpID, rpName } = getConfig();
 
     // Exclude already-registered credentials for this user
@@ -67,11 +69,12 @@ export const webauthnGenerateRegistrationOptions = onCall(async (request) => {
 });
 
 // ─── Verify Registration ───────────────────────────────────────────────────
-export const webauthnVerifyRegistration = onCall(async (request) => {
+export const webauthnVerifyRegistration = onCall({ enforceAppCheck: true }, async (request) => {
     if (!request.auth) {
         throw new HttpsError("unauthenticated", "You must be signed in to register a passkey.");
     }
     const uid = request.auth.uid;
+    await checkRateLimit(uid, "webauthnVerifyReg", { maxCalls: 10, windowSeconds: 60 });
     const { response, deviceName } = request.data as {
         response: unknown;
         deviceName?: string;
@@ -129,7 +132,10 @@ export const webauthnVerifyRegistration = onCall(async (request) => {
 
 // ─── Generate Authentication Options ──────────────────────────────────────
 // No authentication required — the user is signing in.
-export const webauthnGenerateAuthOptions = onCall(async (_request) => {
+export const webauthnGenerateAuthOptions = onCall({ enforceAppCheck: true }, async (request) => {
+    // Auth not required (user is signing in), rate limit by IP-like identifier
+    const uid = request.auth?.uid || request.rawRequest?.ip || "anonymous";
+    await checkRateLimit(uid, "webauthnGenAuthOptions", { maxCalls: 15, windowSeconds: 60 });
     const { rpID } = getConfig();
 
     const options = await generateAuthenticationOptions({
@@ -149,7 +155,9 @@ export const webauthnGenerateAuthOptions = onCall(async (_request) => {
 
 // ─── Verify Authentication ─────────────────────────────────────────────────
 // No authentication required — verifies and mints a Firebase custom token.
-export const webauthnVerifyAuthentication = onCall(async (request) => {
+export const webauthnVerifyAuthentication = onCall({ enforceAppCheck: true }, async (request) => {
+    const uid = request.auth?.uid || request.rawRequest?.ip || "anonymous";
+    await checkRateLimit(uid, "webauthnVerifyAuth", { maxCalls: 15, windowSeconds: 60 });
     const { response } = request.data as { response: Record<string, unknown> };
     if (!response?.id || !response?.clientDataJSON) {
         throw new HttpsError("invalid-argument", "Missing WebAuthn response data.");
@@ -230,11 +238,12 @@ export const webauthnVerifyAuthentication = onCall(async (request) => {
 });
 
 // ─── List Credentials ──────────────────────────────────────────────────────
-export const webauthnListCredentials = onCall(async (request) => {
+export const webauthnListCredentials = onCall({ enforceAppCheck: true }, async (request) => {
     if (!request.auth) {
         throw new HttpsError("unauthenticated", "Sign in required.");
     }
     const uid = request.auth.uid;
+    await checkRateLimit(uid, "webauthnListCreds", { maxCalls: 20, windowSeconds: 60 });
 
     const snap = await db()
         .collection("users").doc(uid).collection("webauthn_credentials")
@@ -253,11 +262,12 @@ export const webauthnListCredentials = onCall(async (request) => {
 });
 
 // ─── Remove Credential ─────────────────────────────────────────────────────
-export const webauthnRemoveCredential = onCall(async (request) => {
+export const webauthnRemoveCredential = onCall({ enforceAppCheck: true }, async (request) => {
     if (!request.auth) {
         throw new HttpsError("unauthenticated", "Sign in required.");
     }
     const uid = request.auth.uid;
+    await checkRateLimit(uid, "webauthnRemoveCred", { maxCalls: 5, windowSeconds: 60 });
     const { credentialId } = request.data as { credentialId: string };
 
     if (!credentialId) {

@@ -23,6 +23,7 @@ import {
 import { generateSignedTemplate, parseSecureCSV } from '../services/csvService';
 import { useLocation } from 'react-router-dom';
 import { useToast } from '../components/Toast';
+import { PageHeader, Badge, Button, Card, Modal, EmptyState } from '../components/ui';
 
 interface EnrolledStudentMetadata {
     studentId: string;
@@ -47,6 +48,7 @@ const ResultsEntry: React.FC = () => {
   
   // UI States
   const [selectedBulkCourseId, setSelectedBulkCourseId] = useState<string>('');
+  const selectedCourseObjRef = useRef<CourseOffering | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -96,9 +98,12 @@ const ResultsEntry: React.FC = () => {
   };
 
   // --- ERROR HELPER ---
-  const getErrorMessage = (error: any): string => {
+  const getErrorMessage = (error: any, context?: 'course-load' | 'save'): string => {
       if (!error) return "An unknown error occurred.";
-      if (error.code === 'permission-denied') return "Access denied. Database rules blocked this request.";
+      if (error.code === 'permission-denied') {
+          if (context === 'course-load') return "You don't have permission to access these results. This course may not be assigned to you.";
+          return "You don't have permission to perform this action. This course may not be assigned to you.";
+      }
       if (error.code === 'unavailable') return "Network unavailable. Please check your internet connection.";
       if (error instanceof Error) return error.message;
       return "An unexpected error occurred. Please try again.";
@@ -156,11 +161,11 @@ const ResultsEntry: React.FC = () => {
       let cancelled = false;
       const loadCourseData = async () => {
           if (!selectedBulkCourseId) return;
-          
+
           setLoading(true);
           try {
-              const selectedCourse = courseList.find(c => c.id === selectedBulkCourseId);
-              if (selectedCourse) {
+              const selectedCourse = selectedCourseObjRef.current;
+              if (selectedCourse && selectedCourse.id === selectedBulkCourseId) {
                   const [config, courseResults, regData, comps] = await Promise.all([
                       fetchCourseConfig(selectedBulkCourseId),
                       fetchCourseResults(selectedCourse.course.code),
@@ -168,8 +173,7 @@ const ResultsEntry: React.FC = () => {
                       getAssessmentComponents(selectedBulkCourseId)
                   ]);
 
-                  if (cancelled) return;
-
+                  // Always set data — the cancelled flag only gates toasts/loading
                   if (config) setCourseConfig(config as CourseConfig);
                   else setCourseConfig({ quizMax: 100, midsemMax: 100, examMax: 100 });
 
@@ -179,19 +183,25 @@ const ResultsEntry: React.FC = () => {
 
                   setResults(courseResults);
                   setEnrolledStudentData(regData);
+
+                  if (!cancelled && regData.length === 0) {
+                      showToast("No students found for this course.", 'error');
+                  }
               }
           } catch (error) {
-              if (!cancelled) showToast(getErrorMessage(error), 'error');
+              if (!cancelled) showToast(getErrorMessage(error, 'course-load'), 'error');
           } finally {
               if (!cancelled) setLoading(false);
           }
       };
       loadCourseData();
       return () => { cancelled = true; };
-  }, [selectedBulkCourseId, courseList]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedBulkCourseId]);
 
   // --- COMBOBOX HELPERS ---
   const handleCourseSelect = (course: CourseOffering) => {
+      selectedCourseObjRef.current = course;
       setSelectedBulkCourseId(course.id);
       setCourseSearchTerm(`${course.course.code} - ${course.course.title}`);
       setIsDropdownOpen(false);
@@ -365,8 +375,8 @@ const ResultsEntry: React.FC = () => {
               .filter(sId => {
                   const existing = results.find(r => r.studentId === sId && r.courseCode === selectedCourse.course.code);
                   const currentStatus = existing?.status ?? ResultStatus.DRAFT;
-                  if (targetStatus === ResultStatus.DRAFT)     return currentStatus === ResultStatus.DRAFT;
-                  if (targetStatus === ResultStatus.SUBMITTED) return currentStatus === ResultStatus.DRAFT;
+                  if (targetStatus === ResultStatus.DRAFT)     return currentStatus === ResultStatus.DRAFT || (isHODOrAdmin && currentStatus === ResultStatus.SUBMITTED);
+                  if (targetStatus === ResultStatus.SUBMITTED) return currentStatus === ResultStatus.DRAFT || (isHODOrAdmin && currentStatus === ResultStatus.SUBMITTED);
                   if (targetStatus === ResultStatus.APPROVED)  return currentStatus === ResultStatus.SUBMITTED;
                   return false;
               })
@@ -426,15 +436,21 @@ const ResultsEntry: React.FC = () => {
                       cleanBase as AcademicResult, assessmentComponents, isTrail, isVacationPracticum
                   );
 
+                  // When admin/HOD saves a SUBMITTED result as "draft", preserve its SUBMITTED status
+                  const currentStatus = (cleanBase as AcademicResult).status ?? ResultStatus.DRAFT;
+                  const effectiveStatus = (targetStatus === ResultStatus.DRAFT && currentStatus === ResultStatus.SUBMITTED && isHODOrAdmin)
+                      ? ResultStatus.SUBMITTED
+                      : targetStatus;
+
                   const updated: AcademicResult = {
                       ...cleanBase,
                       score: cappedScore,
                       grade: cappedGrade,
                       registrationType: regType,
-                      status: targetStatus,
-                      isCAPublished: targetStatus === ResultStatus.SUBMITTED
-                          || targetStatus === ResultStatus.APPROVED
-                          || targetStatus === ResultStatus.PUBLISHED,
+                      status: effectiveStatus,
+                      isCAPublished: effectiveStatus === ResultStatus.SUBMITTED
+                          || effectiveStatus === ResultStatus.APPROVED
+                          || effectiveStatus === ResultStatus.PUBLISHED,
                       // Store the max scores so Approvals can recalculate totals
                       // correctly without needing to fetch courseConfig separately.
                       quizMax: courseConfig.quizMax,
@@ -697,21 +713,20 @@ const ResultsEntry: React.FC = () => {
   return (
       <div className="space-y-6 pb-20 relative">
           {/* Configure Scoring Modal (P3-T1) */}
-          {showScoringConfig && (
-            <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-              <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowScoringConfig(false)} />
-              <div className="relative bg-white dark:bg-slate-900 rounded-xl max-w-lg w-full p-6 shadow-2xl flex flex-col max-h-[90vh]">
-                <div className="flex items-center gap-3 mb-4">
-                  <div className="w-10 h-10 rounded-full bg-brand-100 dark:bg-brand-900/30 flex items-center justify-center shrink-0">
-                    <i className="fa-solid fa-sliders text-brand-600 text-lg"></i>
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">Configure Scoring</h3>
-                    <p className="text-xs text-slate-500">Edit assessment components for this course. Weights must sum to 100.</p>
-                  </div>
-                  <button onClick={() => setShowScoringConfig(false)} className="ml-auto text-slate-400 hover:text-slate-700"><i className="fa-solid fa-xmark text-lg"></i></button>
-                </div>
-                <div className="flex-1 overflow-y-auto space-y-3 mb-4">
+          <Modal
+            isOpen={showScoringConfig}
+            onClose={() => setShowScoringConfig(false)}
+            title="Configure Scoring"
+            size="lg"
+            footer={
+              <>
+                <Button variant="secondary" onClick={() => setShowScoringConfig(false)}>Cancel</Button>
+                <Button variant="primary" onClick={handleSaveComponentConfig} loading={compConfigSaving} icon="fa-solid fa-floppy-disk">Save Config</Button>
+              </>
+            }
+          >
+                <p className="text-xs text-slate-500 mb-4">Edit assessment components for this course. Weights must sum to 100.</p>
+                <div className="space-y-3 mb-4">
                   {[...editingComponents].sort((a, b) => a.order - b.order).map((comp, idx) => (
                     <div key={comp.id} className="flex items-center gap-2 p-3 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
                       <span className="text-xs text-slate-400 w-5 text-center">{idx + 1}</span>
@@ -755,33 +770,25 @@ const ResultsEntry: React.FC = () => {
                   <span className="font-bold">{editingComponents.reduce((s, c) => s + (c.weight || 0), 0)}% / 100%</span>
                 </div>
                 {compWeightError && <p className="text-xs text-red-600 mb-3">{compWeightError}</p>}
-                <div className="flex gap-3">
-                  <button onClick={() => setShowScoringConfig(false)} className="flex-1 py-2.5 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-lg font-bold hover:bg-slate-300 dark:hover:bg-slate-600 transition">Cancel</button>
-                  <button onClick={handleSaveComponentConfig} disabled={compConfigSaving} className="flex-1 py-2.5 bg-brand-600 text-white rounded-lg font-bold hover:bg-brand-700 transition disabled:opacity-50">
-                    {compConfigSaving ? <i className="fa-solid fa-spinner fa-spin mr-2"></i> : <i className="fa-solid fa-floppy-disk mr-2"></i>}
-                    Save Config
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
+          </Modal>
 
           {/* VALIDATION MODAL */}
           {/* OSCE Import Preview Modal */}
-          {showOsceModal && (
-            <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-              <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowOsceModal(false)} />
-              <div className="relative bg-white dark:bg-slate-900 rounded-xl max-w-lg w-full p-6 shadow-2xl flex flex-col max-h-[80vh]">
-                <div className="flex items-center gap-3 mb-4 text-purple-600">
-                  <div className="w-10 h-10 rounded-full bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center shrink-0">
-                    <i className="fa-solid fa-stethoscope text-lg"></i>
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">OSCE Scores Preview</h3>
-                    <p className="text-xs text-slate-500">Totals calculated across all OSCE stations for this course.</p>
-                  </div>
-                </div>
-                <div className="flex-1 overflow-y-auto mb-4">
+          <Modal
+            isOpen={showOsceModal}
+            onClose={() => setShowOsceModal(false)}
+            title="OSCE Scores Preview"
+            size="lg"
+            footer={
+              <>
+                <Button variant="secondary" onClick={() => setShowOsceModal(false)}>Cancel</Button>
+                {oscePreview.some(r => r.osceTotal !== null) && (
+                  <Button variant="primary" onClick={handleApplyOsceScores} icon="fa-solid fa-download" className="bg-purple-600 hover:bg-purple-700">Apply Scores</Button>
+                )}
+              </>
+            }
+          >
+                <p className="text-xs text-slate-500 mb-4">Totals calculated across all OSCE stations for this course.</p>
                   {oscePreview.length === 0 ? (
                     <p className="text-slate-500 text-sm text-center py-6">No students found in this course.</p>
                   ) : (
@@ -813,58 +820,34 @@ const ResultsEntry: React.FC = () => {
                       </tbody>
                     </table>
                   )}
-                </div>
                 {oscePreview.some(r => r.osceTotal !== null) && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-4">
                     Clicking <strong>Apply Scores</strong> will populate the exam score column with these OSCE totals. You can review and edit before saving.
                   </p>
                 )}
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => setShowOsceModal(false)}
-                    className="flex-1 py-2.5 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-lg font-bold hover:bg-slate-300 dark:hover:bg-slate-600 transition"
-                  >
-                    Cancel
-                  </button>
-                  {oscePreview.some(r => r.osceTotal !== null) && (
-                    <button
-                      onClick={handleApplyOsceScores}
-                      className="flex-1 py-2.5 bg-purple-600 text-white rounded-lg font-bold hover:bg-purple-700 transition"
-                    >
-                      <i className="fa-solid fa-download mr-2"></i>Apply Scores
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
+          </Modal>
 
-          {showErrorModal && (
-            <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-                <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowErrorModal(false)} />
-                <div className="relative bg-white dark:bg-slate-900 rounded-xl max-w-lg w-full p-6 shadow-2xl animate-zoom-in flex flex-col max-h-[80vh]">
-                    <div className="flex items-center gap-3 mb-4 text-red-600">
-                        <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center shrink-0"><i className="fa-solid fa-triangle-exclamation text-lg"></i></div>
-                        <h3 className="text-lg font-bold">Import Blocked: Errors Found</h3>
-                    </div>
-                    <div className="flex-1 overflow-y-auto bg-red-50 dark:bg-red-900/10 p-4 rounded-lg border border-red-100 dark:border-red-900/30 mb-4">
+          <Modal
+            isOpen={showErrorModal}
+            onClose={() => setShowErrorModal(false)}
+            title="Import Blocked: Errors Found"
+            size="lg"
+            footer={<Button variant="secondary" onClick={() => setShowErrorModal(false)} fullWidth>Close</Button>}
+          >
+                    <div className="bg-red-50 dark:bg-red-900/10 p-4 rounded-lg border border-red-100 dark:border-red-900/30">
                         <ul className="list-disc pl-4 space-y-2">
                             {uploadErrors.map((err, idx) => <li key={idx} className="text-xs font-medium text-red-700 dark:text-red-400 leading-snug">{err}</li>)}
                         </ul>
                     </div>
-                    <button onClick={() => setShowErrorModal(false)} className="w-full py-2.5 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-lg font-bold">Close</button>
-                </div>
-            </div>
-          )}
+          </Modal>
 
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Results Entry</h1>
-              <p className="text-slate-500">Cloud-synchronized grading and publication portal.</p>
-            </div>
-          </div>
+          <PageHeader
+            title="Results Entry"
+            subtitle="Cloud-synchronized grading and publication portal."
+            icon="fa-solid fa-clipboard-list"
+          />
           
-          <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col lg:flex-row gap-4 items-start lg:items-center justify-between relative z-20">
+          <Card padding="sm" className="flex flex-col lg:flex-row gap-4 items-start lg:items-center justify-between relative z-20">
               <div className="w-full lg:w-1/3 relative">
                   <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Target Course</label>
                   <div className="relative">
@@ -888,37 +871,40 @@ const ResultsEntry: React.FC = () => {
               
               <div className="flex items-center gap-2 w-full lg:w-auto flex-wrap">
                 <input type="file" ref={csvInputRef} onChange={(e) => e.target.files?.[0] && setSelectedFile(e.target.files[0])} className="hidden" accept=".csv" />
-                <button onClick={() => selectedBulkCourseId && handleDownloadTemplate()} disabled={!selectedBulkCourseId} className="px-4 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-slate-700 dark:text-slate-300 hover:bg-slate-50 transition disabled:opacity-50 flex items-center gap-2 text-sm font-medium"><i className="fa-solid fa-download"></i> Template</button>
-                {!selectedFile ? <button onClick={() => selectedBulkCourseId && csvInputRef.current?.click()} disabled={!selectedBulkCourseId} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg hover:bg-slate-200 transition disabled:opacity-50 flex items-center gap-2 text-sm font-medium"><i className="fa-solid fa-upload"></i> Import CSV</button> :
-                <button onClick={handleConfirmUpload} disabled={isSaving} className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition flex items-center gap-2 shadow-sm disabled:opacity-50 text-sm font-bold">{isSaving ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-check"></i>} Confirm {selectedFile.name}</button>}
-                <button
+                <Button variant="outline" onClick={() => selectedBulkCourseId && handleDownloadTemplate()} disabled={!selectedBulkCourseId} icon="fa-solid fa-download">Template</Button>
+                {!selectedFile ? <Button variant="secondary" onClick={() => selectedBulkCourseId && csvInputRef.current?.click()} disabled={!selectedBulkCourseId} icon="fa-solid fa-upload">Import CSV</Button> :
+                <Button variant="primary" onClick={handleConfirmUpload} loading={isSaving} icon="fa-solid fa-check" className="bg-emerald-600 hover:bg-emerald-700">Confirm {selectedFile.name}</Button>}
+                <Button
+                  variant="outline"
                   onClick={handleImportOsceScore}
                   disabled={!selectedBulkCourseId || osceImporting}
-                  className="px-4 py-2 bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 rounded-lg hover:bg-purple-200 dark:hover:bg-purple-900/50 transition disabled:opacity-50 flex items-center gap-2 text-sm font-medium"
+                  loading={osceImporting}
+                  icon="fa-solid fa-stethoscope"
+                  className="bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800 hover:bg-purple-200 dark:hover:bg-purple-900/50"
                   title="Fetch OSCE totals for students in this course"
                 >
-                  {osceImporting ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-stethoscope"></i>}
                   Import OSCE Score
-                </button>
+                </Button>
                 {isHODOrAdmin && selectedBulkCourseId && (
-                  <button
+                  <Button
+                    variant="outline"
                     onClick={() => { setEditingComponents(assessmentComponents); setCompWeightError(null); setShowScoringConfig(true); }}
-                    className="px-4 py-2 bg-brand-50 dark:bg-brand-900/20 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-800 rounded-lg hover:bg-brand-100 transition flex items-center gap-2 text-sm font-medium"
+                    icon="fa-solid fa-sliders"
+                    className="bg-brand-50 dark:bg-brand-900/20 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 hover:bg-brand-100"
                     title="Configure assessment component weights for this course"
                   >
-                    <i className="fa-solid fa-sliders"></i>
                     Configure Scoring
-                  </button>
+                  </Button>
                 )}
               </div>
-          </div>
+          </Card>
 
-          <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden relative z-10">
+          <Card padding="none" className="overflow-hidden relative z-10">
                {tableData.length === 0 ? (
-                   <div className="p-12 text-center text-slate-500">
-                       <i className="fa-solid fa-clipboard-list text-4xl mb-4 text-slate-300"></i>
-                       <p>{selectedBulkCourseId ? "No students are currently registered." : "Select a course to load the grade sheet."}</p>
-                   </div>
+                   <EmptyState
+                       icon="fa-solid fa-clipboard-list"
+                       title={selectedBulkCourseId ? "No students are currently registered." : "Select a course to load the grade sheet."}
+                   />
                ) : (
                    <div className="overflow-x-auto">
                        <table className="w-full text-left text-sm">
@@ -945,7 +931,7 @@ const ResultsEntry: React.FC = () => {
                                    // HOD/Admin: locked only once PUBLISHED (can still edit SUBMITTED/APPROVED rows)
                                    // Debarred students: always locked
                                    const isLocked = isDebarred || (isTutor
-                                       ? [ResultStatus.SUBMITTED, ResultStatus.APPROVED, ResultStatus.PUBLISHED].includes(result.status)
+                                       ? [ResultStatus.SUBMITTED, ResultStatus.APPROVED, ResultStatus.DEPT_APPROVED, ResultStatus.PRINCIPAL_APPROVED, ResultStatus.PUBLISHED].includes(result.status)
                                        : result.status === ResultStatus.PUBLISHED);
                                    return (
                                        <tr key={student.id} className={`hover:bg-slate-50 dark:hover:bg-slate-800/50 ${isTrail ? 'bg-amber-50/30 dark:bg-amber-900/5' : ''}`}>
@@ -953,14 +939,10 @@ const ResultsEntry: React.FC = () => {
                                                <div className="flex items-center gap-2">
                                                    <span className="font-medium text-slate-900 dark:text-white">{student.name}</span>
                                                    {isTrail && (
-                                                       <span className="px-1.5 py-0.5 bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 text-[8px] font-black uppercase tracking-wider rounded">
-                                                           RESIT
-                                                       </span>
+                                                       <Badge variant="warning" size="sm">RESIT</Badge>
                                                    )}
                                                    {isDebarred && (
-                                                       <span className="px-1.5 py-0.5 bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 text-[8px] font-black uppercase tracking-wider rounded">
-                                                           DEBARRED
-                                                       </span>
+                                                       <Badge variant="danger" size="sm">DEBARRED</Badge>
                                                    )}
                                                </div>
                                                <div className="text-xs text-slate-500">{student.studentId}</div>
@@ -968,7 +950,7 @@ const ResultsEntry: React.FC = () => {
                                            {isVacationPracticum ? (
                                                <td className="px-4 py-4 text-center bg-amber-50/20">
                                                    <input
-                                                       disabled={isLocked}
+                                                       disabled={isLocked || isTutor}
                                                        className="w-20 p-1.5 text-center border rounded bg-white dark:bg-slate-900 border-amber-300 dark:border-amber-700 font-bold"
                                                        value={result.examScore ?? ''}
                                                        onChange={(e) => handleManualEntry(student.studentId || student.id, 'exam', e.target.value)}
@@ -1002,7 +984,7 @@ const ResultsEntry: React.FC = () => {
                                            </td>
                                            {isTutor ? <td className="px-4 py-4 text-center font-bold text-slate-500 bg-slate-50 dark:bg-slate-900/50">{caTotal === '0.0' ? '-' : caTotal}</td> : <td className={`px-4 py-4 text-center font-bold ${result.grade === 'F' && !result.id.startsWith('temp_') ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>{result.id.startsWith('temp_') ? '-' : result.grade}</td>}
                                            <td className="px-4 py-4">
-                                               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${result.status === ResultStatus.PUBLISHED ? 'bg-green-100 text-green-700' : result.status === ResultStatus.SUBMITTED ? 'bg-purple-100 text-purple-700' : result.status === ResultStatus.APPROVED ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-700'}`}>{result.status}</span>
+                                               <Badge variant={[ResultStatus.PUBLISHED, ResultStatus.APPROVED, ResultStatus.DEPT_APPROVED, ResultStatus.PRINCIPAL_APPROVED].includes(result.status) ? 'success' : result.status === ResultStatus.SUBMITTED ? 'info' : 'neutral'} size="sm">{result.status}</Badge>
                                                {result.status === ResultStatus.DRAFT && result.returnReason && (
                                                  <div className="flex items-start gap-1 mt-1 text-amber-700 dark:text-amber-400">
                                                    <i className="fa-solid fa-triangle-exclamation text-[10px] mt-0.5 shrink-0"></i>
@@ -1019,24 +1001,21 @@ const ResultsEntry: React.FC = () => {
                )}
                {tableData.length > 0 && (
                    <div className="p-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 flex justify-end gap-3 sticky bottom-0 z-20">
-                       <button onClick={() => handleBatchSave(ResultStatus.DRAFT)} disabled={isSaving} className="px-6 py-2.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-slate-700 dark:text-slate-300 font-bold hover:bg-slate-50 transition flex items-center gap-2 shadow-sm disabled:opacity-50">
-                           {isSaving ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-floppy-disk"></i>}
+                       <Button variant="outline" onClick={() => handleBatchSave(ResultStatus.DRAFT)} loading={isSaving} icon="fa-solid fa-floppy-disk" size="lg">
                            {isSaving ? 'Processing...' : 'Save as Draft'}
-                       </button>
+                       </Button>
                        {isTutor ? (
-                           <button onClick={() => handleBatchSave(ResultStatus.SUBMITTED)} disabled={isSaving} className="px-6 py-2.5 bg-brand-600 text-white rounded-lg font-black uppercase tracking-wider hover:bg-brand-700 transition flex items-center gap-2 shadow-lg shadow-brand-500/20 disabled:opacity-50">
-                               {isSaving ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-paper-plane"></i>}
+                           <Button variant="primary" onClick={() => handleBatchSave(ResultStatus.SUBMITTED)} loading={isSaving} icon="fa-solid fa-paper-plane" size="lg" className="font-black uppercase tracking-wider shadow-lg shadow-brand-500/20">
                                {isSaving ? 'Submitting...' : 'Submit for Approval'}
-                           </button>
+                           </Button>
                        ) : (
-                           <button onClick={() => handleBatchSave(ResultStatus.APPROVED)} disabled={isSaving} className="px-6 py-2.5 bg-emerald-600 text-white rounded-lg font-black uppercase tracking-wider hover:bg-emerald-700 transition flex items-center gap-2 shadow-lg shadow-emerald-500/20 disabled:opacity-50">
-                               {isSaving ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-circle-check"></i>}
-                               {isSaving ? 'Approving...' : 'Approve Results'}
-                           </button>
+                           <Button variant="primary" onClick={() => handleBatchSave(ResultStatus.SUBMITTED)} loading={isSaving} icon="fa-solid fa-paper-plane" size="lg" className="font-black uppercase tracking-wider shadow-lg shadow-brand-500/20">
+                               {isSaving ? 'Submitting...' : 'Submit for Approval'}
+                           </Button>
                        )}
                    </div>
                )}
-          </div>
+          </Card>
       </div>
   );
 }

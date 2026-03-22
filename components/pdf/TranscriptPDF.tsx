@@ -273,7 +273,7 @@ const TranscriptPDF: React.FC<TranscriptPDFProps> = ({
         <Page size="A4" style={styles.page}>
             {/* Header */}
             <View style={styles.header}>
-                <Text style={styles.universityName}>UniFlow University</Text>
+                <Text style={styles.universityName}>Bolga NTC</Text>
                 <Text style={styles.headerSubtitle}>School of Nursing and Midwifery</Text>
                 <Text style={styles.transcriptTitle}>
                     {isOfficial ? 'Official Academic Transcript' : 'Unofficial Academic Transcript'}

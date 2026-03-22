@@ -12,12 +12,13 @@ import {
 import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell,
 } from 'recharts';
+import { PageHeader, Badge, Button, Card, EmptyState, PageLoader } from '../components/ui';
 
 const GRADE_ORDER = ['A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'E', 'F'];
 
 const CohortAnalytics: React.FC = () => {
     const { user } = useAuth();
-    const allowed = [UserRole.HOD, UserRole.ADMIN, UserRole.REGISTRAR];
+    const allowed = [UserRole.HOD, UserRole.ADMIN];
     if (!user || !allowed.includes(user.role)) return <Navigate to="/" replace />;
 
     const [semesterId, setSemesterId] = useState('');
@@ -90,29 +91,22 @@ const CohortAnalytics: React.FC = () => {
 
     return (
         <div className="space-y-6 pb-20">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Cohort Analytics</h1>
-                    <p className="text-slate-500">Pass rates, grade distributions, and attendance across courses.</p>
-                </div>
-                <div className="flex items-center gap-2">
-                    <input
-                        type="text"
-                        value={semesterId}
-                        onChange={e => setSemesterId(e.target.value)}
-                        placeholder="Semester ID (blank = all)"
-                        className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none w-48"
-                    />
-                    <button
-                        onClick={load}
-                        disabled={loading}
-                        className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm font-semibold hover:bg-brand-700 disabled:opacity-50 transition"
-                    >
-                        {loading ? <i className="fa-solid fa-spinner fa-spin mr-1"></i> : null}
-                        Refresh
-                    </button>
-                </div>
-            </div>
+            <PageHeader
+                title="Cohort Analytics"
+                subtitle="Pass rates, grade distributions, and attendance across courses."
+                actions={
+                    <div className="flex items-center gap-2">
+                        <input
+                            type="text"
+                            value={semesterId}
+                            onChange={e => setSemesterId(e.target.value)}
+                            placeholder="Semester ID (blank = all)"
+                            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none w-48"
+                        />
+                        <Button variant="primary" onClick={load} disabled={loading} loading={loading}>Refresh</Button>
+                    </div>
+                }
+            />
 
             {error && (
                 <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-700 text-sm flex items-center gap-2">
@@ -120,19 +114,14 @@ const CohortAnalytics: React.FC = () => {
                 </div>
             )}
 
-            {loading && (
-                <div className="p-20 text-center">
-                    <div className="w-10 h-10 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin mx-auto mb-4"></div>
-                    <p className="text-slate-500">Loading cohort data...</p>
-                </div>
-            )}
+            {loading && <PageLoader />}
 
             {!loading && !error && passRates.length === 0 && attendanceRates.length === 0 && (
-                <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-16 text-center">
-                    <i className="fa-solid fa-chart-bar text-4xl text-slate-300 mb-4"></i>
-                    <h3 className="font-semibold text-slate-600 dark:text-slate-300">No published results found</h3>
-                    <p className="text-slate-400 text-sm mt-1">Publish semester results to see cohort analytics here.</p>
-                </div>
+                <EmptyState
+                    icon={<i className="fa-solid fa-chart-bar text-4xl text-slate-300"></i>}
+                    title="No published results found"
+                    description="Publish semester results to see cohort analytics here."
+                />
             )}
 
             {!loading && (passRates.length > 0 || attendanceRates.length > 0) && (
@@ -145,7 +134,7 @@ const CohortAnalytics: React.FC = () => {
                             { label: 'Avg Score (All)', value: passRates.length > 0 ? `${(passRates.reduce((s, r) => s + r.averageScore, 0) / passRates.length).toFixed(1)}%` : '—', icon: 'fa-chart-line', color: 'text-blue-600' },
                             { label: 'Avg Attendance', value: attendanceRates.length > 0 ? `${Math.round(attendanceRates.reduce((s, r) => s + r.averageAttendanceRate, 0) / attendanceRates.length)}%` : '—', icon: 'fa-clipboard-user', color: 'text-indigo-600' },
                         ].map(card => (
-                            <div key={card.label} className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
+                            <div key={card.label} className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4">
                                 <i className={`fa-solid ${card.icon} ${card.color} mb-2`}></i>
                                 <p className={`text-2xl font-black ${card.color}`}>{card.value}</p>
                                 <p className="text-xs text-slate-500 mt-0.5">{card.label}</p>
@@ -155,7 +144,7 @@ const CohortAnalytics: React.FC = () => {
 
                     {/* Pass Rate Chart */}
                     {passRates.length > 0 && (
-                        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
+                        <Card padding="md">
                             <h2 className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-4">Course Pass Rates</h2>
                             <p className="text-xs text-slate-400 mb-4">Click a bar to view grade distribution for that course.</p>
                             <ResponsiveContainer width="100%" height={280}>
@@ -183,19 +172,19 @@ const CohortAnalytics: React.FC = () => {
                                     </Bar>
                                 </BarChart>
                             </ResponsiveContainer>
-                        </div>
+                        </Card>
                     )}
 
                     {/* Grade Distribution for Selected Course */}
                     {selectedCourse && gradeDistData.length > 0 && (
-                        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
+                        <Card padding="md">
                             <div className="flex items-center justify-between mb-4">
                                 <h2 className="text-sm font-bold text-slate-500 uppercase tracking-wider">
                                     Grade Distribution — <span className="text-brand-600">{selectedCourse.courseCode}</span>
                                 </h2>
-                                <button onClick={() => setSelectedCourse(null)} className="text-xs text-slate-400 hover:text-slate-600">
+                                <Button variant="ghost" size="sm" onClick={() => setSelectedCourse(null)} className="text-slate-400 hover:text-slate-600">
                                     <i className="fa-solid fa-xmark mr-1"></i> Close
-                                </button>
+                                </Button>
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                                 <div className="flex flex-wrap gap-3 items-start content-start">
@@ -228,12 +217,12 @@ const CohortAnalytics: React.FC = () => {
                                     </BarChart>
                                 </ResponsiveContainer>
                             </div>
-                        </div>
+                        </Card>
                     )}
 
                     {/* Attendance Rate Chart */}
                     {attendanceRates.length > 0 && (
-                        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
+                        <Card padding="md">
                             <h2 className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-4">Course Attendance Rates</h2>
                             <ResponsiveContainer width="100%" height={280}>
                                 <BarChart data={attendanceData} margin={{ top: 0, right: 20, left: 0, bottom: 60 }}>
@@ -251,11 +240,11 @@ const CohortAnalytics: React.FC = () => {
                                     </Bar>
                                 </BarChart>
                             </ResponsiveContainer>
-                        </div>
+                        </Card>
                     )}
 
                     {/* Data Table */}
-                    <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+                    <Card padding="none">
                         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-700">
                             <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider">Course-Level Data</h3>
                         </div>
@@ -278,16 +267,16 @@ const CohortAnalytics: React.FC = () => {
                                                 <td className="px-5 py-3 font-mono font-bold text-slate-800 dark:text-white">{r.courseCode}</td>
                                                 <td className="px-4 py-3 text-right text-slate-600 dark:text-slate-400">{r.total}</td>
                                                 <td className="px-4 py-3 text-right">
-                                                    <span className={`font-bold ${r.passRate >= 70 ? 'text-emerald-600' : r.passRate >= 50 ? 'text-amber-600' : 'text-red-600'}`}>
+                                                    <Badge variant={r.passRate >= 70 ? 'success' : r.passRate >= 50 ? 'warning' : 'danger'} size="sm">
                                                         {r.passRate}%
-                                                    </span>
+                                                    </Badge>
                                                 </td>
                                                 <td className="px-4 py-3 text-right text-slate-600 dark:text-slate-400">{r.averageScore}%</td>
                                                 <td className="px-4 py-3 text-right">
                                                     {attRow ? (
-                                                        <span className={`font-bold ${attRow.averageAttendanceRate >= 80 ? 'text-emerald-600' : attRow.averageAttendanceRate >= 60 ? 'text-amber-600' : 'text-red-600'}`}>
+                                                        <Badge variant={attRow.averageAttendanceRate >= 80 ? 'success' : attRow.averageAttendanceRate >= 60 ? 'warning' : 'danger'} size="sm">
                                                             {attRow.averageAttendanceRate}%
-                                                        </span>
+                                                        </Badge>
                                                     ) : <span className="text-slate-300">—</span>}
                                                 </td>
                                             </tr>
@@ -296,7 +285,7 @@ const CohortAnalytics: React.FC = () => {
                                 </tbody>
                             </table>
                         </div>
-                    </div>
+                    </Card>
                 </>
             )}
         </div>

@@ -2,8 +2,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, CourseOffering, Announcement, AnnouncementPriority, AcademicResult, ResultStatus, ClassSchedule, ExamSlot } from '../types';
-import { COURSE_CATALOG_MOCK } from '../services/mockData';
 import StatCard from '../components/StatCard';
+import { AnimatedNumber, Button, Card } from '../components/ui';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import {
     fetchStudentResults,
@@ -18,13 +18,22 @@ import {
     fetchMountedCourses,
     fetchReturnedResultsForTutor,
     fetchStudents,
-    getStudentExamTimetable
+    getStudentExamTimetable,
+    fetchActiveCoursesForEntry
 } from '../services/firebaseService';
 import { checkBackendHealth } from '../services/apiService';
 import { useNavigate } from 'react-router-dom';
 import RegistrationProgressWidget from '../components/RegistrationProgressWidget';
 import RegistrationStatus from '../components/dashboard/RegistrationStatus';
 import SystemHealth from '../components/SystemHealth';
+import EarlyWarningWidget from '../components/dashboard/EarlyWarningWidget';
+import PassRateTrendWidget from '../components/dashboard/PassRateTrendWidget';
+import RevenueWidget from '../components/dashboard/RevenueWidget';
+import RegistrationStatsWidget from '../components/dashboard/RegistrationStatsWidget';
+import RecentActivityWidget from '../components/dashboard/RecentActivityWidget';
+import GenderDemographicsWidget from '../components/dashboard/GenderDemographicsWidget';
+import StudentLevelWidget from '../components/dashboard/StudentLevelWidget';
+import ExamResultsWidget from '../components/dashboard/ExamResultsWidget';
 
 const Dashboard: React.FC = () => {
   const { user } = useAuth();
@@ -39,6 +48,7 @@ const Dashboard: React.FC = () => {
   const [unassignedCount, setUnassignedCount] = useState<number>(0);
   const [returnedResults, setReturnedResults] = useState<AcademicResult[]>([]);
   const [upcomingExams, setUpcomingExams] = useState<ExamSlot[]>([]);
+  const [tutorCourses, setTutorCourses] = useState<CourseOffering[]>([]);
   
   // Connectivity State
   const [connectionStatus, setConnectionStatus] = useState<{
@@ -55,12 +65,17 @@ const Dashboard: React.FC = () => {
   // Metrics State
   const [metrics, setMetrics] = useState({
       gpa: '0.00',
-      attendance: '100',
+      attendance: '--',
       feeBalance: 0,
       creditsEarned: 0,
       pendingGrading: 0,
       totalStudents: 0
   });
+
+  const isAdmin = user?.role === UserRole.ADMIN;
+  const isHOD = user?.role === UserRole.HOD;
+  const isTutor = user?.role === UserRole.TUTOR;
+  const isStudent = user?.role === UserRole.STUDENT;
 
   // Helper to convert day name to number (0=Sunday)
   const getDayNumber = (day: string) => {
@@ -240,43 +255,51 @@ const Dashboard: React.FC = () => {
     loadNotices();
 
     if (user.role === UserRole.TUTOR) {
-        const loadReturnedResults = async () => {
+        const loadTutorData = async () => {
             try {
-                const returned = await fetchReturnedResultsForTutor(user.id);
+                const [returned, courses] = await Promise.all([
+                    fetchReturnedResultsForTutor(user.id),
+                    fetchActiveCoursesForEntry(UserRole.TUTOR, user.id),
+                ]);
                 setReturnedResults(returned);
+                setTutorCourses(courses);
             } catch (e) {
-                console.error("Failed to load returned results", e);
+                console.error("Failed to load tutor data", e);
             }
         };
-        loadReturnedResults();
+        loadTutorData();
     }
 
     if (user.role === UserRole.STUDENT) {
         const calculateStudentMetrics = async () => {
             let myResults: AcademicResult[] = [];
+            let activeCourses: CourseOffering[] = [];
             try {
                 myResults = await fetchStudentResults(user.id);
             } catch (e) {
                 console.error("Failed to fetch results from database", e);
             }
+            try {
+                activeCourses = await fetchActiveCoursesForEntry(user.role, user.id);
+            } catch (e) {
+                // Non-critical: credits will default to 3
+            }
 
             const pointsMap: Record<string, number> = { 'A': 4.0, 'B+': 3.5, 'B': 3.0, 'C+': 2.5, 'C': 2.0, 'D+': 1.5, 'D': 1.0, 'E': 0.0, 'F': 0.0 };
-            
+
             let totalPoints = 0;
             let totalCreditsAttempted = 0;
             let earned = 0;
 
             myResults.forEach(r => {
                 if (r.status === ResultStatus.PUBLISHED || r.status === ResultStatus.APPROVED) {
-                    const course = COURSE_CATALOG_MOCK.find(c => c.course.code === r.courseCode);
-                    if (course) {
-                        const credits = course.course.credits;
-                        const gp = pointsMap[r.grade] || 0;
-                        totalPoints += gp * credits;
-                        totalCreditsAttempted += credits;
-                        if (r.grade !== 'F' && r.grade !== 'E') {
-                            earned += credits;
-                        }
+                    const course = activeCourses.find(c => c.course.code === r.courseCode);
+                    const credits = course?.course.credits ?? 3;
+                    const gp = pointsMap[r.grade] || 0;
+                    totalPoints += gp * credits;
+                    totalCreditsAttempted += credits;
+                    if (r.grade !== 'F' && r.grade !== 'E') {
+                        earned += credits;
                     }
                 }
             });
@@ -343,25 +366,61 @@ const Dashboard: React.FC = () => {
       }
   };
 
+  const getGreeting = () => {
+    const h = new Date().getHours();
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
+  };
+
+  const firstName = useMemo(() => {
+    const titles = ['Mr.','Mrs.','Ms.','Dr.','Prof.'];
+    const parts = user?.name?.split(' ') ?? [];
+    const first = parts[0] ?? 'User';
+    return titles.includes(first) ? (parts[1] ?? first) : first;
+  }, [user?.name]);
+
+  const roleSubtitle: Record<string, string> = {
+    [UserRole.ADMIN]: 'System Administrator',
+    [UserRole.HOD]: 'Head of Department',
+    [UserRole.TUTOR]: 'Tutor',
+    [UserRole.STUDENT]: 'Student',
+  };
+
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
+      {/* Welcome Banner — compact */}
+      <div className="flex items-center justify-between gap-4">
         <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-            Welcome, {(() => { const titles = ['Mr.','Mrs.','Ms.','Dr.','Prof.']; const parts = user?.name?.split(' ') ?? []; const first = parts[0] ?? 'User'; return titles.includes(first) ? (parts[1] ?? first) : first; })()} 👋
-            </h1>
-            <p className="text-slate-500 dark:text-slate-400">System Dashboard Overview.</p>
+          <h1 className="text-xl lg:text-2xl font-extrabold text-slate-800 dark:text-white tracking-tight">
+            {getGreeting()}, {firstName}
+          </h1>
+          <p className="text-sm text-slate-400 dark:text-slate-500 mt-0.5">{roleSubtitle[user?.role || ''] || 'User'}</p>
         </div>
-        {(user?.role === UserRole.ADMIN || user?.role === UserRole.HOD) && (
-            <div className="hidden lg:block w-96">
-                <SystemHealth />
-            </div>
-        )}
+        <div className="flex items-center gap-2">
+          {isStudent && (
+            <>
+              <Button variant="outline" size="sm" icon="fa-solid fa-book-open" onClick={() => navigate('/courses')} className="!rounded-full !text-xs">Courses</Button>
+              <Button variant="outline" size="sm" icon="fa-solid fa-chart-bar" onClick={() => navigate('/results')} className="!rounded-full !text-xs">Results</Button>
+            </>
+          )}
+          {isTutor && (
+            <Button variant="outline" size="sm" icon="fa-solid fa-pen-to-square" onClick={() => navigate('/results-entry')} className="!rounded-full !text-xs">Enter Results</Button>
+          )}
+          {(isAdmin || isHOD) && (
+            <>
+              <Button variant="outline" size="sm" icon="fa-solid fa-check-double" onClick={() => navigate('/approvals')} className="!rounded-full !text-xs">Approvals</Button>
+              <Button variant="outline" size="sm" icon="fa-solid fa-address-book" onClick={() => navigate('/student-directory')} className="!rounded-full !text-xs">Students</Button>
+            </>
+          )}
+        </div>
       </div>
 
-      <div className="lg:hidden mb-4">
-          {(user?.role === UserRole.ADMIN || user?.role === UserRole.HOD) && <SystemHealth />}
-      </div>
+      {(user?.role === UserRole.ADMIN || user?.role === UserRole.HOD) && (
+        <div className="w-full">
+          <SystemHealth />
+        </div>
+      )}
       
       {user?.role === UserRole.STUDENT ? (
           <>
@@ -374,16 +433,16 @@ const Dashboard: React.FC = () => {
                     isRegistered={isRegistered}
                 />
             )}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
                 <StatCard title="Current GPA" value={metrics.gpa} icon="fa-solid fa-star" color="amber" />
-                <StatCard title="Attendance" value={`${metrics.attendance}%`} icon="fa-solid fa-calendar-check" color="green" />
+                <StatCard title="Attendance" value={metrics.attendance === '--' ? '--' : `${metrics.attendance}%`} icon="fa-solid fa-calendar-check" color="green" />
                 <StatCard title="Fee Balance" value={`GH₵${metrics.feeBalance.toLocaleString()}`} icon="fa-solid fa-file-invoice-dollar" color="purple" />
                 <StatCard title="Credits Earned" value={`${metrics.creditsEarned}/120`} icon="fa-solid fa-graduation-cap" color="blue" />
             </div>
 
             {/* Upcoming Exams Widget */}
             {upcomingExams.length > 0 && (
-                <div className="bg-white dark:bg-slate-800 rounded-xl p-5 shadow-sm border border-slate-100 dark:border-slate-700 mb-6">
+                <Card className="p-5 mb-6">
                     <div className="flex items-center justify-between mb-4">
                         <h3 className="text-base font-bold text-slate-900 dark:text-white">
                             <i className="fa-solid fa-calendar-check text-brand-600 mr-2"></i>Upcoming Exams
@@ -411,7 +470,7 @@ const Dashboard: React.FC = () => {
                             );
                         })}
                     </div>
-                </div>
+                </Card>
             )}
           </>
       ) : (
@@ -476,53 +535,195 @@ const Dashboard: React.FC = () => {
                     </button>
                 </div>
             )}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-                <StatCard title="My Courses" value={upcomingClasses.length} icon="fa-solid fa-book" color="blue" />
-                <StatCard title="Staffing Gaps" value={unassignedCount} icon="fa-solid fa-user-slash" color="amber" />
-                <StatCard title="Total Students" value={metrics.totalStudents > 0 ? String(metrics.totalStudents) : '—'} icon="fa-solid fa-users" color="purple" />
-                <StatCard title="Avg Attendance" value={metrics.totalStudents > 0 ? `${metrics.attendance}%` : '—'} icon="fa-solid fa-clipboard-check" color="green" />
-            </div>
+            {isTutor ? (
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                    <StatCard title="My Courses" value={tutorCourses.length} icon="fa-solid fa-chalkboard-user" color="blue" />
+                    <StatCard title="Pending Results" value={returnedResults.length} icon="fa-solid fa-pen-to-square" color="amber" />
+                    <StatCard title="Next Classes" value={upcomingClasses.length} icon="fa-solid fa-calendar-day" color="green" />
+                    <StatCard title="Approvals" value={pendingApprovals.length} icon="fa-solid fa-check-double" color="purple" />
+                </div>
+
+                {/* My Courses Widget */}
+                {tutorCourses.length > 0 && (
+                  <Card className="p-5 mb-6">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                        <i className="fa-solid fa-book text-brand-500 mr-2"></i>My Courses
+                      </h3>
+                      <button onClick={() => navigate('/results-entry')} className="text-[10px] text-brand-600 hover:underline font-bold uppercase tracking-wider">Enter Results</button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {tutorCourses.map(c => (
+                        <div key={c.id} className="flex items-center gap-3 p-3 rounded-xl border border-slate-100 dark:border-slate-700 hover:border-brand-200 dark:hover:border-brand-700 transition-all hover:shadow-sm cursor-pointer" onClick={() => navigate('/results-entry')}>
+                          <div className="w-10 h-10 rounded-lg bg-brand-50 dark:bg-brand-900/30 flex items-center justify-center shrink-0">
+                            <i className={`fa-solid ${c.type === 'CLINICAL' ? 'fa-stethoscope' : 'fa-book-open'} text-brand-600 dark:text-brand-400 text-sm`}></i>
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{c.course.code}</p>
+                            <p className="text-xs text-slate-500 truncate">{c.course.title}</p>
+                          </div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-500 px-2 py-1 rounded-full shrink-0">{c.type || 'Core'}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </Card>
+                )}
+              </>
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                  <StatCard title="Students" value={metrics.totalStudents > 0 ? String(metrics.totalStudents) : '—'} icon="fa-solid fa-graduation-cap" color="purple" />
+                  <StatCard title="Courses" value={upcomingClasses.length} icon="fa-solid fa-chalkboard-user" color="blue" />
+                  <StatCard title="Approvals" value={pendingApprovals.length} icon="fa-solid fa-user-group" color="amber" />
+                  <StatCard title="Attendance" value={metrics.totalStudents > 0 ? `${metrics.attendance}%` : '—'} icon="fa-solid fa-money-bill-wave" color="green" />
+              </div>
+            )}
           </>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-white dark:bg-slate-800 rounded-xl p-6 shadow-sm border border-slate-100 dark:border-slate-700">
-           <div className="flex justify-between items-center mb-4">
-               <h3 className="text-lg font-bold text-slate-900 dark:text-white">{user?.role === UserRole.STUDENT ? 'Upcoming Classes' : 'Teaching Schedule'}</h3>
-               <span className="text-xs font-bold uppercase tracking-wider bg-brand-100 text-brand-700 px-2 py-1 rounded dark:bg-brand-900/30 dark:text-brand-300">
+        {/* Schedule Card */}
+        <Card className="lg:col-span-2 p-6">
+           <div className="flex justify-between items-center mb-5">
+               <h3 className="text-lg font-black text-slate-900 dark:text-white">
+                 <i className="fa-solid fa-calendar-day text-brand-500 mr-2"></i>
+                 {user?.role === UserRole.STUDENT ? 'Upcoming Classes' : 'Teaching Schedule'}
+               </h3>
+               <span className="text-[10px] font-bold uppercase tracking-widest bg-brand-50 text-brand-600 px-3 py-1.5 rounded-full dark:bg-brand-900/30 dark:text-brand-300">
                    {nextClassLabel}
                </span>
            </div>
-           <div className="space-y-4">
+           <div className="space-y-3">
                 {upcomingClasses.map((item, index) => (
-                    <div key={item.id} className={`flex items-center p-3 rounded-lg border ${index === 0 ? 'bg-brand-50 border-brand-200 dark:bg-brand-900/10' : 'border-slate-100 dark:border-slate-700'}`}>
-                        <div className={`w-12 h-12 rounded-lg flex flex-col items-center justify-center text-xs font-bold shrink-0 ${index === 0 ? 'bg-brand-100 text-brand-700' : 'bg-slate-100 text-slate-500'}`}>
+                    <div key={item.id} className={`flex items-center p-3.5 rounded-2xl border transition-all hover:shadow-sm ${index === 0 ? 'bg-brand-50 border-brand-200 dark:bg-brand-900/10' : 'border-slate-100 dark:border-slate-700 hover:border-brand-200'}`}>
+                        <div className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center text-xs font-bold shrink-0 ${index === 0 ? 'bg-brand-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}`}>
                             <span>{item.startTime}</span>
                         </div>
                         <div className="ml-4 flex-1">
                             <h4 className="text-sm font-bold text-slate-900 dark:text-white">{item.courseCode}</h4>
                             <p className="text-xs text-slate-500">{item.courseTitle}</p>
                         </div>
-                        <span className="text-[10px] text-slate-400 font-mono">{item.venue}</span>
+                        <span className="text-[10px] text-slate-400 font-mono bg-slate-50 dark:bg-slate-800 px-2 py-1 rounded-lg">{item.venue}</span>
                     </div>
                 ))}
-                {upcomingClasses.length === 0 && <p className="text-center py-10 text-slate-400">No classes scheduled.</p>}
+                {upcomingClasses.length === 0 && (
+                    <div className="text-center py-12">
+                        <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-2xl flex items-center justify-center mx-auto mb-3">
+                          <i className="fa-regular fa-calendar-xmark text-2xl text-slate-300"></i>
+                        </div>
+                        <p className="text-slate-400 text-sm">No classes scheduled</p>
+                    </div>
+                )}
            </div>
-        </div>
-        
-        <div className="bg-white dark:bg-slate-800 rounded-xl p-6 shadow-sm border border-slate-100 dark:border-slate-700">
-          <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Notices</h3>
-          <div className="space-y-4">
-            {notices.slice(0, 3).map(notice => (
-                <div key={notice.id} className={`p-3 border-l-4 rounded-r ${getPriorityStyles(notice.priority)}`}>
-                   <p className="text-xs font-bold uppercase truncate">{notice.title}</p>
-                   <p className="text-sm line-clamp-2 mt-1">{notice.content}</p>
-                </div>
-            ))}
-            {notices.length === 0 && <p className="text-sm text-slate-500 text-center py-2">No new notices.</p>}
+        </Card>
+
+        {/* Right sidebar: Calendar + What's New */}
+        <div className="space-y-6">
+          {/* Mini Calendar Widget */}
+          <div className="bg-white dark:bg-slate-800 rounded-3xl p-5 shadow-sm border border-slate-100 dark:border-slate-700 relative overflow-hidden">
+            <div className="absolute -bottom-6 -right-6 w-28 h-28 bg-teal-50 dark:bg-teal-900/20 rounded-full" />
+            <div className="relative z-10">
+              <div className="flex items-center justify-between mb-4">
+                <h4 className="font-black text-sm tracking-wide text-teal-600 dark:text-teal-400">
+                  <i className="fa-solid fa-calendar mr-2"></i>
+                  {new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                </h4>
+              </div>
+              <div className="grid grid-cols-7 gap-0.5 text-center text-[10px] font-bold mb-2">
+                {['S','M','T','W','T','F','S'].map((d, i) => (
+                  <span key={i} className="text-slate-400 dark:text-slate-500 py-1">{d}</span>
+                ))}
+              </div>
+              <div className="grid grid-cols-7 gap-0.5 text-center">
+                {(() => {
+                  const now = new Date();
+                  const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).getDay();
+                  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+                  const cells: React.ReactNode[] = [];
+                  for (let i = 0; i < firstDay; i++) cells.push(<span key={`e${i}`} />);
+                  for (let d = 1; d <= daysInMonth; d++) {
+                    const isToday = d === now.getDate();
+                    cells.push(
+                      <span key={d} className={`w-8 h-8 flex items-center justify-center rounded-full text-[11px] transition-all ${isToday ? 'bg-teal-500 text-white font-black shadow-md shadow-teal-500/30 scale-110' : 'text-slate-600 dark:text-slate-300 hover:bg-teal-50 dark:hover:bg-teal-900/30 font-medium'}`}>
+                        {d}
+                      </span>
+                    );
+                  }
+                  return cells;
+                })()}
+              </div>
+            </div>
           </div>
+
+          {/* What's New — Event-style notice cards */}
+          <Card className="p-5">
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="text-base font-black text-slate-900 dark:text-white">
+                <i className="fa-solid fa-sparkles text-accent-500 mr-2"></i>What's New
+              </h3>
+              <button onClick={() => navigate('/announcements')} className="text-[10px] text-brand-600 hover:underline font-bold uppercase tracking-wider">View all</button>
+            </div>
+            <div className="space-y-4">
+              {notices.slice(0, 4).map(notice => {
+                const badgeConfig = notice.priority === AnnouncementPriority.URGENT
+                  ? { bg: 'bg-red-500', label: 'Urgent' }
+                  : notice.priority === AnnouncementPriority.HIGH
+                  ? { bg: 'bg-amber-500', label: 'Important' }
+                  : { bg: 'bg-brand-500', label: 'Notice' };
+                return (
+                  <div key={notice.id} className="group cursor-pointer pb-4 border-b border-slate-100 dark:border-slate-800 last:border-0 last:pb-0" onClick={() => navigate('/announcements')}>
+                    <span className={`${badgeConfig.bg} text-white text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full inline-block mb-2`}>
+                      {badgeConfig.label}
+                    </span>
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-brand-600 transition-colors line-clamp-1">{notice.title}</h4>
+                    <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">{notice.content}</p>
+                    <p className="text-[10px] text-slate-400 mt-2 flex items-center gap-1">
+                      <i className="fa-regular fa-clock"></i>
+                      {notice.createdAt ? new Date(notice.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'Recent'}
+                    </p>
+                  </div>
+                );
+              })}
+              {notices.length === 0 && (
+                <div className="text-center py-8">
+                  <div className="w-14 h-14 bg-slate-100 dark:bg-slate-800 rounded-2xl flex items-center justify-center mx-auto mb-3">
+                    <i className="fa-regular fa-bell text-xl text-slate-300 dark:text-slate-600"></i>
+                  </div>
+                  <p className="text-sm text-slate-400">No announcements yet</p>
+                </div>
+              )}
+            </div>
+          </Card>
         </div>
       </div>
+
+      {/* Student Demographics & Exam Results — Admin/HOD only */}
+      {(isAdmin || isHOD) && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2"><StudentLevelWidget /></div>
+          <GenderDemographicsWidget />
+        </div>
+      )}
+
+      {/* Exam Results Chart — Admin/HOD only */}
+      {(isAdmin || isHOD) && (
+        <ExamResultsWidget />
+      )}
+
+      {/* Early Warning Widget — Admin/HOD only */}
+      {(isAdmin || isHOD) && (
+        <EarlyWarningWidget />
+      )}
+
+      {/* Analytics Widgets — Admin/HOD only */}
+      {(isAdmin || isHOD) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="card-enter-1"><PassRateTrendWidget /></div>
+          <div className="card-enter-2"><RevenueWidget /></div>
+          <div className="card-enter-3"><RegistrationStatsWidget /></div>
+          <div className="card-enter-4"><RecentActivityWidget /></div>
+        </div>
+      )}
     </div>
   );
 };

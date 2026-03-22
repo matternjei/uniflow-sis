@@ -17,20 +17,119 @@
               brand: {
                 50: '#f0f9ff',
                 100: '#e0f2fe',
+                200: '#bae6fd',
+                300: '#7dd3fc',
+                400: '#38bdf8',
                 500: '#0ea5e9',
                 600: '#0284c7',
                 700: '#0369a1',
+                800: '#075985',
                 900: '#0c4a6e',
+                950: '#082f49',
+              },
+              accent: {
+                50: '#fffbeb',
+                100: '#fef3c7',
+                200: '#fde68a',
+                300: '#fcd34d',
+                400: '#fbbf24',
+                500: '#f59e0b',
+                600: '#d97706',
+                700: '#b45309',
+                800: '#92400e',
+                900: '#78350f',
               }
             },
             animation: {
               'bounce-slow': 'bounce 3s infinite',
+              'page-in': 'pageSlideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+              'count-up': 'countUp 0.6s ease-out forwards',
+              'shimmer': 'shimmer 2s infinite linear',
+              'card-enter': 'cardEnter 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+              'card-enter-1': 'cardEnter 0.4s cubic-bezier(0.16, 1, 0.3, 1) 0.05s both',
+              'card-enter-2': 'cardEnter 0.4s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both',
+              'card-enter-3': 'cardEnter 0.4s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both',
+              'card-enter-4': 'cardEnter 0.4s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both',
+            },
+            keyframes: {
+              pageSlideIn: {
+                '0%': { opacity: '0', transform: 'translateY(8px)' },
+                '100%': { opacity: '1', transform: 'translateY(0)' },
+              },
+              countUp: {
+                '0%': { opacity: '0', transform: 'translateY(4px)' },
+                '100%': { opacity: '1', transform: 'translateY(0)' },
+              },
+              shimmer: {
+                '0%': { backgroundPosition: '-200% 0' },
+                '100%': { backgroundPosition: '200% 0' },
+              },
+              cardEnter: {
+                '0%': { opacity: '0', transform: 'translateY(12px) scale(0.98)' },
+                '100%': { opacity: '1', transform: 'translateY(0) scale(1)' },
+              },
             }
           }
         }
       }
     </script>
     <style>
+      /* Gradient Card Utilities */
+      .card-gradient-blue { background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%); }
+      .card-gradient-emerald { background: linear-gradient(135deg, #059669 0%, #047857 100%); }
+      .card-gradient-amber { background: linear-gradient(135deg, #d97706 0%, #b45309 100%); }
+      .card-gradient-purple { background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%); }
+      .card-gradient-rose { background: linear-gradient(135deg, #e11d48 0%, #be123c 100%); }
+
+      /* Hover Lift Effect */
+      .hover-lift {
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+      }
+      .hover-lift:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1);
+      }
+
+      /* ── Blob / organic icon shapes ── */
+      .blob-shape {
+        border-radius: 42% 58% 70% 30% / 45% 45% 55% 55%;
+      }
+      .blob-shape-alt {
+        border-radius: 60% 40% 30% 70% / 50% 60% 40% 50%;
+      }
+      .blob-drop {
+        border-radius: 30% 70% 70% 30% / 30% 52% 48% 70%;
+      }
+      .blob-teardrop {
+        border-radius: 50% 50% 20% 80% / 55% 55% 45% 45%;
+      }
+
+      /* ── Carved / scooped depression — flat (light) cards ── */
+      .blob-cutout {
+        box-shadow:
+          inset 0 6px 18px rgba(0,0,0,0.14),
+          inset 0 2px 4px rgba(0,0,0,0.10),
+          inset 0 -4px 10px rgba(255,255,255,0.55),
+          0 1px 3px rgba(0,0,0,0.04);
+      }
+      /* ── Carved / scooped depression — gradient cards ── */
+      .blob-cutout-deep {
+        box-shadow:
+          inset 0 8px 24px rgba(0,0,0,0.28),
+          inset 0 3px 6px rgba(0,0,0,0.18),
+          inset 0 -4px 10px rgba(255,255,255,0.06);
+      }
+      /* ── Legacy icon cutout (used by other components) ── */
+      .icon-cutout {
+        box-shadow: inset 0 2px 4px rgba(0,0,0,0.1), inset 0 -1px 2px rgba(255,255,255,0.1);
+      }
+      .icon-cutout-light {
+        box-shadow: inset 0 2px 6px rgba(0,0,0,0.08);
+      }
+
+      /* Glass-morphism */
+      .glass { backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+
       /* Custom scrollbar for better aesthetics */
       ::-webkit-scrollbar {
         width: 8px;
@@ -77,6 +176,81 @@
       .animate-fade-in {
         animation: fadeIn 0.3s ease-out forwards;
         will-change: opacity;
+      }
+
+      /* Page Slide In */
+      .animate-page-in {
+        animation: pageSlideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        will-change: transform, opacity;
+      }
+      @keyframes pageSlideIn {
+        from { opacity: 0; transform: translateY(8px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+
+      /* Enhanced Shimmer for Skeletons */
+      .animate-shimmer {
+        background: linear-gradient(90deg, transparent 25%, rgba(255,255,255,0.08) 50%, transparent 75%);
+        background-size: 200% 100%;
+        animation: shimmer 2s infinite linear;
+      }
+      @keyframes shimmer {
+        0% { background-position: -200% 0; }
+        100% { background-position: 200% 0; }
+      }
+
+      /* Login Page Animations */
+      @keyframes loginSlideUp {
+        from { opacity: 0; transform: translateY(24px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      @keyframes loginFadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
+      @keyframes loginFloat {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-12px); }
+      }
+      @keyframes loginFloat2 {
+        0%, 100% { transform: translateY(0) rotate(0deg); }
+        50% { transform: translateY(-8px) rotate(3deg); }
+      }
+      @keyframes loginPulseRing {
+        0% { transform: scale(0.95); opacity: 0.5; }
+        50% { transform: scale(1.05); opacity: 0.2; }
+        100% { transform: scale(0.95); opacity: 0.5; }
+      }
+      @keyframes gradientShift {
+        0% { background-position: 0% 50%; }
+        50% { background-position: 100% 50%; }
+        100% { background-position: 0% 50%; }
+      }
+      @keyframes loginBlobMove {
+        0%, 100% { border-radius: 60% 40% 30% 70% / 60% 30% 70% 40%; }
+        25% { border-radius: 30% 60% 70% 40% / 50% 60% 30% 60%; }
+        50% { border-radius: 50% 60% 30% 60% / 30% 60% 70% 40%; }
+        75% { border-radius: 60% 40% 60% 40% / 60% 30% 40% 70%; }
+      }
+      .login-stagger-1 { animation: loginSlideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both; }
+      .login-stagger-2 { animation: loginSlideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both; }
+      .login-stagger-3 { animation: loginSlideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.3s both; }
+      .login-stagger-4 { animation: loginSlideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.4s both; }
+      .login-stagger-5 { animation: loginSlideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.5s both; }
+      .login-stagger-6 { animation: loginSlideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.6s both; }
+      .login-float { animation: loginFloat 6s ease-in-out infinite; }
+      .login-float-2 { animation: loginFloat2 5s ease-in-out infinite; }
+      .login-blob { animation: loginBlobMove 8s ease-in-out infinite; }
+      .login-gradient {
+        background-size: 200% 200%;
+        animation: gradientShift 8s ease infinite;
+      }
+      .login-input-focus {
+        transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .login-input-focus:focus-within {
+        transform: translateY(-1px);
+        box-shadow: 0 4px 20px -4px rgba(14, 165, 233, 0.3);
       }
 
       /* Disable Number Input Spinners & Scroll */

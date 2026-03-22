@@ -53,8 +53,8 @@
       "collectionGroup": "student_bills",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "outstandingAmount", "order": "ASCENDING" },
-        { "fieldPath": "semesterId", "order": "ASCENDING" }
+        { "fieldPath": "semesterId", "order": "ASCENDING" },
+        { "fieldPath": "outstandingAmount", "order": "ASCENDING" }
       ]
     },
     {
@@ -87,6 +87,14 @@
       "fields": [
         { "fieldPath": "role", "order": "ASCENDING" },
         { "fieldPath": "status", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "notifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "userId", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
       ]
     }
   ],

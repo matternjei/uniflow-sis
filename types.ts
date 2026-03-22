@@ -2,7 +2,6 @@ export enum UserRole {
   STUDENT = 'STUDENT',
   TUTOR = 'TUTOR',
   HOD = 'HOD', // Head of Department
-  REGISTRAR = 'REGISTRAR',
   ADMIN = 'ADMIN',
 }
 
@@ -136,17 +135,15 @@ export interface ClassSchedule {
   tutorId?: string;
 }
 
-// Harmonized Result Status
+// Harmonized Result Status — Two-Tier Approval: HOD → Principal/Admin
 export enum ResultStatus {
-  DRAFT = 'DRAFT',              // Entered by Tutor, not visible to student
+  DRAFT = 'DRAFT',              // Entered by Tutor/HOD, not visible to student
   SUBMITTED = 'SUBMITTED',      // Submitted to HOD, CA visible
   DEPT_APPROVED = 'DEPT_APPROVED',   // Approved at department level (HOD)
   DEPT_RETURNED = 'DEPT_RETURNED',   // Returned by HOD to tutor for correction
-  EXAMS_APPROVED = 'EXAMS_APPROVED', // Approved by Exams Office / Registrar
-  EXAMS_RETURNED = 'EXAMS_RETURNED', // Returned by Exams Office to department
-  BOARD_APPROVED = 'BOARD_APPROVED', // Approved by Academic Board — ready to publish
+  PRINCIPAL_APPROVED = 'PRINCIPAL_APPROVED', // Approved by Principal/Admin — ready to publish
   APPROVED = 'APPROVED',        // Legacy: single-tier HOD approval (backward compat → treated as DEPT_APPROVED)
-  PUBLISHED = 'PUBLISHED',      // Released by Registrar/Admin (Final)
+  PUBLISHED = 'PUBLISHED',      // Released by Principal/Admin (Final)
   ARCHIVED = 'ARCHIVED'         // Historical
 }
 
@@ -187,8 +184,8 @@ export interface AcademicResult {
   returnedAt?: string;               // ISO timestamp of when the result was returned
   returnedBy?: string;               // userId of reviewer who returned the result
 
-  // Phase 5 — three-tier return tracking
-  returnedByTier?: 'DEPT' | 'EXAMS'; // which tier returned the result
+  // Two-tier return tracking
+  returnedByTier?: 'DEPT'; // which tier returned the result
 
   // Phase 3 — flexible assessment components
   // If present, these override the legacy quizScore/midsemScore/examScore fields for total calculation.
@@ -205,9 +202,7 @@ export enum AuditAction {
   RESULT_RETURNED        = 'RESULT_RETURNED',
   RESULT_DEPT_APPROVED   = 'RESULT_DEPT_APPROVED',
   RESULT_DEPT_RETURNED   = 'RESULT_DEPT_RETURNED',
-  RESULT_EXAMS_APPROVED  = 'RESULT_EXAMS_APPROVED',
-  RESULT_EXAMS_RETURNED  = 'RESULT_EXAMS_RETURNED',
-  RESULT_BOARD_APPROVED  = 'RESULT_BOARD_APPROVED',
+  RESULT_PRINCIPAL_APPROVED = 'RESULT_PRINCIPAL_APPROVED',
   STUDENT_PROMOTED       = 'STUDENT_PROMOTED',
   STUDENT_GRADUATED      = 'STUDENT_GRADUATED',
   STANDING_UPDATED       = 'STANDING_UPDATED',

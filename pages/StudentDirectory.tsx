@@ -1,14 +1,16 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Student, UserRole, ResultStatus, AcademicStanding, AcademicResult, CourseOffering } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { fetchStudents, updateUserProfile, updateResult, fetchStudentRegisteredCourseIds, fetchAcademicConfig, getAllCourses } from '../services/firebaseService';
+import { PageHeader, Badge, Button, Card, Input, EmptyState } from '../components/ui';
+import StudentTimeline from '../components/StudentTimeline';
 
 // Skeleton Loader Component for a "World Class" UI feel
 const StudentCardSkeleton = () => (
-  <div className="bg-white dark:bg-slate-800 rounded-xl p-5 border border-slate-100 dark:border-slate-700 animate-pulse">
+  <div className="bg-white dark:bg-slate-800 rounded-2xl p-5 border border-slate-100 dark:border-slate-700 animate-pulse">
     <div className="flex items-center gap-4 mb-4">
       <div className="w-14 h-14 rounded-full bg-slate-200 dark:bg-slate-700"></div>
       <div className="flex-1 space-y-2">
@@ -42,7 +44,7 @@ const StudentDirectory: React.FC = () => {
   
   // Modal State
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
-  const [activeTab, setActiveTab] = useState<'PROFILE' | 'UPLOAD'>('PROFILE');
+  const [activeTab, setActiveTab] = useState<'PROFILE' | 'UPLOAD' | 'TIMELINE'>('PROFILE');
   
   // Animation & Interaction State
   const [isImageZoomed, setIsImageZoomed] = useState(false);
@@ -89,8 +91,11 @@ const StudentDirectory: React.FC = () => {
             avatarUrl: u.avatarUrl
         }));
         setStudents(mappedStudents);
-      } catch (error) {
+      } catch (error: any) {
         console.error("Error loading students:", error);
+        showToast(error?.code === 'permission-denied'
+          ? 'Permission denied. Your account may need re-authentication — try logging out and back in.'
+          : `Failed to load students: ${error?.message || 'Unknown error'}`, 'error');
       } finally {
         // Artificially delay slightly for smooth transition if data is too fast
         setTimeout(() => setLoading(false), 600);
@@ -133,10 +138,31 @@ const StudentDirectory: React.FC = () => {
     }
   };
 
-  const closeStudentModal = () => {
+  const closeStudentModal = useCallback(() => {
     setSelectedStudent(null);
     setIsImageZoomed(false);
-  };
+  }, []);
+
+  // Scroll lock when modal is open
+  useEffect(() => {
+    if (selectedStudent) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => { document.body.style.overflow = ''; };
+  }, [selectedStudent]);
+
+  // Escape key to close modal
+  useEffect(() => {
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeStudentModal();
+    };
+    if (selectedStudent) {
+      document.addEventListener('keydown', handleEscape);
+    }
+    return () => document.removeEventListener('keydown', handleEscape);
+  }, [selectedStudent, closeStudentModal]);
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -202,30 +228,26 @@ const StudentDirectory: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Student Directory</h1>
-          <p className="text-slate-500">Search, edit details, and manage individual student records.</p>
-        </div>
-      </div>
+      <PageHeader
+        title="Student Directory"
+        subtitle="Search, edit details, and manage individual student records."
+        icon="fa-solid fa-users"
+      />
 
       {/* SEARCH BAR - Remains interactive during load */}
-      <div className="bg-white dark:bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
-          <div className="relative">
-              <i className="fa-solid fa-magnifying-glass absolute left-4 top-3.5 text-slate-400 text-lg"></i>
-              <input 
-                type="text" 
-                placeholder="Search by Name, Index Number, Program or Email..." 
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-12 pr-10 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 text-lg shadow-sm outline-none transition"
-              />
-              {searchTerm && (
-                  <button onClick={() => setSearchTerm('')} className="absolute right-4 top-3.5 text-slate-400 hover:text-slate-600 transition">
-                      <i className="fa-solid fa-xmark text-lg"></i>
-                  </button>
-              )}
-          </div>
+      <Card>
+          <Input
+            icon="fa-solid fa-magnifying-glass"
+            placeholder="Search by Name, Index Number, Program or Email..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="text-lg py-3"
+          />
+          {searchTerm && (
+              <button onClick={() => setSearchTerm('')} className="absolute right-10 top-[50%] -translate-y-1/2 text-slate-400 hover:text-slate-600 transition">
+                  <i className="fa-solid fa-xmark text-lg"></i>
+              </button>
+          )}
           <div className="mt-2 text-xs flex justify-end items-center gap-2">
               {loading ? (
                 <span className="text-brand-500 flex items-center gap-1 font-medium">
@@ -235,7 +257,7 @@ const StudentDirectory: React.FC = () => {
                 <span className="text-slate-500 italic">Showing {filteredStudents.length} students</span>
               )}
           </div>
-      </div>
+      </Card>
 
       {/* CONTENT AREA */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
@@ -243,17 +265,20 @@ const StudentDirectory: React.FC = () => {
               // Display 8 skeletons while fetching
               [...Array(8)].map((_, i) => <StudentCardSkeleton key={i} />)
           ) : filteredStudents.length === 0 ? (
-              <div className="col-span-full py-20 text-center bg-white dark:bg-slate-800 rounded-xl border border-dashed border-slate-300 dark:border-slate-700">
-                  <i className="fa-solid fa-user-slash text-4xl mb-4 text-slate-300"></i>
-                  <p className="text-slate-500 text-lg font-medium">No students found matching your criteria.</p>
-                  <button onClick={() => setSearchTerm('')} className="mt-2 text-brand-600 hover:underline text-sm font-bold">Clear search</button>
+              <div className="col-span-full">
+                  <EmptyState
+                      icon="fa-solid fa-user-slash"
+                      title="No students found matching your criteria."
+                      actionLabel="Clear search"
+                      onAction={() => setSearchTerm('')}
+                  />
               </div>
           ) : (
               filteredStudents.map(student => (
                   <div 
                     key={student.id} 
                     onClick={() => openStudentModal(student)}
-                    className="bg-white dark:bg-slate-800 rounded-xl p-5 border border-slate-200 dark:border-slate-700 hover:border-brand-400 dark:hover:border-brand-500 hover:shadow-md cursor-pointer transition-all duration-300 group relative overflow-hidden hover:-translate-y-1 animate-fade-in"
+                    className="bg-white dark:bg-slate-800 rounded-2xl p-5 border border-slate-200 dark:border-slate-700 hover:border-brand-400 dark:hover:border-brand-500 hover:shadow-md cursor-pointer transition-all duration-300 group relative overflow-hidden hover:-translate-y-1 animate-fade-in"
                   >
                       <div className="absolute top-0 right-0 p-3 opacity-0 group-hover:opacity-100 transition-opacity">
                           <i className="fa-solid fa-pen-to-square text-brand-500"></i>
@@ -282,13 +307,9 @@ const StudentDirectory: React.FC = () => {
                           </div>
                           <div className="flex justify-between text-slate-600 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-700">
                               <span>Status:</span>
-                              <span className={`text-xs px-2 py-0.5 rounded-full uppercase font-bold ${
-                                  student.status === 'Active' || student.status === 'Alumni' 
-                                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' 
-                                  : 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400'
-                              }`}>
+                              <Badge variant={student.status === 'Active' || student.status === 'Alumni' ? 'success' : 'warning'} size="sm">
                                   {student.status}
-                              </span>
+                              </Badge>
                           </div>
                       </div>
                   </div>
@@ -313,8 +334,8 @@ const StudentDirectory: React.FC = () => {
                               <h2 className="text-2xl font-bold">{selectedStudent.name}</h2>
                               <p className="text-slate-400 font-mono text-lg">{selectedStudent.studentId}</p>
                               <div className="flex gap-2 mt-3 flex-wrap">
-                                  <span className="px-2 py-0.5 bg-slate-800 border border-slate-700 rounded text-xs text-slate-300 font-bold uppercase tracking-wide">Level {selectedStudent.level}</span>
-                                  <span className="px-2 py-0.5 bg-brand-900/50 border border-brand-800 rounded text-xs text-brand-200 font-bold uppercase tracking-wide">{selectedStudent.program}</span>
+                                  <Badge variant="neutral" size="sm">Level {selectedStudent.level}</Badge>
+                                  <Badge variant="default" size="sm">{selectedStudent.program}</Badge>
                               </div>
                           </div>
                       </div>
@@ -331,6 +352,10 @@ const StudentDirectory: React.FC = () => {
                       <button onClick={() => setActiveTab('UPLOAD')} className={`flex-1 py-4 text-sm font-bold uppercase tracking-wider transition-all relative ${activeTab === 'UPLOAD' ? 'text-brand-600 bg-white dark:bg-slate-900' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'}`}>
                           <i className="fa-solid fa-file-arrow-up mr-2"></i> Upload Result
                           {activeTab === 'UPLOAD' && <div className="absolute top-0 left-0 right-0 h-1 bg-brand-600"></div>}
+                      </button>
+                      <button onClick={() => setActiveTab('TIMELINE')} className={`flex-1 py-4 text-sm font-bold uppercase tracking-wider transition-all relative ${activeTab === 'TIMELINE' ? 'text-brand-600 bg-white dark:bg-slate-900' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'}`}>
+                          <i className="fa-solid fa-timeline mr-2"></i> Timeline
+                          {activeTab === 'TIMELINE' && <div className="absolute top-0 left-0 right-0 h-1 bg-brand-600"></div>}
                       </button>
                   </div>
 
@@ -350,10 +375,9 @@ const StudentDirectory: React.FC = () => {
                                       </div>
                                   </div>
                                   <div className="flex justify-end">
-                                      <button type="submit" disabled={savingProfile} className="px-5 py-2.5 bg-slate-900 dark:bg-slate-700 text-white rounded-lg hover:bg-slate-800 text-sm font-medium shadow-lg transition-all transform hover:-translate-y-0.5 disabled:opacity-60 flex items-center gap-2">
-                                    {savingProfile && <i className="fa-solid fa-spinner fa-spin"></i>}
+                                      <Button type="submit" variant="primary" loading={savingProfile} className="bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 shadow-lg">
                                     {savingProfile ? 'Saving...' : 'Update Profile'}
-                                  </button>
+                                  </Button>
                                   </div>
                               </form>
 
@@ -400,6 +424,12 @@ const StudentDirectory: React.FC = () => {
                           </div>
                       )}
 
+                      {activeTab === 'TIMELINE' && (
+                          <div key="timeline" className="animate-slide-up">
+                              <StudentTimeline student={selectedStudent} />
+                          </div>
+                      )}
+
                       {activeTab === 'UPLOAD' && (
                           <div key="upload" className="space-y-6 animate-slide-up">
                               <div className="p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-900/30 rounded-xl text-sm text-blue-700 dark:text-blue-300 flex gap-3">
@@ -412,11 +442,11 @@ const StudentDirectory: React.FC = () => {
                                       <span className="text-sm font-medium">Loading registered courses...</span>
                                   </div>
                               ) : registeredCourses.length === 0 ? (
-                                  <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
-                                      <i className="fa-solid fa-book-open-reader text-3xl text-slate-300 dark:text-slate-600"></i>
-                                      <p className="text-slate-500 dark:text-slate-400 font-medium">No registered courses found for this student</p>
-                                      <p className="text-xs text-slate-400 dark:text-slate-500">The student has no course registrations for the current semester.</p>
-                                  </div>
+                                  <EmptyState
+                                      icon="fa-solid fa-book-open-reader"
+                                      title="No registered courses found for this student"
+                                      description="The student has no course registrations for the current semester."
+                                  />
                               ) : (
                                   <form onSubmit={handleUploadResult} className="space-y-5">
                                       <div>
@@ -429,9 +459,9 @@ const StudentDirectory: React.FC = () => {
                                           <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">Score (0-100)</label>
                                           <div className="relative"><input type="number" min="0" max="100" value={uploadScore} onChange={(e) => setUploadScore(e.target.value)} required className="w-full p-3 pl-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none font-mono font-bold text-lg" /><span className="absolute right-4 top-3.5 text-slate-400 font-bold">/ 100</span></div>
                                       </div>
-                                      <button type="submit" disabled={savingUpload} className="w-full py-3.5 bg-brand-600 text-white rounded-xl hover:bg-brand-700 font-bold shadow-lg transition-all transform hover:-translate-y-0.5 flex items-center justify-center gap-2 disabled:opacity-60">
-                                          {savingUpload ? <><i className="fa-solid fa-spinner fa-spin"></i>Saving...</> : <><i className="fa-solid fa-cloud-arrow-up"></i>Submit Result</>}
-                                      </button>
+                                      <Button type="submit" variant="primary" loading={savingUpload} icon="fa-solid fa-cloud-arrow-up" fullWidth size="lg" className="shadow-lg">
+                                          {savingUpload ? 'Saving...' : 'Submit Result'}
+                                      </Button>
                                   </form>
                               )}
                           </div>

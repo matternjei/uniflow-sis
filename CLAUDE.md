@@ -134,16 +134,31 @@ React 19.2 + TypeScript + Vite + Tailwind CSS + React Router 7.9 + Firebase Fire
 - `setDoc` with `merge: true` for upserts (never bare `setDoc` that overwrites)
 - Sidebar: collapsible NavGroups (academics, students, admin, comm, clinical)
 
-## Three-Tier Result Approval
-SUBMITTED → DEPT_APPROVED (HOD) → EXAMS_APPROVED (Registrar) → BOARD_APPROVED (Admin) → PUBLISHED
+## Two-Tier Result Approval
+SUBMITTED → DEPT_APPROVED (HOD) → PRINCIPAL_APPROVED (Principal/Admin) → PUBLISHED
+- Tutors enter CA scores (quiz, midsem) only — exam scores are blocked for tutors
+- HOD/Admin enter exam scores and submit for approval
+- HOD approves at department level, then Principal/Admin gives final approval and publishes
+- No Registrar role in the approval flow
 
 ## Testing
 ```
-npm test          # vitest run (single pass)
-npm run test:watch  # vitest watch mode
+npm test                  # vitest unit tests (single pass)
+npm run test:watch        # vitest watch mode
+npm run test:e2e          # Playwright functional E2E (147 tests, 9 spec files)
+npm run test:e2e:headed   # E2E with visible browser
+npm run test:visual       # Visual regression (94 baselines across all roles/modes)
+npm run test:visual:update # Regenerate visual baselines after intentional UI changes
+npm run test:all          # Full pipeline: unit → build → deploy → E2E → visual
 ```
-- Mock layer in `__tests__/setup.ts` — in-memory `__firestoreStore` + `__auditLogs`
-- 138 total tests (125 lifecycle + 13 login/password)
+- **Unit tests:** 138 tests in `__tests__/` — mock layer in `setup.ts` (in-memory `__firestoreStore` + `__auditLogs`)
+- **E2E tests:** 152 tests in `e2e/*.spec.ts` — auth, admin pages, role access, results pipeline, student/tutor/HOD flows, UI features, CRUD, end-to-end workflows
+- **Visual regression:** 94 baselines in `e2e/visual/` — admin (41), student (16), HOD (12), tutor (12), dark mode (6), mobile (6), login (1)
+
+## Security Hardening
+- **App Check:** reCAPTCHA Enterprise in `firebaseConfig.ts` (`enforceAppCheck: true` on all Cloud Functions — enforced)
+- **Rate Limiting:** Firestore-based sliding-window limiter in `functions/src/rateLimiter.ts` — applied to all Cloud Functions
+- **IDOR Prevention:** `service_requests` rules tightened to `isHODOrAbove()`, tutor analytics uses scoped query
 
 ## Environment Variables (.env.local)
 - `VITE_FIREBASE_*` — Firebase config (required)

@@ -4,6 +4,7 @@ import { RequestStatus, RequestType, ServiceRequest, RequestTypeConfig } from '.
 import { useAuth } from '../context/AuthContext';
 import { createRequest, subscribeToStudentRequests, fetchStudentResults, checkHoldsForAction, uploadServiceRequestDocument, fetchRequestTypes } from '../services/firebaseService';
 import { useToast } from '../components/Toast';
+import { PageHeader, Badge, Button, PageLoader, EmptyState, Card, Modal } from '../components/ui';
 
 const TranscriptRequests: React.FC = () => {
   const { user } = useAuth();
@@ -126,34 +127,30 @@ const TranscriptRequests: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Document Requests</h1>
-          <p className="text-slate-500">Manage transcripts and official letters.</p>
-        </div>
-        <button 
-          onClick={() => setShowNewModal(true)}
-          className="px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition shadow-sm flex items-center gap-2"
-        >
-          <i className="fa-solid fa-plus"></i>
-          <span className="hidden sm:inline">New Request</span>
-        </button>
-      </div>
+      <PageHeader
+        title="Document Requests"
+        subtitle="Manage transcripts and official letters."
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<i className="fa-solid fa-plus"></i>}
+            onClick={() => setShowNewModal(true)}
+          >
+            <span className="hidden sm:inline">New Request</span>
+          </Button>
+        }
+      />
 
-      <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
+      <Card padding="none">
         {loading ? (
-          <div className="p-12 text-center text-slate-500">
-             <i className="fa-solid fa-circle-notch fa-spin text-2xl mb-3 text-brand-600"></i>
-             <p>Loading your requests...</p>
-          </div>
+          <PageLoader />
         ) : requests.length === 0 ? (
-          <div className="p-12 text-center">
-            <div className="w-16 h-16 bg-slate-100 dark:bg-slate-700 rounded-full flex items-center justify-center mx-auto mb-4">
-              <i className="fa-regular fa-folder-open text-2xl text-slate-400"></i>
-            </div>
-            <h3 className="text-lg font-medium text-slate-900 dark:text-white">No requests found</h3>
-            <p className="text-slate-500">Start a new request to get your documents.</p>
-          </div>
+          <EmptyState
+            icon={<i className="fa-regular fa-folder-open text-2xl text-slate-400"></i>}
+            title="No requests found"
+            description="Start a new request to get your documents."
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -177,15 +174,29 @@ const TranscriptRequests: React.FC = () => {
                     </td>
                     <td className="px-6 py-4 text-slate-500 max-w-xs truncate">{req.notes || '-'}</td>
                     <td className="px-6 py-4">
-                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wide ${getStatusBadge(req.status)}`}>
+                      <Badge
+                        size="sm"
+                        variant={
+                          req.status === RequestStatus.READY ? 'success'
+                          : req.status === RequestStatus.PROCESSING ? 'info'
+                          : req.status === RequestStatus.REJECTED ? 'danger'
+                          : 'neutral'
+                        }
+                      >
                         {req.status}
-                      </span>
+                      </Badge>
                     </td>
                     <td className="px-6 py-4 text-right">
                       {req.status === RequestStatus.READY && (
-                        <button onClick={() => handleDownload(req)} className="text-brand-600 hover:text-brand-800 font-medium flex items-center justify-end gap-1 ml-auto">
-                          <i className="fa-solid fa-download"></i> Download
-                        </button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon={<i className="fa-solid fa-download"></i>}
+                          onClick={() => handleDownload(req)}
+                          className="ml-auto"
+                        >
+                          Download
+                        </Button>
                       )}
                     </td>
                   </tr>
@@ -194,20 +205,15 @@ const TranscriptRequests: React.FC = () => {
             </table>
           </div>
         )}
-      </div>
+      </Card>
 
       {/* New Request Modal */}
-      {showNewModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowNewModal(false)} />
-          <div className="relative bg-white dark:bg-slate-900 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-zoom-in">
-            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">New Service Request</h3>
-              <button onClick={() => setShowNewModal(false)} className="text-slate-400 hover:text-slate-600">
-                <i className="fa-solid fa-xmark text-xl"></i>
-              </button>
-            </div>
-            
+      <Modal
+        isOpen={showNewModal}
+        onClose={() => setShowNewModal(false)}
+        title="New Service Request"
+        size="md"
+      >
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
@@ -290,26 +296,26 @@ const TranscriptRequests: React.FC = () => {
               </div>
 
               <div className="pt-4 flex gap-3">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
                   onClick={() => setShowNewModal(false)}
-                  className="flex-1 px-4 py-2 text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-slate-200 transition"
+                  className="flex-1"
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button
                   type="submit"
+                  variant="primary"
                   disabled={processing}
-                  className="flex-1 px-4 py-2 text-white bg-brand-600 rounded-lg hover:bg-brand-700 transition flex items-center justify-center gap-2 disabled:opacity-60"
+                  loading={processing}
+                  className="flex-1"
                 >
-                  {processing && <i className="fa-solid fa-spinner fa-spin"></i>}
                   {processing && selectedFile ? 'Uploading…' : 'Submit Request'}
-                </button>
+                </Button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 };

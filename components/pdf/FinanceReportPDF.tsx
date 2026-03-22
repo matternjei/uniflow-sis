@@ -187,7 +187,7 @@ const FinanceReportPDF: React.FC<FinanceReportPDFProps> = ({ semesterId, summary
         <Page size="A4" style={styles.page}>
             {/* Header */}
             <View style={styles.header}>
-                <Text style={styles.universityName}>UniFlow University — Finance Office</Text>
+                <Text style={styles.universityName}>Bolga NTC — Finance Office</Text>
                 <Text style={styles.docTitle}>Finance Collection Report</Text>
                 <View style={styles.metaRow}>
                     <View>

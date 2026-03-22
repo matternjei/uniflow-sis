@@ -8,13 +8,21 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e": "playwright test e2e/*.spec.ts",
+    "test:e2e:headed": "playwright test --headed e2e/*.spec.ts",
+    "test:e2e:report": "playwright show-report",
+    "test:visual": "playwright test e2e/visual/",
+    "test:visual:update": "playwright test e2e/visual/ --update-snapshots",
+    "test:visual:headed": "playwright test e2e/visual/ --headed",
+    "test:all": "npm test && npm run build && firebase deploy --only hosting && npm run test:e2e && npm run test:visual"
   },
   "dependencies": {
     "@google/genai": "^1.30.0",
     "@paystack/inline-js": "^2.22.8",
     "@react-pdf/renderer": "^4.3.2",
     "@simplewebauthn/browser": "^9.0.1",
+    "cmdk": "^1.1.1",
     "firebase": "^12.6.0",
     "idb": "^8.0.3",
     "react": "^19.2.0",
@@ -23,6 +31,7 @@
     "recharts": "^3.5.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.58.2",
     "@types/node": "^22.14.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
