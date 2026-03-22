@@ -401,9 +401,10 @@ const StudentDirectory: React.FC = () => {
 
       {/* DETAIL MODAL */}
       {selectedStudent && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in">
-              <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={closeStudentModal} />
-              <div className="relative bg-white dark:bg-slate-900 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-zoom-in">
+          <div className="fixed inset-0 z-50 overflow-y-auto" style={{ animation: 'fadeIn 0.2s ease-out forwards' }}>
+              <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={closeStudentModal} />
+              <div className="flex min-h-full items-end sm:items-center justify-center p-2 sm:p-4">
+              <div className="relative bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] sm:max-h-[90vh]" style={{ animation: 'modalSlideIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) forwards' }}>
                   <div className="bg-slate-900 text-white p-6 flex justify-between items-start">
                       <div className="flex gap-6">
                           <div className="relative group cursor-zoom-in" onClick={() => setIsImageZoomed(true)}>
@@ -549,6 +550,7 @@ const StudentDirectory: React.FC = () => {
                           </div>
                       )}
                   </div>
+              </div>
               </div>
           </div>
       )}

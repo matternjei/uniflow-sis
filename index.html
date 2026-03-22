@@ -168,6 +168,17 @@
         will-change: transform, opacity;
       }
 
+      /* Modal Slide In — spring entrance from bottom with slight scale */
+      @keyframes modalSlideIn {
+        0%   { opacity: 0; transform: translateY(24px) scale(0.96); }
+        100% { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      /* Modal Slide Out — exit downward */
+      @keyframes modalSlideOut {
+        0%   { opacity: 1; transform: translateY(0) scale(1); }
+        100% { opacity: 0; transform: translateY(16px) scale(0.97); }
+      }
+
       /* Fade In */
       @keyframes fadeIn {
         from { opacity: 0; }
