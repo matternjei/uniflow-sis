@@ -41,6 +41,11 @@ const StudentDirectory: React.FC = () => {
   const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+
+  // View Mode State (persisted in localStorage)
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
+    return (localStorage.getItem('uniflow_directory_view') as 'grid' | 'list') || 'grid';
+  });
   
   // Modal State
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
@@ -221,6 +226,12 @@ const StudentDirectory: React.FC = () => {
     }
   };
 
+  const toggleViewMode = () => {
+    const next = viewMode === 'grid' ? 'list' : 'grid';
+    setViewMode(next);
+    localStorage.setItem('uniflow_directory_view', next);
+  };
+
   const filteredStudents = students.filter(s => {
     const term = searchTerm.toLowerCase();
     return s.name.toLowerCase().includes(term) || s.studentId.toLowerCase().includes(term) || s.email.toLowerCase().includes(term) || (s.program && s.program.toLowerCase().includes(term));
@@ -232,6 +243,24 @@ const StudentDirectory: React.FC = () => {
         title="Student Directory"
         subtitle="Search, edit details, and manage individual student records."
         icon="fa-solid fa-users"
+        actions={
+          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 rounded-lg p-1">
+            <button
+              onClick={() => { setViewMode('grid'); localStorage.setItem('uniflow_directory_view', 'grid'); }}
+              className={`p-2 rounded-md transition-all ${viewMode === 'grid' ? 'bg-white dark:bg-slate-700 shadow-sm text-brand-600' : 'text-slate-400 hover:text-slate-600'}`}
+              title="Grid View"
+            >
+              <i className="fa-solid fa-grid-2 text-sm"></i>
+            </button>
+            <button
+              onClick={() => { setViewMode('list'); localStorage.setItem('uniflow_directory_view', 'list'); }}
+              className={`p-2 rounded-md transition-all ${viewMode === 'list' ? 'bg-white dark:bg-slate-700 shadow-sm text-brand-600' : 'text-slate-400 hover:text-slate-600'}`}
+              title="List View"
+            >
+              <i className="fa-solid fa-list text-sm"></i>
+            </button>
+          </div>
+        }
       />
 
       {/* SEARCH BAR - Remains interactive during load */}
@@ -260,62 +289,115 @@ const StudentDirectory: React.FC = () => {
       </Card>
 
       {/* CONTENT AREA */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {loading ? (
-              // Display 8 skeletons while fetching
-              [...Array(8)].map((_, i) => <StudentCardSkeleton key={i} />)
-          ) : filteredStudents.length === 0 ? (
-              <div className="col-span-full">
-                  <EmptyState
-                      icon="fa-solid fa-user-slash"
-                      title="No students found matching your criteria."
-                      actionLabel="Clear search"
-                      onAction={() => setSearchTerm('')}
-                  />
-              </div>
-          ) : (
-              filteredStudents.map(student => (
-                  <div 
-                    key={student.id} 
-                    onClick={() => openStudentModal(student)}
-                    className="bg-white dark:bg-slate-800 rounded-2xl p-5 border border-slate-200 dark:border-slate-700 hover:border-brand-400 dark:hover:border-brand-500 hover:shadow-md cursor-pointer transition-all duration-300 group relative overflow-hidden hover:-translate-y-1 animate-fade-in"
-                  >
-                      <div className="absolute top-0 right-0 p-3 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <i className="fa-solid fa-pen-to-square text-brand-500"></i>
-                      </div>
-                      <div className="flex items-center gap-4 mb-4">
-                          <img src={student.avatarUrl || `https://ui-avatars.com/api/?name=${student.name}`} alt={student.name} className="w-14 h-14 rounded-full bg-slate-100 object-cover border border-slate-100 dark:border-slate-700" />
-                          <div>
-                              <h3 className="font-bold text-slate-900 dark:text-white line-clamp-1 group-hover:text-brand-600 transition-colors">{student.name}</h3>
-                              <p className="text-xs font-mono text-slate-500">{student.studentId}</p>
-                          </div>
-                      </div>
-                      <div className="space-y-2 text-sm">
-                          <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                              <span>Level:</span>
-                              <span className="font-medium text-slate-900 dark:text-white">{student.level}</span>
-                          </div>
-                          <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                              <span>Program:</span>
-                              <span className="font-medium text-slate-900 dark:text-white truncate max-w-[120px]" title={student.program}>{student.program}</span>
-                          </div>
-                          <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                              <span>CGPA:</span>
-                              <span className={`font-bold ${student.cgpa < 1.5 ? 'text-red-500' : 'text-emerald-600'}`}>
-                                  {student.cgpa ? student.cgpa.toFixed(2) : '0.00'}
-                              </span>
-                          </div>
-                          <div className="flex justify-between text-slate-600 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-700">
-                              <span>Status:</span>
-                              <Badge variant={student.status === 'Active' || student.status === 'Alumni' ? 'success' : 'warning'} size="sm">
-                                  {student.status}
-                              </Badge>
-                          </div>
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          {[...Array(8)].map((_, i) => <StudentCardSkeleton key={i} />)}
+        </div>
+      ) : filteredStudents.length === 0 ? (
+        <EmptyState
+          icon="fa-solid fa-user-slash"
+          title="No students found matching your criteria."
+          actionLabel="Clear search"
+          onAction={() => setSearchTerm('')}
+        />
+      ) : viewMode === 'grid' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          {filteredStudents.map(student => (
+              <div
+                key={student.id}
+                onClick={() => openStudentModal(student)}
+                className="bg-white dark:bg-slate-800 rounded-2xl p-5 border border-slate-200 dark:border-slate-700 hover:border-brand-400 dark:hover:border-brand-500 hover:shadow-md cursor-pointer transition-all duration-300 group relative overflow-hidden hover:-translate-y-1 animate-fade-in"
+              >
+                  <div className="absolute top-0 right-0 p-3 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <i className="fa-solid fa-pen-to-square text-brand-500"></i>
+                  </div>
+                  <div className="flex items-center gap-4 mb-4">
+                      <img src={student.avatarUrl || `https://ui-avatars.com/api/?name=${student.name}`} alt={student.name} className="w-14 h-14 rounded-full bg-slate-100 object-cover border border-slate-100 dark:border-slate-700" />
+                      <div>
+                          <h3 className="font-bold text-slate-900 dark:text-white line-clamp-1 group-hover:text-brand-600 transition-colors">{student.name}</h3>
+                          <p className="text-xs font-mono text-slate-500">{student.studentId}</p>
                       </div>
                   </div>
-              ))
-          )}
-      </div>
+                  <div className="space-y-2 text-sm">
+                      <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                          <span>Level:</span>
+                          <span className="font-medium text-slate-900 dark:text-white">{student.level}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                          <span>Program:</span>
+                          <span className="font-medium text-slate-900 dark:text-white truncate max-w-[120px]" title={student.program}>{student.program}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                          <span>CGPA:</span>
+                          <span className={`font-bold ${student.cgpa < 1.5 ? 'text-red-500' : 'text-emerald-600'}`}>
+                              {student.cgpa ? student.cgpa.toFixed(2) : '0.00'}
+                          </span>
+                      </div>
+                      <div className="flex justify-between text-slate-600 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-700">
+                          <span>Status:</span>
+                          <Badge variant={student.status === 'Active' || student.status === 'Alumni' ? 'success' : 'warning'} size="sm">
+                              {student.status}
+                          </Badge>
+                      </div>
+                  </div>
+              </div>
+          ))}
+        </div>
+      ) : (
+        /* LIST VIEW */
+        <Card padding="none">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
+                <tr>
+                  <th className="px-6 py-4">Student</th>
+                  <th className="px-6 py-4">Index Number</th>
+                  <th className="px-6 py-4">Program</th>
+                  <th className="px-6 py-4">Level</th>
+                  <th className="px-6 py-4">CGPA</th>
+                  <th className="px-6 py-4">Status</th>
+                  <th className="px-6 py-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                {filteredStudents.map(student => (
+                  <tr
+                    key={student.id}
+                    className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition cursor-pointer"
+                    onClick={() => openStudentModal(student)}
+                  >
+                    <td className="px-6 py-3">
+                      <div className="flex items-center gap-3">
+                        <img src={student.avatarUrl || `https://ui-avatars.com/api/?name=${student.name}`} alt={student.name} className="w-9 h-9 rounded-full bg-slate-100 object-cover border border-slate-100 dark:border-slate-700" />
+                        <div>
+                          <p className="font-bold text-slate-900 dark:text-white">{student.name}</p>
+                          <p className="text-xs text-slate-500">{student.email}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-6 py-3 font-mono text-slate-700 dark:text-slate-300">{student.studentId}</td>
+                    <td className="px-6 py-3 text-slate-600 dark:text-slate-400 max-w-[160px] truncate" title={student.program}>{student.program}</td>
+                    <td className="px-6 py-3 text-slate-900 dark:text-white font-medium">{student.level}</td>
+                    <td className="px-6 py-3">
+                      <span className={`font-bold ${student.cgpa < 1.5 ? 'text-red-500' : 'text-emerald-600'}`}>
+                        {student.cgpa ? student.cgpa.toFixed(2) : '0.00'}
+                      </span>
+                    </td>
+                    <td className="px-6 py-3">
+                      <Badge variant={student.status === 'Active' || student.status === 'Alumni' ? 'success' : 'warning'} size="sm">
+                        {student.status}
+                      </Badge>
+                    </td>
+                    <td className="px-6 py-3 text-right">
+                      <Button variant="ghost" size="sm" icon="fa-solid fa-pen-to-square" onClick={(e: React.MouseEvent) => { e.stopPropagation(); openStudentModal(student); }} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
 
       {/* DETAIL MODAL */}
       {selectedStudent && (

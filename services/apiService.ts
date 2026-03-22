@@ -1,6 +1,4 @@
 
-import { User } from '../types';
-
 /**
  * UNI-FLOW CORE API SERVICE
  * Connects to the Django Rest Framework backend.

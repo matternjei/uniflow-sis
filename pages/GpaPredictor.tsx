@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { fetchStudentRegisteredCourseIds, fetchStudentResults, fetchAcademicConfig } from '../services/firebaseService';
 import { AcademicResult, ResultStatus } from '../types';
 import { COURSE_CATALOG_MOCK } from '../services/mockData';
-import { PageHeader, Card, Button, Badge, EmptyState } from '../components/ui';
+import { PageHeader, Card, Badge, EmptyState } from '../components/ui';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from 'recharts';
 
 const GRADE_POINTS: Record<string, number> = {

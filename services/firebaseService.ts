@@ -50,7 +50,6 @@ import {
     AcademicConfig, SessionConfig, CourseConfig, MountedCourse,
     RequestTypeConfig
 } from "../types";
-import { getMountId } from "./courseService";
 import { STAFF_LIST_MOCK, STUDENTS_LIST_MOCK, CURRENT_USER_MOCKS, COURSE_CATALOG_MOCK, DEPARTMENTS_MOCK, CLASS_SCHEDULES_MOCK } from "./mockData";
 import { logAudit } from "./auditService";
 import { queueResultPublished, queueHoldNotification } from "./notificationService";
@@ -464,6 +463,26 @@ export const updateUserPassword = async (userId: string, newPassword: string): P
     await logAudit(userId, AuditAction.PASSWORD_CHANGE, 'users', userId);
 };
 
+/**
+ * Admin-initiated password reset via Cloud Function (Admin SDK).
+ * Unlike updateUserPassword (which only works for the current user),
+ * this allows ADMIN/HOD to reset ANY user's password server-side.
+ */
+export const adminResetUserPassword = async (targetUserId: string, newPassword: string): Promise<string> => {
+    await authReady;
+    const fnUrl = functionUrls.adminResetPassword;
+    if (!fnUrl) {
+        throw new Error("Admin password reset function URL is not configured. Add VITE_FN_ADMIN_RESET_PASSWORD to .env.local.");
+    }
+    const fns = getFunctions();
+    const resetFn = httpsCallableFromURL<
+        { targetUserId: string; newPassword: string },
+        { status: string; message: string }
+    >(fns, fnUrl);
+    const result = await resetFn({ targetUserId, newPassword });
+    return result.data.message;
+};
+
 // ============================================================================
 // MIGRATION HELPERS — run these manually from the browser console (Admin only)
 // ============================================================================
@@ -486,7 +505,7 @@ export const migrateUnauthedUsers = async (): Promise<void> => {
         query(collection(db, "users"), where("password", "!=", null))
     );
     if (snap.empty) {
-        console.log("[migrateUnauthedUsers] No plaintext passwords found — migration complete.");
+        console.info("[migrateUnauthedUsers] No plaintext passwords found — migration complete.");
         return;
     }
     console.warn(
@@ -513,7 +532,7 @@ export const purgeOrphanPasswords = async (): Promise<{ purgedCount: number }> =
     const batch = writeBatch(db);
     snap.docs.forEach(d => batch.update(d.ref, { password: deleteField() }));
     await batch.commit();
-    console.log(`[purgeOrphanPasswords] Removed password field from ${snap.size} user document(s).`);
+    console.info(`[purgeOrphanPasswords] Removed password field from ${snap.size} user document(s).`);
     return { purgedCount: snap.size };
 };
 

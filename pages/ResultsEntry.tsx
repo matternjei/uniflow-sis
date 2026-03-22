@@ -910,7 +910,10 @@ const ResultsEntry: React.FC = () => {
                        <table className="w-full text-left text-sm">
                            <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
                                <tr>
-                                   <th className="px-4 py-4 min-w-[180px]">Student ({enrolledStudents.length})</th>
+                                   <th className="px-4 py-4 min-w-[220px]">
+                                       <span>Student Name / Index No.</span>
+                                       <span className="block text-[10px] font-normal text-slate-400 mt-0.5">{enrolledStudents.length} enrolled</span>
+                                   </th>
                                    {isVacationPracticum ? (
                                        <th className="px-4 py-4 w-40 text-center bg-amber-50/50 dark:bg-amber-900/10">Practicum Score (100%)</th>
                                    ) : (

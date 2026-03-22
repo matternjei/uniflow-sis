@@ -1,5 +1,5 @@
 
-import { doc, setDoc, deleteDoc, getDocs, collection, query, serverTimestamp, updateDoc, getDoc } from "firebase/firestore";
+import { doc, setDoc, deleteDoc, getDocs, collection, serverTimestamp, updateDoc, getDoc } from "firebase/firestore";
 import { db, authReady } from "../firebaseConfig";
 import { CourseType } from "../types";
 

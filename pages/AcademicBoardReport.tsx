@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Navigate } from 'react-router-dom';
 import { UserRole } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { getAcademicBoardReport, AcademicBoardReport as BoardReport, AcademicBoardReportRow } from '../services/firebaseService';
+import { getAcademicBoardReport, AcademicBoardReport as BoardReport } from '../services/firebaseService';
 import { downloadPDF } from '../services/pdfService';
 import BoardReportPDF from '../components/pdf/BoardReportPDF';
 import { PageHeader, Badge, Button, PageLoader } from '../components/ui';

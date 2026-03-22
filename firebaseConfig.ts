@@ -83,6 +83,7 @@ export const functionUrls = {
   webauthnListCredentials:             import.meta.env.VITE_FN_WEBAUTHN_LIST_CREDENTIALS as string || '',
   webauthnRemoveCredential:            import.meta.env.VITE_FN_WEBAUTHN_REMOVE_CREDENTIAL as string || '',
   resolveUserEmail:                    import.meta.env.VITE_FN_RESOLVE_USER_EMAIL as string || '',
+  adminResetPassword:                  import.meta.env.VITE_FN_ADMIN_RESET_PASSWORD as string || '',
 };
 
 /**

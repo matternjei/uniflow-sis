@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useFeatures } from '../context/FeatureContext';
-import { SystemFeatureFlags, UserRole } from '../types';
+import { SystemFeatureFlags } from '../types';
 import { checkDatabaseHealth, performDatabaseWriteTest } from '../services/firebaseService';
 import { checkBackendHealth } from '../services/apiService';
 import { generateAssistantResponse } from '../services/geminiService';

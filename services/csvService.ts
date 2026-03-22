@@ -1,6 +1,5 @@
 
 import { AcademicResult, ResultStatus, Student } from "../types";
-import { getMountId } from "./courseService";
 
 export interface ParseResult {
   data: AcademicResult[];

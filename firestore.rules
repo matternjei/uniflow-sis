@@ -34,6 +34,19 @@ service cloud.firestore {
       return isAuth() && getUserRole() == 'ADMIN';
     }
 
+    // Data integrity lock: returns true when locked fields (dateOfBirth, sex,
+    // admissionNumber, nmcIndexNumber) have not been changed.  If the existing
+    // document already has a value for a locked field, the incoming write must
+    // either omit the field or keep the same value.
+    function lockedFieldsUnchanged() {
+      let after = request.resource.data;
+      let before = resource.data;
+      return (!('dateOfBirth' in before) || !('dateOfBirth' in after) || after.dateOfBirth == before.dateOfBirth)
+          && (!('sex' in before) || !('sex' in after) || after.sex == before.sex)
+          && (!('admissionNumber' in before) || !('admissionNumber' in after) || after.admissionNumber == before.admissionNumber)
+          && (!('nmcIndexNumber' in before) || !('nmcIndexNumber' in after) || after.nmcIndexNumber == before.nmcIndexNumber);
+    }
+
     function isAdminOrRegistrar() {
       return isAuth() && getUserRole() in ['ADMIN'];
     }
@@ -93,10 +106,13 @@ service cloud.firestore {
     // 5. User profiles
     //    Own profile readable/updatable by self (matched by logical userId, not Firebase UID).
     //    All staff can read any profile. Only Admin creates or deletes accounts.
+    //    Data integrity locks: dateOfBirth, sex, admissionNumber, nmcIndexNumber are
+    //    immutable once set — only Admin can override locked fields.
     match /users/{userId} {
       allow read:   if isAuth() && (getUserId() == userId || isStaff());
       allow create: if isAdmin();
-      allow update: if isAuth() && (getUserId() == userId || isAdmin());
+      allow update: if isAuth() && (getUserId() == userId || isAdmin())
+                    && (isAdmin() || lockedFieldsUnchanged());
       allow delete: if isAdmin();
 
       // 5a. WebAuthn passkey credentials (subcollection under each user).

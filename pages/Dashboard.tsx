@@ -3,8 +3,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, CourseOffering, Announcement, AnnouncementPriority, AcademicResult, ResultStatus, ClassSchedule, ExamSlot } from '../types';
 import StatCard from '../components/StatCard';
-import { AnimatedNumber, Button, Card } from '../components/ui';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { Button, Card } from '../components/ui';
 import {
     fetchStudentResults,
     fetchAnnouncements,

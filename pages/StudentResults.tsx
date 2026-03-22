@@ -425,9 +425,9 @@ const StudentResults: React.FC = () => {
                             <div className="w-20 h-20 bg-brand-50 dark:bg-brand-900/30 rounded-2xl flex items-center justify-center mb-6 text-brand-600 dark:text-brand-400 rotate-3">
                                 <i className="fa-solid fa-wand-magic-sparkles text-3xl"></i>
                             </div>
-                            <h2 className="text-2xl md:text-3xl font-black text-slate-900 dark:text-white mb-4">Results Pending Publication</h2>
+                            <h2 className="text-2xl md:text-3xl font-black text-slate-900 dark:text-white mb-4">Results Coming Soon</h2>
                             <p className="text-slate-500 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
-                                Results have not been published yet, come back later. Graded assessments for the <strong>{activeConfig?.academicYear} (Semester {activeConfig?.semester})</strong> cycle are currently being verified by the Academic Board.
+                                Your results for <strong>{activeConfig?.academicYear} (Semester {activeConfig?.semester})</strong> have not been published yet. They will appear here automatically once the Academic Board completes the review and approval process. Check back soon!
                             </p>
                             <div className="mt-8 flex flex-wrap justify-center gap-3">
                                 <span className="px-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-full text-xs font-bold text-slate-500 uppercase tracking-widest flex items-center gap-2">

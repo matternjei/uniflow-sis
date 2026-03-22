@@ -6,7 +6,7 @@ import { Navigate } from 'react-router-dom';
 import { getGraduationList } from '../services/firebaseService';
 import { downloadPDF } from '../services/pdfService';
 import GraduationListPDF from '../components/pdf/GraduationListPDF';
-import { PageHeader, Badge, Button, Card, DataTable, EmptyState } from '../components/ui';
+import { PageHeader, Badge, Button, Card, DataTable } from '../components/ui';
 
 const AWARD_STYLES: Record<string, string> = {
     Distinction: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',

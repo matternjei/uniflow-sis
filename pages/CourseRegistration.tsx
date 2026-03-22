@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { pdf } from '@react-pdf/renderer';
 import CourseRegistrationPDF from '../components/pdf/CourseRegistrationPDF';
 import { COURSE_CATALOG_MOCK } from '../services/mockData';
@@ -24,6 +25,7 @@ import {
     fetchDepartments,
     getStudentBill,
     fetchActiveCoursesForEntry,
+    fetchAllRegistrationCounts,
 } from '../services/firebaseService';
 import { 
     mountCourseInstance, 
@@ -36,11 +38,12 @@ import { getCurrentAcademicYear } from '../utils/dateUtils';
 import RegistrationStatus from '../components/dashboard/RegistrationStatus';
 import CourseMounting from '../components/admin/CourseMounting';
 import { useToast } from '../components/Toast';
-import { PageHeader, Badge, Button } from '../components/ui';
+import { PageHeader, Badge, Button, Card, EmptyState, Select } from '../components/ui';
 
 const CourseRegistration: React.FC = () => {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const isAdminOrHod = user?.role === UserRole.HOD || user?.role === UserRole.ADMIN;
   
   // UI State
@@ -84,6 +87,10 @@ const CourseRegistration: React.FC = () => {
   const [mountedInstances, setMountedInstances] = useState<any[]>([]);
   const [adminChecklist, setAdminChecklist] = useState<string[]>([]);
   const [tutorCourses, setTutorCourses] = useState<CourseOffering[]>([]);
+  const [regCounts, setRegCounts] = useState<Record<string, number>>({});
+
+  // Tutor filter state
+  const [tutorFilterSemester, setTutorFilterSemester] = useState<string>('ALL');
 
   const loadGlobalData = async () => {
       try {
@@ -120,8 +127,12 @@ const CourseRegistration: React.FC = () => {
 
           if (user?.role === UserRole.TUTOR) {
               try {
-                  const courses = await fetchActiveCoursesForEntry(UserRole.TUTOR, user.id);
+                  const [courses, counts] = await Promise.all([
+                      fetchActiveCoursesForEntry(UserRole.TUTOR, user.id),
+                      fetchAllRegistrationCounts(),
+                  ]);
                   setTutorCourses(courses);
+                  setRegCounts(counts);
               } catch (e) {
                   console.error('Failed to load tutor courses', e);
               }
@@ -443,7 +454,7 @@ const CourseRegistration: React.FC = () => {
                         setConfigMode(!configMode);
                     }}
                 >
-                    {configMode ? 'Exit Admin Mode' : 'Admin Panel'}
+                    {configMode ? 'Back to Courses' : 'Setup Courses'}
                 </Button>
             ) : undefined}
         />
@@ -492,16 +503,16 @@ const CourseRegistration: React.FC = () => {
                         </div>
                     </div>
 
-                    <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-50 dark:border-slate-700">
+                    <div className="space-y-2 bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-sm border border-slate-50 dark:border-slate-700">
                         <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">4. Assignment Summary</label>
-                        <div className="mt-4 space-y-4">
-                            <div className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-900 rounded-xl">
-                                <span className="text-xs font-bold text-slate-500 uppercase">Total Mounted</span>
-                                <span className="text-lg font-black text-slate-900 dark:text-white">{staffingSummary.total}</span>
+                        <div className="mt-2 space-y-2">
+                            <div className="flex justify-between items-center p-2 bg-slate-50 dark:bg-slate-900 rounded-lg">
+                                <span className="text-xs font-bold text-slate-500 uppercase">Mounted</span>
+                                <span className="text-sm font-black text-slate-900 dark:text-white">{staffingSummary.total}</span>
                             </div>
-                            <div className={`flex justify-between items-center p-3 rounded-xl border-2 transition-colors ${staffingSummary.unassigned > 0 ? 'bg-amber-50 border-amber-100 text-amber-700' : 'bg-emerald-50 border-emerald-100 text-emerald-700'}`}>
-                                <span className="text-xs font-bold uppercase">Staffing Gaps</span>
-                                <span className="text-lg font-black">{staffingSummary.unassigned}</span>
+                            <div className={`flex justify-between items-center p-2 rounded-lg border transition-colors ${staffingSummary.unassigned > 0 ? 'bg-amber-50 border-amber-100 text-amber-700' : 'bg-emerald-50 border-emerald-100 text-emerald-700'}`}>
+                                <span className="text-xs font-bold uppercase">Gaps</span>
+                                <span className="text-sm font-black">{staffingSummary.unassigned}</span>
                             </div>
                             {staffingSummary.unassigned > 0 && (
                                 <Button
@@ -536,14 +547,13 @@ const CourseRegistration: React.FC = () => {
                     </div>
                     <Button
                         variant="primary"
-                        size="lg"
+                        size="sm"
                         loading={processing}
                         disabled={!targetYear}
                         icon="fa-solid fa-check-double"
                         onClick={handleConfigSaveAndExit}
-                        className="w-full sm:w-auto px-10 rounded-2xl font-black uppercase tracking-widest shadow-xl"
                     >
-                        Save Session Settings
+                        Save Session
                     </Button>
                 </div>
             </div>
@@ -744,45 +754,102 @@ const CourseRegistration: React.FC = () => {
             </div>
         )}
 
-        {/* TUTOR VIEW — shows assigned courses only */}
-        {!configMode && user?.role === UserRole.TUTOR && (
+        {/* TUTOR VIEW — shows assigned courses with semester filter, student counts, and result entry links */}
+        {!configMode && user?.role === UserRole.TUTOR && (() => {
+            const semesterOptions = [
+                { value: 'ALL', label: 'All Semesters' },
+                { value: '1', label: 'Semester 1' },
+                { value: '2', label: 'Semester 2' },
+            ];
+            const filteredTutorCourses = tutorFilterSemester === 'ALL'
+                ? tutorCourses
+                : tutorCourses.filter(c => c.semester === tutorFilterSemester);
+
+            return (
             <div className="space-y-6">
-                {tutorCourses.length === 0 ? (
-                    <div className="text-center py-16">
-                        <div className="w-20 h-20 bg-slate-100 dark:bg-slate-800 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                            <i className="fa-solid fa-chalkboard text-3xl text-slate-300"></i>
+                {/* Summary bar + semester filter */}
+                <Card padding="sm" className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
+                    <div className="flex items-center gap-6">
+                        <div>
+                            <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Assigned Courses</p>
+                            <p className="text-2xl font-black text-slate-900 dark:text-white">{filteredTutorCourses.length}</p>
                         </div>
-                        <h3 className="text-lg font-bold text-slate-600 dark:text-slate-300">No Courses Assigned</h3>
-                        <p className="text-sm text-slate-400 mt-2">You have not been assigned any courses for this session yet.<br/>Please contact the HOD or Admin.</p>
+                        <div className="w-px h-10 bg-slate-100 dark:bg-slate-700 hidden sm:block" />
+                        <div>
+                            <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Total Credit Hours</p>
+                            <p className="text-2xl font-black text-slate-900 dark:text-white">
+                                {filteredTutorCourses.reduce((sum, c) => sum + c.course.credits, 0)}
+                                <span className="text-sm font-medium text-slate-400 uppercase tracking-tighter ml-1">Units</span>
+                            </p>
+                        </div>
                     </div>
+                    <div className="w-full sm:w-48">
+                        <Select
+                            options={semesterOptions}
+                            value={tutorFilterSemester}
+                            onChange={(e) => setTutorFilterSemester(e.target.value)}
+                            label="Filter by Semester"
+                            fullWidth
+                        />
+                    </div>
+                </Card>
+
+                {filteredTutorCourses.length === 0 ? (
+                    <EmptyState
+                        icon="fa-solid fa-chalkboard"
+                        title="No courses assigned to you this semester"
+                        description={tutorFilterSemester !== 'ALL'
+                            ? `You have no assigned courses for Semester ${tutorFilterSemester}. Try selecting "All Semesters" or contact the HOD.`
+                            : 'You have not been assigned any courses for this session yet. Please contact the HOD or Admin.'}
+                    />
                 ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-                        {tutorCourses.map(offering => (
-                            <div key={offering.id} className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-5 hover:shadow-md hover:border-brand-200 dark:hover:border-brand-700 transition-all cursor-pointer group"
-                                onClick={() => window.location.hash = '#/results-entry'}
+                        {filteredTutorCourses.map(offering => {
+                            const studentCount = regCounts[offering.id] || 0;
+                            return (
+                            <div key={offering.id}
+                                className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-5 hover:shadow-lg hover:border-brand-200 dark:hover:border-brand-700 transition-all cursor-pointer group"
+                                onClick={() => navigate('/results-entry', { state: { courseId: offering.id } })}
                             >
                                 <div className="flex items-start justify-between mb-3">
                                     <div className="w-10 h-10 rounded-xl bg-brand-50 dark:bg-brand-900/30 flex items-center justify-center shrink-0">
                                         <i className={`fa-solid ${offering.type === 'CLINICAL' ? 'fa-stethoscope' : 'fa-book-open'} text-brand-600 dark:text-brand-400`}></i>
                                     </div>
-                                    <Badge variant={offering.type === 'CORE' ? 'warning' : 'info'} size="sm" className="text-[9px] font-black uppercase">
-                                        {offering.type}
-                                    </Badge>
+                                    <div className="flex items-center gap-1.5">
+                                        <Badge variant="neutral" size="sm" className="text-[9px] font-black uppercase">
+                                            Sem {offering.semester}
+                                        </Badge>
+                                        <Badge variant={offering.type === 'CORE' ? 'warning' : 'info'} size="sm" className="text-[9px] font-black uppercase">
+                                            {offering.type}
+                                        </Badge>
+                                    </div>
                                 </div>
                                 <span className="text-[10px] font-mono font-bold text-slate-400">{offering.course.code}</span>
                                 <h4 className="font-bold text-slate-900 dark:text-white leading-tight mt-1 line-clamp-2 min-h-[2.5rem]">{offering.course.title}</h4>
+                                <div className="mt-3 flex items-center gap-4">
+                                    <div className="flex items-center gap-1.5 text-slate-500">
+                                        <i className="fa-solid fa-weight-hanging text-[10px]"></i>
+                                        <span className="text-[11px] font-bold">{offering.course.credits} Credits</span>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 text-slate-500">
+                                        <i className="fa-solid fa-users text-[10px]"></i>
+                                        <span className="text-[11px] font-bold">{studentCount} Student{studentCount !== 1 ? 's' : ''}</span>
+                                    </div>
+                                </div>
                                 <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700 flex justify-between items-center">
-                                    <span className="text-[10px] font-bold text-slate-400 uppercase">{offering.course.credits} Units</span>
+                                    <span className="text-[10px] font-bold text-slate-400 uppercase">{masterConfig.academicYear}</span>
                                     <span className="text-[10px] font-bold text-brand-600 dark:text-brand-400 uppercase tracking-wider group-hover:underline">
                                         Enter Results <i className="fa-solid fa-arrow-right ml-1"></i>
                                     </span>
                                 </div>
                             </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 )}
             </div>
-        )}
+            );
+        })()}
 
         {/* STUDENT / ADMIN COURSE GRID — hidden from tutors */}
         {user?.role !== UserRole.TUTOR && (

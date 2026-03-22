@@ -261,12 +261,18 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
                 <NavGroup title="Student Affairs" icon="fa-solid fa-user-graduate" isExpanded={openGroup === 'students'} onToggle={() => toggleGroup('students')}>
                     <NavItem to="/student-directory" icon="fa-solid fa-address-book" label="Student Directory" isActive={isActive('/student-directory')} onClose={onClose} />
-                    <NavItem to="/results" icon="fa-solid fa-file-invoice" label="Transcript Lookup" isActive={isActive('/results')} onClose={onClose} />
                     <NavItem to="/promotions" icon="fa-solid fa-arrow-up-right-dots" label="Promotions" isActive={isActive('/promotions')} onClose={onClose} />
                     <NavItem to="/clearance" icon="fa-solid fa-clipboard-check" label="Clearance" isActive={isActive('/clearance')} onClose={onClose} />
                     <NavItem to="/graduation" icon="fa-solid fa-graduation-cap" label="Graduation List" isActive={isActive('/graduation')} onClose={onClose} />
                     <NavItem to="/nmc-management" icon="fa-solid fa-id-badge" label="NMC Records" isActive={isActive('/nmc-management')} onClose={onClose} />
+                </NavGroup>
+
+                <NavGroup title="Records & Documents" icon="fa-solid fa-file-certificate" isExpanded={openGroup === 'records'} onToggle={() => toggleGroup('records')}>
+                    <NavItem to="/results" icon="fa-solid fa-file-invoice" label="Transcript Lookup" isActive={isActive('/results')} onClose={onClose} />
                     <NavItem to="/admin/requests" icon="fa-solid fa-inbox" label="Service Requests" isActive={isActive('/admin/requests')} onClose={onClose} />
+                    {isAdmin && (
+                      <NavItem to="/past-records" icon="fa-solid fa-clock-rotate-left" label="Past Records Import" isActive={isActive('/past-records')} onClose={onClose} />
+                    )}
                 </NavGroup>
 
                 <NavGroup title="Clinical" icon="fa-solid fa-hospital-user" isExpanded={openGroup === 'clinical'} onToggle={() => toggleGroup('clinical')}>
@@ -298,7 +304,6 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                         <NavItem to="/admin/audit" icon="fa-solid fa-scroll" label="Audit Log" isActive={isActive('/admin/audit')} onClose={onClose} />
                         <NavItem to="/admin/notifications" icon="fa-solid fa-envelope-open-text" label="Notification Log" isActive={isActive('/admin/notifications')} onClose={onClose} />
                         <NavItem to="/exports" icon="fa-solid fa-file-export" label="Export Center" isActive={isActive('/exports')} onClose={onClose} />
-                        <NavItem to="/past-records" icon="fa-solid fa-clock-rotate-left" label="Past Records Import" isActive={isActive('/past-records')} onClose={onClose} />
                         <NavItem to="/admin/settings" icon="fa-solid fa-gears" label="System Settings" isActive={isActive('/admin/settings')} onClose={onClose} />
                       </>
                     )}

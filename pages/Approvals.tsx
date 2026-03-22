@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { ResultStatus, RequestStatus, AcademicResult, UserRole, RegistrationType, AuditAction, ServiceRequest, AuditLog } from '../types';
+import { ResultStatus, RequestStatus, AcademicResult, UserRole, RegistrationType, ServiceRequest, AuditLog } from '../types';
 import {
     fetchDeptPendingResults,
     fetchPrincipalPendingResults,

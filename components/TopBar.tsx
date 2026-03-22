@@ -16,7 +16,7 @@ interface TopBarProps {
 }
 
 const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme }) => {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -172,6 +172,15 @@ const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme }) => 
           ) : (
             <i className="fa-solid fa-moon text-lg text-slate-600"></i>
           )}
+        </button>
+
+        {/* Mobile Sign Out */}
+        <button
+          onClick={logout}
+          className="lg:hidden p-2 text-slate-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400 rounded-full transition-colors"
+          title="Sign Out"
+        >
+          <i className="fa-solid fa-right-from-bracket text-lg"></i>
         </button>
       </div>
     </header>

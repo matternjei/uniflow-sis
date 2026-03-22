@@ -13,7 +13,6 @@ const studentNav: NavItem[] = [
   { to: '/', icon: 'fa-solid fa-gauge-high', label: 'Home' },
   { to: '/courses', icon: 'fa-solid fa-book-open', label: 'Courses' },
   { to: '/results', icon: 'fa-solid fa-chart-bar', label: 'Results' },
-  { to: '/payments', icon: 'fa-solid fa-credit-card', label: 'Payments' },
   { to: '/profile', icon: 'fa-solid fa-user-gear', label: 'Profile' },
 ];
 
@@ -21,7 +20,6 @@ const tutorNav: NavItem[] = [
   { to: '/', icon: 'fa-solid fa-gauge-high', label: 'Home' },
   { to: '/courses', icon: 'fa-solid fa-chalkboard-user', label: 'Courses' },
   { to: '/results-entry', icon: 'fa-solid fa-pen-to-square', label: 'Results' },
-  { to: '/attendance', icon: 'fa-solid fa-clipboard-user', label: 'Attend.' },
   { to: '/profile', icon: 'fa-solid fa-user-gear', label: 'Profile' },
 ];
 
@@ -29,7 +27,6 @@ const adminNav: NavItem[] = [
   { to: '/', icon: 'fa-solid fa-gauge-high', label: 'Home' },
   { to: '/student-directory', icon: 'fa-solid fa-address-book', label: 'Students' },
   { to: '/approvals', icon: 'fa-solid fa-check-double', label: 'Approvals' },
-  { to: '/announcements', icon: 'fa-solid fa-bullhorn', label: 'Notices' },
   { to: '/profile', icon: 'fa-solid fa-user-gear', label: 'Profile' },
 ];
 
@@ -57,7 +54,10 @@ const MobileBottomNav: React.FC = () => {
   };
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 lg:hidden bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 print:hidden">
+    <nav
+      className="fixed bottom-0 left-0 right-0 z-40 lg:hidden bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 print:hidden"
+      style={{ touchAction: 'manipulation', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+    >
       <div className="flex items-center justify-around h-16">
         {navItems.map((item) => {
           const active = isActive(item.to);

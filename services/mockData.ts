@@ -1,5 +1,5 @@
 
-import { User, UserRole, CourseOffering, AcademicResult, ResultStatus, AuditLog, AuditAction, ServiceRequest, RequestType, RequestStatus, Student, AcademicStanding, ClassSchedule } from '../types';
+import { User, UserRole, CourseOffering, AcademicResult, ResultStatus, ServiceRequest, RequestType, RequestStatus, Student, AcademicStanding, ClassSchedule } from '../types';
 
 export const SCHOOL_ASSETS = {
   logoUrl: '/logo.jpeg',

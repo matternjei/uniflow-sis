@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { User, UserRole, Student } from '../types';
-import { STUDENTS_LIST_MOCK, STAFF_LIST_MOCK, CURRENT_USER_MOCKS, DEPARTMENTS_MOCK } from '../services/mockData';
+import { DEPARTMENTS_MOCK } from '../services/mockData';
 import { useAuth } from '../context/AuthContext';
 import { Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { bulkCreateUsers, purgeAllStudents, SystemIntegrity, fetchRegisteredStudentIds, fetchStudents, fetchStaffUsers, updateStudentProfile } from '../services/firebaseService';
@@ -46,8 +46,9 @@ const UserManagement: React.FC = () => {
   // Form State
   const [isEditing, setIsEditing] = useState(false);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editingOriginalUser, setEditingOriginalUser] = useState<User | null>(null);
   const [formData, setFormData] = useState({
-    id: '', 
+    id: '',
     name: '',
     email: '',
     role: UserRole.STUDENT,
@@ -117,6 +118,7 @@ const UserManagement: React.FC = () => {
     setSelectedDepartments([DEPARTMENTS_MOCK[0].name]);
     setIsEditing(false);
     setEditingUserId(null);
+    setEditingOriginalUser(null);
   };
 
   const openCreateModal = () => {
@@ -138,6 +140,7 @@ const UserManagement: React.FC = () => {
     setSelectedDepartments(depts.length > 0 ? depts : [DEPARTMENTS_MOCK[0].name]);
     
     setEditingUserId(userToEdit.id);
+    setEditingOriginalUser(userToEdit);
     setIsEditing(true);
     setShowModal(true);
   };
@@ -149,13 +152,15 @@ const UserManagement: React.FC = () => {
 
     if (isEditing && editingUserId) {
         // Update Existing — write to Firestore
+        const origStudent = editingOriginalUser as Student | null;
         const updates: any = {
             name: formData.name,
             email: formData.email,
             role: formData.role,
             department: departmentString,
             program: formData.program || undefined,
-            dateOfBirth: formData.dateOfBirth || undefined,
+            // Data integrity locks: only include dateOfBirth if it wasn't already set
+            ...(!origStudent?.dateOfBirth && formData.dateOfBirth ? { dateOfBirth: formData.dateOfBirth } : {}),
         };
         try {
             await updateStudentProfile(editingUserId, updates);
@@ -1015,11 +1020,14 @@ const UserManagement: React.FC = () => {
 
               {formData.role === UserRole.STUDENT && (
                   <Input
-                    label="Date of Birth"
+                    label={isEditing && (editingOriginalUser as Student)?.dateOfBirth ? 'Date of Birth (Locked)' : 'Date of Birth'}
                     type="date"
-                    required
+                    required={!isEditing || !(editingOriginalUser as Student)?.dateOfBirth}
                     value={formData.dateOfBirth}
                     onChange={(e) => setFormData({...formData, dateOfBirth: e.target.value})}
+                    disabled={isEditing && !!(editingOriginalUser as Student)?.dateOfBirth}
+                    iconRight={isEditing && (editingOriginalUser as Student)?.dateOfBirth ? 'fa-solid fa-lock' : undefined}
+                    helperText={isEditing && (editingOriginalUser as Student)?.dateOfBirth ? 'Locked after initial setup. Contact admin to change.' : undefined}
                   />
               )}
 

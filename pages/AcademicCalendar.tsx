@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { PageHeader, Card, Badge, Button } from '../components/ui';
+import { PageHeader, Card, Button } from '../components/ui';
 import Calendar, { CalendarEvent } from '../components/ui/Calendar';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, Student, ClassSchedule, ExamTimetableEntry, Announcement } from '../types';

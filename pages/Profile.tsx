@@ -157,12 +157,13 @@ const Profile: React.FC = () => {
               email: editForm.email,
           };
           if (isStudent) {
-              if (editForm.dateOfBirth) updates.dateOfBirth = editForm.dateOfBirth;
-              if (editForm.sex) updates.sex = editForm.sex as 'MALE' | 'FEMALE';
+              // Data integrity locks: only set locked fields if they don't already have values
+              if (editForm.dateOfBirth && !student?.dateOfBirth) updates.dateOfBirth = editForm.dateOfBirth;
+              if (editForm.sex && !student?.sex) updates.sex = editForm.sex as 'MALE' | 'FEMALE';
               if (editForm.address) updates.address = editForm.address;
-              if (editForm.admissionNumber) updates.admissionNumber = editForm.admissionNumber;
+              if (editForm.admissionNumber && !student?.admissionNumber) updates.admissionNumber = editForm.admissionNumber;
               if (editForm.nationalId) updates.nationalId = editForm.nationalId;
-              if (editForm.nmcIndexNumber) updates.nmcIndexNumber = editForm.nmcIndexNumber;
+              if (editForm.nmcIndexNumber && !student?.nmcIndexNumber) updates.nmcIndexNumber = editForm.nmcIndexNumber;
               if (editForm.sponsorType) updates.sponsorType = editForm.sponsorType as 'GOVERNMENT' | 'PRIVATE' | 'FOREIGN' | 'SELF';
               if (editForm.nextOfKinName) updates.nextOfKinName = editForm.nextOfKinName;
               if (editForm.nextOfKinPhone) updates.nextOfKinPhone = editForm.nextOfKinPhone;
@@ -227,21 +228,21 @@ const Profile: React.FC = () => {
 
       {/* Header Profile Card */}
       <Card padding="none" className="overflow-hidden">
-        <div className="h-28 bg-gradient-to-br from-brand-700 via-brand-500 to-brand-400 relative">
-          <div className="absolute inset-0 opacity-10" style={{ backgroundImage: 'radial-gradient(circle at 20% 50%, white 1px, transparent 1px)', backgroundSize: '24px 24px' }} />
+        <div className="h-16 bg-gradient-to-r from-brand-600/80 to-brand-400/60 dark:from-brand-800/60 dark:to-brand-600/40 relative">
+          <div className="absolute inset-0 opacity-5" style={{ backgroundImage: 'radial-gradient(circle at 20% 50%, white 1px, transparent 1px)', backgroundSize: '20px 20px' }} />
         </div>
         <div className="px-6 pb-6">
-          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 -mt-10 mb-5">
-            <div className="flex items-end gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 -mt-8 mb-5">
+            <div className="flex items-center gap-4">
               <div className="relative shrink-0">
                 <img
                   src={user?.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || '')}&background=0d9488&color=fff&size=128`}
                   alt="Profile"
-                  className="w-20 h-20 rounded-2xl border-4 border-white dark:border-slate-800 shadow-lg bg-white object-cover"
+                  className="w-16 h-16 rounded-2xl border-3 border-white dark:border-slate-800 shadow-lg bg-white object-cover"
                 />
-                <span className="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-500 border-2 border-white dark:border-slate-800 rounded-full" title="Active" />
+                <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-emerald-500 border-2 border-white dark:border-slate-800 rounded-full" title="Active" />
               </div>
-              <div className="pb-1">
+              <div className="pt-4">
                 {isEditing ? (
                   <input
                     type="text"
@@ -250,7 +251,7 @@ const Profile: React.FC = () => {
                     className="px-3 py-1.5 border border-brand-400 rounded-lg text-lg font-bold text-slate-900 dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none w-full max-w-xs"
                   />
                 ) : (
-                  <h1 className="text-xl font-bold text-slate-900 dark:text-white leading-tight">{user?.name}</h1>
+                  <h1 className="text-lg font-bold text-slate-900 dark:text-white leading-tight">{user?.name}</h1>
                 )}
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
                   <Badge variant={roleBadgeVariant(user?.role)}>
@@ -327,23 +328,56 @@ const Profile: React.FC = () => {
           {isEditing ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Date of Birth</label>
+                <label className="block text-xs font-bold text-slate-500 uppercase mb-1 flex items-center gap-1">
+                  Date of Birth
+                  {student?.dateOfBirth && (
+                    <span title="This field is locked after initial setup. Contact admin to change." className="text-slate-400 cursor-help">
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3.5 h-3.5 inline-block">
+                        <path fillRule="evenodd" d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z" clipRule="evenodd" />
+                      </svg>
+                    </span>
+                  )}
+                </label>
                 <input type="date" value={editForm.dateOfBirth} onChange={e => setEditForm({...editForm, dateOfBirth: e.target.value})}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
+                  disabled={!!student?.dateOfBirth}
+                  className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.dateOfBirth ? 'opacity-60 cursor-not-allowed' : ''}`} />
+                {student?.dateOfBirth && <p className="text-[10px] text-slate-400 mt-0.5">Locked after initial setup</p>}
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Sex</label>
+                <label className="block text-xs font-bold text-slate-500 uppercase mb-1 flex items-center gap-1">
+                  Sex
+                  {student?.sex && (
+                    <span title="This field is locked after initial setup. Contact admin to change." className="text-slate-400 cursor-help">
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3.5 h-3.5 inline-block">
+                        <path fillRule="evenodd" d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z" clipRule="evenodd" />
+                      </svg>
+                    </span>
+                  )}
+                </label>
                 <select value={editForm.sex} onChange={e => setEditForm({...editForm, sex: e.target.value as Student['sex']})}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm">
+                  disabled={!!student?.sex}
+                  className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.sex ? 'opacity-60 cursor-not-allowed' : ''}`}>
                   <option value="">Select...</option>
                   <option value="MALE">Male</option>
                   <option value="FEMALE">Female</option>
                 </select>
+                {student?.sex && <p className="text-[10px] text-slate-400 mt-0.5">Locked after initial setup</p>}
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Admission Number</label>
+                <label className="block text-xs font-bold text-slate-500 uppercase mb-1 flex items-center gap-1">
+                  Admission Number
+                  {student?.admissionNumber && (
+                    <span title="This field is locked after initial setup. Contact admin to change." className="text-slate-400 cursor-help">
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3.5 h-3.5 inline-block">
+                        <path fillRule="evenodd" d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z" clipRule="evenodd" />
+                      </svg>
+                    </span>
+                  )}
+                </label>
                 <input type="text" value={editForm.admissionNumber} onChange={e => setEditForm({...editForm, admissionNumber: e.target.value})}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
+                  disabled={!!student?.admissionNumber}
+                  className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.admissionNumber ? 'opacity-60 cursor-not-allowed' : ''}`} />
+                {student?.admissionNumber && <p className="text-[10px] text-slate-400 mt-0.5">Locked after initial setup</p>}
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">National ID</label>
@@ -351,9 +385,20 @@ const Profile: React.FC = () => {
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">NMC Index Number</label>
+                <label className="block text-xs font-bold text-slate-500 uppercase mb-1 flex items-center gap-1">
+                  NMC Index Number
+                  {student?.nmcIndexNumber && (
+                    <span title="This field is locked after initial setup. Contact admin to change." className="text-slate-400 cursor-help">
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3.5 h-3.5 inline-block">
+                        <path fillRule="evenodd" d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z" clipRule="evenodd" />
+                      </svg>
+                    </span>
+                  )}
+                </label>
                 <input type="text" value={editForm.nmcIndexNumber} onChange={e => setEditForm({...editForm, nmcIndexNumber: e.target.value})}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
+                  disabled={!!student?.nmcIndexNumber}
+                  className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.nmcIndexNumber ? 'opacity-60 cursor-not-allowed' : ''}`} />
+                {student?.nmcIndexNumber && <p className="text-[10px] text-slate-400 mt-0.5">Locked after initial setup</p>}
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Sponsor Type</label>

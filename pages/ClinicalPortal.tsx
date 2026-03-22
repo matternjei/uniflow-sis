@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ClinicalPosting, ClinicalAllocation, ClinicalAttendance, UserRole } from '../types';
+import { ClinicalPosting, ClinicalAllocation, ClinicalAttendance } from '../types';
 import {
   fetchStudentClinicalPostings,
   getStudentAllocations,

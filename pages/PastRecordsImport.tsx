@@ -2,11 +2,12 @@ import React, { useState, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, ResultStatus } from '../types';
 import { Navigate } from 'react-router-dom';
-import { collection, doc, setDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, authReady } from '../firebaseConfig';
 import { useToast } from '../components/Toast';
 import { PageHeader, Card, Badge, Button } from '../components/ui';
-import { logAudit, AuditAction } from '../services/firebaseService';
+import { logAudit } from '../services/auditService';
+import { AuditAction } from '../types';
 
 interface ParsedRecord {
   studentId: string;
