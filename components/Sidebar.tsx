@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { UserRole, Student } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { SCHOOL_ASSETS } from '../services/mockData';
-import { subscribeToUnreadResultsCount } from '../services/firebaseService';
+import { subscribeToUnreadResultsCount } from '../services/dataService';
 import FeatureGuard from './FeatureGuard';
 
 interface SidebarProps {
@@ -28,6 +28,7 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon, label, isActive, onClose, o
       if (onClick) onClick();
       onClose();
     }}
+    aria-current={isActive ? 'page' : undefined}
     className={`flex items-center space-x-3 px-4 py-2 rounded-xl transition-all duration-200 text-sm font-medium ${
       isActive
         ? 'bg-brand-500/10 text-brand-600 dark:bg-brand-400/10 dark:text-brand-400 font-semibold border-l-[3px] border-brand-500 ml-0 pl-[13px]'
@@ -55,8 +56,9 @@ interface NavGroupProps {
 const NavGroup: React.FC<NavGroupProps> = ({ title, icon, isExpanded, onToggle, children }) => {
   return (
     <div className="mb-1">
-      <button 
+      <button
         onClick={onToggle}
+        aria-expanded={isExpanded}
         className={`w-full flex items-center justify-between px-4 py-2 rounded-xl transition-all duration-200 text-sm font-medium ${
           isExpanded
             ? 'text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800'
@@ -94,6 +96,12 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   // Badge States
   const [unreadResults, setUnreadResults] = useState(0);
 
+  const isAdmin = user?.role === UserRole.ADMIN;
+  const isHOD = user?.role === UserRole.HOD;
+  const isTutor = user?.role === UserRole.TUTOR;
+  const isStudent = user?.role === UserRole.STUDENT;
+  const isGuardian = user?.role === UserRole.GUARDIAN;
+
   // Subscribe to Notification Badges
   useEffect(() => {
       let unsubscribe: () => void;
@@ -114,16 +122,21 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     const path = location.pathname;
     const getRouteGroup = (): string | null => {
       if (['/courses', '/results-entry', '/attendance', '/academic-setup', '/tutor-analytics', '/approvals', '/returned-results', '/timetable', '/exam-timetable', '/calendar'].some(p => path.startsWith(p))) return 'academics';
-      if (['/student-directory', '/results', '/promotions', '/admin/requests', '/clearance', '/graduation', '/nmc-management'].some(p => path.startsWith(p))) return 'students';
+      if (['/results', '/admin/requests', '/past-records', '/admin/transcript/generate'].some(p => path.startsWith(p))) return 'records';
+      if (['/student-directory', '/promotions', '/clearance', '/graduation', '/nmc-management'].some(p => path.startsWith(p))) return 'students';
       if (['/clinical'].some(p => path.startsWith(p))) return 'clinical';
       if (['/admin/fees', '/admin/holds', '/admin/payments', '/finance/report'].some(p => path.startsWith(p))) return 'finance';
-      if (['/staff-analytics', '/admin/users', '/admin/departments', '/admin/features', '/admin/settings', '/admin/audit', '/curriculum-map', '/admin/course-catalog', '/admin/notifications', '/early-warning', '/exports', '/reports/', '/cohort-analytics'].some(p => path.startsWith(p))) return 'admin';
-      if (['/announcements'].some(p => path.startsWith(p))) return 'comm';
+      if (['/staff-analytics', '/admin/users', '/admin/departments', '/admin/features', '/admin/privileges', '/admin/settings', '/admin/audit', '/curriculum-map', '/admin/course-catalog', '/admin/notifications', '/early-warning', '/exports', '/reports/', '/cohort-analytics'].some(p => path.startsWith(p))) return 'admin';
+      
+      // Auto-expand relevant groups for staff on dashboard
+      if (isAdmin && (path === '/' || path === '/dashboard')) return 'admin';
+      if (isHOD && (path === '/' || path === '/dashboard')) return 'academics';
+      
       return null;
     };
     const group = getRouteGroup();
     if (group) setOpenGroup(group);
-  }, [location.pathname]);
+  }, [location.pathname, isAdmin, isHOD]);
 
   // Accordion toggle: clicking the open group closes it, clicking another opens it (closing the current)
   const toggleGroup = (key: string) => {
@@ -135,11 +148,6 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       return location.pathname.startsWith(path);
   };
   
-  const isAdmin = user?.role === UserRole.ADMIN;
-  const isHOD = user?.role === UserRole.HOD;
-  const isTutor = user?.role === UserRole.TUTOR;
-  const isStudent = user?.role === UserRole.STUDENT;
-
   const studentUser = isStudent ? (user as Student) : null;
   const isAlumni = isStudent && studentUser?.status === 'Alumni';
   const isGraduating = isAlumni; // kept for backward compat with existing code
@@ -156,6 +164,8 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
       {/* Sidebar */}
       <aside
+        role="navigation"
+        aria-label="Main navigation"
         className={`fixed top-0 left-0 z-50 h-screen w-64 bg-gradient-to-b from-white to-slate-50/80 dark:from-slate-900 dark:to-slate-950 border-r border-slate-200 dark:border-slate-800 transform transition-transform duration-300 ease-in-out lg:translate-x-0 print:hidden ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
@@ -191,6 +201,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                 <FeatureGuard feature="student_results_viewing">
                   <NavItem to="/results" icon="fa-solid fa-chart-bar" label="Results" isActive={isActive('/results')} onClose={onClose} badge={unreadResults} />
                 </FeatureGuard>
+                <NavItem to="/view-result" icon="fa-solid fa-scroll" label="My Transcript" isActive={isActive('/view-result')} onClose={onClose} />
                 <NavItem to="/payments" icon="fa-solid fa-credit-card" label="Payments" isActive={isActive('/payments')} onClose={onClose} />
                 <NavItem to="/clinical/portal" icon="fa-solid fa-hospital" label="Clinical Portal" isActive={isActive('/clinical/portal')} onClose={onClose} />
                 <NavItem to="/clinical/skills" icon="fa-solid fa-stethoscope" label="Skills Logbook" isActive={isActive('/clinical/skills')} onClose={onClose} />
@@ -211,6 +222,17 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                 </div>
                 <NavItem to="/alumni" icon="fa-solid fa-user-graduate" label="My Alumni Portal" isActive={isActive('/alumni')} onClose={onClose} />
                 <NavItem to="/requests" icon="fa-solid fa-file-signature" label="Document Requests" isActive={isActive('/requests')} onClose={onClose} />
+              </>
+            )}
+
+            {/* GUARDIAN MENU */}
+            {isGuardian && (
+              <>
+                <div className="px-4 py-2 mt-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                  Guardian Portal
+                </div>
+                <NavItem to="/guardian" icon="fa-solid fa-user-shield" label="My Wards" isActive={isActive('/guardian')} onClose={onClose} />
+                <NavItem to="/announcements" icon="fa-solid fa-bullhorn" label="Notice Board" isActive={isActive('/announcements')} onClose={onClose} />
               </>
             )}
 
@@ -243,7 +265,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                 <NavGroup title="Academics" icon="fa-solid fa-school" isExpanded={openGroup === 'academics'} onToggle={() => toggleGroup('academics')}>
                     <NavItem to="/academic-setup" icon="fa-solid fa-screwdriver-wrench" label="Academic Setup" isActive={isActive('/academic-setup')} onClose={onClose} />
                     <FeatureGuard feature="staff_course_mounting">
-                      <NavItem to="/courses" icon="fa-solid fa-chalkboard-user" label="Course Manager" isActive={isActive('/courses')} onClose={onClose} />
+                      <NavItem to="/course-manager" icon="fa-solid fa-chalkboard-user" label="Course Manager" isActive={isActive('/course-manager')} onClose={onClose} />
                     </FeatureGuard>
                     <NavItem to="/timetable" icon="fa-solid fa-calendar-week" label="Timetable" isActive={isActive('/timetable')} onClose={onClose} />
                     <NavItem to="/exam-timetable" icon="fa-solid fa-calendar-check" label="Exam Timetable" isActive={isActive('/exam-timetable')} onClose={onClose} />
@@ -265,10 +287,11 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                     <NavItem to="/clearance" icon="fa-solid fa-clipboard-check" label="Clearance" isActive={isActive('/clearance')} onClose={onClose} />
                     <NavItem to="/graduation" icon="fa-solid fa-graduation-cap" label="Graduation List" isActive={isActive('/graduation')} onClose={onClose} />
                     <NavItem to="/nmc-management" icon="fa-solid fa-id-badge" label="NMC Records" isActive={isActive('/nmc-management')} onClose={onClose} />
+                    <NavItem to="/hostels" icon="fa-solid fa-building" label="Hostels" isActive={isActive('/hostels')} onClose={onClose} />
                 </NavGroup>
 
                 <NavGroup title="Records & Documents" icon="fa-solid fa-file-certificate" isExpanded={openGroup === 'records'} onToggle={() => toggleGroup('records')}>
-                    <NavItem to="/results" icon="fa-solid fa-file-invoice" label="Transcript Lookup" isActive={isActive('/results')} onClose={onClose} />
+                    <NavItem to="/admin/transcript/generate" icon="fa-solid fa-file-invoice" label="Transcript Lookup" isActive={isActive('/admin/transcript/generate')} onClose={onClose} />
                     <NavItem to="/admin/requests" icon="fa-solid fa-inbox" label="Service Requests" isActive={isActive('/admin/requests')} onClose={onClose} />
                     {isAdmin && (
                       <NavItem to="/past-records" icon="fa-solid fa-clock-rotate-left" label="Past Records Import" isActive={isActive('/past-records')} onClose={onClose} />
@@ -300,6 +323,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                         <NavItem to="/admin/departments" icon="fa-solid fa-building-user" label="Departments" isActive={isActive('/admin/departments')} onClose={onClose} />
                         <NavItem to="/curriculum-map" icon="fa-solid fa-list-check" label="Curriculum Map" isActive={isActive('/curriculum-map')} onClose={onClose} />
                         <NavItem to="/admin/course-catalog" icon="fa-solid fa-book" label="Course Catalog" isActive={isActive('/admin/course-catalog')} onClose={onClose} />
+                        <NavItem to="/admin/privileges" icon="fa-solid fa-shield-halved" label="Privileges" isActive={isActive('/admin/privileges')} onClose={onClose} />
                         <NavItem to="/admin/features" icon="fa-solid fa-toggle-on" label="Feature Flags" isActive={isActive('/admin/features')} onClose={onClose} />
                         <NavItem to="/admin/audit" icon="fa-solid fa-scroll" label="Audit Log" isActive={isActive('/admin/audit')} onClose={onClose} />
                         <NavItem to="/admin/notifications" icon="fa-solid fa-envelope-open-text" label="Notification Log" isActive={isActive('/admin/notifications')} onClose={onClose} />
@@ -311,11 +335,15 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               </>
             )}
 
-            <div className="my-4 border-t border-slate-100 dark:border-slate-800 mx-4"></div>
-            <NavItem to="/profile" icon="fa-solid fa-user-gear" label="Profile & Settings" isActive={isActive('/profile')} onClose={onClose} />
           </nav>
 
-          {/* User Footer */}
+          {/* Pinned bottom section — Profile & User Footer */}
+          <div className="border-t border-slate-200 dark:border-slate-800">
+            <div className="px-3 py-2">
+              <NavItem to="/profile" icon="fa-solid fa-user-gear" label="Profile & Settings" isActive={isActive('/profile')} onClose={onClose} />
+              <NavItem to="/privacy" icon="fa-solid fa-shield-halved" label="Privacy & Data" isActive={isActive('/privacy')} onClose={onClose} />
+            </div>
+          </div>
           <div className="p-4 border-t border-slate-200 dark:border-slate-800">
             <div className="flex items-center p-3 space-x-3 rounded-xl bg-slate-50 dark:bg-slate-800 mb-3">
               <img 

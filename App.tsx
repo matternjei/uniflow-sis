@@ -1,5 +1,6 @@
 import React, { ReactNode, Suspense, lazy } from 'react';
-import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Student } from './types';
 import { FeatureProvider } from './context/FeatureContext';
@@ -8,27 +9,42 @@ import { ToastProvider } from './components/Toast';
 import Layout from './Layout';
 import { PageLoader as BrandedPageLoader } from './components/ui';
 
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 5 * 60 * 1000,      // 5 minutes
+      gcTime: 10 * 60 * 1000,         // 10 minutes (formerly cacheTime)
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
 // Lazy-load all page components so each route gets its own chunk
 const Login               = lazy(() => import('./pages/Login'));
+const ForgotPassword      = lazy(() => import('./pages/ForgotPassword'));
+const GenerateTranscript  = lazy(() => import('./pages/GenerateTranscript'));
 const Dashboard           = lazy(() => import('./pages/Dashboard'));
-const ResultsEntry        = lazy(() => import('./pages/ResultsEntry'));
-const CourseRegistration  = lazy(() => import('./pages/CourseRegistration'));
+const ResultsEntry        = lazy(() => import('./pages/results-entry'));
+const CourseRegistration  = lazy(() => import('./pages/course-registration'));
 const TranscriptRequests  = lazy(() => import('./pages/TranscriptRequests'));
 const Attendance          = lazy(() => import('./pages/Attendance'));
 const Approvals           = lazy(() => import('./pages/Approvals'));
 const StaffAnalytics      = lazy(() => import('./pages/StaffAnalytics'));
 const StudentResults      = lazy(() => import('./pages/StudentResults'));
+const ViewResult          = lazy(() => import('./pages/ViewResult'));
 const Payments            = lazy(() => import('./pages/Payments'));
 const AdminDepartments    = lazy(() => import('./pages/AdminDepartments'));
 const RequestManagement   = lazy(() => import('./pages/RequestManagement'));
 const Profile             = lazy(() => import('./pages/Profile'));
-const UserManagement      = lazy(() => import('./pages/UserManagement'));
+const UserManagement      = lazy(() => import('./pages/user-management'));
 const StudentPromotions   = lazy(() => import('./pages/StudentPromotions'));
 const StudentDirectory    = lazy(() => import('./pages/StudentDirectory'));
 const Announcements       = lazy(() => import('./pages/Announcements'));
 const AcademicSetup       = lazy(() => import('./pages/AcademicSetup'));
 const TutorAnalytics      = lazy(() => import('./pages/TutorAnalytics'));
 const AdminFeatureControl = lazy(() => import('./pages/AdminFeatureControl'));
+const AdminPrivileges    = lazy(() => import('./pages/AdminPrivileges'));
 const AdminSettings       = lazy(() => import('./pages/AdminSettings'));
 const ReturnedResults     = lazy(() => import('./pages/ReturnedResults'));
 const ClinicalPostings    = lazy(() => import('./pages/ClinicalPostings'));
@@ -43,6 +59,7 @@ const AdminAuditLog       = lazy(() => import('./pages/AdminAuditLog'));
 const CurriculumMap       = lazy(() => import('./pages/CurriculumMap'));
 const CourseCatalog       = lazy(() => import('./pages/CourseCatalog'));
 const ExamTimetable       = lazy(() => import('./pages/ExamTimetable'));
+const CourseManager       = lazy(() => import('./pages/CourseManager'));
 const FeeManagement       = lazy(() => import('./pages/FeeManagement'));
 const HoldsManagement     = lazy(() => import('./pages/HoldsManagement'));
 const PaymentManagement   = lazy(() => import('./pages/PaymentManagement'));
@@ -50,18 +67,23 @@ const ClearanceManagement = lazy(() => import('./pages/ClearanceManagement'));
 const GraduationList      = lazy(() => import('./pages/GraduationList'));
 const NmcManagement       = lazy(() => import('./pages/NmcManagement'));
 const AlumniPortal        = lazy(() => import('./pages/AlumniPortal'));
-const NotificationLog     = lazy(() => import('./pages/NotificationLog'));
+const NotificationLog     = lazy(() => import('./pages/notification-log'));
 const ResultReports       = lazy(() => import('./pages/ResultReports'));
 const AcademicBoardReport = lazy(() => import('./pages/AcademicBoardReport'));
 const CohortAnalytics     = lazy(() => import('./pages/CohortAnalytics'));
 const FinanceReport       = lazy(() => import('./pages/FinanceReport'));
-const EarlyWarning        = lazy(() => import('./pages/EarlyWarning'));
+const EarlyWarning        = lazy(() => import('./pages/early-warning'));
 const GpaPredictor        = lazy(() => import('./pages/GpaPredictor'));
 const DegreeAudit         = lazy(() => import('./pages/DegreeAudit'));
 const ClinicalDashboard   = lazy(() => import('./pages/ClinicalDashboard'));
 const AcademicCalendar    = lazy(() => import('./pages/AcademicCalendar'));
 const ExportCenter        = lazy(() => import('./pages/ExportCenter'));
 const PastRecordsImport   = lazy(() => import('./pages/PastRecordsImport'));
+const StudentProfile      = lazy(() => import('./pages/StudentProfile'));
+const StudentOnboarding   = lazy(() => import('./pages/StudentOnboarding'));
+const GuardianDashboard   = lazy(() => import('./pages/GuardianDashboard'));
+const HostelManagement    = lazy(() => import('./pages/HostelManagement'));
+const PrivacySettings     = lazy(() => import('./pages/PrivacySettings'));
 
 const PageLoader = () => <BrandedPageLoader />;
 
@@ -96,6 +118,7 @@ const AppRoutes = () => {
     <Suspense fallback={<PageLoader />}>
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
 
         <Route path="/" element={
           <ProtectedRoute>
@@ -104,6 +127,7 @@ const AppRoutes = () => {
         }>
           <Route index element={<DashboardOrAlumni />} />
           <Route path="results" element={<StudentResults />} />
+          <Route path="view-result" element={<ViewResult />} />
           <Route path="courses" element={<CourseRegistration />} />
           <Route path="results-entry" element={<ResultsEntry />} />
           <Route path="attendance" element={<Attendance />} />
@@ -117,9 +141,12 @@ const AppRoutes = () => {
           <Route path="admin/requests" element={<RequestManagement />} />
           <Route path="admin/users" element={<UserManagement />} />
           <Route path="admin/features" element={<AdminFeatureControl />} />
+          <Route path="admin/privileges" element={<AdminPrivileges />} />
           <Route path="admin/settings" element={<AdminSettings />} />
+          <Route path="admin/transcript/generate" element={<GenerateTranscript />} />
           <Route path="academic-setup" element={<AcademicSetup />} />
           <Route path="student-directory" element={<StudentDirectory />} />
+          <Route path="student-directory/:studentId" element={<StudentProfile />} />
           <Route path="profile" element={<Profile />} />
           <Route path="announcements" element={<Announcements />} />
           <Route path="returned-results" element={<ReturnedResults />} />
@@ -134,6 +161,7 @@ const AppRoutes = () => {
           <Route path="admin/audit" element={<AdminAuditLog />} />
           <Route path="curriculum-map" element={<CurriculumMap />} />
           <Route path="admin/course-catalog" element={<CourseCatalog />} />
+          <Route path="course-manager" element={<CourseManager />} />
           <Route path="exam-timetable" element={<ExamTimetable />} />
           <Route path="admin/fees" element={<FeeManagement />} />
           <Route path="admin/holds" element={<HoldsManagement />} />
@@ -156,6 +184,12 @@ const AppRoutes = () => {
           <Route path="calendar" element={<AcademicCalendar />} />
           <Route path="exports" element={<ExportCenter />} />
           <Route path="past-records" element={<PastRecordsImport />} />
+          {/* Phase 4 — Onboarding, Guardian, Hostel */}
+          <Route path="onboarding" element={<StudentOnboarding />} />
+          <Route path="guardian" element={<GuardianDashboard />} />
+          <Route path="hostels" element={<HostelManagement />} />
+          {/* Phase 5 — GDPR Privacy */}
+          <Route path="privacy" element={<PrivacySettings />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
@@ -166,15 +200,17 @@ const AppRoutes = () => {
 const App: React.FC = () => {
   return (
     <ErrorBoundary>
-      <ToastProvider>
-        <AuthProvider>
-          <FeatureProvider>
-            <HashRouter>
-              <AppRoutes />
-            </HashRouter>
-          </FeatureProvider>
-        </AuthProvider>
-      </ToastProvider>
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <AuthProvider>
+            <FeatureProvider>
+              <BrowserRouter>
+                <AppRoutes />
+              </BrowserRouter>
+            </FeatureProvider>
+          </AuthProvider>
+        </ToastProvider>
+      </QueryClientProvider>
     </ErrorBoundary>
   );
 };
