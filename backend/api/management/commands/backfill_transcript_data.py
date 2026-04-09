@@ -112,8 +112,7 @@ class Command(BaseCommand):
                                 f"  - student={sid} course={r.course_code} "
                                 f"semester_id={r.semester_id}: score is NULL — skipping grade computation"
                             )
-                            grade_letter = ""
-                            grade_point = Decimal("0")
+                            continue  # skip DB write entirely for NULL-score rows
                         else:
                             try:
                                 grade_letter, grade_point = compute_grade(
