@@ -217,7 +217,6 @@ def test_backfill_programme_year_naive_promotion():
 
     call_command("backfill_programme_year_history", stdout=StringIO())
 
-    from api.models import StudentProgrammeYearHistory
     history = list(
         StudentProgrammeYearHistory.objects
         .filter(student=student)
@@ -241,7 +240,6 @@ def test_backfill_programme_year_null_admission_year_skipped():
     out = StringIO()
     call_command("backfill_programme_year_history", stdout=out)
 
-    from api.models import StudentProgrammeYearHistory
     assert StudentProgrammeYearHistory.objects.filter(student=student).count() == 0
     assert "skipped" in out.getvalue().lower()
 
@@ -255,7 +253,6 @@ def test_backfill_programme_year_is_idempotent():
 
     call_command("backfill_programme_year_history", stdout=StringIO())
 
-    from api.models import StudentProgrammeYearHistory
     snapshot1 = list(
         StudentProgrammeYearHistory.objects
         .filter(student=student)
