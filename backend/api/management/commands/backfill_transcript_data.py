@@ -15,7 +15,8 @@ the entire operation):
 3. Mark all but the last attempt as is_active_for_gpa=False.
 4. Compute grade_letter / grade_point via grade_service.compute_grade,
    using the CourseOffering's grading_type (falling back to STANDARD).
-5. Rows with score=NULL are skipped (grade fields left blank) with a warning.
+5. Rows with score=NULL are sequenced normally (attempt_number, is_active_for_gpa)
+   but grade fields are left blank with a warning.
 
 Idempotency: results that already have grade_letter set are re-computed
 anyway so the command is safe to run multiple times — the outcome is
@@ -61,11 +62,17 @@ class Command(BaseCommand):
         log = JobRunLog.objects.create(command_name="backfill_transcript_data")
 
         try:
-            # Build a lookup: mount_id → grading_type (CourseOffering pk → grading_type)
-            grading_map = {
-                str(pk): gt
-                for pk, gt in CourseOffering.objects.values_list("id", "grading_type")
-            }
+            # Build a lookup: mount_id → grading_type.
+            # Index by both Django PK (for new results) and legacy_firestore_id
+            # (for results migrated from Firestore, whose mount_id is a raw
+            # Firestore string like "2025_2026_1_HAP111" rather than a DB PK).
+            grading_map: dict = {}
+            for pk, gt, legacy_id in CourseOffering.objects.values_list(
+                "id", "grading_type", "legacy_firestore_id"
+            ):
+                grading_map[str(pk)] = gt
+                if legacy_id:
+                    grading_map[legacy_id] = gt
 
             # Determine student scope
             students_qs = StudentProfile.objects.all()
@@ -87,6 +94,7 @@ class Command(BaseCommand):
             updated_count = 0
             total_grade_filled = 0
             warnings = []
+            to_update: list = []
 
             with transaction.atomic():
                 for student_id, course_code in pairs:
@@ -102,42 +110,55 @@ class Command(BaseCommand):
                     except StudentProfile.DoesNotExist:
                         student = None
 
+                    sid = student.student_id if student else str(student_id)
+
+                    # Sequence ALL results together (NULL-score and scored alike).
+                    # Every row gets a deterministic attempt_number and exactly one
+                    # row per student+course_code is left is_active_for_gpa=True
+                    # (the chronologically last one, regardless of whether it has a
+                    # score).  NULL-score rows skip grade computation but must still
+                    # participate in sequencing — leaving them at the default
+                    # (attempt_number=1, is_active_for_gpa=True) while a scored row
+                    # is also active would cause CGPA double-counting.
                     for idx, r in enumerate(results, start=1):
                         is_latest = idx == len(results)
-                        grading_type = grading_map.get(str(r.mount_id), "STANDARD")
+                        r.attempt_number = idx
+                        r.is_active_for_gpa = is_latest
 
                         if r.score is None:
-                            sid = student.student_id if student else str(student_id)
                             warnings.append(
                                 f"  - student={sid} course={r.course_code} "
-                                f"semester_id={r.semester_id}: score is NULL — skipping grade computation"
+                                f"semester_id={r.semester_id}: score is NULL — grade skipped"
                             )
-                            continue  # skip DB write entirely for NULL-score rows
+                            r.grade_letter = ""
+                            r.grade_point = Decimal("0")
                         else:
+                            grading_type = grading_map.get(str(r.mount_id), "STANDARD")
                             try:
                                 grade_letter, grade_point = compute_grade(
                                     Decimal(str(r.score)), grading_type
                                 )
                                 total_grade_filled += 1
                             except ValueError as exc:
-                                sid = student.student_id if student else str(student_id)
                                 warnings.append(
                                     f"  - student={sid} course={r.course_code} "
                                     f"score={r.score} grading_type={grading_type}: {exc}"
                                 )
                                 grade_letter = ""
                                 grade_point = Decimal("0")
+                            r.grade_letter = grade_letter
+                            r.grade_point = grade_point
 
-                        if not dry_run:
-                            AcademicResult.objects.filter(pk=r.pk).update(
-                                attempt_number=idx,
-                                is_active_for_gpa=is_latest,
-                                grade_letter=grade_letter,
-                                grade_point=grade_point,
-                            )
+                        to_update.append(r)
                         updated_count += 1
 
-                if dry_run:
+                if not dry_run:
+                    AcademicResult.objects.bulk_update(
+                        to_update,
+                        ['attempt_number', 'is_active_for_gpa', 'grade_letter', 'grade_point'],
+                        batch_size=500,
+                    )
+                else:
                     transaction.set_rollback(True)
 
             summary = (
