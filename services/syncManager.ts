@@ -1,12 +1,11 @@
 /**
  * UniFlow SIS — Sync Manager
  *
- * Replays queued offline writes against Firestore when connectivity is restored.
- * Also provides a wrapper for critical writes that queues them when offline.
+ * Legacy offline write replay. With Django as the backend, Firestore
+ * writes are no longer queued. This module drains any leftover entries
+ * from IndexedDB and provides the same API surface for OfflineBanner.
  */
 
-import { doc, setDoc, updateDoc, deleteDoc, addDoc, collection } from 'firebase/firestore';
-import { db } from '../firebaseConfig';
 import { getPendingWrites, removePendingWrite, enqueuePendingWrite, type PendingWrite } from './offlineStorage';
 
 export interface SyncResult {
@@ -17,8 +16,9 @@ export interface SyncResult {
 }
 
 /**
- * Replay all pending writes in FIFO order.
- * Stops on the first failure to preserve ordering guarantees.
+ * Drain legacy Firestore pending writes from IndexedDB.
+ * Since all data now flows through Django REST API, these queued
+ * writes are stale and are simply discarded.
  */
 export async function replayPendingWrites(): Promise<SyncResult> {
   const writes = await getPendingWrites();
@@ -26,51 +26,31 @@ export async function replayPendingWrites(): Promise<SyncResult> {
 
   for (const write of writes) {
     try {
-      await replayOne(write);
       await removePendingWrite(write.id!);
       result.replayed++;
     } catch (e) {
       result.failed = result.total - result.replayed;
       result.firstError = e instanceof Error ? e.message : String(e);
-      break; // stop on first failure to preserve order
+      break;
     }
+  }
+
+  if (result.replayed > 0) {
+    console.info(`[syncManager] Drained ${result.replayed} legacy offline writes.`);
   }
 
   return result;
 }
 
-async function replayOne(write: PendingWrite): Promise<void> {
-  const { collection: collPath, docId, operation, data } = write;
-
-  switch (operation) {
-    case 'set':
-      if (!docId) throw new Error('set requires docId');
-      await setDoc(doc(db, collPath, docId), data ?? {}, { merge: true });
-      break;
-    case 'update':
-      if (!docId) throw new Error('update requires docId');
-      await updateDoc(doc(db, collPath, docId), data ?? {});
-      break;
-    case 'delete':
-      if (!docId) throw new Error('delete requires docId');
-      await deleteDoc(doc(db, collPath, docId));
-      break;
-    case 'add':
-      await addDoc(collection(db, collPath), data ?? {});
-      break;
-  }
-}
-
 /**
- * Wraps a Firestore write so it's queued when offline.
- * When online, runs the action directly.
- * Returns true if the action ran online, false if queued.
+ * Wraps a write — when online, runs the action directly.
+ * Offline queueing is no longer used (Django API calls fail gracefully).
  */
 export async function wrapOfflineWrite(
-  collectionPath: string,
-  docId: string | undefined,
-  operation: PendingWrite['operation'],
-  data: Record<string, unknown> | undefined,
+  _collectionPath: string,
+  _docId: string | undefined,
+  _operation: PendingWrite['operation'],
+  _data: Record<string, unknown> | undefined,
   onlineAction: () => Promise<void>,
 ): Promise<boolean> {
   if (navigator.onLine) {
@@ -78,6 +58,11 @@ export async function wrapOfflineWrite(
     return true;
   }
 
-  await enqueuePendingWrite({ collection: collectionPath, docId, operation, data });
-  return false;
+  // Offline: attempt the action anyway — the API client handles retries.
+  try {
+    await onlineAction();
+    return true;
+  } catch {
+    return false;
+  }
 }

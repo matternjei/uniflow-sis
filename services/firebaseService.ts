@@ -1,3 +1,9 @@
+/**
+ * @deprecated This file is legacy from the Firebase→Django migration.
+ * All runtime data operations now go through apiClient.ts / dataService.ts.
+ * Remaining exports used by tests and adminResetUserPassword by UserManagement.
+ * Do NOT add new functions here — add them to apiClient.ts instead.
+ */
 
 import {
     collection,
@@ -50,7 +56,6 @@ import {
     AcademicConfig, SessionConfig, CourseConfig, MountedCourse,
     RequestTypeConfig
 } from "../types";
-import { STAFF_LIST_MOCK, STUDENTS_LIST_MOCK, CURRENT_USER_MOCKS, COURSE_CATALOG_MOCK, DEPARTMENTS_MOCK, CLASS_SCHEDULES_MOCK } from "./mockData";
 import { logAudit } from "./auditService";
 import { queueResultPublished, queueHoldNotification } from "./notificationService";
 
@@ -141,132 +146,8 @@ const _createFirebaseAuthAccount = async (email: string, password: string): Prom
     }
 };
 
-/**
- * Seeds a single demo user from mock data — creates both the Firestore doc
- * and a Firebase Auth account. Returns the seeded User or null if not found.
- */
-const _seedDemoUser = async (cleanId: string, cleanPw: string): Promise<User | null> => {
-    // In production, Firestore reads/writes may fail due to security rules when no
-    // user is authenticated yet. This function focuses on creating the Firebase Auth
-    // account; the bootstrapAuthMap Cloud Function (Admin SDK) handles Firestore docs.
-
-    // Admin handle — match by ID ("admin") OR by email ("admin@ntcbolga.edu")
-    if (cleanId === 'admin' || cleanId === CURRENT_USER_MOCKS.admin.email.toLowerCase()) {
-        const adminUser = { ...CURRENT_USER_MOCKS.admin } as any;
-        delete adminUser.password;
-
-        // Try to check if admin already exists in Firestore (may fail without auth)
-        try {
-            const existingAdminSnap = await getDoc(doc(db, "users", adminUser.id));
-            const existingAliasSnap = adminUser.id !== 'admin'
-                ? await getDoc(doc(db, "users", "admin"))
-                : null;
-            if (existingAdminSnap.exists() || (existingAliasSnap && existingAliasSnap.exists())) {
-                const existingDoc = existingAdminSnap.exists() ? existingAdminSnap : existingAliasSnap;
-                if (existingDoc && existingDoc.exists()) {
-                    const existingData = existingDoc.data() as any;
-                    if (!existingData.authUid) {
-                        const uid = await _createFirebaseAuthAccount(existingData.email || adminUser.email, cleanPw);
-                        if (uid) {
-                            try {
-                                await updateDoc(doc(db, "users", existingDoc.id), { authUid: uid });
-                                await _writeUserAuthMap(uid, existingData.id || existingDoc.id, existingData.role || UserRole.ADMIN);
-                            } catch { /* bootstrapAuthMap will handle it */ }
-                        }
-                    }
-                    return { id: existingDoc.id, ...existingData } as User;
-                }
-            }
-        } catch { /* Firestore read failed (no auth) — proceed to create auth account */ }
-
-        // Create Firebase Auth account (uses secondary app — no auth required)
-        const uid = await _createFirebaseAuthAccount(adminUser.email, cleanPw);
-        const docData = { ...adminUser, ...(uid ? { authUid: uid } : {}) };
-        try {
-            await setDoc(doc(db, "users", adminUser.id), docData, { merge: true });
-            if (adminUser.id !== 'admin') {
-                await setDoc(doc(db, "users", "admin"), { ...docData, id: 'admin' }, { merge: true });
-            }
-            if (uid) await _writeUserAuthMap(uid, adminUser.id, adminUser.role);
-        } catch { /* bootstrapAuthMap will handle Firestore provisioning */ }
-        return { ...docData, id: 'admin' };
-    }
-
-    // Staff — match by ID ("u2") or by email ("j.oconnell@ntcbolga.edu")
-    const mockStaffEntry = Object.values(CURRENT_USER_MOCKS).find(m => (m.id.toLowerCase() === cleanId || m.email.toLowerCase() === cleanId) && m.role !== UserRole.STUDENT && m.role !== UserRole.ADMIN);
-    const mockStaff = STAFF_LIST_MOCK.find(s =>
-        s.id.toLowerCase() === cleanId ||
-        (mockStaffEntry && s.id.toLowerCase() === mockStaffEntry.id.toLowerCase())
-    );
-    if (mockStaff) {
-        const resolvedStaffEmail = mockStaffEntry?.email || `${mockStaff.id}@ntcbolga.edu`;
-        try {
-            const existingStaffSnap = await getDoc(doc(db, "users", mockStaff.id));
-            if (existingStaffSnap.exists()) {
-                const existingStaffData = existingStaffSnap.data() as any;
-                if (!existingStaffData.authUid) {
-                    const staffEmail = existingStaffData.email || resolvedStaffEmail;
-                    const uid = await _createFirebaseAuthAccount(staffEmail, cleanPw);
-                    if (uid) {
-                        try {
-                            await updateDoc(doc(db, "users", mockStaff.id), { authUid: uid });
-                            await _writeUserAuthMap(uid, mockStaff.id, existingStaffData.role || mockStaff.role);
-                        } catch { /* bootstrapAuthMap will handle it */ }
-                    }
-                }
-                return { id: existingStaffSnap.id, ...existingStaffData } as User;
-            }
-        } catch { /* Firestore read failed — proceed to create auth account */ }
-
-        const email = resolvedStaffEmail;
-        const uid = await _createFirebaseAuthAccount(email, cleanPw);
-        const fullUser: User = {
-            id: mockStaff.id, name: mockStaff.name, email,
-            role: mockStaff.role, department: mockStaff.department,
-            mustChangePassword: false, ...(uid ? { authUid: uid } : {})
-        };
-        try {
-            await setDoc(doc(db, "users", mockStaff.id), fullUser, { merge: true });
-            if (uid) await _writeUserAuthMap(uid, mockStaff.id, mockStaff.role);
-        } catch { /* bootstrapAuthMap will handle it */ }
-        return fullUser;
-    }
-
-    // Student — match by ID ("S1001") or by email
-    const mockStudent = STUDENTS_LIST_MOCK.find(s =>
-        s.id.toLowerCase() === cleanId ||
-        s.email.toLowerCase() === cleanId
-    );
-    if (mockStudent) {
-        try {
-            const existingStudentSnap = await getDoc(doc(db, "users", mockStudent.id));
-            if (existingStudentSnap.exists()) {
-                const existingStudentData = existingStudentSnap.data() as any;
-                if (!existingStudentData.authUid) {
-                    const uid = await _createFirebaseAuthAccount(existingStudentData.email || mockStudent.email, cleanPw);
-                    if (uid) {
-                        try {
-                            await updateDoc(doc(db, "users", mockStudent.id), { authUid: uid });
-                            await _writeUserAuthMap(uid, mockStudent.id, existingStudentData.role || mockStudent.role);
-                        } catch { /* bootstrapAuthMap will handle it */ }
-                    }
-                }
-                return { id: existingStudentSnap.id, ...existingStudentData } as User;
-            }
-        } catch { /* Firestore read failed — proceed to create auth account */ }
-
-        const seedData = { ...mockStudent } as any;
-        delete seedData.password;
-        const uid = await _createFirebaseAuthAccount(mockStudent.email, cleanPw);
-        try {
-            if (uid) { seedData.authUid = uid; await _writeUserAuthMap(uid, mockStudent.id, mockStudent.role); }
-            await setDoc(doc(db, "users", mockStudent.id), seedData, { merge: true });
-        } catch { /* bootstrapAuthMap will handle it */ }
-        return seedData;
-    }
-
-    return null;
-};
+// Admin email constant for production login
+const ADMIN_EMAIL = 'admin@ntcbolga.edu';
 
 // ============================================================================
 // AUTH: LOGIN / LOGOUT / PASSWORD
@@ -278,32 +159,16 @@ export const loginUser = async (identifier: string, password: string): Promise<U
     const cleanPw = password.trim();
 
     // --- Step 1: Resolve the email to sign in with ---
-    // We must authenticate BEFORE querying Firestore, because security rules
-    // require isAuth(). Resolve the email from mock/seed data first.
     let emailToSignIn = cleanId.includes('@') ? cleanId : '';
-    let seedUser: User | null = null;
 
     if (!emailToSignIn) {
-        // Try to resolve email from mock data (for ID-based login like "admin", "S1001", "u2")
+        // Admin shorthand
         if (cleanId === 'admin') {
-            emailToSignIn = CURRENT_USER_MOCKS.admin.email;
-        } else {
-            const mockStaff = STAFF_LIST_MOCK.find(s => s.id.toLowerCase() === cleanId);
-            if (mockStaff) {
-                // Look up the correct email from CURRENT_USER_MOCKS first
-                const mockEntry = Object.values(CURRENT_USER_MOCKS).find(m => m.id.toLowerCase() === cleanId);
-                emailToSignIn = mockEntry?.email || `${mockStaff.id}@ntcbolga.edu`;
-            } else {
-                const mockStudent = STUDENTS_LIST_MOCK.find(s => s.id.toLowerCase() === cleanId);
-                if (mockStudent) {
-                    emailToSignIn = mockStudent.email;
-                }
-            }
+            emailToSignIn = ADMIN_EMAIL;
         }
     }
 
-    // If not found in mock data, resolve email via Cloud Function (Admin SDK lookup)
-    // This handles real students with index numbers like NTCBGRGN240001
+    // Resolve non-email identifiers (student index numbers, staff IDs) via Cloud Function
     if (!emailToSignIn) {
         try {
             const resolveUrl = functionUrls.resolveUserEmail;
@@ -316,69 +181,34 @@ export const loginUser = async (identifier: string, password: string): Promise<U
                 }
             }
         } catch (e) {
-            console.warn('resolveUserEmail Cloud Function failed:', e);
+            console.warn('resolveUserEmail Cloud Function failed, trying local fallback:', e);
         }
     }
+
 
     if (!emailToSignIn) {
         throw new Error(`User [${identifier}] not found.`);
     }
 
-    // --- Step 2: Firebase Auth sign-in (must happen BEFORE Firestore queries) ---
+    // --- Step 2: Firebase Auth sign-in ---
     let uid: string;
     try {
         const credential = await signInWithEmailAndPassword(auth, emailToSignIn, cleanPw);
         uid = credential.user.uid;
     } catch (authErr: any) {
-        // If auth fails and this is a demo password, try seeding the user first.
-        // NOTE: _seedDemoUser is safe — it will NOT overwrite an existing user's
-        // Firestore doc (added guard 2026-02-28). It only seeds brand-new users.
-        const isDemoMode = import.meta.env.DEV || import.meta.env.VITE_DEMO_MODE === 'true';
-        if (isDemoMode && cleanPw === '123456' && authErr.code === 'auth/invalid-credential') {
-            seedUser = await _seedDemoUser(cleanId, cleanPw);
-            if (!seedUser) throw new Error(`User [${identifier}] not found.`);
-            // After seeding, retry sign-in with the seeded user's email.
-            // If the user already existed (i.e. had a changed password), this retry
-            // will also fail — surface a clearer error message in that case.
-            try {
-                const credential = await signInWithEmailAndPassword(auth, seedUser.email, cleanPw);
-                uid = credential.user.uid;
-            } catch (retryErr: any) {
-                // If the user already existed with a different password, the retry
-                // fails with invalid-credential. Give a clear message instead of
-                // the misleading "failed after seeding" error.
-                if (retryErr?.code === 'auth/invalid-credential') {
-                    throw new Error("Authentication failed. The default password (123456) has been changed for this account. Please use your current password.");
-                }
-                throw new Error("Authentication failed after seeding. Please try again.");
-            }
-        } else {
+        if (authErr?.code === 'auth/invalid-credential') {
             throw new Error("Authentication failed. Please check your credentials and try again.");
         }
+        throw new Error("Authentication failed. Please check your credentials and try again.");
     }
 
     // --- Step 3: Bootstrap user_auth_map via Cloud Function (Admin SDK) ---
-    // This solves the chicken-and-egg problem: security rules need user_auth_map
-    // to exist, but user_auth_map can only be written by admin (who also needs it).
-    // The Cloud Function uses Admin SDK which bypasses security rules.
-    // Always resolve mock data so bootstrapAuthMap can create user docs when needed.
-    let bootstrapUserData: Record<string, unknown> | undefined;
-    if (seedUser) {
-        bootstrapUserData = { id: seedUser.id, name: seedUser.name, email: seedUser.email, role: seedUser.role, department: seedUser.department };
-    } else {
-        // Resolve from mock data by email or ID (covers case where auth account existed but user doc doesn't)
-        const mockEntry = Object.values(CURRENT_USER_MOCKS).find(m => m.email.toLowerCase() === emailToSignIn.toLowerCase() || m.id.toLowerCase() === cleanId);
-        if (mockEntry) {
-            const staffMock = STAFF_LIST_MOCK.find(s => s.id.toLowerCase() === mockEntry.id.toLowerCase());
-            const studentMock = STUDENTS_LIST_MOCK.find(s => s.id.toLowerCase() === mockEntry.id.toLowerCase());
-            const mock = staffMock || studentMock;
-            bootstrapUserData = { id: mockEntry.id, name: mock?.name || mockEntry.name || '', email: mockEntry.email, role: mockEntry.role, department: mock?.department || '' };
-        }
-    }
+    // The Cloud Function uses Admin SDK which bypasses security rules,
+    // solving the chicken-and-egg problem for user_auth_map.
     try {
         const functions = getFunctions();
         const bootstrap = httpsCallableFromURL<unknown, { status: string; userId: string }>(functions, functionUrls.bootstrapAuthMap);
-        const result = await bootstrap(bootstrapUserData ? { userData: bootstrapUserData } : {});
+        const result = await bootstrap({});
         // Use the userId from the bootstrap result for profile lookup
         if (result.data.userId) {
             const userSnap = await getDoc(doc(db, "users", result.data.userId));
@@ -393,8 +223,8 @@ export const loginUser = async (identifier: string, password: string): Promise<U
     }
 
     // --- Step 4: Fallback — resolve Firestore user profile locally ---
-    let userDoc: User | null = seedUser;
-    let firestoreDocId: string | null = seedUser?.id ?? null;
+    let userDoc: User | null = null;
+    let firestoreDocId: string | null = null;
 
     if (!userDoc) {
         // Check user_auth_map first (fast path)
@@ -422,16 +252,6 @@ export const loginUser = async (identifier: string, password: string): Promise<U
                     firestoreDocId = snapId.docs[0].id;
                 }
             }
-        }
-    }
-
-    // Last resort: seed the demo user if password is the demo password (dev/demo only)
-    const isDemoMode2 = import.meta.env.DEV || import.meta.env.VITE_DEMO_MODE === 'true';
-    if (!userDoc && isDemoMode2 && cleanPw === '123456') {
-        const seeded = await _seedDemoUser(cleanId, cleanPw);
-        if (seeded) {
-            userDoc = seeded;
-            firestoreDocId = seeded.id;
         }
     }
 
@@ -583,6 +403,16 @@ export const fetchCourses = async (): Promise<CourseOffering[]> => {
 
 export const getAllCourses = fetchCourses;
 
+// Helper: build a code→credits map from the Firestore course catalog (cached)
+const getCourseCreditsByCode = async (): Promise<Map<string, number>> => {
+    const courses = await fetchCourses();
+    const map = new Map<string, number>();
+    courses.forEach(c => {
+        if (c.course?.code) map.set(c.course.code, c.course.credits);
+    });
+    return map;
+};
+
 export const getCourse = async (courseId: string): Promise<CourseOffering | null> => {
     await authReady;
     const snap = await getDoc(doc(db, "courses", courseId));
@@ -607,16 +437,8 @@ export const deleteCourse = async (courseId: string): Promise<void> => {
     invalidateCourseCache();
 };
 
-export const seedCoursesCatalog = async (): Promise<void> => {
-    await authReady;
-    const snap = await getDocs(collection(db, "courses"));
-    if (snap.size > 0) return;
-    const batch = writeBatch(db);
-    COURSE_CATALOG_MOCK.forEach(course => {
-        batch.set(doc(db, "courses", course.id), course);
-    });
-    await batch.commit();
-};
+// Seed functions removed — production data managed via admin UI
+export const seedCoursesCatalog = async (): Promise<void> => { /* no-op in production */ };
 
 export const fetchActiveCoursesForEntry = async (role: UserRole, userId: string): Promise<CourseOffering[]> => {
     const [mountedData, staffList, catalog] = await Promise.all([
@@ -635,8 +457,7 @@ export const fetchActiveCoursesForEntry = async (role: UserRole, userId: string)
     // Build CourseOffering objects from the Firestore catalog + mounted metadata
     const offerings: CourseOffering[] = [];
     for (const mount of relevantMounts) {
-        const catalogEntry = catalogMap.get(mount.courseId)
-            || COURSE_CATALOG_MOCK.find(c => c.id === mount.courseId);
+        const catalogEntry = catalogMap.get(mount.courseId);
 
         // Build course info from catalog or directly from mount data
         const courseInfo = catalogEntry?.course || {
@@ -726,11 +547,13 @@ export const fetchReturnedResultsForTutor = async (tutorId: string): Promise<Aca
     const mountSnap = await getDocs(query(collection(db, "mounted_courses"), where("tutorId", "==", tutorId)));
     if (mountSnap.empty) return [];
     // mounted_courses stores courseId (e.g. "c_HAP111"), not courseCode (e.g. "HAP 111").
-    // Cross-reference via COURSE_CATALOG_MOCK — same pattern as fetchActiveCoursesForEntry.
+    // Cross-reference via Firestore course catalog.
+    const catalog = await fetchCourses();
+    const catalogById = new Map(catalog.map(c => [c.id, c]));
     const tutorCourseCodes = mountSnap.docs
         .map(d => {
             const courseId = (d.data() as MountedCourse).courseId;
-            const catalogEntry = COURSE_CATALOG_MOCK.find(c => c.id === courseId);
+            const catalogEntry = catalogById.get(courseId);
             return catalogEntry?.course.code;
         })
         .filter(Boolean) as string[];
@@ -847,14 +670,13 @@ export const updateStudentGPA = async (studentId: string) => {
     const published = results.filter(r => r.status === ResultStatus.PUBLISHED);
 
     const pointsMap: Record<string, number> = { 'A': 4.0, 'B+': 3.5, 'B': 3.0, 'C+': 2.5, 'C': 2.0, 'D+': 1.5, 'D': 1.0, 'E': 0.0, 'F': 0.0 };
+    const creditsByCode = await getCourseCreditsByCode();
     let totalPoints = 0;
     let totalCredits = 0;
 
     published.forEach(r => {
         const gp = pointsMap[r.grade] ?? 0;
-        // Look up actual credits from catalog; fall back to 3 if not found
-        const catalogEntry = COURSE_CATALOG_MOCK.find(c => c.course.code === r.courseCode);
-        const credits = catalogEntry?.course.credits ?? 3;
+        const credits = creditsByCode.get(r.courseCode) ?? 3;
         totalPoints += gp * credits;
         totalCredits += credits;
     });
@@ -905,6 +727,7 @@ export const publishResultsWithGPAUpdate = async (
 
     const studentIds = [...new Set(resultsToPublish.map(r => r.studentId))];
     const publishedAt = new Date().toISOString();
+    const creditsByCode = await getCourseCreditsByCode();
 
     // Batch-fetch all existing published results for all affected students in
     // parallel BEFORE the transaction to avoid N+1 reads inside the critical section.
@@ -961,8 +784,7 @@ export const publishResultsWithGPAUpdate = async (
             let totalCredits = 0;
             allPublished.forEach(r => {
                 const gp = pointsMap[r.grade] ?? 0;
-                const catalogEntry = COURSE_CATALOG_MOCK.find(c => c.course.code === r.courseCode);
-                const credits = catalogEntry?.course.credits ?? 3;
+                const credits = creditsByCode.get(r.courseCode) ?? 3;
                 totalPoints += gp * credits;
                 totalCredits += credits;
             });
@@ -981,8 +803,7 @@ export const publishResultsWithGPAUpdate = async (
         let semPoints = 0, semCredits = 0;
         semResults.forEach(r => {
             const gp = pointsMap[r.grade] ?? 0;
-            const catalogEntry = COURSE_CATALOG_MOCK.find(c => c.course.code === r.courseCode);
-            const credits = catalogEntry?.course.credits ?? 3;
+            const credits = creditsByCode.get(r.courseCode) ?? 3;
             semPoints += gp * credits;
             semCredits += credits;
         });
@@ -1298,8 +1119,11 @@ export const fetchAllRegistrationCountsPaged = async (
     const docs = hasMore ? snap.docs.slice(0, pageLimit) : snap.docs;
     const counts: Record<string, number> = {};
     docs.forEach(d => {
-        const cId = d.data().courseId as string;
-        counts[cId] = (counts[cId] || 0) + 1;
+        const data = d.data();
+        const cId = data.courseId as string;
+        const mId = data.mountId as string;
+        if (cId) counts[cId] = (counts[cId] || 0) + 1;
+        if (mId) counts[mId] = (counts[mId] || 0) + 1;
     });
     return { data: [counts], lastDoc: docs[docs.length - 1] ?? null, hasMore };
 };
@@ -1307,11 +1131,22 @@ export const fetchAllRegistrationCountsPaged = async (
 export const fetchAllRegistrationCounts = async (): Promise<Record<string, number>> => {
     // getAll variant — fetches all pages
     await authReady;
-    const snap = await getDocs(query(collection(db, "registrations"), limit(500)));
+    // Timeout guard: Firestore getDocs can hang when App Check is throttled
+    const snap = await Promise.race([
+        getDocs(query(collection(db, "registrations"), limit(500))),
+        new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('Firestore registrations query timed out after 15s')), 15_000)
+        )
+    ]);
     const counts: Record<string, number> = {};
     snap.forEach(d => {
-        const cId = d.data().courseId;
-        counts[cId] = (counts[cId] || 0) + 1;
+        const data = d.data();
+        // Count by both courseId and mountId so ResultsEntry filter works
+        // (mounted course IDs like "2025_2026_1_HAP111" vs catalog IDs like "c_HAP111")
+        const cId = data.courseId;
+        const mId = data.mountId;
+        if (cId) counts[cId] = (counts[cId] || 0) + 1;
+        if (mId) counts[mId] = (counts[mId] || 0) + 1;
     });
     return counts;
 };
@@ -1876,7 +1711,7 @@ export const graduateStudent = async (studentId: string): Promise<void> => {
         award,
         programName: student?.program,
         graduationYear: now.getFullYear(),
-        graduationSemester: String(student?.semester || ''),
+        graduationSemester: String((student as any)?.semester || ''),
         graduatedBy: auth.currentUser?.uid || 'system',
         graduatedAt: serverTimestamp(),
         creditsEarned: student?.creditsEarned,
@@ -1909,20 +1744,7 @@ export const deleteDepartment = async (deptId: string): Promise<void> => {
     await deleteDoc(doc(db, "departments", deptId));
 };
 
-/**
- * One-time migration: writes DEPARTMENTS_MOCK to Firestore if the collection is empty.
- * Safe to call on every app load — no-op if departments already exist.
- */
-export const seedDepartmentsToFirestore = async (): Promise<void> => {
-    const snap = await getDocs(collection(db, "departments"));
-    if (!snap.empty) return;
-    const batch = writeBatch(db);
-    for (const d of DEPARTMENTS_MOCK) {
-        const { programs: _unused, ...deptFields } = d as typeof DEPARTMENTS_MOCK[number];
-        batch.set(doc(db, "departments", d.id), deptFields);
-    }
-    await batch.commit();
-};
+export const seedDepartmentsToFirestore = async (): Promise<void> => { /* no-op in production */ };
 
 // ============================================================================
 // PROGRAMMES
@@ -1990,8 +1812,10 @@ export const checkPrerequisitesMet = async (studentId: string, courseId: string)
             .filter(r => (r.status === ResultStatus.PUBLISHED || r.status === ResultStatus.APPROVED) && r.score >= 50)
             .map(r => r.courseCode)
     );
+    const catalog = await fetchCourses();
+    const catalogById = new Map(catalog.map(c => [c.id, c]));
     return prerequisites.every(prereq => {
-        const catalogEntry = COURSE_CATALOG_MOCK.find(c => c.id === prereq.prerequisiteCourseId);
+        const catalogEntry = catalogById.get(prereq.prerequisiteCourseId);
         return catalogEntry ? passedCourseCodes.has(catalogEntry.course.code) : false;
     });
 };
@@ -2204,19 +2028,7 @@ export const deleteSchedule = async (id: string): Promise<void> => {
     await deleteDoc(doc(db, "schedules", id));
 };
 
-/**
- * One-time seed: writes CLASS_SCHEDULES_MOCK to Firestore if the schedules collection is empty.
- */
-export const seedSchedulesToFirestore = async (): Promise<void> => {
-    await authReady;
-    const snap = await getDocs(collection(db, "schedules"));
-    if (!snap.empty) return;
-    const batch = writeBatch(db);
-    for (const s of CLASS_SCHEDULES_MOCK) {
-        batch.set(doc(db, "schedules", s.id), s);
-    }
-    await batch.commit();
-};
+export const seedSchedulesToFirestore = async (): Promise<void> => { /* no-op in production */ };
 
 // ============================================================================
 // AUDIT LOGS (Phase 3)
