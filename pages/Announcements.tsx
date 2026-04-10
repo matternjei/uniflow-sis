@@ -2,10 +2,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
+import { announcementSchema, validate } from '../services/validation';
 import { Announcement, AnnouncementPriority, AnnouncementAudience, UserRole } from '../types';
 import { draftAnnouncement } from '../services/geminiService';
-import { fetchAnnouncements, createAnnouncement, deleteAnnouncement as deleteAnnouncementService } from '../services/firebaseService';
-import { PageHeader, Badge, Button, Card, Modal, EmptyState } from '../components/ui';
+import { fetchAnnouncements, createAnnouncement, deleteAnnouncement as deleteAnnouncementService } from '../services/dataService';
+import { PageHeader, Badge, Button, Card, Modal, EmptyState, ConfirmDialog } from '../components/ui';
 import { useFeatures } from '../context/FeatureContext';
 import { Link } from 'react-router-dom';
 
@@ -17,6 +18,8 @@ const Announcements: React.FC = () => {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [filterMode, setFilterMode] = useState<'all' | 'department' | 'urgent'>('all');
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const [confirmConfig, setConfirmConfig] = useState<{title: string; message: string; variant: 'danger' | 'warning' | 'info'} | null>(null);
 
   const filtered = useMemo(() => {
     if (filterMode === 'urgent') return announcements.filter(n => n.priority === AnnouncementPriority.URGENT);
@@ -66,11 +69,15 @@ const Announcements: React.FC = () => {
 
   const handlePostAnnouncement = async (e: React.FormEvent) => {
       e.preventDefault();
-      
+
       if (!user) {
           showToast('You must be logged in to post.', 'warning');
           return;
       }
+
+      const v = validate(announcementSchema, formData);
+      if (!v.success) { showToast((v as { success: false; error: string }).error, 'error'); return; }
+      const safe = v.data;
 
       // Check if user is valid before creating object
       const safeUserName = user.name || 'Unknown';
@@ -78,8 +85,8 @@ const Announcements: React.FC = () => {
 
       const newAnnouncement: Announcement = {
           id: `not_${Date.now()}`,
-          title: formData.title,
-          content: formData.content,
+          title: safe.title,
+          content: safe.content,
           authorName: safeUserName,
           authorRole: safeUserRole,
           datePosted: new Date().toISOString(),
@@ -126,22 +133,20 @@ const Announcements: React.FC = () => {
       }
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = (id: string) => {
       if (!id) return;
-      if (window.confirm("Are you sure you want to permanently delete this announcement?")) {
-          // Optimistic update: Remove from UI immediately
+      setPendingAction(() => async () => {
           const previousAnnouncements = [...announcements];
           setAnnouncements(prev => prev.filter(a => a.id !== id));
-
           try {
               await deleteAnnouncementService(id);
           } catch (error) {
               console.error("Delete failed", error);
               showToast('Failed to delete announcement from server. Restoring...', 'error');
-              // Rollback UI
               setAnnouncements(previousAnnouncements);
           }
-      }
+      });
+      setConfirmConfig({ title: 'Delete Announcement', message: 'Are you sure you want to permanently delete this announcement?', variant: 'danger' });
   };
 
   const getPriorityBadge = (priority: AnnouncementPriority) => {
@@ -414,6 +419,15 @@ const Announcements: React.FC = () => {
               </div>
           </form>
       </Modal>
+      <ConfirmDialog
+        isOpen={!!confirmConfig}
+        onConfirm={() => { pendingAction?.(); setPendingAction(null); setConfirmConfig(null); }}
+        onCancel={() => { setPendingAction(null); setConfirmConfig(null); }}
+        title={confirmConfig?.title || ''}
+        message={confirmConfig?.message || ''}
+        variant={confirmConfig?.variant || 'danger'}
+        confirmLabel="Delete"
+      />
     </div>
   );
 };

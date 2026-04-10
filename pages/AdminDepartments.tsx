@@ -1,15 +1,21 @@
 import React, { useState, useEffect } from 'react';
-import { COURSE_CATALOG_MOCK } from '../services/mockData';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, User, Department, Programme, ProgrammeCourse } from '../types';
 import { Navigate } from 'react-router-dom';
-import { PageHeader, Badge, Button, Card, Modal, Input, EmptyState, Tabs } from '../components/ui';
+import { PageHeader, Badge, Button, Card, Modal, Input, EmptyState, Tabs, ConfirmDialog } from '../components/ui';
 import {
-  fetchDepartments, saveDepartment, seedDepartmentsToFirestore,
-  fetchProgrammes, saveProgramme, deleteProgramme,
-  fetchProgrammeCourses, saveProgrammeCourse, deleteProgrammeCourse,
-  fetchStaffUsers
-} from '../services/firebaseService';
+    fetchDepartments,
+    saveDepartment,
+    fetchProgrammes,
+    saveProgramme,
+    deleteProgramme,
+    fetchProgrammeCourses,
+    saveProgrammeCourse,
+    deleteProgrammeCourse,
+    fetchStaffUsers,
+    seedDepartmentsToFirestore,
+    fetchCourses,
+} from '../services/dataService';
 import { useToast } from '../components/Toast';
 
 type Tab = 'departments' | 'programmes' | 'curriculum';
@@ -29,11 +35,15 @@ const AdminDepartments: React.FC = () => {
   const [staffUsers, setStaffUsers] = useState<User[]>([]);
   const [editingDeptId, setEditingDeptId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [courseCatalog, setCourseCatalog] = useState<{id: string; course: {code: string; title: string}}[]>([]);
 
   // --- Add Department state ---
   const [showDeptModal, setShowDeptModal] = useState(false);
   const [deptForm, setDeptForm] = useState({ name: '', code: '' });
   const [deptSaving, setDeptSaving] = useState(false);
+
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const [confirmConfig, setConfirmConfig] = useState<{title: string; message: string; variant: 'danger' | 'warning' | 'info'} | null>(null);
 
   // --- Programme state ---
   const [programmes, setProgrammes] = useState<Programme[]>([]);
@@ -57,7 +67,7 @@ const AdminDepartments: React.FC = () => {
   useEffect(() => {
     const load = async () => {
       setLoading(true);
-      const [depts, progs, staffData] = await Promise.all([fetchDepartments(), fetchProgrammes(), fetchStaffUsers()]);
+      const [depts, progs, staffData, catalog] = await Promise.all([fetchDepartments(), fetchProgrammes(), fetchStaffUsers(), fetchCourses()]);
       if (depts.length === 0) {
         await seedDepartmentsToFirestore();
         const seeded = await fetchDepartments();
@@ -67,6 +77,7 @@ const AdminDepartments: React.FC = () => {
       }
       setProgrammes(progs);
       setStaffUsers(staffData);
+      setCourseCatalog(catalog);
       setLoading(false);
     };
     load();
@@ -151,10 +162,12 @@ const AdminDepartments: React.FC = () => {
     setProgSaving(false);
   };
 
-  const handleDeleteProg = async (progId: string) => {
-    if (!window.confirm("Delete this programme? Curriculum entries will remain but be unlinked.")) return;
-    await deleteProgramme(progId);
-    setProgrammes(prev => prev.filter(p => p.id !== progId));
+  const handleDeleteProg = (progId: string) => {
+    setPendingAction(() => async () => {
+      await deleteProgramme(progId);
+      setProgrammes(prev => prev.filter(p => p.id !== progId));
+    });
+    setConfirmConfig({ title: 'Delete Programme', message: 'Delete this programme? Curriculum entries will remain but be unlinked.', variant: 'danger' });
   };
 
   // --- Curriculum handlers ---
@@ -180,7 +193,7 @@ const AdminDepartments: React.FC = () => {
   };
 
   const getCourseLabel = (courseId: string) => {
-    const entry = COURSE_CATALOG_MOCK.find(c => c.id === courseId);
+    const entry = courseCatalog.find(c => c.id === courseId);
     return entry ? `${entry.course.code} — ${entry.course.title}` : courseId;
   };
 
@@ -395,7 +408,7 @@ const AdminDepartments: React.FC = () => {
                       <select value={newPcForm.courseId} onChange={e => setNewPcForm({...newPcForm, courseId: e.target.value})}
                         className="flex-1 min-w-48 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm">
                         <option value="">-- Select Course --</option>
-                        {COURSE_CATALOG_MOCK.map(c => (
+                        {courseCatalog.map(c => (
                           <option key={c.id} value={c.id}>{c.course.code} — {c.course.title}</option>
                         ))}
                       </select>
@@ -537,6 +550,15 @@ const AdminDepartments: React.FC = () => {
           />
         </div>
       </Modal>
+      <ConfirmDialog
+        isOpen={!!confirmConfig}
+        onConfirm={() => { pendingAction?.(); setPendingAction(null); setConfirmConfig(null); }}
+        onCancel={() => { setPendingAction(null); setConfirmConfig(null); }}
+        title={confirmConfig?.title || ''}
+        message={confirmConfig?.message || ''}
+        variant={confirmConfig?.variant || 'danger'}
+        confirmLabel="Delete"
+      />
     </div>
   );
 };

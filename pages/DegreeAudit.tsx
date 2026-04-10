@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { fetchStudentResults, fetchMountedCourses } from '../services/firebaseService';
+import { fetchStudentResults, fetchMountedCourses, fetchCourses } from '../services/dataService';
 import { AcademicResult, ResultStatus, Student } from '../types';
-import { COURSE_CATALOG_MOCK } from '../services/mockData';
 import { PageHeader, Card, Badge, EmptyState } from '../components/ui';
 
 interface CourseStatus {
@@ -29,9 +28,10 @@ const DegreeAudit: React.FC = () => {
     if (!user) return;
     const load = async () => {
       try {
-        const [results, mounted] = await Promise.all([
+        const [results, mounted, catalog] = await Promise.all([
           fetchStudentResults(user.id),
           fetchMountedCourses(),
+          fetchCourses(),
         ]);
 
         // Build a map of completed courses
@@ -47,8 +47,8 @@ const DegreeAudit: React.FC = () => {
         });
 
         // Build course list from catalog
-        const programme = student?.programme || '';
-        const allCourses: CourseStatus[] = COURSE_CATALOG_MOCK
+        const programme = (student as any)?.programme || student?.program || '';
+        const allCourses: CourseStatus[] = catalog
           .filter((c) => !programme || c.course.programme === programme || !c.course.programme)
           .map((c) => {
             const result = completedMap.get(c.course.code);
@@ -107,7 +107,7 @@ const DegreeAudit: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Degree Audit"
-        subtitle={`${student?.programme || 'Programme'} — Progress Tracker`}
+        subtitle={`${(student as any)?.programme || student?.program || 'Programme'} — Progress Tracker`}
         icon="fa-solid fa-list-check"
       />
 

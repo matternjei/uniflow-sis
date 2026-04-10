@@ -3,9 +3,16 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { UserRole, CourseOffering, CourseType } from '../types';
 import { Navigate } from 'react-router-dom';
-import { getAllCourses, addCourse, updateCourse, deleteCourse, seedCoursesCatalog, fetchDepartments } from '../services/firebaseService';
+import {
+    getAllCourses,
+    addCourse,
+    updateCourse,
+    deleteCourse,
+    fetchDepartments,
+    seedCoursesCatalog,
+} from '../services/dataService';
 import { Department } from '../types';
-import { PageHeader, Badge, Button, Card, Modal, EmptyState, PageLoader } from '../components/ui';
+import { PageHeader, Badge, Button, Card, Modal, EmptyState, PageLoader, ConfirmDialog } from '../components/ui';
 
 interface CourseForm {
   code: string;
@@ -36,6 +43,8 @@ const CourseCatalog: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const [confirmConfig, setConfirmConfig] = useState<{title: string; message: string; variant: 'danger' | 'warning' | 'info'} | null>(null);
 
   if (user?.role !== UserRole.ADMIN) {
     return <Navigate to="/" replace />;
@@ -78,15 +87,18 @@ const CourseCatalog: React.FC = () => {
     }
     setSaving(true);
     const courseId = editingCourse?.id || `c_${form.code.replace(/\s/g, '')}`;
+    // Flat payload for Django CourseSerializer
+    const courseData = {
+      code: form.code.trim().toUpperCase(),
+      title: form.title.trim(),
+      credits: form.credits,
+      department: form.department.trim(),
+      description: form.description.trim() || '',
+    };
+    // Local state uses CourseOffering shape for UI consistency
     const courseOffering: CourseOffering = {
       id: courseId,
-      course: {
-        code: form.code.trim().toUpperCase(),
-        title: form.title.trim(),
-        credits: form.credits,
-        department: form.department.trim(),
-        description: form.description.trim() || undefined
-      },
+      course: courseData,
       tutorId: '',
       tutorName: 'Unassigned',
       semester: '1',
@@ -98,10 +110,10 @@ const CourseCatalog: React.FC = () => {
     };
     try {
       if (editingCourse) {
-        await updateCourse(courseId, courseOffering);
+        await updateCourse(courseId, courseData);
         setCourses(prev => prev.map(c => c.id === courseId ? courseOffering : c).sort((a, b) => a.course.code.localeCompare(b.course.code)));
       } else {
-        await addCourse(courseOffering);
+        await addCourse(courseData);
         setCourses(prev => [...prev, courseOffering].sort((a, b) => a.course.code.localeCompare(b.course.code)));
       }
       setShowModal(false);
@@ -113,15 +125,17 @@ const CourseCatalog: React.FC = () => {
     }
   };
 
-  const handleDelete = async (course: CourseOffering) => {
-    if (!window.confirm(`Delete "${course.course.code} — ${course.course.title}"? This cannot be undone.`)) return;
-    try {
-      await deleteCourse(course.id);
-      setCourses(prev => prev.filter(c => c.id !== course.id));
-    } catch (err) {
-      console.error('Failed to delete course:', err);
-      showToast('Failed to delete course.', 'error');
-    }
+  const handleDelete = (course: CourseOffering) => {
+    setPendingAction(() => async () => {
+      try {
+        await deleteCourse(course.id);
+        setCourses(prev => prev.filter(c => c.id !== course.id));
+      } catch (err) {
+        console.error('Failed to delete course:', err);
+        showToast('Failed to delete course.', 'error');
+      }
+    });
+    setConfirmConfig({ title: 'Delete Course', message: `Delete "${course.course.code} — ${course.course.title}"? This cannot be undone.`, variant: 'danger' });
   };
 
   const filtered = courses.filter(c =>
@@ -278,6 +292,15 @@ const CourseCatalog: React.FC = () => {
               </div>
             </div>
       </Modal>
+      <ConfirmDialog
+        isOpen={!!confirmConfig}
+        onConfirm={() => { pendingAction?.(); setPendingAction(null); setConfirmConfig(null); }}
+        onCancel={() => { setPendingAction(null); setConfirmConfig(null); }}
+        title={confirmConfig?.title || ''}
+        message={confirmConfig?.message || ''}
+        variant={confirmConfig?.variant || 'danger'}
+        confirmLabel="Delete"
+      />
     </div>
   );
 };

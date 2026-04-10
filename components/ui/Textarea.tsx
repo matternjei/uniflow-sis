@@ -17,6 +17,9 @@ const Textarea: React.FC<TextareaProps> = ({
   ...props
 }) => {
   const textareaId = id || label?.toLowerCase().replace(/\s+/g, '-');
+  const errorId = error ? `${textareaId}-error` : undefined;
+  const helperId = helperText && !error ? `${textareaId}-helper` : undefined;
+  const describedBy = [errorId, helperId].filter(Boolean).join(' ') || undefined;
 
   return (
     <div className={fullWidth ? 'w-full' : ''}>
@@ -30,6 +33,9 @@ const Textarea: React.FC<TextareaProps> = ({
       )}
       <textarea
         id={textareaId}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        aria-required={props.required || undefined}
         className={`
           w-full px-3 py-2 rounded-xl border text-sm
           bg-white dark:bg-slate-700
@@ -46,10 +52,10 @@ const Textarea: React.FC<TextareaProps> = ({
         {...props}
       />
       {error && (
-        <p className="mt-1 text-xs text-red-500 dark:text-red-400">{error}</p>
+        <p id={errorId} role="alert" className="mt-1 text-xs text-red-500 dark:text-red-400">{error}</p>
       )}
       {helperText && !error && (
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{helperText}</p>
+        <p id={helperId} className="mt-1 text-xs text-slate-500 dark:text-slate-400">{helperText}</p>
       )}
     </div>
   );

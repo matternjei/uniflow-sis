@@ -8,9 +8,9 @@ import {
     getNmcRecord,
     fetchStudentResults,
     createRequest,
-} from '../services/firebaseService';
+} from '../services/dataService';
 import { useToast } from '../components/Toast';
-import { Badge, Button, PageLoader, Card } from '../components/ui';
+import { Badge, Button, PageLoader, Card, StatusPipeline } from '../components/ui';
 
 const AWARD_STYLES: Record<string, string> = {
     Distinction: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
@@ -187,6 +187,9 @@ const AlumniPortal: React.FC = () => {
                             <div className="flex items-center gap-4 text-xs text-slate-500">
                                 <span>{courseCount} courses</span>
                                 <span>Avg: {avgScore}%</span>
+                                <Button variant="ghost" size="sm" icon="fa-solid fa-print" onClick={() => window.print()} className="print:hidden">
+                                    Print
+                                </Button>
                             </div>
                         </div>
 
@@ -238,7 +241,16 @@ const AlumniPortal: React.FC = () => {
                             NMC Status
                         </h2>
                         {nmcRecord ? (
-                            <div className="space-y-3 text-sm">
+                            <div className="space-y-4 text-sm">
+                                <StatusPipeline
+                                    steps={[
+                                        { key: 'REGISTERED', label: 'Registered', icon: 'fa-solid fa-clipboard-list' },
+                                        { key: 'PASSED', label: 'Passed', icon: 'fa-solid fa-check' },
+                                        { key: 'LICENSED', label: 'Licensed', icon: 'fa-solid fa-id-badge' },
+                                    ]}
+                                    currentStep={nmcRecord.licenseNumber ? 'LICENSED' : nmcRecord.examStatus === 'PASSED' ? 'PASSED' : 'REGISTERED'}
+                                    size="sm"
+                                />
                                 <div className="flex items-center justify-between">
                                     <span className="text-slate-500">Exam Status</span>
                                     <Badge size="sm" variant={

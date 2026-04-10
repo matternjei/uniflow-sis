@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useCallback, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'full';
 
@@ -26,23 +27,29 @@ const Modal: React.FC<ModalProps> = ({
   onClose,
   title,
   size = 'md',
-  closeOnBackdrop = true,
+  closeOnBackdrop = false,
   closeOnEscape = true,
   children,
   footer,
 }) => {
   const contentRef = useRef<HTMLDivElement>(null);
+  const didFocusRef = useRef(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [visible, setVisible] = useState(false);
   const [closing, setClosing] = useState(false);
 
   const handleClose = useCallback(() => {
     setClosing(true);
-    setTimeout(() => {
+    closeTimerRef.current = setTimeout(() => {
       setClosing(false);
       setVisible(false);
       onClose();
     }, 200);
   }, [onClose]);
+
+  useEffect(() => () => {
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+  }, []);
 
   const handleEscape = useCallback(
     (e: KeyboardEvent) => {
@@ -53,48 +60,63 @@ const Modal: React.FC<ModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
       setVisible(true);
       setClosing(false);
+      didFocusRef.current = false;
+    } else if (visible && !closing) {
+      handleClose();
     }
-  }, [isOpen]);
+  }, [isOpen, visible, closing, handleClose]);
+
+  const handleEscapeRef = useRef(handleEscape);
+  handleEscapeRef.current = handleEscape;
 
   useEffect(() => {
     if (!visible) return;
-    document.addEventListener('keydown', handleEscape);
+    const listener = (e: KeyboardEvent) => handleEscapeRef.current(e);
+    document.addEventListener('keydown', listener);
     document.body.style.overflow = 'hidden';
 
-    // Focus trap: focus the modal content
-    requestAnimationFrame(() => {
-      const el = contentRef.current;
-      if (el) {
-        const focusable = el.querySelectorAll<HTMLElement>(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-        );
-        if (focusable.length) focusable[0].focus();
-      }
-    });
+    if (!didFocusRef.current) {
+      didFocusRef.current = true;
+      requestAnimationFrame(() => {
+        const el = contentRef.current;
+        if (el) {
+          const focusable = el.querySelectorAll<HTMLElement>(
+            'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+          );
+          if (focusable.length) focusable[0].focus();
+        }
+      });
+    }
 
     return () => {
-      document.removeEventListener('keydown', handleEscape);
+      document.removeEventListener('keydown', listener);
       document.body.style.overflow = '';
     };
-  }, [visible, handleEscape]);
+  }, [visible]);
 
   if (!visible) return null;
 
-  return (
+  return createPortal(
     <div
       className={`fixed inset-0 z-50 overflow-y-auto transition-colors duration-200 ${closing ? 'bg-black/0' : 'bg-black/50 backdrop-blur-sm'}`}
       onClick={closeOnBackdrop ? handleClose : undefined}
       style={{ animation: closing ? 'none' : 'fadeIn 0.2s ease-out forwards' }}
+      role="presentation"
     >
-      {/* Flex wrapper — uses min-h-full so the modal scrolls within the overlay when tall */}
-      <div className="flex min-h-full items-end sm:items-center justify-center p-2 sm:p-4">
+      {/* Flex wrapper — centers modal, pb-20 clears mobile bottom nav */}
+      <div className="flex min-h-full items-center justify-center p-2 pb-20 sm:p-4 sm:pb-4">
         <div
           ref={contentRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={title ? 'modal-title' : undefined}
           className={`
-            relative bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl w-full
-            shadow-[0_25px_60px_-12px_rgba(0,0,0,0.35)] dark:shadow-[0_25px_60px_-12px_rgba(0,0,0,0.6)]
+            relative bg-white dark:bg-slate-900 rounded-t-xl sm:rounded-xl w-full
+            max-h-[90vh] flex flex-col
+            shadow-[0_25px_60px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_60px_-12px_rgba(0,0,0,0.5)]
             ${sizeClasses[size]}
           `.trim()}
           onClick={(e) => e.stopPropagation()}
@@ -105,12 +127,13 @@ const Modal: React.FC<ModalProps> = ({
           }}
         >
           {title && (
-            <div className="sticky top-0 z-10 bg-white dark:bg-slate-900 flex items-center justify-between px-5 sm:px-6 py-4 border-b border-slate-100 dark:border-slate-700 rounded-t-2xl">
-              <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+            <div className="flex-shrink-0 bg-white dark:bg-slate-900 flex items-center justify-between px-5 sm:px-6 py-4 border-b border-slate-100 dark:border-slate-700 rounded-t-xl">
+              <h3 id="modal-title" className="text-lg font-semibold text-slate-900 dark:text-white">
                 {title}
               </h3>
               <button
                 onClick={handleClose}
+                aria-label="Close dialog"
                 className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:text-slate-300 dark:hover:bg-slate-800 transition-all"
               >
                 <i className="fa-solid fa-xmark text-lg" />
@@ -118,16 +141,17 @@ const Modal: React.FC<ModalProps> = ({
             </div>
           )}
 
-          <div className="px-5 sm:px-6 py-4 max-h-[60vh] sm:max-h-[70vh] overflow-y-auto overscroll-contain">{children}</div>
+          <div className="flex-1 min-h-0 px-5 sm:px-6 py-4 overflow-y-auto overscroll-contain">{children}</div>
 
           {footer && (
-            <div className="sticky bottom-0 bg-white dark:bg-slate-900 px-5 sm:px-6 py-4 border-t border-slate-100 dark:border-slate-700 flex items-center justify-end gap-3 rounded-b-2xl">
+            <div className="flex-shrink-0 bg-white dark:bg-slate-900 px-5 sm:px-6 py-4 border-t border-slate-100 dark:border-slate-700 flex items-center justify-end gap-3 rounded-b-xl">
               {footer}
             </div>
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

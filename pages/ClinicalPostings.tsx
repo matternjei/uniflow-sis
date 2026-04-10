@@ -4,11 +4,17 @@ import {
   ClinicalAllocation, ClinicalAllocationStatus
 } from '../types';
 import {
-  fetchClinicalPostings, fetchStudentClinicalPostings,
-  saveClinicalPosting, deleteClinicalPosting, fetchStudents,
-  updatePostingStatus, getPostingAllocations,
-  allocateStudentsToPosting, updateAllocationStatus, removeAllocation
-} from '../services/firebaseService';
+    fetchClinicalPostings,
+    saveClinicalPosting,
+    deleteClinicalPosting,
+    fetchStudents,
+    updatePostingStatus,
+    getPostingAllocations,
+    allocateStudentsToPosting,
+    updateAllocationStatus,
+    removeAllocation,
+    fetchStudentClinicalPostings,
+} from '../services/dataService';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { PageHeader, Card, Badge, Button, Modal, EmptyState, PageLoader } from '../components/ui';

@@ -1,6 +1,5 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
-import { COURSE_CATALOG_MOCK } from '../services/mockData';
 import { ResultStatus, AcademicResult, UserRole, CourseOffering, RegistrationType, GpaSnapshot, AuditLog } from '../types';
 
 type HydratedCourseOffering = CourseOffering & { academicYear?: string; registrationType?: RegistrationType };
@@ -9,17 +8,20 @@ import { useAuth } from '../context/AuthContext';
 import ApiErrorBanner from '../components/ApiErrorBanner';
 import { ApiError } from '../services/apiClient';
 import { PageHeader, Badge, Button, EmptyState, Modal, Card } from '../components/ui';
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts';
 import { downloadPDF } from '../services/pdfService';
 import TranscriptPDF, { TranscriptSession, TranscriptSessionRow } from '../components/pdf/TranscriptPDF';
 import {
-    subscribeToStudentResults,
     fetchStudentRegistrations,
     fetchCourses,
     fetchMountedCourses,
     fetchAcademicConfig,
     fetchGpaHistory,
     getAuditLogsForDocument,
-} from '../services/firebaseService';
+    fetchStudentResults,
+    USE_DJANGO_BACKEND,
+    subscribeToStudentResults,
+} from '../services/dataService';
 import AssessmentGate from '../components/AssessmentGate';
 import { useFeatures } from '../context/FeatureContext';
 import { Link } from 'react-router-dom';
@@ -151,7 +153,7 @@ const StudentResults: React.FC = () => {
             ]);
             setGpaHistory(history);
 
-            const finalCatalog = catalogData.length > 0 ? catalogData : COURSE_CATALOG_MOCK;
+            const finalCatalog = catalogData;
             setCourseCatalog(finalCatalog);
             setActiveConfig(config);
             
@@ -168,16 +170,24 @@ const StudentResults: React.FC = () => {
                     semester: mount?.semester || 'Unknown',
                     tutorId: mount?.tutorId || catalogItem.tutorId,
                     tutorName: mount?.tutorName || catalogItem.tutorName,
-                    registrationType: (reg as Record<string, unknown>).registrationType as RegistrationType || RegistrationType.REGULAR,
+                    registrationType: (reg as unknown as Record<string, unknown>).registrationType as RegistrationType || RegistrationType.REGULAR,
                 } as HydratedCourseOffering;
             }).filter((r): r is HydratedCourseOffering => r !== null);
 
             setAllRegistrations(hydratedRegs);
 
-            unsubscribe = subscribeToStudentResults(effectiveStudentId, (fetchedResults) => {
-                setAllResults(fetchedResults);
+            if (USE_DJANGO_BACKEND) {
+                // Django mode: fetch results directly (Firestore subscription uses
+                // Firestore doc IDs which don't match Django student IDs)
+                const results = await fetchStudentResults(effectiveStudentId);
+                setAllResults(results);
                 setLoading(false);
-            });
+            } else {
+                unsubscribe = subscribeToStudentResults(effectiveStudentId, (fetchedResults) => {
+                    setAllResults(fetchedResults);
+                    setLoading(false);
+                });
+            }
 
         } catch (error) {
             console.error("Failed to load academic records", error);
@@ -224,8 +234,11 @@ const StudentResults: React.FC = () => {
                 result.status === ResultStatus.DEPT_APPROVED ||
                 result.status === ResultStatus.PRINCIPAL_APPROVED
             )),
-            // CA (quiz+midsem) visible to students once tutor submits (isCAPublished set on SUBMITTED)
-            isCAVisible: !!(result && result.isCAPublished),
+            // CA (quiz+midsem) visible to students once tutor submits (Status: SUBMITTED)
+            isCAVisible: !!(result && (
+                result.isCAPublished || 
+                [ResultStatus.SUBMITTED, ResultStatus.DEPT_APPROVED, ResultStatus.PRINCIPAL_APPROVED].includes(result.status as ResultStatus)
+            )),
             isCurrent
         });
     });
@@ -396,20 +409,20 @@ const StudentResults: React.FC = () => {
                         <i className="fa-solid fa-chart-line text-brand-600"></i>
                         <h3 className="text-sm font-bold text-slate-500 uppercase tracking-widest">GPA Trend</h3>
                     </div>
-                    <div className="space-y-3">
-                        {gpaHistory.map(snap => {
-                            const pct = Math.min((snap.semesterGpa / 4) * 100, 100);
-                            const barColor = snap.semesterGpa >= 3.0 ? 'bg-emerald-500' : snap.semesterGpa >= 2.0 ? 'bg-blue-500' : snap.semesterGpa >= 1.5 ? 'bg-amber-500' : 'bg-red-500';
-                            return (
-                                <div key={snap.id} className="flex items-center gap-3">
-                                    <span className="text-xs text-slate-500 w-28 shrink-0">{snap.academicYear} S{snap.semester}</span>
-                                    <div className="flex-1 bg-slate-100 dark:bg-slate-700 rounded-full h-2.5">
-                                        <div className={`${barColor} h-2.5 rounded-full transition-all`} style={{ width: `${pct}%` }} />
-                                    </div>
-                                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300 w-10 text-right">{snap.semesterGpa.toFixed(2)}</span>
-                                </div>
-                            );
-                        })}
+                    <ResponsiveContainer width="100%" height={200}>
+                        <LineChart data={gpaHistory.map(s => ({ name: `${s.academicYear} S${s.semester}`, gpa: parseFloat(s.semesterGpa.toFixed(2)), cgpa: parseFloat(s.cgpa.toFixed(2)) }))}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                            <XAxis dataKey="name" tick={{ fontSize: 10 }} />
+                            <YAxis domain={[0, 4]} tick={{ fontSize: 10 }} />
+                            <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                            <ReferenceLine y={2.0} stroke="#f59e0b" strokeDasharray="4 4" label={{ value: 'Min 2.0', position: 'insideTopRight', fontSize: 10, fill: '#f59e0b' }} />
+                            <Line type="monotone" dataKey="gpa" stroke="#6366f1" strokeWidth={2} dot={{ r: 4, fill: '#6366f1' }} name="Semester GPA" />
+                            <Line type="monotone" dataKey="cgpa" stroke="#10b981" strokeWidth={2} dot={{ r: 4, fill: '#10b981' }} name="Cumulative GPA" />
+                        </LineChart>
+                    </ResponsiveContainer>
+                    <div className="flex justify-center gap-6 mt-2">
+                        <span className="flex items-center gap-1.5 text-xs text-slate-500"><span className="w-3 h-0.5 bg-indigo-500 inline-block rounded"></span> Semester</span>
+                        <span className="flex items-center gap-1.5 text-xs text-slate-500"><span className="w-3 h-0.5 bg-emerald-500 inline-block rounded"></span> Cumulative</span>
                     </div>
                 </Card>
             )}
@@ -504,7 +517,10 @@ const StudentResults: React.FC = () => {
                                             <th className="px-6 py-4">Course Code</th>
                                             <th className="px-6 py-4">Title</th>
                                             <th className="px-6 py-4 text-center">Units</th>
-                                            <th className="px-6 py-4 text-center">Score</th>
+                                            <th className="px-6 py-4 text-center">Quiz</th>
+                                            <th className="px-6 py-4 text-center">Mid-Sem</th>
+                                            <th className="px-6 py-4 text-center">Exam</th>
+                                            <th className="px-6 py-4 text-center">Total</th>
                                             <th className="px-6 py-4 text-center">Grade</th>
                                             <th className="px-6 py-4 text-right">Status</th>
                                         </tr>
@@ -513,6 +529,8 @@ const StudentResults: React.FC = () => {
                                         {records.map((rec, idx) => {
                                             const isResit = rec.registrationType === RegistrationType.TRAIL;
                                             const isOriginalWithResit = !isResit && resitCourseCodes.has(rec.course?.code);
+                                            // isCAVisible now consistently driven by our hydrated data layer
+                                            const isCAVisible = rec.isCAVisible;
                                             return (
                                             <tr key={idx} className={`hover:bg-slate-50/80 dark:hover:bg-slate-700/50 transition-colors group ${isResit ? 'bg-amber-50/40 dark:bg-amber-900/10' : ''}`}>
                                                 <td className="px-6 py-4 font-mono font-bold text-slate-900 dark:text-white">
@@ -528,17 +546,44 @@ const StudentResults: React.FC = () => {
                                                 </td>
                                                 <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-medium">{rec.course?.title || 'Unknown Course'}</td>
                                                 <td className="px-6 py-4 text-center font-bold text-slate-500">{rec.course?.credits || '-'}</td>
+                                                
+                                                {/* Quiz Column */}
                                                 <td className="px-6 py-4 text-center">
-                                                    {rec.isReleased || rec.isApproved || isManagement ? (
-                                                        <span className="font-mono text-slate-900 dark:text-white">{rec.result?.score ?? '-'}</span>
-                                                    ) : rec.isCAVisible && rec.result ? (
-                                                        <span className="font-mono text-amber-600 dark:text-amber-400" title="Continuous Assessment (Quiz + Midsem)">
-                                                            CA: {((rec.result.quizScore || 0) + (rec.result.midsemScore || 0)).toFixed(1)}
-                                                        </span>
+                                                    {rec.result && (isCAVisible || rec.isReleased || isManagement) ? (
+                                                        <span className="font-mono text-slate-900 dark:text-white">{(rec.result as any).weightedQuizScore ?? '-'}</span>
                                                     ) : '-'}
                                                 </td>
+
+                                                {/* Midsem Column */}
                                                 <td className="px-6 py-4 text-center">
-                                                    {rec.isReleased || rec.isApproved || isManagement ? (
+                                                    {rec.result && (isCAVisible || rec.isReleased || isManagement) ? (
+                                                        <span className="font-mono text-slate-900 dark:text-white">{(rec.result as any).weightedMidsemScore ?? '-'}</span>
+                                                    ) : '-'}
+                                                </td>
+
+                                                {/* Exam Column */}
+                                                <td className="px-6 py-4 text-center">
+                                                    {rec.isReleased || isManagement ? (
+                                                        <span className="font-mono text-slate-900 dark:text-white">{rec.result?.examScore ?? '-'}</span>
+                                                    ) : rec.result ? (
+                                                        <span className="text-[10px] text-slate-300 italic">Locked</span>
+                                                    ) : '-'}
+                                                </td>
+
+                                                {/* Total Column */}
+                                                <td className="px-6 py-4 text-center">
+                                                    {rec.isReleased || isManagement ? (
+                                                        <span className="font-mono font-bold text-brand-600">{rec.result?.score ?? '-'}</span>
+                                                    ) : (
+                                                        <span className="text-xs text-slate-400 italic">
+                                                            {rec.isCAVisible ? 'Pending exam' : '--'}
+                                                        </span>
+                                                    )}
+                                                </td>
+
+                                                {/* Grade Column */}
+                                                <td className="px-6 py-4 text-center">
+                                                    {rec.isReleased || isManagement ? (
                                                         <span className={`inline-block w-8 py-1 rounded font-black text-center ${
                                                             rec.result?.grade === 'A' ? 'bg-emerald-100 text-emerald-700' :
                                                             ['B+', 'B', 'C+', 'C'].includes(rec.result?.grade || '') ? 'bg-blue-100 text-blue-700' :
@@ -547,14 +592,17 @@ const StudentResults: React.FC = () => {
                                                         }`}>
                                                             {rec.result?.grade || '-'}
                                                         </span>
-                                                    ) : rec.isCAVisible ? (
-                                                        <span className="text-amber-500 text-xs font-bold">CA Only</span>
                                                     ) : (
-                                                        <span className="text-slate-300">--</span>
+                                                        <span className="text-xs text-slate-400 italic">
+                                                            {rec.isCAVisible ? 'Pending exam' : '--'}
+                                                        </span>
                                                     )}
                                                 </td>
                                                 <td className="px-6 py-4 text-right">
-                                                    <div className="flex items-center justify-end gap-2">
+                                                    <div className="flex flex-col items-end gap-1">
+                                                        {rec.isCAVisible && !rec.isReleased && (
+                                                            <Badge variant="success" size="sm" className="opacity-80">CA Released — Exam Pending</Badge>
+                                                        )}
                                                         <Badge
                                                             variant={rec.isReleased ? 'success' : rec.isApproved ? 'info' : 'warning'}
                                                             size="sm"

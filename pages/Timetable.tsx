@@ -2,11 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { ClassSchedule, CourseOffering, MountedCourse, UserRole } from '../types';
 import {
   fetchFullSchedule, fetchSchedulesForCourses, saveSchedule,
-  deleteSchedule, fetchMountedCourses,
+  deleteSchedule, fetchMountedCourses, fetchCourses, fetchStaffUsers,
   fetchStudentRegisteredCourseIds, fetchAcademicConfig
-} from '../services/firebaseService';
+} from '../services/dataService';
 import { useAuth } from '../context/AuthContext';
-import { COURSE_CATALOG_MOCK, STAFF_LIST_MOCK } from '../services/mockData';
 import { useToast } from '../components/Toast';
 import { PageHeader, Button, Modal, EmptyState, PageLoader } from '../components/ui';
 
@@ -34,6 +33,8 @@ const Timetable: React.FC = () => {
 
   const [schedules, setSchedules] = useState<ClassSchedule[]>([]);
   const [mountedCourses, setMountedCourses] = useState<CourseOffering[]>([]);
+  const [catalogData, setCatalogData] = useState<CourseOffering[]>([]);
+  const [staffData, setStaffData] = useState<{id: string; name: string}[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Modal state
@@ -68,17 +69,23 @@ const Timetable: React.FC = () => {
       }
       setSchedules(data);
 
+      // Load catalog + staff for lookups
+      const [catalog, staff] = await Promise.all([fetchCourses(), fetchStaffUsers()]);
+      setCatalogData(catalog);
+      setStaffData(staff.map(s => ({ id: s.id, name: s.name })));
+
       if (canWrite) {
         const mounted = await fetchMountedCourses();
+        const catalogMap = new Map(catalog.map(c => [c.id, c]));
+        const staffMap = new Map(staff.map(s => [s.id, s.name]));
         const offerings: CourseOffering[] = mounted.raw.map((mount: MountedCourse) => {
-          const catalog = COURSE_CATALOG_MOCK.find(c => c.id === mount.courseId);
-          if (!catalog) return null;
-          const tutor = STAFF_LIST_MOCK.find(s => s.id === mount.tutorId);
+          const cat = catalogMap.get(mount.courseId);
+          if (!cat) return null;
           return {
-            ...catalog,
+            ...cat,
             id: mount.mountId || mount.courseId,
             tutorId: mount.tutorId || '',
-            tutorName: tutor?.name || 'Unassigned',
+            tutorName: staffMap.get(mount.tutorId) || 'Unassigned',
           };
         }).filter(Boolean) as CourseOffering[];
         setMountedCourses(offerings);
@@ -100,7 +107,7 @@ const Timetable: React.FC = () => {
   });
 
   const getTutorName = (tutorId?: string) =>
-    STAFF_LIST_MOCK.find(s => s.id === tutorId)?.name || '';
+    staffData.find(s => s.id === tutorId)?.name || '';
 
   const detectConflicts = (f: Omit<ClassSchedule, 'id'>, editingId?: string): string | null => {
     const start = f.startTime;
@@ -136,10 +143,10 @@ const Timetable: React.FC = () => {
     const updated = { ...form, ...patch };
     // Auto-fill courseCode/courseTitle from selected courseId
     if (patch.courseId) {
-      const catalog = COURSE_CATALOG_MOCK.find(c => c.id === patch.courseId);
-      if (catalog) {
-        updated.courseCode = catalog.course.code;
-        updated.courseTitle = catalog.course.title;
+      const cat = catalogData.find(c => c.id === patch.courseId);
+      if (cat) {
+        updated.courseCode = cat.course.code;
+        updated.courseTitle = cat.course.title;
       }
       const mount = mountedCourses.find(m => m.id === patch.courseId);
       if (mount) updated.tutorId = mount.tutorId;

@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types';
 import type { Hold, HoldType, HoldBlockedAction, Student } from '../types';
 import { Navigate } from 'react-router-dom';
-import { getActiveHolds, placeHold, liftHold, searchStudents } from '../services/firebaseService';
+import { getActiveHolds, placeHold, liftHold, searchStudents } from '../services/dataService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Card, Modal, EmptyState } from '../components/ui';
 

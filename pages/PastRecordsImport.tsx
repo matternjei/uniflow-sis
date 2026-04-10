@@ -2,8 +2,7 @@ import React, { useState, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, ResultStatus } from '../types';
 import { Navigate } from 'react-router-dom';
-import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { db, authReady } from '../firebaseConfig';
+import { bulkImportPastResults } from '../services/dataService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Card, Badge, Button } from '../components/ui';
 import { logAudit } from '../services/auditService';
@@ -48,6 +47,7 @@ const PastRecordsImport: React.FC = () => {
   const [errors, setErrors] = useState<string[]>([]);
   const [importing, setImporting] = useState(false);
   const [imported, setImported] = useState(false);
+  const [importSummary, setImportSummary] = useState<{ created: number; students_created: number; errors: string[] } | null>(null);
   const [fileName, setFileName] = useState('');
 
   if (user?.role !== UserRole.ADMIN) {
@@ -128,58 +128,35 @@ const PastRecordsImport: React.FC = () => {
     if (records.length === 0) return;
     setImporting(true);
     try {
-      await authReady;
-
-      // Process in batches of 400 (Firestore limit is 500 per batch)
-      const BATCH_SIZE = 400;
-      let totalWritten = 0;
-
-      for (let i = 0; i < records.length; i += BATCH_SIZE) {
-        const chunk = records.slice(i, i + BATCH_SIZE);
-        const batch = writeBatch(db);
-
-        for (const rec of chunk) {
-          const semId = `${rec.academicYear.replace(/[\/\s\-]/g, '_')}_${rec.semester}`;
-          const resultId = `${rec.studentId}_${rec.courseCode.replace(/\s/g, '')}_${semId}`;
-
-          batch.set(doc(db, 'academic_results', resultId), {
-            studentId: rec.studentId,
-            studentName: rec.studentName,
-            courseCode: rec.courseCode,
-            quizScore: rec.quizScore,
-            midsemScore: rec.midsemScore,
-            examScore: rec.examScore,
-            quizMax: 15,
-            midsemMax: 25,
-            examMax: 60,
-            score: rec.totalScore,
-            grade: rec.grade,
-            status: 'PUBLISHED' as ResultStatus,
-            semesterId: semId,
-            registrationType: 'REGULAR',
-            isCAPublished: true,
-            importedAt: serverTimestamp(),
-            importedBy: user?.id || 'admin',
-            isHistorical: true,
-          }, { merge: true });
-        }
-
-        await batch.commit();
-        totalWritten += chunk.length;
-      }
+      const result = await bulkImportPastResults(records.map(rec => ({
+        studentId: rec.studentId,
+        studentName: rec.studentName,
+        courseCode: rec.courseCode,
+        quizScore: rec.quizScore,
+        midsemScore: rec.midsemScore,
+        examScore: rec.examScore,
+        totalScore: rec.totalScore,
+        grade: rec.grade,
+        academicYear: rec.academicYear,
+        semester: rec.semester,
+      })));
 
       await logAudit(
         user?.id || 'admin',
-        AuditAction.CREATE,
+        AuditAction.RESULT_UPLOAD,
         'academic_results',
         'batch_import',
         undefined,
         undefined,
-        `Imported ${totalWritten} historical records`
+        `Imported ${result.created} historical records, ${result.students_created} students auto-created`
       );
 
       setImported(true);
-      showToast(`Successfully imported ${totalWritten} historical records.`, 'success');
+      setImportSummary(result);
+      const msg = result.students_created > 0
+        ? `Imported ${result.created} records. ${result.students_created} new student profile(s) auto-created.`
+        : `Successfully imported ${result.created} historical records.`;
+      showToast(msg, 'success');
     } catch (e: any) {
       console.error('Import failed:', e);
       showToast(`Import failed: ${e.message}`, 'error');
@@ -192,6 +169,7 @@ const PastRecordsImport: React.FC = () => {
     setRecords([]);
     setErrors([]);
     setImported(false);
+    setImportSummary(null);
     setFileName('');
     if (fileRef.current) fileRef.current.value = '';
   };
@@ -218,7 +196,8 @@ const PastRecordsImport: React.FC = () => {
               <li>Review the parsed data, then click Import</li>
             </ol>
             <p className="text-xs text-blue-600 dark:text-blue-500 mt-3 font-semibold">
-              Records are imported as PUBLISHED with historical flag. They will appear in student transcripts.
+              Records are imported as PUBLISHED and appear in student transcripts immediately.
+              Students not yet in the system are auto-created — you can add details (DOB, program, etc.) later in User Management.
             </p>
           </div>
 
@@ -291,6 +270,43 @@ const PastRecordsImport: React.FC = () => {
                   </Badge>
                 )}
               </div>
+
+              {/* Import Summary */}
+              {importSummary && (
+                <div className="bg-emerald-50 dark:bg-emerald-900/10 border border-emerald-200 dark:border-emerald-800 rounded-xl p-4 mb-3">
+                  <h4 className="text-sm font-bold text-emerald-800 dark:text-emerald-300 mb-2">
+                    <i className="fa-solid fa-chart-bar mr-2"></i>Import Summary
+                  </h4>
+                  <div className="grid grid-cols-3 gap-4 text-center">
+                    <div>
+                      <div className="text-2xl font-bold text-emerald-700 dark:text-emerald-300">{importSummary.created}</div>
+                      <div className="text-xs text-emerald-600 dark:text-emerald-400">Results Created</div>
+                    </div>
+                    <div>
+                      <div className="text-2xl font-bold text-blue-700 dark:text-blue-300">{importSummary.students_created}</div>
+                      <div className="text-xs text-blue-600 dark:text-blue-400">Students Auto-Created</div>
+                    </div>
+                    <div>
+                      <div className="text-2xl font-bold text-red-700 dark:text-red-300">{importSummary.errors.length}</div>
+                      <div className="text-xs text-red-600 dark:text-red-400">Skipped/Errors</div>
+                    </div>
+                  </div>
+                  {importSummary.students_created > 0 && (
+                    <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-3">
+                      <i className="fa-solid fa-info-circle mr-1"></i>
+                      New student profiles were auto-created. Go to <strong>User Management</strong> to add details like date of birth, program, and year of completion.
+                    </p>
+                  )}
+                  {importSummary.errors.length > 0 && (
+                    <div className="mt-3">
+                      <h5 className="text-xs font-bold text-red-700 dark:text-red-400 mb-1">Skipped Records:</h5>
+                      <ul className="text-xs text-red-600 dark:text-red-400 space-y-0.5 list-disc pl-4 max-h-24 overflow-y-auto">
+                        {importSummary.errors.map((e, i) => <li key={i}>{e}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
                 <table className="w-full text-xs">

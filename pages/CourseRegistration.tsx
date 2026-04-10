@@ -1,32 +1,29 @@
-
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { pdf } from '@react-pdf/renderer';
-import CourseRegistrationPDF from '../components/pdf/CourseRegistrationPDF';
-import { COURSE_CATALOG_MOCK } from '../services/mockData';
-import { UserRole, CourseOffering, AcademicResult, RegistrationType, Programme, User, SessionConfig } from '../types';
+import { UserRole, CourseOffering, AcademicResult, RegistrationType, Programme, User, SessionConfig, ResitMountRecord } from '../types';
 import { useAuth } from '../context/AuthContext';
 import ApiErrorBanner from '../components/ApiErrorBanner';
 import { ApiError } from '../services/apiClient';
 import {
-    saveStudentRegistrations,
-    subscribeToStudentRegistrations,
     fetchAcademicConfig,
     saveAcademicConfig,
     fetchStudentRegisteredCourseIds,
+    fetchProgrammes,
+    fetchStaffUsers,
+    checkHoldsForAction,
+    fetchDepartments,
+    fetchAllRegistrationCounts,
+    saveStudentRegistrations,
+    subscribeToStudentRegistrations,
     fetchStudentReferredCourses,
     fetchStudentResitCourseIds,
     fetchSessionConfig,
     saveSessionConfig,
-    fetchProgrammes,
-    fetchStaffUsers,
     checkPrerequisitesMet,
-    checkHoldsForAction,
-    fetchDepartments,
-    getStudentBill,
     fetchActiveCoursesForEntry,
-    fetchAllRegistrationCounts,
-} from '../services/firebaseService';
+    fetchCourses,
+    getResults,
+} from '../services/dataService';
 import { 
     mountCourseInstance, 
     fetchMountedMetadata, 
@@ -38,7 +35,60 @@ import { getCurrentAcademicYear } from '../utils/dateUtils';
 import RegistrationStatus from '../components/dashboard/RegistrationStatus';
 import CourseMounting from '../components/admin/CourseMounting';
 import { useToast } from '../components/Toast';
-import { PageHeader, Badge, Button, Card, EmptyState, Select } from '../components/ui';
+import { PageHeader, Badge, Button, Card, EmptyState, Select, ConfirmDialog } from '../components/ui';
+
+/**
+ * Live countdown to the earliest active registration deadline.
+ * Shows amber when > 24h, red + pulsing when < 24h, hidden when no deadline.
+ */
+const RegistrationCountdown: React.FC<{ deadlines: string[] }> = ({ deadlines }) => {
+    const nearest = useMemo(() => {
+        const future = deadlines
+            .map(d => new Date(d).getTime())
+            .filter(t => t > Date.now())
+            .sort((a, b) => a - b);
+        return future[0] ?? null;
+    }, [deadlines]);
+
+    const [remaining, setRemaining] = useState<number>(nearest ? nearest - Date.now() : 0);
+
+    useEffect(() => {
+        if (!nearest) return;
+        setRemaining(nearest - Date.now());
+        const id = setInterval(() => {
+            const r = nearest - Date.now();
+            if (r <= 0) { clearInterval(id); setRemaining(0); return; }
+            setRemaining(r);
+        }, 1000);
+        return () => clearInterval(id);
+    }, [nearest]);
+
+    if (!nearest || remaining <= 0) return null;
+
+    const totalSec = Math.floor(remaining / 1000);
+    const d = Math.floor(totalSec / 86400);
+    const h = Math.floor((totalSec % 86400) / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    const isUrgent = remaining < 86400_000; // < 24h
+
+    return (
+        <div className={`flex items-center gap-3 px-4 py-3 rounded-xl border text-sm font-semibold ${
+            isUrgent
+                ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-700 dark:text-red-400'
+                : 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-400'
+        }`}>
+            <i className={`fa-solid fa-clock ${ isUrgent ? 'animate-pulse' : '' }`} />
+            <span>Registration closes in{' '}
+                {d > 0 && <><strong>{d}d</strong> </>}
+                <strong>{h}h</strong>{' '}
+                <strong>{m}m</strong>{' '}
+                <strong>{s}s</strong>
+            </span>
+        </div>
+    );
+};
+
 
 const CourseRegistration: React.FC = () => {
   const { user } = useAuth();
@@ -57,10 +107,12 @@ const CourseRegistration: React.FC = () => {
 
   // Resit / Trail State
   const [referredCourses, setReferredCourses] = useState<AcademicResult[]>([]);
+  const [activeResitMounts, setActiveResitMounts] = useState<ResitMountRecord[]>([]);
   const [selectedResitCourses, setSelectedResitCourses] = useState<string[]>([]);
   const [resitRegistered, setResitRegistered] = useState(false);
   const [resitProcessing, setResitProcessing] = useState(false);
   const [adminFilterType, setAdminFilterType] = useState<'ALL' | 'CORE' | 'ELECTIVE' | 'UNASSIGNED'>('ALL');
+  const [adminSearch, setAdminSearch] = useState('');
 
   // Academic Master Config (Active Session Pointer)
   const [masterConfig, setMasterConfig] = useState({
@@ -83,6 +135,9 @@ const CourseRegistration: React.FC = () => {
   const [programmes, setProgrammes] = useState<Programme[]>([]);
   const [staffUsers, setStaffUsers] = useState<User[]>([]);
 
+  // Course catalog from Firestore
+  const [courseCatalog, setCourseCatalog] = useState<CourseOffering[]>([]);
+
   // Mounted Metadata
   const [mountedInstances, setMountedInstances] = useState<any[]>([]);
   const [adminChecklist, setAdminChecklist] = useState<string[]>([]);
@@ -92,11 +147,15 @@ const CourseRegistration: React.FC = () => {
   // Tutor filter state
   const [tutorFilterSemester, setTutorFilterSemester] = useState<string>('ALL');
 
+  // ConfirmDialog state
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const [confirmConfig, setConfirmConfig] = useState<{title: string; message: string; variant: 'danger' | 'warning' | 'info'} | null>(null);
+
   const loadGlobalData = async () => {
       try {
           const mConfig = await fetchAcademicConfig();
-          const activeYear = mConfig.academicYear || getCurrentAcademicYear();
-          const activeSem = mConfig.semester || '1';
+          const activeYear = mConfig?.academicYear || getCurrentAcademicYear();
+          const activeSem = mConfig?.semester || '1';
 
           setMasterConfig({
               academicYear: activeYear,
@@ -104,10 +163,14 @@ const CourseRegistration: React.FC = () => {
           });
           
           const sessionConf = await fetchSessionConfig(activeYear, activeSem);
-          setCurrentSessionConfig(sessionConf as SessionConfig);
+          setCurrentSessionConfig(sessionConf as unknown as { isOpen: boolean; registrationCloseDate: string });
 
-          const mountedData = await fetchMountedMetadata();
+          const [mountedData, catalogData] = await Promise.all([
+              fetchMountedMetadata(),
+              fetchCourses(),
+          ]);
           setMountedInstances(mountedData.instances);
+          setCourseCatalog(catalogData);
 
           if (isAdminOrHod) {
               let progs = await fetchProgrammes();
@@ -146,22 +209,52 @@ const CourseRegistration: React.FC = () => {
               if (isRegistered) {
                   setSelectedCourses(allRegs);
               } else {
-                  const currentMountedIds = mountedData.instances
-                    .filter(inst => inst.academicYear === activeYear && inst.semester === activeSem)
-                    .map(inst => inst.courseId);
-
-                  const coreIds = COURSE_CATALOG_MOCK
-                      .filter(c => currentMountedIds.includes(c.id) && c.type === 'CORE')
-                      .map(c => c.id);
+                  const coreIds = mountedData.instances
+                      .filter(inst => 
+                          inst.academicYear === activeYear && 
+                          inst.semester === activeSem && 
+                          (inst.type === 'CORE' || !inst.type) &&
+                          (inst.is_registration_open === true || inst.isRegistrationOpen === true)
+                      )
+                      .map(inst => inst.courseId);
                   setSelectedCourses(coreIds);
               }
 
-              // Load referred courses and existing resit registrations
-              const [referred, existingResitIds] = await Promise.all([
+              // Load referred courses, active resit mounts, and existing resit registrations
+              const semIdForResit = `${activeYear.replace('/', '_')}_${activeSem}`;
+              const [referredRaw, existingResitIds, currentSemResults, resitMounts] = await Promise.all([
                   fetchStudentReferredCourses(user.id),
-                  fetchStudentResitCourseIds(user.id, activeYear, activeSem)
+                  fetchStudentResitCourseIds(user.id, activeYear, activeSem),
+                  getResults({ semester_id: `${activeYear}_${activeSem}` }),
+                  import('../services/apiClient').then(m => m.getActiveResitMounts(semIdForResit)),
               ]);
-              setReferredCourses(referred);
+              setActiveResitMounts((resitMounts as any[]).map((rm: any) => ({
+                  id: rm.id,
+                  courseCode: rm.course_code,
+                  courseTitle: rm.course_title,
+                  semesterId: rm.semester_id,
+                  date: rm.date,
+                  venue: rm.venue,
+                  isActive: rm.is_active,
+              })));
+
+              // Suppress referred courses that the student is already re-taking this semester.
+              // We check both formal registrations AND existing result records for the current
+              // semester to ensure that any active engagement hides the past failure.
+              const currentSemCourseCodes = new Set(currentSemResults.map(r => r.courseCode).filter(Boolean));
+              
+              const registeredCourseCodes = new Set(
+                  mountedData.instances
+                      .filter(inst => allRegs.includes(String(inst.id || inst.mountId)))
+                      .map(inst => inst.courseCode || inst.code || (inst as any).course?.code)
+                      .filter(code => !!code && !currentSemCourseCodes.has(code))
+              );
+              
+              // Combine both sets
+              currentSemCourseCodes.forEach(code => registeredCourseCodes.add(code));
+              
+              const filteredReferred = referredRaw.filter(r => !registeredCourseCodes.has(r.courseCode));
+              setReferredCourses(filteredReferred);
               if (existingResitIds.length > 0) {
                   setResitRegistered(true);
                   setSelectedResitCourses(existingResitIds);
@@ -189,9 +282,10 @@ const CourseRegistration: React.FC = () => {
   useEffect(() => {
     if (configMode && targetYear) {
         const loadSessionConfig = async () => {
-            const conf = await fetchSessionConfig(targetYear, targetSemester);
+            const confRaw = await fetchSessionConfig(targetYear, targetSemester);
+            const conf = confRaw as { registrationCloseDate?: string; isOpen?: boolean };
             setTargetDeadline(conf.registrationCloseDate || '');
-            setTargetIsOpen(conf.isOpen);
+            setTargetIsOpen(conf.isOpen ?? false);
         };
         loadSessionConfig();
     }
@@ -238,7 +332,7 @@ const CourseRegistration: React.FC = () => {
       setProcessing(true);
       try {
           await Promise.all(adminChecklist.map(id => {
-              const course = COURSE_CATALOG_MOCK.find(c => c.id === id);
+              const course = courseCatalog.find(c => c.id === id);
               return mountCourseInstance(targetYear, targetSemester, id, course?.type || 'CORE', "", targetProgrammeId);
           }));
           showToast(`Successfully mounted ${adminChecklist.length} courses. Assign tutors below.`);
@@ -262,14 +356,16 @@ const CourseRegistration: React.FC = () => {
   };
 
   const handleUnmount = async (mountId: string) => {
-      if (!window.confirm("Are you sure you want to unmount this course? Students will lose access.")) return;
-      try {
-          await unmountCourseInstance(mountId);
-          showToast("Course unmounted.");
-          loadGlobalData();
-      } catch (e) {
-          showToast("Failed to unmount.", "error");
-      }
+      setPendingAction(() => async () => {
+          try {
+              await unmountCourseInstance(mountId);
+              showToast("Course unmounted.");
+              loadGlobalData();
+          } catch (e) {
+              showToast("Failed to unmount.", "error");
+          }
+      });
+      setConfirmConfig({ title: 'Unmount Course', message: 'Are you sure you want to unmount this course? Students will lose access.', variant: 'danger' });
   };
 
   const handleRegister = async () => {
@@ -285,72 +381,100 @@ const CourseRegistration: React.FC = () => {
               return;
           }
 
-          // 60% fee payment gate
-          const semesterId = `${masterConfig.academicYear.replace('/', '_')}_${masterConfig.semester}`;
-          const bill = await getStudentBill(user.id, semesterId);
-          if (bill && bill.totalAmount > 0) {
-              const paidPct = (bill.paidAmount / bill.totalAmount) * 100;
-              if (paidPct < 60) {
-                  showToast(
-                      `Registration requires at least 60% fee payment. You have paid ${paidPct.toFixed(0)}% (GHS ${bill.paidAmount.toFixed(2)} of GHS ${bill.totalAmount.toFixed(2)}).`,
-                      'error'
-                  );
-                  setProcessing(false);
-                  return;
-              }
-          }
-
           // Check prerequisites for each selected course
           const prereqResults = await Promise.all(
               selectedCourses.map(id => checkPrerequisitesMet(user.id, id))
           );
           const blockedCourses = selectedCourses.filter((_, i) => !prereqResults[i]);
           if (blockedCourses.length > 0) {
-              const blockedCodes = blockedCourses.map(id => COURSE_CATALOG_MOCK.find(c => c.id === id)?.course.code || id);
+              const blockedCodes = blockedCourses.map(id => courseCatalog.find(c => c.id === id)?.course.code || id);
               showToast(`Prerequisites not met for: ${blockedCodes.join(', ')}`, 'error');
               setProcessing(false);
               return;
           }
 
-          const selection = selectedCourses.map(id => {
-              const course = COURSE_CATALOG_MOCK.find(c => c.id === id);
-              return {
-                  courseId: id,
-                  mountId: getMountId(masterConfig.academicYear, masterConfig.semester, course?.course.code || id),
-                  programmeId: user.program || ''
-              };
+          // Resolve student Django integer PK
+          const studentProfile = await import('../services/apiClient').then(m => m.getStudentById(user.id));
+          const studentDjangoPk = (studentProfile as any).djangoPk || Number((studentProfile as any).pkId) || 0;
+          if (!studentDjangoPk) {
+              showToast('Could not resolve your student profile. Please log out and try again.', 'error');
+              setProcessing(false);
+              return;
+          }
+
+          // Build selections: map selected Course PKs → CourseOffering PKs via mountedInstances
+          const activeYear = masterConfig.academicYear;
+          const activeSem = masterConfig.semester;
+          const selection = selectedCourses.flatMap(courseId => {
+              const inst = mountedInstances.find(m =>
+                  m.courseId === courseId &&
+                  m.academicYear === activeYear &&
+                  m.semester === activeSem
+              );
+              if (!inst) return [];
+              if (!(inst.is_registration_open === true || inst.isRegistrationOpen === true)) {
+                  const code = inst.courseCode || inst.code || courseId;
+                  showToast(`Registration is closed for ${code}. Please contact the registrar.`, 'error');
+                  return [];
+              }
+              return [{
+                  offeringId: inst.id,
+                  studentDjangoPk,
+                  registrationType: 'REGULAR' as const,
+                  semesterId: `${activeYear.replace('/', '_')}_${activeSem}`
+              }];
           });
+
+          if (selection.length === 0) {
+              showToast('No valid mounted offerings found for your selection. Please refresh and try again.', 'error');
+              setProcessing(false);
+              return;
+          }
+
           await saveStudentRegistrations(user.id, selection);
-          showToast("Registration successful!");
+          showToast('Registration successful!');
           setIsRegisteredInSession(true);
-      } catch (e) {
-          showToast("Registration failed.", "error");
+      } catch (e: any) {
+          const msg = e?.message || '';
+          if (msg.includes('fee status') || msg.includes('PAID')) {
+              showToast('Registration blocked: your fee balance must be fully paid. Please visit the finance office.', 'error');
+          } else if (msg.includes('deadline')) {
+              showToast('Registration deadline has passed for one or more courses.', 'error');
+          } else if (msg.includes('closed')) {
+              showToast('Registration is currently closed for one or more courses.', 'error');
+          } else {
+              showToast(`Registration failed: ${msg || 'Please try again.'}`, 'error');
+          }
       } finally {
           setProcessing(false);
       }
   };
 
+
   const handleResitRegister = async () => {
       if (selectedResitCourses.length === 0 || !user) return;
       setResitProcessing(true);
       try {
-          const selection = selectedResitCourses.map(id => {
-              const course = COURSE_CATALOG_MOCK.find(c => c.id === id);
-              return {
-                  courseId: id,
-                  mountId: getMountId(masterConfig.academicYear, masterConfig.semester, course?.course.code || id),
-                  registrationType: RegistrationType.TRAIL
-              };
-          });
-          await saveStudentRegistrations(user.id, selection, 'TRAIL');
-          showToast("Resit registration submitted!");
+          const { registerForResit } = await import('../services/apiClient');
+          await Promise.all(
+              selectedResitCourses.map(courseId => {
+                  const courseCode = courseCatalog.find(c => c.id === courseId)?.course.code;
+                  const mount = activeResitMounts.find(rm => rm.courseCode === courseCode);
+                  if (!mount) {
+                      throw new Error(`No active resit session found for ${courseCode || courseId}. Please contact the registrar.`);
+                  }
+                  return registerForResit(mount.id);
+              })
+          );
+          showToast('Resit registration submitted!');
           setResitRegistered(true);
-      } catch (e) {
-          showToast("Resit registration failed.", 'error');
+      } catch (e: any) {
+          showToast(`Resit registration failed: ${e?.message || 'Please try again.'}`, 'error');
       } finally {
           setResitProcessing(false);
       }
   };
+
 
   const toggleStudentSelection = (id: string) => {
     if (isRegisteredInSession) return;
@@ -359,7 +483,7 @@ const CourseRegistration: React.FC = () => {
     const deadline = new Date(currentSessionConfig.registrationCloseDate).getTime();
     if (currentSessionConfig.registrationCloseDate && Date.now() > deadline) return;
 
-    const course = COURSE_CATALOG_MOCK.find(c => c.id === id);
+    const course = courseCatalog.find(c => c.id === id);
     if (course?.type === 'CORE') return;
 
     setSelectedCourses(prev => prev.includes(id) ? prev.filter(c => c !== id) : [...prev, id]);
@@ -367,19 +491,28 @@ const CourseRegistration: React.FC = () => {
 
   const visibleCourses = useMemo(() => {
     if (configMode) {
-        let list = COURSE_CATALOG_MOCK.filter(c => c.semester === targetSemester);
-        
+        let list = [...courseCatalog];
+
+        // Text search filter
+        if (adminSearch.trim()) {
+            const q = adminSearch.trim().toLowerCase();
+            list = list.filter(c =>
+                c.course.code.toLowerCase().includes(q) ||
+                c.course.title.toLowerCase().includes(q)
+            );
+        }
+
         if (adminFilterType === 'UNASSIGNED') {
             return list.filter(c => {
-                const mount = mountedInstances.find(inst => 
-                    inst.courseId === c.id && 
-                    inst.academicYear === targetYear && 
+                const mount = mountedInstances.find(inst =>
+                    inst.courseId === c.id &&
+                    inst.academicYear === targetYear &&
                     inst.semester === targetSemester
                 );
                 return mount && !mount.tutorId;
             });
         }
-        
+
         if (adminFilterType !== 'ALL') {
             list = list.filter(c => c.type === adminFilterType);
         }
@@ -387,37 +520,44 @@ const CourseRegistration: React.FC = () => {
     }
     
     const studentProgId = user?.role === UserRole.STUDENT ? user.program || '' : '';
-    return COURSE_CATALOG_MOCK.filter(c =>
+    return courseCatalog.filter(c =>
         mountedInstances.some(inst =>
             inst.courseId === c.id &&
             inst.academicYear === masterConfig.academicYear &&
             inst.semester === masterConfig.semester &&
             // For tutors: only show courses assigned to them
             (user?.role !== UserRole.TUTOR || inst.tutorId === user?.id) &&
-            // For students: filter to their programme (empty programmeId = open to all)
-            (user?.role !== UserRole.STUDENT || !inst.programmeId || !studentProgId || inst.programmeId === studentProgId)
+            // For students: filter to their programme and enforce isRegistrationOpen unless they've already registered
+            (user?.role !== UserRole.STUDENT || 
+                (
+                    (!inst.programmeId || !studentProgId || inst.programmeId === studentProgId) &&
+                    (inst.isRegistrationOpen || inst.is_registration_open || isRegisteredInSession)
+                )
+            )
         )
     );
-  }, [configMode, mountedInstances, targetSemester, targetYear, masterConfig, adminFilterType, user]);
+  }, [configMode, mountedInstances, targetSemester, targetYear, masterConfig, adminFilterType, adminSearch, user, courseCatalog]);
 
-  // Referred courses that are currently mounted — student can register to resit these
+  // Referred courses that have an active ResitMount created by an Admin/HOD
   const resitOfferings = useMemo(() => {
       const referredCodes = referredCourses.map(r => r.courseCode);
-      return COURSE_CATALOG_MOCK.filter(c =>
+      const mountedResitCodes = new Set(activeResitMounts.map(rm => rm.courseCode));
+      return courseCatalog.filter(c =>
           referredCodes.includes(c.course.code) &&
+          mountedResitCodes.has(c.course.code) &&
           mountedInstances.some(inst =>
               inst.courseId === c.id &&
               inst.academicYear === masterConfig.academicYear &&
               inst.semester === masterConfig.semester
           )
       );
-  }, [referredCourses, mountedInstances, masterConfig]);
+  }, [referredCourses, activeResitMounts, mountedInstances, masterConfig, courseCatalog]);
 
   const totalCredits = useMemo(() => {
-      return COURSE_CATALOG_MOCK
+      return courseCatalog
         .filter(c => selectedCourses.includes(c.id))
         .reduce((sum, c) => sum + c.course.credits, 0);
-  }, [selectedCourses]);
+  }, [selectedCourses, courseCatalog]);
 
   const staffingSummary = useMemo(() => {
       const activeMounted = mountedInstances.filter(m => m.academicYear === targetYear && m.semester === targetSemester);
@@ -531,19 +671,31 @@ const CourseRegistration: React.FC = () => {
                 </div>
 
                 <div className="pt-8 border-t border-slate-200 dark:border-slate-800 flex flex-col md:flex-row justify-between items-center gap-4">
-                    <div className="flex gap-2 bg-white dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
-                        <button 
-                            onClick={() => setAdminFilterType('ALL')}
-                            className={`px-4 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${adminFilterType === 'ALL' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:text-slate-600'}`}
-                        >
-                            All Courses
-                        </button>
-                        <button 
-                            onClick={() => setAdminFilterType('UNASSIGNED')}
-                            className={`px-4 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${adminFilterType === 'UNASSIGNED' ? 'bg-amber-600 text-white' : 'text-slate-400 hover:text-amber-600'}`}
-                        >
-                            Unassigned Only
-                        </button>
+                    <div className="flex items-center gap-3 flex-wrap">
+                        <div className="flex gap-2 bg-white dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+                            <button
+                                onClick={() => setAdminFilterType('ALL')}
+                                className={`px-4 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${adminFilterType === 'ALL' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-400 hover:text-slate-600'}`}
+                            >
+                                All Courses
+                            </button>
+                            <button
+                                onClick={() => setAdminFilterType('UNASSIGNED')}
+                                className={`px-4 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${adminFilterType === 'UNASSIGNED' ? 'bg-amber-600 text-white' : 'text-slate-400 hover:text-amber-600'}`}
+                            >
+                                Unassigned Only
+                            </button>
+                        </div>
+                        <div className="relative">
+                            <i className="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
+                            <input
+                                type="text"
+                                placeholder="Search courses..."
+                                value={adminSearch}
+                                onChange={(e) => setAdminSearch(e.target.value)}
+                                className="pl-8 pr-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none w-56"
+                            />
+                        </div>
                     </div>
                     <Button
                         variant="primary"
@@ -559,7 +711,23 @@ const CourseRegistration: React.FC = () => {
             </div>
         )}
 
-        {!configMode && user?.role === UserRole.STUDENT && (
+        {!configMode && user?.role === UserRole.STUDENT && !isRegisteredInSession && (visibleCourses.length === 0 || !currentSessionConfig.isOpen) && (
+            <Card className="text-center py-16">
+                <div className="flex flex-col items-center gap-4">
+                    <div className="w-16 h-16 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                        <i className="fa-solid fa-calendar-xmark text-2xl text-slate-400" />
+                    </div>
+                    <h3 className="text-lg font-semibold text-slate-700 dark:text-slate-300">Registration is Currently Closed</h3>
+                    <p className="text-slate-500 dark:text-slate-400 max-w-md">
+                        {visibleCourses.length === 0
+                            ? 'The upcoming academic semester has not been mounted yet. Please check back later or contact your HOD for exact dates.'
+                            : `Registration for ${masterConfig.academicYear} Semester ${masterConfig.semester} will open soon. Please check back later.`}
+                    </p>
+                </div>
+            </Card>
+        )}
+
+        {!configMode && user?.role === UserRole.STUDENT && (isRegisteredInSession || (visibleCourses.length > 0 && currentSessionConfig.isOpen)) && (
             <div className="space-y-6">
                 <RegistrationStatus
                     academicYear={masterConfig.academicYear}
@@ -569,6 +737,18 @@ const CourseRegistration: React.FC = () => {
                     isRegistered={isRegisteredInSession}
                 />
 
+                {/* Per-offering registration countdown */}
+                {!isRegisteredInSession && (() => {
+                    const deadlines = mountedInstances
+                        .filter((inst: any) =>
+                            inst.academicYear === masterConfig.academicYear &&
+                            inst.semester === masterConfig.semester &&
+                            (inst.registrationDeadline || inst.registration_deadline)
+                        )
+                        .map((inst: any) => inst.registrationDeadline || inst.registration_deadline);
+                    return deadlines.length > 0 ? <RegistrationCountdown deadlines={deadlines} /> : null;
+                })()}
+
                 {isRegisteredInSession && (
                     <div className="flex justify-end">
                         <Button
@@ -577,7 +757,7 @@ const CourseRegistration: React.FC = () => {
                             icon="fa-solid fa-file-pdf"
                             onClick={async () => {
                                 const regCourses = selectedCourses.map(cId => {
-                                    const off = offerings.find(o => o.id === cId);
+                                    const off = courseCatalog.find(o => o.id === cId);
                                     return {
                                         courseCode: off?.course?.code || cId,
                                         courseTitle: off?.course?.title || 'Unknown',
@@ -587,12 +767,16 @@ const CourseRegistration: React.FC = () => {
                                         registrationStatus: 'REGISTERED',
                                     };
                                 });
+                                const [{ pdf }, { default: CourseRegistrationPDF }] = await Promise.all([
+                                    import('@react-pdf/renderer'),
+                                    import('../components/pdf/CourseRegistrationPDF'),
+                                ]);
                                 const blob = await pdf(
                                     <CourseRegistrationPDF
                                         studentName={user?.name || ''}
                                         studentId={user?.id || ''}
                                         programme={user?.program || user?.department || ''}
-                                        level={user?.level || '100'}
+                                        level={(user as any)?.level || '100'}
                                         academicYear={masterConfig.academicYear}
                                         semester={masterConfig.semester}
                                         courses={regCourses}
@@ -937,82 +1121,80 @@ const CourseRegistration: React.FC = () => {
                     <div 
                       key={offering.id} 
                       onClick={() => toggleStudentSelection(offering.id)}
-                      className={`group relative p-6 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between ${
+                      className={`group relative p-6 rounded-2xl border transition-all duration-300 cursor-pointer flex flex-col justify-between backdrop-blur-xl ${
                         isSelected 
-                        ? 'border-brand-500 bg-brand-50/50 shadow-lg shadow-brand-500/10' 
-                        : 'border-slate-100 bg-white dark:bg-slate-800 hover:border-slate-300 hover:shadow-md'
+                        ? 'border-brand-500 bg-brand-50/70 dark:bg-brand-900/20 shadow-[0_8px_30px_rgb(0,0,0,0.04)] shadow-brand-500/20 scale-[1.02] ring-1 ring-brand-500/50' 
+                        : 'border-slate-200/60 bg-white/80 dark:bg-slate-800/80 hover:border-slate-300 hover:shadow-xl hover:shadow-slate-200/50 dark:hover:shadow-black/50 hover:-translate-y-1'
                       } ${isRegisteredInSession || !currentSessionConfig.isOpen || isExpired ? 'cursor-default pointer-events-none' : ''}`}
                     >
-                        <div>
+                        <div className="absolute inset-0 bg-gradient-to-br from-white/40 to-white/10 dark:from-white/5 dark:to-transparent rounded-2xl pointer-events-none" />
+                        
+                        <div className="relative z-10">
                             <div className="flex justify-between items-start mb-4">
-                                <span className="px-2 py-1 bg-slate-100 dark:bg-slate-800 rounded text-[10px] font-bold text-slate-500 uppercase">
+                                <span className={`px-2.5 py-1.5 rounded-md text-[10px] font-black uppercase tracking-widest shadow-sm border ${
+                                    isSelected ? 'bg-brand-500 text-white border-brand-400' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-500'
+                                }`}>
                                     {offering.course.code}
                                 </span>
 
                                 {!isRegisteredInSession && (
                                     <div className="flex items-center gap-2">
-                                        <span className={`text-[10px] font-bold uppercase transition-colors ${isSelected ? 'text-brand-600' : 'text-slate-400'}`}>
+                                        <span className={`text-[10px] font-bold uppercase transition-colors ${isSelected ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400'}`}>
                                             {isSelected ? 'Selected' : 'Add'}
                                         </span>
                                         
                                         <div 
-                                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 ease-in-out border-2 ${
+                                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-all duration-300 ease-spring border-2 ${
                                                 isSelected 
-                                                    ? 'bg-brand-500 border-brand-500' 
-                                                    : 'bg-slate-200 border-slate-200 group-hover:border-slate-300'
-                                            } ${offering.type === 'CORE' ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                                    ? 'bg-brand-500 border-brand-500 shadow-inner' 
+                                                    : 'bg-slate-100 border-slate-200 dark:bg-slate-700 dark:border-slate-600 group-hover:border-slate-300'
+                                            } ${(mount?.type === 'CORE' || !mount?.type) ? 'opacity-50 cursor-not-allowed' : ''}`}
                                         >
                                             <span
-                                                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                                                    isSelected ? 'translate-x-6' : 'translate-x-1'
+                                                className={`inline-block h-4 w-4 transform rounded-full shadow-md ring-0 transition duration-300 ease-spring ${
+                                                    isSelected ? 'bg-white translate-x-6' : 'bg-white dark:bg-slate-300 translate-x-1'
                                                 }`}
                                             />
                                         </div>
                                     </div>
                                 )}
 
-                                {isRegisteredInSession && <i className="fa-solid fa-circle-check text-emerald-500 text-xl"></i>}
+                                {isRegisteredInSession && <i className="fa-solid fa-circle-check text-emerald-500 text-xl drop-shadow-sm"></i>}
                             </div>
-                            <h3 className="font-bold text-slate-900 dark:text-white transition-colors line-clamp-2 min-h-[3rem]">
+                            <h3 className={`font-black transition-colors line-clamp-2 min-h-[3.5rem] tracking-tight ${isSelected ? 'text-brand-900 dark:text-white text-lg' : 'text-slate-700 dark:text-slate-200 text-base'}`}>
                                 {offering.course.title}
                             </h3>
-                            <div className="mt-4 flex justify-between items-center text-xs text-slate-400 font-bold uppercase tracking-wider">
-                                <Badge variant={offering.type === 'CORE' ? 'warning' : 'info'} size="sm" className="text-[9px] font-black uppercase tracking-widest">
-                                    {offering.type}
+                            <div className="mt-5 flex justify-between items-center text-xs text-slate-400 font-bold uppercase tracking-wider">
+                                <Badge variant={(mount?.type === 'CORE' || !mount?.type) ? 'warning' : 'info'} size="sm" className="text-[9px] font-black uppercase tracking-widest shadow-sm">
+                                    {mount?.type || 'CORE'}
                                 </Badge>
-                                <span>{offering.course.credits} Units</span>
+                                <span className={isSelected ? 'text-brand-600 font-black' : ''}>{offering.course.credits} Units</span>
                             </div>
                         </div>
 
                         {!isRegisteredInSession && !isExpired && (
-                            <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-700">
+                            <div className="mt-6 pt-5 border-t border-slate-200/50 dark:border-slate-700/50 relative z-10">
                                 <Button
                                     variant={isSelected ? 'primary' : 'secondary'}
                                     size="sm"
                                     fullWidth
                                     icon={isSelected ? 'fa-solid fa-check-double' : 'fa-solid fa-plus-circle'}
-                                    disabled={offering.type === 'CORE'}
+                                    disabled={mount?.type === 'CORE' || !mount?.type}
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         toggleStudentSelection(offering.id);
                                     }}
-                                    className={`rounded-xl font-black text-[10px] uppercase tracking-widest ${
-                                        isSelected ? 'shadow-lg shadow-brand-500/30' : ''
+                                    className={`rounded-xl font-black text-[10px] uppercase tracking-widest transition-all duration-300 ${
+                                        isSelected ? 'shadow-[0_4px_15px_rgb(59,130,246,0.3)] hover:shadow-[0_6px_20px_rgb(59,130,246,0.4)]' : 'hover:bg-slate-100 dark:hover:bg-slate-700'
                                     }`}
                                 >
                                     {isSelected ? 'Course Added' : 'Add Course'}
                                 </Button>
-                                {offering.type === 'CORE' && (
-                                    <p className="text-[8px] text-center text-slate-400 mt-2 font-black uppercase tracking-widest">
-                                        Mandatory Enrollment
+                                {(mount?.type === 'CORE' || !mount?.type) && (
+                                    <p className="text-[9px] text-center text-amber-600/80 dark:text-amber-400/80 mt-3 font-black uppercase tracking-widest flex items-center justify-center gap-1.5">
+                                        <i className="fa-solid fa-lock text-[8px]" /> Mandatory Enrollment
                                     </p>
                                 )}
-                            </div>
-                        )}
-
-                        {offering.type === 'CORE' && !isRegisteredInSession && (
-                            <div className="absolute inset-0 bg-white/5 dark:bg-black/5 flex items-end justify-center pb-2 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                                <span className="text-[8px] font-black uppercase tracking-widest text-slate-400">Mandatory Core Course</span>
                             </div>
                         )}
                     </div>
@@ -1030,6 +1212,15 @@ const CourseRegistration: React.FC = () => {
                 animation: pulse-subtle 3s infinite ease-in-out;
             }
         `}} />
+      <ConfirmDialog
+        isOpen={!!confirmConfig}
+        onConfirm={() => { pendingAction?.(); setPendingAction(null); setConfirmConfig(null); }}
+        onCancel={() => { setPendingAction(null); setConfirmConfig(null); }}
+        title={confirmConfig?.title || ''}
+        message={confirmConfig?.message || ''}
+        variant={confirmConfig?.variant || 'danger'}
+        confirmLabel="Confirm"
+      />
     </div>
   );
 };

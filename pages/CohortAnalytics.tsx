@@ -3,12 +3,11 @@ import { Navigate } from 'react-router-dom';
 import { UserRole } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
+    fetchAcademicConfig,
     getCoursePassRates,
     getAttendanceRates,
-    fetchAcademicConfig,
-    CoursePassRate,
-    AttendanceRate,
-} from '../services/firebaseService';
+} from '../services/dataService';
+import type { CoursePassRate, AttendanceRate } from '../services/dataService';
 import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell,
 } from 'recharts';

@@ -8,6 +8,7 @@ interface CardProps {
   hover?: boolean;
   padding?: 'none' | 'sm' | 'md' | 'lg';
   header?: React.ReactNode;
+  title?: string;
   footer?: React.ReactNode;
   onClick?: () => void;
   variant?: CardVariant;
@@ -15,7 +16,7 @@ interface CardProps {
 
 const paddingClasses = {
   none: '',
-  sm: 'p-4',
+  sm: 'p-5',
   md: 'p-6',
   lg: 'p-8',
 };
@@ -35,17 +36,19 @@ const Card: React.FC<CardProps> = ({
   hover = false,
   padding = 'md',
   header,
+  title,
   footer,
   onClick,
   variant = 'default',
 }) => {
+  const resolvedHeader = header ?? (title ? <h3 className="font-semibold text-slate-800 dark:text-slate-100">{title}</h3> : undefined);
   const isGradient = variant !== 'default';
   const borderClass = isGradient ? 'border-white/20 dark:border-white/20' : 'border-slate-100 dark:border-slate-700';
 
   return (
     <div
       className={`
-        rounded-2xl shadow-sm transition-all duration-200
+        rounded-xl shadow-soft transition-all duration-200
         ${variantClasses[variant]}
         ${hover ? 'hover-lift cursor-pointer' : ''}
         ${onClick ? 'cursor-pointer' : ''}
@@ -53,9 +56,9 @@ const Card: React.FC<CardProps> = ({
       `.trim()}
       onClick={onClick}
     >
-      {header && (
+      {resolvedHeader && (
         <div className={`px-6 py-4 border-b ${borderClass}`}>
-          {header}
+          {resolvedHeader}
         </div>
       )}
       <div className={paddingClasses[padding]}>{children}</div>

@@ -3,8 +3,17 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, RequestStatus, RequestType, ServiceRequest, RequestTypeConfig } from '../types';
 import { Navigate } from 'react-router-dom';
-import { PageHeader, Badge, Button, Card, Modal, Tabs, EmptyState } from '../components/ui';
-import { createRequest, subscribeToAllRequests, updateRequestDocument, updateRequestStatus, uploadServiceRequestDocument, fetchRequestTypes, saveRequestType, searchStudents } from '../services/firebaseService';
+import { PageHeader, Badge, Button, Card, Modal, Tabs, EmptyState, ConfirmDialog } from '../components/ui';
+import {
+    createRequest,
+    updateRequestDocument,
+    updateRequestStatus,
+    fetchRequestTypes,
+    saveRequestType,
+    searchStudents,
+    subscribeToAllRequests,
+    uploadServiceRequestDocument,
+} from '../services/dataService';
 import { useToast } from '../components/Toast';
 
 type RequestTab = 'CURRENT' | 'ALUMNI';
@@ -25,6 +34,8 @@ const RequestManagement: React.FC = () => {
   const [loading, setLoading] = useState(true);
 
   const [activeTab, setActiveTab] = useState<RequestTab>('CURRENT');
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const [confirmConfig, setConfirmConfig] = useState<{title: string; message: string; variant: 'danger' | 'warning' | 'info'} | null>(null);
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [filterType, setFilterType] = useState<string>('ALL');
   const [uploadingId, setUploadingId] = useState<string | null>(null);
@@ -158,15 +169,15 @@ const RequestManagement: React.FC = () => {
     }
   };
 
-  const handleRecallDocument = async (id: string) => {
-    if (window.confirm("Confirm Recall: This will revert the status to PROCESSING and remove the uploaded file.")) {
-      // Manual reset via status update - normally would also delete file ref
+  const handleRecallDocument = (id: string) => {
+    setPendingAction(() => async () => {
       try {
           await updateRequestStatus(id, RequestStatus.PROCESSING);
       } catch (error) {
           showToast("Failed to recall document.", 'error');
       }
-    }
+    });
+    setConfirmConfig({ title: 'Recall Document', message: 'This will revert the status to PROCESSING and remove the uploaded file.', variant: 'warning' });
   };
 
   const formatTimestamp = (isoString?: string) => {
@@ -560,6 +571,15 @@ const RequestManagement: React.FC = () => {
           <input value={newTypeDesc} onChange={e => setNewTypeDesc(e.target.value)} placeholder="Description (optional)" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs" />
         </div>
       </Modal>
+      <ConfirmDialog
+        isOpen={!!confirmConfig}
+        onConfirm={() => { pendingAction?.(); setPendingAction(null); setConfirmConfig(null); }}
+        onCancel={() => { setPendingAction(null); setConfirmConfig(null); }}
+        title={confirmConfig?.title || ''}
+        message={confirmConfig?.message || ''}
+        variant={confirmConfig?.variant || 'warning'}
+        confirmLabel="Confirm"
+      />
     </div>
   );
 };

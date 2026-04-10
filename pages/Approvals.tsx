@@ -8,15 +8,15 @@ import {
     deptReturnResult,
     principalApproveResults,
     updateResult,
-    publishResultsWithGPAUpdate,
-    subscribeToAllRequests,
     updateRequestStatus,
     getAuditLogsForDocument,
-} from '../services/firebaseService';
+    publishResultsWithGPAUpdate,
+    subscribeToAllRequests,
+} from '../services/dataService';
 import { logAudit } from '../services/auditService';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
-import { PageHeader, Tabs, Badge, Button, Modal, EmptyState } from '../components/ui';
+import { PageHeader, Tabs, Badge, Button, Modal, EmptyState, StatusPipeline, Card } from '../components/ui';
 
 // --- Audit History Modal for Approvals ---
 const ResultHistoryModal: React.FC<{ resultId: string; onClose: () => void }> = ({ resultId, onClose }) => {
@@ -142,8 +142,8 @@ const ResultTable: React.FC<{
                         <td className="px-4 py-4 text-center font-bold text-slate-900 dark:text-white">{result.score}</td>
                         <td className="px-4 py-4 text-center">
                             <span className={`font-bold ${
-                                result.grade.startsWith('A') ? 'text-emerald-600' :
-                                result.grade.startsWith('B') ? 'text-blue-600' :
+                                result.grade?.startsWith('A') ? 'text-emerald-600' :
+                                result.grade?.startsWith('B') ? 'text-blue-600' :
                                 result.grade === 'F' ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'
                             }`}>{result.grade}</span>
                         </td>
@@ -294,11 +294,17 @@ const Approvals: React.FC = () => {
         if (!user) return;
         const result = deptResults.find(r => r.id === id);
         if (!result) return;
+        showToast("Approving result...", 'loading');
         try {
             // Save any score edits first
-            await updateResult(result);
-            await deptApproveResults([id], user.id);
+            await updateResult(result.id, {
+                quizScore: result.quizScore,
+                midsemScore: result.midsemScore,
+                examScore: result.examScore,
+            });
+            await deptApproveResults([id]);
             setDeptResults(prev => prev.filter(r => r.id !== id));
+            showToast("Result approved successfully.", 'success');
         } catch (e) {
             console.error('Dept approve failed:', e);
             showToast('Failed to approve. Please try again.', 'error');
@@ -310,11 +316,17 @@ const Approvals: React.FC = () => {
         if (!user) return;
         const submitted = deptResults.filter(r => r.status === ResultStatus.SUBMITTED);
         if (submitted.length === 0) return;
+        showToast("Approving all submitted results...", 'loading');
         try {
             // Save edits for each
-            await Promise.all(submitted.map(r => updateResult(r)));
-            await deptApproveResults(submitted.map(r => r.id), user.id);
+            await Promise.all(submitted.map(r => updateResult(r.id, {
+                quizScore: r.quizScore,
+                midsemScore: r.midsemScore,
+                examScore: r.examScore,
+            })));
+            await deptApproveResults(submitted.map(r => r.id));
             setDeptResults(prev => prev.filter(r => r.status !== ResultStatus.SUBMITTED));
+            showToast(`${submitted.length} result(s) approved successfully.`, 'success');
         } catch (e) {
             console.error('Bulk dept approve failed:', e);
             showToast('Failed to approve all. Please try again.', 'error');
@@ -325,7 +337,7 @@ const Approvals: React.FC = () => {
     const handlePrincipalApprove = async (id: string) => {
         if (!user) return;
         try {
-            await principalApproveResults([id], user.id);
+            await principalApproveResults([id]);
             setPrincipalResults(prev => prev.map(r => r.id === id ? { ...r, status: ResultStatus.PRINCIPAL_APPROVED } : r));
         } catch (e) {
             console.error('Principal approve failed:', e);
@@ -343,7 +355,7 @@ const Approvals: React.FC = () => {
     const confirmReturn = async () => {
         if (!returnTargetId || !user) return;
         try {
-            await deptReturnResult(returnTargetId, user.id, returnReason.trim());
+            await deptReturnResult(returnTargetId, returnReason.trim());
             setDeptResults(prev => prev.filter(r => r.id !== returnTargetId));
             setShowReturnModal(false);
         } catch (e) {
@@ -463,6 +475,21 @@ const Approvals: React.FC = () => {
                 }
             />
 
+            {/* Approval Pipeline Visualization */}
+            <Card className="p-4">
+                <StatusPipeline
+                    steps={[
+                        { key: 'draft', label: 'Draft', icon: 'fa-solid fa-pencil' },
+                        { key: 'submitted', label: 'Submitted', icon: 'fa-solid fa-paper-plane' },
+                        { key: 'dept_approved', label: 'HOD Approved', icon: 'fa-solid fa-user-check' },
+                        { key: 'principal_approved', label: 'Principal Approved', icon: 'fa-solid fa-shield-check' },
+                        { key: 'published', label: 'Published', icon: 'fa-solid fa-globe' },
+                    ]}
+                    currentStep={activeTab === 'dept' ? 'submitted' : activeTab === 'principal' ? 'dept_approved' : 'published'}
+                    size="sm"
+                />
+            </Card>
+
             {/* Tabs + Search */}
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white dark:bg-slate-800 p-2 rounded-xl border border-slate-100 dark:border-slate-700">
                 <Tabs
@@ -554,7 +581,7 @@ const Approvals: React.FC = () => {
                                                 </td>
                                                 <td className="px-4 py-4 text-center font-bold text-slate-900 dark:text-white">{result.score}</td>
                                                 <td className="px-4 py-4 text-center">
-                                                    <span className={`font-bold ${result.grade.startsWith('A') ? 'text-emerald-600' : result.grade.startsWith('B') ? 'text-blue-600' : result.grade === 'F' ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>
+                                                    <span className={`font-bold ${result.grade?.startsWith('A') ? 'text-emerald-600' : result.grade?.startsWith('B') ? 'text-blue-600' : result.grade === 'F' ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>
                                                         {result.grade}
                                                     </span>
                                                 </td>
@@ -602,7 +629,7 @@ const Approvals: React.FC = () => {
                                             <td className="px-6 py-4 font-mono text-slate-600 dark:text-slate-400">{result.courseCode}</td>
                                             <td className="px-4 py-4 text-center font-bold text-slate-900 dark:text-white">{result.score}</td>
                                             <td className="px-4 py-4 text-center">
-                                                <span className={`font-bold ${result.grade.startsWith('A') ? 'text-emerald-600' : result.grade.startsWith('B') ? 'text-blue-600' : result.grade === 'F' ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>
+                                            	<span className={`font-bold ${result.grade?.startsWith('A') ? 'text-emerald-600' : result.grade?.startsWith('B') ? 'text-blue-600' : result.grade === 'F' ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>
                                                     {result.grade}
                                                 </span>
                                             </td>
@@ -702,6 +729,19 @@ const Approvals: React.FC = () => {
                         This result will be returned to the tutor with your feedback.
                     </p>
                 </div>
+                <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Quick Reasons</label>
+                <div className="flex flex-wrap gap-2 mb-3">
+                    {['Scores don\'t match marking scheme', 'Missing exam scores', 'Incorrect student records', 'Recheck CA calculations', 'Data entry errors detected'].map(reason => (
+                        <button
+                            key={reason}
+                            type="button"
+                            onClick={() => setReturnReason(prev => prev ? `${prev}. ${reason}` : reason)}
+                            className="px-3 py-1.5 text-xs rounded-full border border-slate-200 dark:border-slate-700 hover:bg-amber-50 hover:border-amber-300 dark:hover:bg-amber-900/20 dark:hover:border-amber-700 text-slate-600 dark:text-slate-300 transition-colors"
+                        >
+                            {reason}
+                        </button>
+                    ))}
+                </div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Reason for Return</label>
                 <textarea
                     className="w-full p-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none text-sm min-h-[100px]"
@@ -734,8 +774,8 @@ const Approvals: React.FC = () => {
                     <p className="text-sm text-slate-500">
                         {publishTarget === 'all'
                             ? `This will publish ${principalApproved.length} result(s). Students will immediately see their final grades.`
-                            : publishTarget && publishTarget !== 'all'
-                                ? `Students will immediately see their grade for ${(publishTarget as AcademicResult).courseCode}.`
+                            : publishTarget && (publishTarget as unknown as string) !== 'all'
+                                ? `Students will immediately see their grade for ${(publishTarget as unknown as AcademicResult).courseCode}.`
                                 : ''
                         }
                     </p>

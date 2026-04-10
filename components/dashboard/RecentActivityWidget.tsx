@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { fetchAuditLogs } from '../../services/firebaseService';
+import { fetchAuditLogs } from '../../services/dataService';
 import { AuditLog, AuditAction } from '../../types';
 import { Card, Badge } from '../ui';
 

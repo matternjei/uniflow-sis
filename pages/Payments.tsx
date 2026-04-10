@@ -6,15 +6,13 @@ import {
     recordPayment,
     fetchStudentPayments,
     fetchAcademicConfig,
-    fetchSessionConfig,
     getStudentBill,
     getStudentBillItems,
-    updateBillPayment,
     checkHoldsForAction,
-} from '../services/firebaseService';
+    fetchSessionConfig,
+    updateBillPayment,
+} from '../services/dataService';
 import { PaymentRecord, StudentBill, StudentBillItem, UserRole, SessionConfig, Student } from '../types';
-import { pdf } from '@react-pdf/renderer';
-import PaymentReceiptPDF from '../components/pdf/PaymentReceiptPDF';
 import { SCHOOL_ASSETS } from '../services/mockData';
 
 const PAYSTACK_KEY = import.meta.env.VITE_PAYSTACK_PUBLIC_KEY as string;
@@ -64,7 +62,7 @@ const Payments: React.FC = () => {
                 setAcademicYear(config.academicYear);
                 const sid = deriveSemesterId(config.academicYear, config.semester);
                 setSemesterId(sid);
-                const session = await fetchSessionConfig(config.academicYear, config.semester) as SessionConfig;
+                const session = await fetchSessionConfig(config.academicYear, config.semester) as unknown as SessionConfig;
                 const deadline = session.feeDeadline || session.registrationCloseDate || '';
                 if (deadline) setFeeDeadline(
                     new Date(deadline).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -116,7 +114,7 @@ const Payments: React.FC = () => {
         setLoadingTx(true);
         setFetchError(null);
         try {
-            const data = await fetchStudentPayments(user.id);
+            const data = await fetchStudentPayments(Number(user.id) || undefined);
             setTransactions(data);
         } catch (err) {
             console.error('Failed to load payments:', err);
@@ -132,7 +130,7 @@ const Payments: React.FC = () => {
 
     // Derive display values from bill (with graceful fallback)
     const totalBilled = bill?.totalAmount ?? null;
-    const totalPaid = bill?.paidAmount ?? transactions.reduce((sum, tx) => sum + tx.amount, 0);
+    const totalPaid = Number(bill?.paidAmount ?? transactions.reduce((sum, tx) => sum + tx.amount, 0));
     const outstanding = bill?.outstandingAmount ?? (totalBilled !== null ? Math.max(0, totalBilled - totalPaid) : null);
     const lastPayment = transactions[0] ?? null;
 
@@ -412,12 +410,16 @@ const Payments: React.FC = () => {
                                         onClick={async (e) => {
                                             e.stopPropagation();
                                             const stu = user as Student;
+                                            const [{ pdf }, { default: PaymentReceiptPDF }] = await Promise.all([
+                                                import('@react-pdf/renderer'),
+                                                import('../components/pdf/PaymentReceiptPDF'),
+                                            ]);
                                             const blob = await pdf(
                                                 <PaymentReceiptPDF
                                                     schoolName={SCHOOL_ASSETS.schoolName}
                                                     studentName={user?.name || ''}
                                                     studentId={stu?.studentId || user?.id || ''}
-                                                    programme={stu?.programme}
+                                                    programme={(stu as any)?.programme || stu?.program}
                                                     level={stu?.level ? `Level ${stu.level}00` : undefined}
                                                     transactionRef={tx.reference}
                                                     date={formatTimestamp(tx.timestamp)}

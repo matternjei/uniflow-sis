@@ -1,14 +1,11 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import {
-  collection, doc, getDocs, getDoc, setDoc, addDoc, query, where, orderBy, serverTimestamp,
-} from 'firebase/firestore';
-import { db } from '../firebaseConfig';
 import { useAuth } from '../context/AuthContext';
 import {
   fetchStudents, fetchGpaHistory, fetchStudentResults, fetchDepartments,
   fetchAcademicConfig, getStudentBill, getActiveHolds,
   placeHold, liftHold,
-} from '../services/firebaseService';
+  getEarlyWarningConfig, saveEarlyWarningConfig, getStudentInterventions, addIntervention,
+} from '../services/dataService';
 import { queueEmail } from '../services/notificationService';
 import {
   Student, AcademicStanding, UserRole, GpaSnapshot, AcademicResult,
@@ -217,12 +214,12 @@ function computeRisk(
     name: s.name,
     email: s.email,
     studentId: s.studentId,
-    programme: s.programme || s.program,
+    programme: (s as any).programme || s.program,
     department: s.department,
     level: s.level ?? 100,
     cgpa,
     gpa,
-    attendancePct,
+    attendancePct: attendPct,
     attendanceDaysMissed: attendDays,
     academicStanding: s.academicStanding ?? AcademicStanding.GOOD_STANDING,
     failedCoursesCount: failed,
@@ -297,10 +294,9 @@ const EarlyWarning: React.FC = () => {
 
   const loadThresholds = useCallback(async () => {
     try {
-      const snap = await getDoc(doc(db, 'system_settings', 'early_warning_config'));
-      if (snap.exists()) {
-        const data = snap.data() as Partial<RiskThresholds>;
-        const merged = { ...DEFAULT_THRESHOLDS, ...data };
+      const data = await getEarlyWarningConfig();
+      if (data) {
+        const merged = { ...DEFAULT_THRESHOLDS, ...(data as Partial<RiskThresholds>) };
         setThresholds(merged);
         setEditThresholds(merged);
       }
@@ -372,20 +368,14 @@ const EarlyWarning: React.FC = () => {
     setSelectedStudent(student);
     setLoadingDetail(true);
     try {
-      const [gpaHistory, results, interventionSnap] = await Promise.all([
+      const [gpaHistory, results, interventionList] = await Promise.all([
         fetchGpaHistory(student.id),
         fetchStudentResults(student.id),
-        getDocs(query(
-          collection(db, 'early_warning_interventions'),
-          where('studentId', '==', student.id),
-          orderBy('createdAt', 'desc'),
-        )).catch(() => ({ docs: [] })),
+        getStudentInterventions(student.id).catch(() => []),
       ]);
       setStudentGpaHistory(gpaHistory);
       setStudentResults(results);
-      setInterventions(
-        (interventionSnap as any).docs.map((d: any) => ({ id: d.id, ...d.data() } as Intervention))
-      );
+      setInterventions(interventionList as Intervention[]);
     } catch (e) {
       console.error('Failed to load student detail:', e);
     } finally {
@@ -401,7 +391,7 @@ const EarlyWarning: React.FC = () => {
     if (!selectedStudent || !user || !interventionNotes.trim()) return;
     setSavingIntervention(true);
     try {
-      await addDoc(collection(db, 'early_warning_interventions'), {
+      await addIntervention({
         studentId: selectedStudent.id,
         studentName: selectedStudent.name,
         type: interventionType,
@@ -409,15 +399,10 @@ const EarlyWarning: React.FC = () => {
         date: new Date().toISOString().split('T')[0],
         recordedBy: user.id,
         recordedByName: user.name,
-        createdAt: serverTimestamp(),
       });
       // Refresh interventions
-      const snap = await getDocs(query(
-        collection(db, 'early_warning_interventions'),
-        where('studentId', '==', selectedStudent.id),
-        orderBy('createdAt', 'desc'),
-      ));
-      setInterventions(snap.docs.map(d => ({ id: d.id, ...d.data() } as Intervention)));
+      const refreshed = await getStudentInterventions(selectedStudent.id);
+      setInterventions(refreshed as Intervention[]);
       setShowInterventionModal(false);
       setInterventionNotes('');
       setInterventionType('counseling');
@@ -445,7 +430,7 @@ const EarlyWarning: React.FC = () => {
         );
       }
       // Log as intervention too
-      await addDoc(collection(db, 'early_warning_interventions'), {
+      await addIntervention({
         studentId: selectedStudent.id,
         studentName: selectedStudent.name,
         type: 'other' as InterventionType,
@@ -453,19 +438,14 @@ const EarlyWarning: React.FC = () => {
         date: new Date().toISOString().split('T')[0],
         recordedBy: user?.id || '',
         recordedByName: user?.name || '',
-        createdAt: serverTimestamp(),
       });
       setShowAlertModal(false);
       setAlertSubject('');
       setAlertMessage('');
       // Refresh interventions
       if (selectedStudent) {
-        const snap = await getDocs(query(
-          collection(db, 'early_warning_interventions'),
-          where('studentId', '==', selectedStudent.id),
-          orderBy('createdAt', 'desc'),
-        ));
-        setInterventions(snap.docs.map(d => ({ id: d.id, ...d.data() } as Intervention)));
+        const refreshed = await getStudentInterventions(selectedStudent.id);
+        setInterventions(refreshed as Intervention[]);
       }
     } catch (e) {
       console.error('Failed to send alert:', e);
@@ -492,7 +472,7 @@ const EarlyWarning: React.FC = () => {
         selectedStudent.name,
       );
       // Log as intervention
-      await addDoc(collection(db, 'early_warning_interventions'), {
+      await addIntervention({
         studentId: selectedStudent.id,
         studentName: selectedStudent.name,
         type: 'other' as InterventionType,
@@ -500,7 +480,6 @@ const EarlyWarning: React.FC = () => {
         date: new Date().toISOString().split('T')[0],
         recordedBy: user.id,
         recordedByName: user.name,
-        createdAt: serverTimestamp(),
       });
       // Refresh holds
       const holds = await getActiveHolds(selectedStudent.id);
@@ -508,12 +487,8 @@ const EarlyWarning: React.FC = () => {
       setShowHoldModal(false);
       setHoldReason('');
       // Refresh interventions
-      const snap = await getDocs(query(
-        collection(db, 'early_warning_interventions'),
-        where('studentId', '==', selectedStudent.id),
-        orderBy('createdAt', 'desc'),
-      ));
-      setInterventions(snap.docs.map(d => ({ id: d.id, ...d.data() } as Intervention)));
+      const refreshed = await getStudentInterventions(selectedStudent.id);
+      setInterventions(refreshed as Intervention[]);
     } catch (e) {
       console.error('Failed to place hold:', e);
     } finally {
@@ -539,7 +514,7 @@ const EarlyWarning: React.FC = () => {
   const saveThresholds = async () => {
     setSavingConfig(true);
     try {
-      await setDoc(doc(db, 'system_settings', 'early_warning_config'), editThresholds, { merge: true });
+      await saveEarlyWarningConfig(editThresholds as unknown as Record<string, unknown>);
       setThresholds(editThresholds);
       setShowConfig(false);
     } catch (e) {

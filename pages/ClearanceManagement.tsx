@@ -5,11 +5,11 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { Navigate } from 'react-router-dom';
 import {
-    getStudentsClearanceStatus,
     initiateClearance,
     updateClearanceItem,
     searchStudents,
-} from '../services/firebaseService';
+    getStudentsClearanceStatus,
+} from '../services/dataService';
 import { PageHeader, Badge, Button, Card, Modal, Tabs, EmptyState } from '../components/ui';
 
 const OFFICE_LABELS: Record<ClearanceOffice, string> = {
@@ -70,7 +70,7 @@ const ClearanceManagement: React.FC = () => {
         setLoading(true); setLoadError(null);
         try {
             const data = await getStudentsClearanceStatus();
-            setRecords(data);
+            setRecords(data as unknown as ClearanceRecord[]);
         } catch (e) {
             console.error('Failed to load clearance records:', e);
             setLoadError('Failed to load clearance records. Please refresh the page.');
@@ -132,7 +132,7 @@ const ClearanceManagement: React.FC = () => {
             await loadRecords();
         } catch (e: unknown) {
             console.error('Failed to update clearance item:', e);
-            showToast(e.message || 'Failed to update. Please try again.', 'error');
+            showToast(e instanceof Error ? e.message : 'Failed to update. Please try again.', 'error');
         } finally {
             setProcessing(false);
         }

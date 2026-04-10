@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from 'recharts';
-import { getCoursePassRates, CoursePassRate } from '../../services/firebaseService';
+import { getCoursePassRates, CoursePassRate } from '../../services/dataService';
 import { Card, Skeleton } from '../ui';
 
 const PassRateTrendWidget: React.FC = () => {

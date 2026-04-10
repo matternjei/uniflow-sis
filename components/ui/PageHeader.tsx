@@ -2,7 +2,7 @@ import React from 'react';
 
 interface PageHeaderProps {
   title: string;
-  subtitle?: string;
+  subtitle?: React.ReactNode;
   icon?: string;
   actions?: React.ReactNode;
   breadcrumb?: React.ReactNode;

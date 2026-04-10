@@ -7,7 +7,7 @@ import {
     StyleSheet,
     Font,
 } from '@react-pdf/renderer';
-import { OutstandingBalanceRow, PaymentCollectionSummary } from '../../services/firebaseService';
+import { OutstandingBalanceRow, PaymentCollectionSummary } from '../../services/dataService';
 
 Font.registerHyphenationCallback(word => [word]);
 

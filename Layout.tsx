@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
-import AiAssistant from './components/AiAssistant';
 import { useAuth } from './context/AuthContext';
 import ForcePasswordChange from './components/ForcePasswordChange';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -22,7 +21,6 @@ const Layout: React.FC = () => {
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isDark, setIsDark] = useState(() => {
-    // Persist theme selection
     return localStorage.getItem('uniflow_theme') === 'dark';
   });
 
@@ -32,7 +30,6 @@ const Layout: React.FC = () => {
     localStorage.setItem('uniflow_theme', newMode ? 'dark' : 'light');
   };
 
-  // Simple theme toggle effect
   React.useEffect(() => {
     if (isDark) {
       document.documentElement.classList.add('dark');
@@ -41,9 +38,6 @@ const Layout: React.FC = () => {
     }
   }, [isDark]);
 
-  // --- SECURITY GATE: Force Password Change ---
-  // If the user flag is set, block access to the entire layout (Sidebar/Topbar/Content)
-  // and show the mandatory update form instead.
   if (user?.mustChangePassword) {
     return <ForcePasswordChange />;
   }
@@ -60,7 +54,7 @@ const Layout: React.FC = () => {
             toggleTheme={toggleTheme}
           />
 
-          <main className="flex-1 p-4 lg:p-8 pb-20 lg:pb-8 overflow-y-auto print:p-0 print:overflow-visible">
+          <main id="main-content" tabIndex={-1} className="flex-1 p-4 lg:p-8 pb-20 lg:pb-8 overflow-y-auto print:p-0 print:overflow-visible outline-none">
             <div className="max-w-7xl mx-auto print:max-w-none">
               <Breadcrumbs className="mb-4 print:hidden" />
               {/* key resets the boundary on every navigation so stale errors don't bleed across pages */}
@@ -71,12 +65,6 @@ const Layout: React.FC = () => {
               </ErrorBoundary>
             </div>
           </main>
-        </div>
-
-        <div className="print:hidden">
-          <ErrorBoundary inline>
-            <AiAssistant />
-          </ErrorBoundary>
         </div>
 
         <OfflineBanner />

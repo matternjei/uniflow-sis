@@ -3,7 +3,11 @@ import { useAuth } from '../context/AuthContext';
 import { UserRole, AcademicConfig } from '../types';
 import { Navigate } from 'react-router-dom';
 import { performActivityReset, performFullAcademicReset } from '../services/adminResetService';
-import { checkDatabaseHealth, fetchAcademicConfig, fetchAuditLogs } from '../services/firebaseService';
+import {
+    fetchAcademicConfig,
+    fetchAuditLogs,
+    checkDatabaseHealth,
+} from '../services/dataService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Modal, Card } from '../components/ui';
 
@@ -64,7 +68,7 @@ const AdminSettings: React.FC = () => {
       setIsProcessing(true);
       try {
           if (resetMode === 'ACTIVITY') {
-              const res = await performActivityReset();
+              const res = await performActivityReset() as { message: string; registrations?: number; studentsReset?: number };
               showToast(`Activity Reset Complete. Cleared ${res.registrations} registrations and reset ${res.studentsReset} students.`);
           } else {
               const res = await performFullAcademicReset();

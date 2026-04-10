@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useFeatures } from '../context/FeatureContext';
 import { SystemFeatureFlags } from '../types';
-import { checkDatabaseHealth, performDatabaseWriteTest } from '../services/firebaseService';
+import { checkDatabaseHealth, performDatabaseWriteTest } from '../services/dataService';
 import { checkBackendHealth } from '../services/apiService';
 import { generateAssistantResponse } from '../services/geminiService';
 import { useToast } from '../components/Toast';

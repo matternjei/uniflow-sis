@@ -8,7 +8,7 @@ import { PageHeader, Card, Badge, Button, EmptyState } from '../components/ui';
 import { ResultStatus, User } from '../types';
 import {
   fetchAllResults, fetchAllAssessments, fetchMountedCourses, fetchStaffUsers
-} from '../services/firebaseService';
+} from '../services/dataService';
 
 interface TutorStat {
   name: string;

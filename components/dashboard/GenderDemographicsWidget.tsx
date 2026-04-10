@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
-import { fetchStudents } from '../../services/firebaseService';
+import { fetchStudents } from '../../services/dataService';
 import { Card } from '../ui';
 
 const COLORS = { male: '#7c3aed', female: '#f97316' };

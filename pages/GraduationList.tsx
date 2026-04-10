@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { GraduationRecord, UserRole } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { Navigate } from 'react-router-dom';
-import { getGraduationList } from '../services/firebaseService';
+import { getGraduationList } from '../services/dataService';
 import { downloadPDF } from '../services/pdfService';
 import GraduationListPDF from '../components/pdf/GraduationListPDF';
 import { PageHeader, Badge, Button, Card, DataTable } from '../components/ui';

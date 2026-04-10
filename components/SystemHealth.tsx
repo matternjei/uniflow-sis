@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { performDatabaseWriteTest } from '../services/firebaseService';
+import { performDatabaseWriteTest } from '../services/dataService';
 
 const SystemHealth: React.FC = () => {
     const [status, setStatus] = useState<'IDLE' | 'LOADING' | 'SUCCESS' | 'ERROR'>('IDLE');

@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, TutorAssessment, AssessmentQuestion, User } from '../types';
-import { fetchAllAssessments, fetchAssessmentsForTutor, fetchAssessmentConfig, fetchStaffUsers } from '../services/firebaseService';
+import { fetchAllAssessments, fetchAssessmentsForTutor, fetchAssessmentConfig, fetchStaffUsers } from '../services/dataService';
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer, Tooltip as RechartsTooltip, Legend } from 'recharts';
 import { generateAssistantResponse } from '../services/geminiService';
 import { Navigate } from 'react-router-dom';

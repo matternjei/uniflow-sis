@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { SCHOOL_ASSETS } from '../services/mockData';
-import { loginUser } from '../services/firebaseService';
+import { loginUser } from '../services/dataService';
 import { isWebAuthnSupported, authenticateWithPasskey } from '../services/webauthnService';
 import { useToast } from '../components/Toast';
+import { loginSchema, validate } from '../services/validation';
 
 /* ── Inline SVG Illustrations ─────────────────────────────────────────────── */
 
@@ -144,10 +145,14 @@ const Login: React.FC = () => {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    const v = validate(loginSchema, { identifier, password });
+    if (!v.success) { setError((v as { success: false; error: string }).error); return; }
+
     setLoading(true);
 
     try {
-        const user = await loginUser(identifier.trim(), password.trim());
+        const user = await loginUser(v.data.identifier, v.data.password);
         login(user);
         const firstName = user.name?.split(' ').find(w => !['Dr.', 'Prof.', 'Mr.', 'Mrs.', 'Ms.'].includes(w)) || user.name;
         showToast(`Welcome back, ${firstName}! You have successfully logged in.`, 'success');
@@ -299,6 +304,12 @@ const Login: React.FC = () => {
                   className="w-full pl-11 pr-4 py-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all text-sm"
                 />
               </div>
+            </div>
+
+            <div className="flex justify-end login-stagger-3">
+              <Link to="/forgot-password" className="text-xs text-brand-600 hover:text-brand-700 dark:text-brand-400 font-medium transition-colors">
+                Forgot Password?
+              </Link>
             </div>
 
             <div className="login-stagger-4 pt-1">

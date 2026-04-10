@@ -3,10 +3,16 @@ import {
   ClinicalSkillDefinition, ClinicalSkillLog, ClinicalPosting, UserRole
 } from '../types';
 import {
-  getSkillDefinitions, addSkillDefinition, updateSkillDefinition, deleteSkillDefinition,
-  addSkillLog, getStudentSkillProgress, fetchStudentClinicalPostings,
-  fetchClinicalPostings, signOffSkillLog,
-} from '../services/firebaseService';
+    getSkillDefinitions,
+    addSkillDefinition,
+    updateSkillDefinition,
+    deleteSkillDefinition,
+    addSkillLog,
+    getStudentSkillProgress,
+    fetchClinicalPostings,
+    signOffSkillLog,
+    fetchStudentClinicalPostings,
+} from '../services/dataService';
 import { useAuth } from '../context/AuthContext';
 import { PageHeader, Card, Badge, Button, Modal, EmptyState, PageLoader } from '../components/ui';
 

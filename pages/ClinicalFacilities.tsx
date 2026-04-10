@@ -5,7 +5,7 @@ import {
   addClinicalFacility,
   updateClinicalFacility,
   deleteClinicalFacility,
-} from '../services/firebaseService';
+} from '../services/dataService';
 import { useAuth } from '../context/AuthContext';
 
 const FACILITY_TYPES: ClinicalFacilityType[] = ['HOSPITAL', 'CLINIC', 'HEALTH_CENTER', 'OTHER'];

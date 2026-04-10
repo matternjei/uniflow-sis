@@ -6,7 +6,7 @@ import {
     fetchStudentAssessments, 
     subscribeToAssessmentRules, 
     submitTutorAssessment 
-} from '../services/firebaseService';
+} from '../services/dataService';
 import AssessmentModal from './AssessmentModal';
 import { useToast } from './Toast';
 

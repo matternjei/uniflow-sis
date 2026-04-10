@@ -3,6 +3,7 @@ export enum UserRole {
   TUTOR = 'TUTOR',
   HOD = 'HOD', // Head of Department
   ADMIN = 'ADMIN',
+  GUARDIAN = 'GUARDIAN',
 }
 
 export enum AcademicStanding {
@@ -13,6 +14,7 @@ export enum AcademicStanding {
   BARRED_EXAM = 'BARRED_EXAM', // Due to attendance
   DEFERRED = 'DEFERRED',
   SUSPENDED = 'SUSPENDED',
+  DISMISSED = 'DISMISSED',     // Dismissed from programme
   GRADUATED = 'GRADUATED'      // Successfully completed programme
 }
 
@@ -35,6 +37,9 @@ export interface User {
   password?: string; // Legacy plaintext — removed from Firestore after Firebase Auth migration
   mustChangePassword?: boolean; // Flag to force password reset on first login
   authUid?: string; // Firebase Auth UID — written after account is created in Firebase Auth
+
+  // RBAC — flat array of effective permission codenames (e.g. 'results.approve_dept')
+  permissions?: string[];
 }
 
 export interface Student extends User {
@@ -43,7 +48,11 @@ export interface Student extends User {
   gpa: number; // Current Semester GPA
   cgpa: number; // Cumulative GPA (Rule: < 1.5 demote, <= 1.0 withdraw)
   creditsEarned: number;
-  status: 'Active' | 'Suspended' | 'Alumni' | 'Withdrawn';
+  status: 'Active' | 'Suspended' | 'Alumni' | 'Withdrawn' | 'Graduated';
+
+  // Firestore timestamps (optional — present on Firestore-sourced records)
+  createdAt?: any;
+  updatedAt?: any;
 
   // Academic standing and promotion logic
   academicStanding: AcademicStanding;
@@ -105,9 +114,13 @@ export interface Course {
   credits: number;
   department: string;
   description?: string;
+  programme?: string;   // programme code / name the course belongs to
+  type?: CourseType;    // CORE | ELECTIVE | CLINICAL
+  level?: number;       // e.g. 100, 200, 300, 400
+  semester?: number;    // semester number within the level
 }
 
-export type CourseType = 'CORE' | 'ELECTIVE';
+export type CourseType = 'CORE' | 'ELECTIVE' | 'CLINICAL';
 
 export interface CourseOffering {
   id: string;
@@ -121,6 +134,38 @@ export interface CourseOffering {
   schedule: string; // Legacy string, kept for backward compatibility if needed
   type: CourseType;
   programmeId?: string; // Links mount to a specific programme
+  // Extended fields from Django mapCourseOffering
+  courseId?: string;
+  courseCode?: string;
+  academicYear?: string;
+  mountId?: string;
+  status?: string;
+  code?: string;
+  is_registration_open?: boolean;
+  isRegistrationOpen?: boolean;
+  semesterType?: 'REGULAR' | 'RESIT';
+  gradingType?: 'STANDARD' | 'VACATION_PRACTICAL' | 'PATIENT_FAMILY_CARE';
+}
+
+// ── Semester (Semester model) ──────────────────────────────────────────────────
+export interface Semester {
+  id: string;
+  academicSession: string;
+  academicSessionLabel: string;
+  label: string;
+  semesterType: 'REGULAR' | 'RESIT';
+  sequence: number;
+  semesterNumber: number;
+  parentSemester?: string | null;
+}
+
+export interface CreateSemesterPayload {
+  academicSession: string;
+  label: string;
+  semesterType: 'REGULAR' | 'RESIT';
+  sequence: number;
+  semesterNumber: number;
+  parentSemester?: string | null;
 }
 
 export interface ClassSchedule {
@@ -128,6 +173,7 @@ export interface ClassSchedule {
   courseId: string;
   courseCode: string;
   courseTitle: string;
+  courseName?: string; // alias for courseTitle — some API responses use this key
   dayOfWeek: string; // 'Monday', 'Tuesday', etc.
   startTime: string; // '09:00' (24h format)
   endTime: string;   // '11:00'
@@ -212,6 +258,7 @@ export enum AuditAction {
   CLEARANCE_INITIATED    = 'CLEARANCE_INITIATED',
   CLEARANCE_UPDATED      = 'CLEARANCE_UPDATED',
   NMC_RECORD_ADDED       = 'NMC_RECORD_ADDED',
+  TRANSCRIPT_DOWNLOADED  = 'TRANSCRIPT_DOWNLOADED',
 }
 
 export interface AuditLog {
@@ -327,6 +374,7 @@ export interface Announcement {
   targetDepartmentId?: string;   // Optional department ID filter (alternative to department name)
   departmentId?: string;         // Department ID of the posting author
   attachmentUrl?: string;
+  createdAt?: any;               // Firestore serverTimestamp — alias for datePosted on some paths
 }
 
 // --- DYNAMIC ASSESSMENT TYPES ---
@@ -439,6 +487,7 @@ export interface PaymentRecord {
   // Phase 4 extensions
   semesterId?: string;
   channel?: 'CASH' | 'BANK_TRANSFER' | 'MOBILE_MONEY' | 'PAYSTACK';
+  method?: string; // alias for channel — some API responses use this key
   studentBillId?: string;
   recordedBy?: string;  // userId of staff who recorded a manual payment
   studentName?: string;
@@ -693,10 +742,14 @@ export interface AssessmentScore {
 // PHASE 3 — EXAM TIMETABLE
 // ============================================================================
 
+/** @deprecated Use ExamSlot. Kept for backward compatibility. */
+export type ExamTimetableEntry = ExamSlot;
+
 export interface ExamSlot {
   id: string;
   courseCode: string;
   courseTitle: string;
+  courseName?: string; // alias for courseTitle — some API responses use this key
   mountId?: string;           // Links to mounted_courses document
   date: string;               // YYYY-MM-DD
   startTime: string;          // HH:MM (24h)
@@ -804,4 +857,196 @@ export interface OsceScore {
   mountId?: string;
   semesterId?: string;
   createdAt: string;
+}
+
+// ─── Phase 4: Onboarding ─────────────────────────────────────────────────────
+
+export interface OnboardingChecklist {
+  id: number;
+  student: number;
+  studentId: string;
+  studentName: string;
+  passwordChanged: boolean;
+  profileVerified: boolean;
+  documentsUploaded: boolean;
+  enrollmentConfirmed: boolean;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+// ─── Phase 4: Guardian Portal ────────────────────────────────────────────────
+
+export interface GuardianProfile {
+  id: number;
+  firebaseUid: string;
+  name: string;
+  email: string;
+  phone: string;
+  relationship: string;
+  wardIds: number[];
+}
+
+export interface GuardianDashboardWard {
+  studentId: string;
+  name: string;
+  level: number;
+  department: string;
+  gpa: number;
+  cgpa: number;
+  attendanceMissed: number;
+  outstandingFees: number;
+  holds: string[];
+  academicStanding: string;
+  semesterGpa: number | null;
+}
+
+export interface GuardianDashboard {
+  guardianName: string;
+  wards: GuardianDashboardWard[];
+}
+
+// ─── Phase 4: Hostel / Accommodation ─────────────────────────────────────────
+
+export interface Hostel {
+  id: number;
+  name: string;
+  code: string;
+  gender: 'MALE' | 'FEMALE' | 'MIXED';
+  capacity: number;
+  address: string;
+  isActive: boolean;
+  occupancy: number;
+}
+
+export interface HRoom {
+  id: number;
+  hostel: number;
+  hostelName: string;
+  roomNumber: string;
+  floor: number;
+  capacity: number;
+  roomType: 'SINGLE' | 'DOUBLE' | 'DORMITORY';
+  isAvailable: boolean;
+  currentOccupants: number;
+}
+
+export interface RoomAllocation {
+  id: number;
+  student: number;
+  studentId: string;
+  studentName: string;
+  room: number;
+  roomNumber: string;
+  hostelName: string;
+  semesterId: string;
+  checkInDate: string | null;
+  checkOutDate: string | null;
+  status: 'ACTIVE' | 'CHECKED_OUT' | 'TRANSFERRED';
+  createdAt: string;
+}
+
+// ─── Phase 4: SMS ────────────────────────────────────────────────────────────
+
+export interface SmsLogEntry {
+  id: number;
+  recipient: string;
+  message: string;
+  status: 'PENDING' | 'SENT' | 'DELIVERED' | 'FAILED';
+  providerRef: string;
+  errorMessage: string;
+  createdAt: string;
+}
+
+// ─── Phase 4: Calendar Events ────────────────────────────────────────────────
+
+export interface CalendarEvent {
+  id: number;
+  academicConfig: number | null;
+  title: string;
+  eventType: string;
+  date: string;
+  autoAction: string;
+  executed: boolean;
+  executedAt: string | null;
+  createdAt: string;
+}
+
+// ─── Phase 4: Job Run Log ────────────────────────────────────────────────────
+
+export interface JobRunLog {
+  id: number;
+  commandName: string;
+  startedAt: string;
+  finishedAt: string | null;
+  status: 'RUNNING' | 'SUCCESS' | 'FAILED';
+  recordsAffected: number;
+  output: string;
+}
+
+export interface ResitMountRecord {
+  id: number;
+  courseCode: string;
+  courseTitle: string;
+  semesterId: string;
+  date: string;
+  venue: string;
+  isActive: boolean;
+}
+
+// ─── Phase 2: Transcripts ───────────────────────────────────────────────────
+
+export interface TranscriptResult {
+  resultId: string;
+  courseCode: string;
+  courseTitle: string;
+  creditUnits: number;
+  score: number | null;
+  gradeLetter: string;
+  gradePoint: number;
+  attemptNumber: number;
+  isActiveForGpa: boolean;
+  gradingType: string;
+}
+
+export interface TranscriptSemester {
+  semesterLabel: string;
+  semesterType: 'REGULAR' | 'RESIT';
+  sequence: number;
+  results: TranscriptResult[];
+  semesterGpa: number;
+  semesterCreditCount: number;
+  cumulativeCreditCount: number;
+  cumulativeGpa: number;
+}
+
+export interface TranscriptYear {
+  programmeYear: number;
+  academicSessionLabel: string;
+  semesters: TranscriptSemester[];
+}
+
+export interface GradeScaleRow {
+  gradingType: string;
+  minScore: number;
+  maxScore: number;
+  gradeLetter: string;
+  gradePoint: number;
+}
+
+export interface TranscriptResponse {
+  studentId: string;
+  studentName: string;
+  programme: string;
+  dateOfAdmission: string | null;
+  generatedAt: string;
+  years: TranscriptYear[];
+  finalCgpa: number;
+  totalCreditsEarned: number;
+  gradingScales: GradeScaleRow[];
+  glossary: Record<string, string>;
+  // Extended student info fields
+  dateOfBirth?: string | null;
+  gender?: string | null;
+  dateOfAward?: string | null;
+  periodOfTraining?: string;
 }

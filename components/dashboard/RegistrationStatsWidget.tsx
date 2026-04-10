@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { fetchStudents } from '../../services/firebaseService';
+import { fetchStudents } from '../../services/dataService';
 import { Student } from '../../types';
 import { Card, Skeleton } from '../ui';
 

@@ -4,11 +4,10 @@ import { UserRole } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
     getOutstandingBalancesReport,
-    getPaymentCollectionSummary,
     fetchAcademicConfig,
-    OutstandingBalanceRow,
-    PaymentCollectionSummary,
-} from '../services/firebaseService';
+    getPaymentCollectionSummary,
+} from '../services/dataService';
+import type { OutstandingBalanceRow, PaymentCollectionSummary } from '../services/dataService';
 import { downloadPDF } from '../services/pdfService';
 import FinanceReportPDF from '../components/pdf/FinanceReportPDF';
 import { PageHeader, Badge, Button, PageLoader, EmptyState, Card, Input } from '../components/ui';
@@ -45,7 +44,7 @@ const FinanceReport: React.FC = () => {
                 getOutstandingBalancesReport(semesterId || undefined),
             ]);
             setSummary(sum);
-            setBalances(bal);
+            setBalances(bal as unknown as OutstandingBalanceRow[]);
         } catch (e: unknown) {
             setError(e instanceof Error ? e.message : 'Failed to load finance report.');
         } finally {

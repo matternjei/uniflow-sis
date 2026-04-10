@@ -4,14 +4,11 @@ import { UserRole } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { fetchMailQueue, MailQueueEntry, queueEmail } from '../services/notificationService';
 import {
-    PageHeader, Badge, Button, PageLoader, EmptyState, Card, Input, Select, Modal, Tabs, AnimatedNumber, Textarea
+    PageHeader, Badge, Button, PageLoader, EmptyState, Card, Input, Select, Modal, Tabs, AnimatedNumber, Textarea, ConfirmDialog
 } from '../components/ui';
 import StatCard from '../components/StatCard';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
-import {
-    collection, query, where, getDocs, deleteDoc, doc, orderBy, limit, serverTimestamp, setDoc, addDoc
-} from 'firebase/firestore';
-import { db } from '../firebaseConfig';
+import { deleteNotificationById, getUsersByRole, getUsersByDepartment } from '../services/dataService';
 
 // ============================================================================
 // TYPES
@@ -137,6 +134,9 @@ const NotificationLog: React.FC = () => {
     const [showPreview, setShowPreview] = useState(false);
     const [sending, setSending] = useState(false);
     const [sendResult, setSendResult] = useState<{ success: boolean; message: string } | null>(null);
+
+    const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+    const [confirmConfig, setConfirmConfig] = useState<{title: string; message: string; variant: 'danger' | 'warning' | 'info'} | null>(null);
 
     // ── Bulk actions ──
     const [bulkProcessing, setBulkProcessing] = useState(false);
@@ -313,11 +313,7 @@ const NotificationLog: React.FC = () => {
     // ── Retry single email ──
     const retryEmail = async (entry: MailQueueEntry) => {
         try {
-            await addDoc(collection(db, 'mail_queue'), {
-                to: entry.to,
-                message: entry.message,
-                createdAt: serverTimestamp(),
-            });
+            await queueEmail(Array.isArray(entry.to) ? entry.to[0] : entry.to, entry.message?.subject || '', entry.message?.html || '');
             await load();
         } catch (e) {
             console.error('Retry failed:', e);
@@ -330,11 +326,7 @@ const NotificationLog: React.FC = () => {
         try {
             const failedSelected = entries.filter(e => selectedIds.has(e.id) && getDeliveryState(e) === 'ERROR');
             for (const entry of failedSelected) {
-                await addDoc(collection(db, 'mail_queue'), {
-                    to: entry.to,
-                    message: entry.message,
-                    createdAt: serverTimestamp(),
-                });
+                await queueEmail(Array.isArray(entry.to) ? entry.to[0] : entry.to, entry.message?.subject || '', entry.message?.html || '');
             }
             setSelectedIds(new Set());
             await load();
@@ -346,20 +338,23 @@ const NotificationLog: React.FC = () => {
     };
 
     // ── Bulk delete ──
-    const bulkDelete = async () => {
-        if (!window.confirm(`Delete ${selectedIds.size} notification(s)? This cannot be undone.`)) return;
-        setBulkProcessing(true);
-        try {
-            for (const id of selectedIds) {
-                await deleteDoc(doc(db, 'mail_queue', id));
+    const bulkDelete = () => {
+        const count = selectedIds.size;
+        setPendingAction(() => async () => {
+            setBulkProcessing(true);
+            try {
+                for (const id of selectedIds) {
+                    await deleteNotificationById(id);
+                }
+                setSelectedIds(new Set());
+                await load();
+            } catch (e) {
+                console.error('Bulk delete failed:', e);
+            } finally {
+                setBulkProcessing(false);
             }
-            setSelectedIds(new Set());
-            await load();
-        } catch (e) {
-            console.error('Bulk delete failed:', e);
-        } finally {
-            setBulkProcessing(false);
-        }
+        });
+        setConfirmConfig({ title: 'Delete Notifications', message: `Delete ${count} notification(s)? This cannot be undone.`, variant: 'danger' });
     };
 
     // ── Compose send ──
@@ -385,9 +380,8 @@ const NotificationLog: React.FC = () => {
                 if (!compose.body.trim()) throw new Error('Message body is required.');
 
                 // Fetch users by role
-                const roleQuery = query(collection(db, 'users'), where('role', '==', compose.recipientRole));
-                const snap = await getDocs(roleQuery);
-                const emails = snap.docs.map(d => d.data().email).filter(Boolean);
+                const roleUsers = await getUsersByRole(compose.recipientRole);
+                const emails = roleUsers.map(u => (u as any).email).filter(Boolean);
 
                 if (emails.length === 0) throw new Error(`No users found with role ${compose.recipientRole}.`);
 
@@ -401,9 +395,8 @@ const NotificationLog: React.FC = () => {
                 if (!compose.subject.trim()) throw new Error('Subject is required.');
                 if (!compose.body.trim()) throw new Error('Message body is required.');
 
-                const deptQuery = query(collection(db, 'users'), where('department', '==', compose.recipientDepartment.trim()));
-                const snap = await getDocs(deptQuery);
-                const emails = snap.docs.map(d => d.data().email).filter(Boolean);
+                const deptUsers = await getUsersByDepartment(compose.recipientDepartment.trim());
+                const emails = deptUsers.map(u => (u as any).email).filter(Boolean);
 
                 if (emails.length === 0) throw new Error(`No users found in department "${compose.recipientDepartment}".`);
 
@@ -1160,6 +1153,15 @@ const NotificationLog: React.FC = () => {
                     </div>
                 </div>
             </Modal>
+            <ConfirmDialog
+                isOpen={!!confirmConfig}
+                onConfirm={() => { pendingAction?.(); setPendingAction(null); setConfirmConfig(null); }}
+                onCancel={() => { setPendingAction(null); setConfirmConfig(null); }}
+                title={confirmConfig?.title || ''}
+                message={confirmConfig?.message || ''}
+                variant={confirmConfig?.variant || 'danger'}
+                confirmLabel="Delete"
+            />
         </div>
     );
 };

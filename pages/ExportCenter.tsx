@@ -8,16 +8,7 @@ import {
   ClinicalPosting, GraduationRecord, ClearanceRecord,
   Department, Programme, AcademicStanding, ResultStatus,
 } from '../types';
-import {
-  fetchStudents, fetchAllResults, fetchAuditLogs,
-  fetchDepartments, fetchProgrammes, fetchClinicalPostings,
-  fetchMountedCourses, fetchAcademicConfig,
-  getOutstandingBalancesReport, getPaymentCollectionSummary,
-  getGraduationList, getStudentsClearanceStatus,
-  fetchRegisteredStudentIds,
-} from '../services/firebaseService';
-import { db } from '../firebaseConfig';
-import { collection, getDocs, query, where, limit, orderBy } from 'firebase/firestore';
+import { fetchStudents, fetchAllResults, fetchAuditLogs, fetchDepartments, fetchProgrammes, fetchClinicalPostings, fetchMountedCourses, fetchAcademicConfig, getOutstandingBalancesReport, getGraduationList, getPaymentCollectionSummary, getStudentsClearanceStatus, fetchRegisteredStudentIds, fetchRecentPayments } from '../services/dataService';
 
 // ============================================================================
 // CSV UTILITY
@@ -299,9 +290,8 @@ const reportGenerators: Record<string, GeneratorFn> = {
   },
 
   'payment-transactions': async () => {
-    // Fetch all payments from the payments collection directly
-    const snap = await getDocs(query(collection(db, 'payments'), orderBy('timestamp', 'desc'), limit(1000)));
-    const payments = snap.docs.map(d => ({ id: d.id, ...d.data() } as PaymentRecord));
+    // Fetch all payments via service layer
+    const payments = await fetchRecentPayments(1000);
     const headers = ['Reference', 'Student ID', 'Student Name', 'Amount (GHS)', 'Currency', 'Channel', 'Description', 'Semester', 'Date'];
     const rows = payments.map(p => {
       let dateStr = '';

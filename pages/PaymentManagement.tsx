@@ -10,7 +10,7 @@ import {
     recordManualPayment,
     fetchStudentPayments,
     fetchAcademicConfig,
-} from '../services/firebaseService';
+} from '../services/dataService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Card, DataTable, EmptyState } from '../components/ui';
 
@@ -94,7 +94,7 @@ const PaymentManagement: React.FC = () => {
             setSemesterId(sid);
             const [billData, paymentData] = await Promise.all([
                 getStudentBill(student.id, sid),
-                fetchStudentPayments(student.id),
+                fetchStudentPayments(Number(student.id)),
             ]);
             setBill(billData);
             setPayments(paymentData);
@@ -133,7 +133,7 @@ const PaymentManagement: React.FC = () => {
             // Reload bill data
             const [updatedBill, updatedPayments] = await Promise.all([
                 getStudentBill(selectedStudent.id, semesterId),
-                fetchStudentPayments(selectedStudent.id),
+                fetchStudentPayments(Number(selectedStudent.id)),
             ]);
             setBill(updatedBill);
             setPayments(updatedPayments);

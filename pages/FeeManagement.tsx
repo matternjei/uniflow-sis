@@ -4,10 +4,14 @@ import { UserRole } from '../types';
 import type { FeeItem } from '../types';
 import { Navigate } from 'react-router-dom';
 import {
-    getFeeItems, addFeeItem, updateFeeItem, deactivateFeeItem,
-    copyFeeItemsFromSemester, generateBillsForAllStudents,
-    fetchAcademicConfig
-} from '../services/firebaseService';
+    getFeeItems,
+    addFeeItem,
+    updateFeeItem,
+    deactivateFeeItem,
+    fetchAcademicConfig,
+    copyFeeItemsFromSemester,
+    generateBillsForAllStudents,
+} from '../services/dataService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Card, Modal, DataTable, Input, EmptyState } from '../components/ui';
 

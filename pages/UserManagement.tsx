@@ -1,11 +1,23 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { User, UserRole, Student } from '../types';
-import { DEPARTMENTS_MOCK } from '../services/mockData';
+import { User, UserRole, Student, Department, Programme } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { bulkCreateUsers, purgeAllStudents, SystemIntegrity, fetchRegisteredStudentIds, fetchStudents, fetchStaffUsers, updateStudentProfile } from '../services/firebaseService';
+import { userFormSchema, validate } from '../services/validation';
+import {
+    fetchStudents,
+    fetchStaffUsers,
+    updateStudentProfile,
+    bulkCreateUsers,
+    purgeAllStudents,
+    SystemIntegrity,
+    fetchRegisteredStudentIds,
+    fetchDepartments,
+    fetchProgrammes,
+} from '../services/dataService';
+import { adminResetUserPassword } from '../services/firebaseService';
+import GuardedUI from '../components/GuardedUI';
 import { useToast } from '../components/Toast';
-import { PageHeader, Badge, Button, Modal, Input, Select, Card, EmptyState } from '../components/ui';
+import { PageHeader, Badge, Button, Modal, Input, Select, Card, EmptyState, ConfirmDialog } from '../components/ui';
 
 const UserManagement: React.FC = () => {
   const { user, login } = useAuth();
@@ -26,11 +38,10 @@ const UserManagement: React.FC = () => {
 
   // Template Generation State
   const [selectedProgramForTemplate, setSelectedProgramForTemplate] = useState('');
-  
-  // Extract unique programs for dropdown
-  const allPrograms = useMemo(() => {
-      return Array.from(new Set(DEPARTMENTS_MOCK.flatMap(d => d.programs || []))).sort();
-  }, []);
+
+  // Departments & programmes from Firestore
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [allPrograms, setAllPrograms] = useState<string[]>([]);
 
   // Bulk Upload State
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -42,6 +53,12 @@ const UserManagement: React.FC = () => {
   // Purge State
   const [showPurgeModal, setShowPurgeModal] = useState(false);
   const [purgeConfirmationText, setPurgeConfirmationText] = useState('');
+
+  // Password Reset State
+  const [showResetPasswordModal, setShowResetPasswordModal] = useState(false);
+  const [resetPasswordUser, setResetPasswordUser] = useState<User | null>(null);
+  const [resetPasswordValue, setResetPasswordValue] = useState('');
+  const [isResettingPassword, setIsResettingPassword] = useState(false);
 
   // Form State
   const [isEditing, setIsEditing] = useState(false);
@@ -56,6 +73,20 @@ const UserManagement: React.FC = () => {
     dateOfBirth: ''
   });
   const [selectedDepartments, setSelectedDepartments] = useState<string[]>([]);
+
+  // Confirmation Dialog State
+  const [confirmAction, setConfirmAction] = useState<{
+    type: 'impersonate' | 'delete' | 'promote' | 'scan' | 'purgeGhosts';
+    target?: User;
+    targetId?: string;
+  } | null>(null);
+
+  // Drag-and-drop state
+  const [isDragging, setIsDragging] = useState(false);
+
+  // Pagination
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 25;
 
   // Security Check
   if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD) {
@@ -90,8 +121,14 @@ const UserManagement: React.FC = () => {
         }
 
         // Fetch registration IDs for filtering
-        const regIds = await fetchRegisteredStudentIds();
+        const [regIds, depts, progs] = await Promise.all([
+            fetchRegisteredStudentIds(),
+            fetchDepartments(),
+            fetchProgrammes(),
+        ]);
         setRegisteredIds(regIds);
+        setDepartments(depts);
+        setAllPrograms(progs.map(p => p.name).sort());
     };
 
     initData();
@@ -115,7 +152,7 @@ const UserManagement: React.FC = () => {
        program: '',
        dateOfBirth: ''
     });
-    setSelectedDepartments([DEPARTMENTS_MOCK[0].name]);
+    setSelectedDepartments(departments.length > 0 ? [departments[0].name] : []);
     setIsEditing(false);
     setEditingUserId(null);
     setEditingOriginalUser(null);
@@ -137,7 +174,7 @@ const UserManagement: React.FC = () => {
     });
     // Parse comma-separated departments
     const depts = userToEdit.department ? userToEdit.department.split(',').map(d => d.trim()) : [];
-    setSelectedDepartments(depts.length > 0 ? depts : [DEPARTMENTS_MOCK[0].name]);
+    setSelectedDepartments(depts.length > 0 ? depts : (departments.length > 0 ? [departments[0].name] : []));
     
     setEditingUserId(userToEdit.id);
     setEditingOriginalUser(userToEdit);
@@ -147,6 +184,10 @@ const UserManagement: React.FC = () => {
 
   const handleSubmitUser = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const v = validate(userFormSchema, formData);
+    if (!v.success) { showToast((v as { success: false; error: string }).error, 'error'); return; }
+    const safe = v.data;
 
     const departmentString = selectedDepartments.join(', ');
 
@@ -243,76 +284,109 @@ const UserManagement: React.FC = () => {
       });
   };
 
-  const handleImpersonate = (targetUser: User) => {
-    if (window.confirm(`Are you sure you want to log in as ${targetUser.name}?`)) {
-        login(targetUser);
-        navigate('/');
+  const openResetPasswordModal = (targetUser: User) => {
+    setResetPasswordUser(targetUser);
+    setResetPasswordValue('');
+    setShowResetPasswordModal(true);
+  };
+
+  const handleResetPassword = async () => {
+    if (!resetPasswordUser || resetPasswordValue.length < 6) return;
+    setIsResettingPassword(true);
+    try {
+      await adminResetUserPassword(resetPasswordUser.id, resetPasswordValue);
+      showToast(`Password for ${resetPasswordUser.name} has been reset. They will be prompted to change it on next login.`, 'success');
+      setShowResetPasswordModal(false);
+    } catch (error: any) {
+      console.error('Password reset failed:', error);
+      showToast(error?.message || 'Failed to reset password. The user may not have logged in yet.', 'error');
+    } finally {
+      setIsResettingPassword(false);
     }
   };
 
-  const handleDelete = async (userId: string) => {
-      if (window.confirm('WARNING: Deleting a user will permanently remove ALL their records (Registrations, Results, Requests). This cannot be undone. Proceed?')) {
-          try {
-              await SystemIntegrity.deleteStudentFullProfile(userId);
-              const updatedUsers = users.filter(u => u.id !== userId);
-              setUsers(updatedUsers);
-              showToast("User profile and all associated data deleted successfully.", 'success');
-          } catch (error) {
-              console.error("Delete failed", error);
-              showToast("Failed to delete user fully. Check console.", 'error');
-          }
+  const handleImpersonate = (targetUser: User) => {
+    setConfirmAction({ type: 'impersonate', target: targetUser });
+  };
+
+  const executeConfirmAction = async () => {
+    if (!confirmAction) return;
+    const { type, target, targetId } = confirmAction;
+    setConfirmAction(null);
+
+    switch (type) {
+      case 'impersonate':
+        if (target) { login(target); navigate('/'); }
+        break;
+      case 'delete': {
+        const delId = targetId || target?.id;
+        if (!delId) return;
+        try {
+          await SystemIntegrity.deleteStudentFullProfile(delId);
+          setUsers(prev => prev.filter(u => u.id !== delId));
+          showToast("User profile and all associated data deleted successfully.", 'success');
+        } catch (error) {
+          console.error("Delete failed", error);
+          showToast("Failed to delete user fully. Check console.", 'error');
+        }
+        break;
       }
+      case 'promote':
+        if (target) {
+          const updatedUsers = users.map(u => u.id === target.id ? { ...u, role: UserRole.HOD } : u);
+          setUsers(updatedUsers);
+          localStorage.setItem('uniflow_all_users', JSON.stringify(updatedUsers));
+          showToast(`${target.name} is now an HOD.`, 'success');
+        }
+        break;
+      case 'scan':
+        setIsProcessing(true);
+        try {
+          const report = await SystemIntegrity.runDataIntegrityScan();
+          let msg = `Scan Complete!\n\nOrphaned Results (Invalid Courses): ${report.orphanedResults.length}\nGhost Registrations (Missing Courses): ${report.ghostRegistrations}`;
+          if (report.orphanedResults.length > 0) {
+            msg += `\n\nFirst 5 Orphans:\n${report.orphanedResults.slice(0,5).join('\n')}`;
+          }
+          showToast(msg, 'success');
+        } catch (e) {
+          console.error(e);
+          showToast("Scan failed. See console.", 'error');
+        } finally {
+          setIsProcessing(false);
+        }
+        break;
+      case 'purgeGhosts':
+        setIsProcessing(true);
+        try {
+          const count = await SystemIntegrity.purgeOrphanedResults();
+          showToast(`Cleanup Success! Deleted ${count} ghost records.`, 'success');
+        } catch (e) {
+          console.error("Purge Error:", e);
+          showToast("Failed to purge records. Check console.", 'error');
+        } finally {
+          setIsProcessing(false);
+        }
+        break;
+    }
+  };
+
+  const handleDelete = (userId: string) => {
+    const target = users.find(u => u.id === userId);
+    setConfirmAction({ type: 'delete', target, targetId: userId });
   };
 
   const handlePromoteToHOD = (targetUser: User) => {
-      if (window.confirm(`Promote ${targetUser.name} to Head of Department (HOD)?`)) {
-          const updatedUsers = users.map(u => {
-              if (u.id === targetUser.id) {
-                  return { ...u, role: UserRole.HOD };
-              }
-              return u;
-          });
-          setUsers(updatedUsers);
-          localStorage.setItem('uniflow_all_users', JSON.stringify(updatedUsers));
-          showToast(`${targetUser.name} is now an HOD.`, 'success');
-      }
-  }
+    setConfirmAction({ type: 'promote', target: targetUser });
+  };
 
   // --- INTEGRITY SCAN ---
-  const handleIntegrityScan = async () => {
-      if(!window.confirm("Run a full database scan? This will check for 'Orphaned Results' (grades for deleted courses) and 'Ghost Registrations'.")) return;
-      
-      setIsProcessing(true);
-      try {
-          const report = await SystemIntegrity.runDataIntegrityScan();
-          let msg = `Scan Complete!\n\nOrphaned Results (Invalid Courses): ${report.orphanedResults.length}\nGhost Registrations (Missing Courses): ${report.ghostRegistrations}`;
-          
-          if (report.orphanedResults.length > 0) {
-              msg += `\n\nFirst 5 Orphans:\n${report.orphanedResults.slice(0,5).join('\n')}`;
-          }
-          showToast(msg, 'success');
-      } catch (e) {
-          console.error(e);
-          showToast("Scan failed. See console.", 'error');
-      } finally {
-          setIsProcessing(false);
-      }
+  const handleIntegrityScan = () => {
+    setConfirmAction({ type: 'scan' });
   };
 
   // --- PURGE GHOSTS ---
-  const handlePurgeGhosts = async () => {
-      if(!window.confirm("CONFIRM CLEANUP: This will permanently delete 'Orphaned Results' (grades with no valid course registration). Ensure you have run the scan first.")) return;
-      
-      setIsProcessing(true);
-      try {
-          const count = await SystemIntegrity.purgeOrphanedResults();
-          showToast(`Cleanup Success! Deleted ${count} ghost records.`, 'success');
-      } catch (e) {
-          console.error("Purge Error:", e);
-          showToast("Failed to purge records. Check console.", 'error');
-      } finally {
-          setIsProcessing(false);
-      }
+  const handlePurgeGhosts = () => {
+    setConfirmAction({ type: 'purgeGhosts' });
   };
 
   // --- CSV TEMPLATE DOWNLOAD ---
@@ -538,6 +612,26 @@ const UserManagement: React.FC = () => {
       }
   };
 
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file && file.name.endsWith('.csv')) {
+      // Reuse existing file handler by creating a synthetic event-like call
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      if (fileInputRef.current) {
+        fileInputRef.current.files = dt.files;
+        fileInputRef.current.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    } else {
+      showToast('Please drop a .csv file.', 'warning');
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent) => { e.preventDefault(); setIsDragging(true); };
+  const handleDragLeave = (e: React.DragEvent) => { e.preventDefault(); setIsDragging(false); };
+
   const handleSystemPurge = async () => {
       setIsProcessing(true);
       try {
@@ -592,6 +686,12 @@ const UserManagement: React.FC = () => {
     
     return matchesSearch;
   });
+
+  // Reset page when filters change
+  useEffect(() => { setCurrentPage(1); }, [searchTerm, activeTab, showUnregisteredOnly]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
+  const paginatedUsers = filteredUsers.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   const getRoleBadge = (role: UserRole) => {
       switch (role) {
@@ -652,6 +752,41 @@ const UserManagement: React.FC = () => {
           accept=".csv"
           className="hidden"
       />
+
+      {/* Drag-and-Drop Upload Zone (visible when IDLE, admin only) */}
+      {user?.role === UserRole.ADMIN && importStep === 'IDLE' && (
+        <div
+          onDrop={handleDrop}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onClick={handleBulkUploadClick}
+          className={`
+            relative cursor-pointer rounded-xl border-2 border-dashed p-6 text-center transition-all duration-200
+            ${isDragging
+              ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20 scale-[1.01]'
+              : 'border-slate-200 dark:border-slate-700 hover:border-brand-400 hover:bg-slate-50 dark:hover:bg-slate-800/50'}
+          `}
+        >
+          <div className="flex flex-col items-center gap-2">
+            <div className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${isDragging ? 'bg-brand-100 dark:bg-brand-900/40 text-brand-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
+              <i className="fa-solid fa-cloud-arrow-up text-xl"></i>
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                {isDragging ? 'Drop CSV file here' : 'Drag & drop a CSV file, or click to browse'}
+              </p>
+              <p className="text-xs text-slate-400 mt-1">Supports .csv files with Name, Email, Student ID columns</p>
+            </div>
+          </div>
+          {isProcessing && (
+            <div className="absolute inset-0 bg-white/80 dark:bg-slate-900/80 rounded-xl flex items-center justify-center">
+              <i className="fa-solid fa-spinner animate-spin text-brand-600 text-xl mr-2"></i>
+              <span className="text-sm font-medium text-slate-600 dark:text-slate-300">Processing...</span>
+            </div>
+          )}
+        </div>
+      )}
+
       <PageHeader
         title="User Management"
         icon="fa-solid fa-users-gear"
@@ -688,14 +823,9 @@ const UserManagement: React.FC = () => {
 
                             <button
                                 onClick={() => downloadTemplate('STUDENT')}
-                                disabled={!selectedProgramForTemplate}
-                                className={`w-full text-left px-4 py-3 text-sm flex items-center transition ${
-                                    !selectedProgramForTemplate
-                                    ? 'opacity-50 cursor-not-allowed bg-slate-50 text-slate-400'
-                                    : 'hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
-                                }`}
+                                className="w-full text-left px-4 py-3 text-sm flex items-center transition hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300"
                             >
-                                <i className={`fa-solid fa-graduation-cap w-5 text-center mr-2 ${!selectedProgramForTemplate ? 'text-slate-400' : 'text-emerald-600'}`}></i>
+                                <i className="fa-solid fa-graduation-cap w-5 text-center mr-2 text-emerald-600"></i>
                                 <div>
                                     <span className="block font-medium">Download Student Template</span>
                                     <span className="text-xs text-slate-500">Includes Program & DOB</span>
@@ -902,7 +1032,7 @@ const UserManagement: React.FC = () => {
                       </td>
                   </tr>
               ) : (
-                filteredUsers.map((u) => {
+                paginatedUsers.map((u) => {
                     const isRegistered = registeredIds.includes((u as Student).studentId || u.id);
 
                     return (
@@ -965,6 +1095,11 @@ const UserManagement: React.FC = () => {
 
                         <td className="px-6 py-4 text-right flex justify-end gap-2">
                             <Button variant="ghost" size="sm" onClick={() => openEditModal(u)} title="Edit" icon="fa-solid fa-pen" />
+                            <GuardedUI requiredPrivilege="users.reset_password">
+                              {u.id !== user?.id && (
+                                <Button variant="ghost" size="sm" onClick={() => openResetPasswordModal(u)} title="Reset Password" icon="fa-solid fa-key" className="hover:text-amber-600" />
+                              )}
+                            </GuardedUI>
                             {u.role === UserRole.TUTOR && user?.role === UserRole.ADMIN && (
                                 <Button variant="ghost" size="sm" onClick={() => handlePromoteToHOD(u)} title="Promote to HOD" icon="fa-solid fa-arrow-up-right-dots" className="hover:text-emerald-600" />
                             )}
@@ -982,6 +1117,51 @@ const UserManagement: React.FC = () => {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between px-6 py-3 border-t border-slate-100 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30">
+            <p className="text-xs text-slate-500">
+              Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredUsers.length)} of {filteredUsers.length}
+            </p>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <i className="fa-solid fa-chevron-left"></i>
+              </button>
+              {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
+                let page: number;
+                if (totalPages <= 5) { page = i + 1; }
+                else if (currentPage <= 3) { page = i + 1; }
+                else if (currentPage >= totalPages - 2) { page = totalPages - 4 + i; }
+                else { page = currentPage - 2 + i; }
+                return (
+                  <button
+                    key={page}
+                    onClick={() => setCurrentPage(page)}
+                    className={`px-3 py-1.5 text-xs rounded-lg border transition-colors ${
+                      currentPage === page
+                        ? 'bg-brand-600 text-white border-brand-600'
+                        : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {page}
+                  </button>
+                );
+              })}
+              <button
+                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <i className="fa-solid fa-chevron-right"></i>
+              </button>
+            </div>
+          </div>
+        )}
       </Card>
 
       <Modal
@@ -1060,7 +1240,7 @@ const UserManagement: React.FC = () => {
                 <div>
                   <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Departments</label>
                   <div className="border border-slate-200 dark:border-slate-600 rounded-lg p-2 max-h-32 overflow-y-auto bg-white dark:bg-slate-700">
-                      {DEPARTMENTS_MOCK.map(dept => (
+                      {departments.map(dept => (
                           <label key={dept.id} className="flex items-center space-x-2 p-1 hover:bg-slate-100 dark:hover:bg-slate-600 rounded cursor-pointer">
                               <input
                                 type="checkbox"
@@ -1081,7 +1261,7 @@ const UserManagement: React.FC = () => {
                     value={formData.program}
                     onChange={(e) => setFormData({...formData, program: e.target.value})}
                     placeholder="-- Select Program --"
-                    options={DEPARTMENTS_MOCK.flatMap(d => d.programs || []).map((prog) => ({ value: prog, label: prog }))}
+                    options={allPrograms.map((prog) => ({ value: prog, label: prog }))}
                   />
               )}
             </form>
@@ -1165,6 +1345,102 @@ const UserManagement: React.FC = () => {
                       </div>
                   </div>
       </Modal>
+
+      {/* Reset Password Modal */}
+      <Modal
+        isOpen={showResetPasswordModal}
+        onClose={() => setShowResetPasswordModal(false)}
+        title="Reset User Password"
+        size="sm"
+        footer={
+          <div className="flex gap-3 w-full">
+            <Button variant="ghost" fullWidth onClick={() => setShowResetPasswordModal(false)}>Cancel</Button>
+            <Button
+              variant="warning"
+              fullWidth
+              onClick={handleResetPassword}
+              disabled={resetPasswordValue.length < 6 || isResettingPassword}
+              loading={isResettingPassword}
+              icon="fa-solid fa-key"
+            >
+              Reset Password
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="flex items-center gap-3 p-3 bg-slate-50 dark:bg-slate-800 rounded-lg">
+            <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-600 flex items-center justify-center">
+              <i className="fa-solid fa-user"></i>
+            </div>
+            <div>
+              <p className="font-semibold text-slate-900 dark:text-white">{resetPasswordUser?.name}</p>
+              <p className="text-xs text-slate-500">{resetPasswordUser?.email} &middot; {resetPasswordUser?.role}</p>
+            </div>
+          </div>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            Set a temporary password for this user. They will be required to change it on their next login.
+          </p>
+          <Input
+            label="New Temporary Password"
+            type="password"
+            value={resetPasswordValue}
+            onChange={(e) => setResetPasswordValue(e.target.value)}
+            placeholder="Minimum 6 characters"
+            icon="fa-solid fa-lock"
+          />
+          {resetPasswordValue.length > 0 && resetPasswordValue.length < 6 && (
+            <p className="text-xs text-red-500">Password must be at least 6 characters.</p>
+          )}
+        </div>
+      </Modal>
+
+      {/* Confirmation Dialogs (replacing window.confirm) */}
+      <ConfirmDialog
+        isOpen={confirmAction?.type === 'impersonate'}
+        onConfirm={executeConfirmAction}
+        onCancel={() => setConfirmAction(null)}
+        title="Switch User Identity"
+        message={`You are about to log in as ${confirmAction?.target?.name}. Your current session will end.`}
+        confirmLabel="Switch User"
+        variant="warning"
+      />
+      <ConfirmDialog
+        isOpen={confirmAction?.type === 'delete'}
+        onConfirm={executeConfirmAction}
+        onCancel={() => setConfirmAction(null)}
+        title="Delete User Permanently"
+        message={`This will permanently remove ${confirmAction?.target?.name || 'this user'} and ALL their records (registrations, results, requests). This cannot be undone.`}
+        confirmLabel="Delete User"
+        variant="danger"
+      />
+      <ConfirmDialog
+        isOpen={confirmAction?.type === 'promote'}
+        onConfirm={executeConfirmAction}
+        onCancel={() => setConfirmAction(null)}
+        title="Promote to HOD"
+        message={`Promote ${confirmAction?.target?.name} to Head of Department (HOD)? They will gain department-level approval permissions.`}
+        confirmLabel="Promote"
+        variant="info"
+      />
+      <ConfirmDialog
+        isOpen={confirmAction?.type === 'scan'}
+        onConfirm={executeConfirmAction}
+        onCancel={() => setConfirmAction(null)}
+        title="Run Integrity Scan"
+        message="This will scan the database for orphaned results (grades for deleted courses) and ghost registrations. It may take a moment."
+        confirmLabel="Run Scan"
+        variant="warning"
+      />
+      <ConfirmDialog
+        isOpen={confirmAction?.type === 'purgeGhosts'}
+        onConfirm={executeConfirmAction}
+        onCancel={() => setConfirmAction(null)}
+        title="Purge Orphaned Records"
+        message="This will permanently delete orphaned results (grades with no valid course registration). Ensure you have run the integrity scan first."
+        confirmLabel="Purge Records"
+        variant="danger"
+      />
     </div>
   );
 };

@@ -8,8 +8,9 @@ import {
     deleteAssessmentQuestion, 
     updateAssessmentQuestion,
     seedAssessmentQuestions
-} from '../services/firebaseService';
+} from '../services/dataService';
 import { useToast } from './Toast';
+import { ConfirmDialog } from './ui';
 
 const AdminAssessmentConfig: React.FC = () => {
   const { showToast } = useToast();
@@ -22,6 +23,10 @@ const AdminAssessmentConfig: React.FC = () => {
   const [showSeedConfirm, setShowSeedConfirm] = useState(false); // For Reset Confirmation
   
   const [editingQuestion, setEditingQuestion] = useState<AssessmentQuestion | null>(null);
+
+  // Confirm dialog
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const [confirmConfig, setConfirmConfig] = useState<{title: string; message: string; variant: 'danger' | 'warning' | 'info'} | null>(null);
   
   // Form State
   const [formData, setFormData] = useState({
@@ -59,14 +64,20 @@ const AdminAssessmentConfig: React.FC = () => {
       }
   };
 
-  const handleDelete = async (id: string) => {
-      if (!window.confirm("Delete this question?")) return;
-      try {
-          await deleteAssessmentQuestion(id);
-          setQuestions(prev => prev.filter(q => q.id !== id));
-      } catch (e) {
-          showToast("Failed to delete question.", 'error');
-      }
+  const handleDelete = (id: string) => {
+      setPendingAction(() => async () => {
+          try {
+              await deleteAssessmentQuestion(id);
+              setQuestions(prev => prev.filter(q => q.id !== id));
+          } catch (e) {
+              showToast("Failed to delete question.", 'error');
+          }
+      });
+      setConfirmConfig({
+          title: 'Delete Question',
+          message: 'Delete this question?',
+          variant: 'danger',
+      });
   };
 
   // --- SEEDING LOGIC REPLACEMENT ---
@@ -80,7 +91,7 @@ const AdminAssessmentConfig: React.FC = () => {
       try {
           await seedAssessmentQuestions();
           await loadData(); 
-          showToast("Success! Database updated to the Official Standard (28 Questions).", 'success');
+          showToast("Success! Database updated to the NMC Standard (21 evaluation criteria).", 'success');
       } catch (e) {
           console.error("Seed failed:", e);
           showToast("Failed to seed questions. Check console for details.", 'error');
@@ -134,7 +145,7 @@ const AdminAssessmentConfig: React.FC = () => {
       </div>
   );
 
-  const isCompliant = questions.length === 28;
+  const isCompliant = questions.length === 21;
 
   return (
     <div className="space-y-8">
@@ -173,14 +184,14 @@ const AdminAssessmentConfig: React.FC = () => {
               <div className="flex-1">
                   <h4 className="font-bold text-amber-800 dark:text-amber-400">Standard Non-Compliance Detected</h4>
                   <p className="text-sm text-amber-700 dark:text-amber-300 mt-1">
-                      The database currently has <strong>{questions.length}</strong> questions. The Official Ministry of Health standard requires <strong>28</strong> specific questions. 
+                      The database currently has <strong>{questions.length}</strong> questions. The NMC-aligned standard requires <strong>21</strong> evaluation criteria across 5 domains (20 rating items + 1 overall feedback).
                       Students may be seeing incorrect or outdated evaluation forms.
                   </p>
-                  <button 
+                  <button
                       onClick={handleSeedClick}
                       className="mt-3 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold rounded-lg shadow-sm transition"
                   >
-                      Fix Now: Reset to Official Standard (28)
+                      Fix Now: Reset to NMC Standard (21)
                   </button>
               </div>
           </div>
@@ -272,10 +283,10 @@ const AdminAssessmentConfig: React.FC = () => {
                       <div className="w-16 h-16 rounded-full bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-500 flex items-center justify-center mb-4">
                           <i className="fa-solid fa-database text-3xl"></i>
                       </div>
-                      <h3 className="text-xl font-bold text-red-600 dark:text-red-500 mb-2">Reset to Official Standard?</h3>
+                      <h3 className="text-xl font-bold text-red-600 dark:text-red-500 mb-2">Reset to NMC Standard?</h3>
                       <p className="text-slate-600 dark:text-slate-300 text-sm mb-6">
-                          You are about to <span className="font-bold">DELETE ALL</span> existing custom questions. 
-                          The database will be repopulated with the 28 mandated Ministry of Health questions.
+                          You are about to <span className="font-bold">DELETE ALL</span> existing custom questions.
+                          The database will be repopulated with 21 NMC-aligned evaluation criteria across 5 domains.
                           <br/><br/>
                           This action cannot be undone.
                       </p>
@@ -307,12 +318,12 @@ const AdminAssessmentConfig: React.FC = () => {
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">
                       {editingQuestion ? 'Edit Question' : 'Add New Question'}
                   </h3>
-                  
+
                   <form onSubmit={handleSaveQuestion} className="space-y-4">
                       <div>
                           <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Question Text</label>
-                          <input 
-                              type="text" 
+                          <input
+                              type="text"
                               required
                               className="w-full p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"
                               value={formData.text}
@@ -320,12 +331,12 @@ const AdminAssessmentConfig: React.FC = () => {
                               placeholder="e.g. Was the tutor punctual?"
                           />
                       </div>
-                      
+
                       <div className="grid grid-cols-2 gap-4">
                           <div>
                               <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Category</label>
-                              <input 
-                                  type="text" 
+                              <input
+                                  type="text"
                                   required
                                   className="w-full p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"
                                   value={formData.category}
@@ -335,8 +346,8 @@ const AdminAssessmentConfig: React.FC = () => {
                           </div>
                           <div>
                               <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Display Order</label>
-                              <input 
-                                  type="number" 
+                              <input
+                                  type="number"
                                   required
                                   className="w-full p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"
                                   value={formData.order}
@@ -347,7 +358,7 @@ const AdminAssessmentConfig: React.FC = () => {
 
                       <div>
                           <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Response Type</label>
-                          <select 
+                          <select
                               className="w-full p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"
                               value={formData.type}
                               onChange={(e) => setFormData({...formData, type: e.target.value as AssessmentQuestionType})}
@@ -358,14 +369,14 @@ const AdminAssessmentConfig: React.FC = () => {
                       </div>
 
                       <div className="flex justify-end gap-3 mt-6">
-                          <button 
+                          <button
                               type="button"
                               onClick={() => setShowModal(false)}
                               className="px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg font-medium transition"
                           >
                               Cancel
                           </button>
-                          <button 
+                          <button
                               type="submit"
                               className="px-6 py-2 bg-brand-600 text-white rounded-lg font-bold hover:bg-brand-700 shadow-sm transition"
                           >
@@ -376,6 +387,16 @@ const AdminAssessmentConfig: React.FC = () => {
               </div>
           </div>
       )}
+
+      <ConfirmDialog
+        isOpen={!!confirmConfig}
+        onConfirm={() => { pendingAction?.(); setPendingAction(null); setConfirmConfig(null); }}
+        onCancel={() => { setPendingAction(null); setConfirmConfig(null); }}
+        title={confirmConfig?.title || ''}
+        message={confirmConfig?.message || ''}
+        variant={confirmConfig?.variant || 'danger'}
+        confirmLabel="Confirm"
+      />
     </div>
   );
 };

@@ -1,15 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { COURSE_CATALOG_MOCK } from '../services/mockData';
 import { Student, CourseOffering, AttendanceStatus, UserRole, User } from '../types';
-import {
-  fetchStudents, fetchMountedCourses, fetchAcademicConfig,
-  aggregateAndSaveAttendance, fetchAttendanceSummaryForCourse, fetchStaffUsers,
-  fetchDebarmentThreshold, runAttendanceDebarmentCheck
-} from '../services/firebaseService';
+import { fetchStudents, fetchMountedCourses, fetchAcademicConfig, fetchStaffUsers, fetchCourses, aggregateAndSaveAttendance, fetchAttendanceSummaryForCourse, fetchDebarmentThreshold, runAttendanceDebarmentCheck, getAttendanceRecord, saveAttendanceRecord } from '../services/dataService';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
-import { doc, setDoc, getDoc } from 'firebase/firestore';
-import { db, authReady } from '../firebaseConfig';
 import { PageHeader, Tabs, Badge, Button, Card, EmptyState } from '../components/ui';
 
 type ActiveTab = 'mark' | 'summary';
@@ -42,20 +35,22 @@ const Attendance: React.FC = () => {
     const initData = async () => {
       setLoading(true);
       try {
-        const [fetchedStudents, mountedData, , staffData, threshold] = await Promise.all([
+        const [fetchedStudents, mountedData, , staffData, threshold, catalog] = await Promise.all([
           fetchStudents(),
           fetchMountedCourses(),
           fetchAcademicConfig(),
           fetchStaffUsers(),
           fetchDebarmentThreshold(),
+          fetchCourses(),
         ]);
         setDebarmentThreshold(threshold);
 
         setStudents(fetchedStudents);
 
+        const catalogById = new Map(catalog.map(c => [c.id, c]));
         const offerings: CourseOffering[] = [];
         for (const mount of mountedData.raw) {
-          const catalogEntry = COURSE_CATALOG_MOCK.find(c => c.id === mount.courseId);
+          const catalogEntry = catalogById.get(mount.courseId);
           if (!catalogEntry) continue;
           const tutor = staffData.find(s => s.id === mount.tutorId);
           offerings.push({
@@ -77,10 +72,9 @@ const Attendance: React.FC = () => {
           const firstId = offerings[0].id;
           setSelectedCourse(firstId);
           const today = new Date().toISOString().split('T')[0];
-          await authReady;
-          const snap = await getDoc(doc(db, 'attendance', `${firstId}_${today}`));
-          if (snap.exists()) {
-            setAttendance(snap.data().records as Record<string, AttendanceStatus>);
+          const existing = await getAttendanceRecord(firstId, today);
+          if (existing?.records) {
+            setAttendance(existing.records as Record<string, AttendanceStatus>);
           } else {
             const init = fetchedStudents.reduce(
               (acc, s) => ({ ...acc, [s.id]: AttendanceStatus.PRESENT }), {}
@@ -101,11 +95,10 @@ const Attendance: React.FC = () => {
   useEffect(() => {
     if (!selectedCourse || !selectedDate || loading) return;
     const loadAttendance = async () => {
-      await authReady;
       try {
-        const snap = await getDoc(doc(db, 'attendance', `${selectedCourse}_${selectedDate}`));
-        if (snap.exists()) {
-          setAttendance(snap.data().records as Record<string, AttendanceStatus>);
+        const existing = await getAttendanceRecord(selectedCourse, selectedDate);
+        if (existing?.records) {
+          setAttendance(existing.records as Record<string, AttendanceStatus>);
         } else {
           const init = students.reduce(
             (acc, s) => ({ ...acc, [s.id]: AttendanceStatus.PRESENT }), {}
@@ -150,13 +143,7 @@ const Attendance: React.FC = () => {
     if (!selectedCourse || !selectedDate) return;
     setSaving(true);
     try {
-      await authReady;
-      await setDoc(doc(db, 'attendance', `${selectedCourse}_${selectedDate}`), {
-        courseId: selectedCourse,
-        date: selectedDate,
-        records: attendance,
-        savedAt: new Date().toISOString()
-      });
+      await saveAttendanceRecord(selectedCourse, selectedDate, attendance);
       // Aggregate absences into student user documents
       await aggregateAndSaveAttendance(selectedCourse);
       const now = new Date().toLocaleTimeString();

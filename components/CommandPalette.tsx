@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, Student } from '../types';
-import { fetchStudents } from '../services/firebaseService';
+import { fetchStudents } from '../services/dataService';
 
 interface CommandItem {
   id: string;
@@ -55,7 +55,7 @@ const CommandPalette: React.FC = () => {
   }, [isOpen]);
 
   // Debounced student search
-  const debounceRef = useRef<ReturnType<typeof setTimeout>>();
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     if (!isOpen || !isStaff || query.length < 2) {
       setStudentResults([]);

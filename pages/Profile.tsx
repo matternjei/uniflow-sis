@@ -3,7 +3,10 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useOutletContext } from 'react-router-dom';
 import { User, Student, UserRole } from '../types';
-import { updateStudentProfile, updateUserPassword as syncPasswordToFirestore } from '../services/firebaseService';
+import {
+    updateStudentProfile,
+    updateUserPassword as syncPasswordToFirestore,
+} from '../services/dataService';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
 import {

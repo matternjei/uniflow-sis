@@ -1,304 +1,696 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { CourseOffering, CourseType, User, UserRole } from '../types';
-import { fetchCourses, fetchStaffUsers } from '../services/firebaseService';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { Course, CourseOffering, CourseType, User, UserRole } from '../types';
+import { fetchCourses, fetchStaffUsers, fetchMountedCourses, fetchAcademicConfig, saveAcademicConfig } from '../services/dataService';
 import { mountCourseInstance, assignTutorToMountedCourse, unmountCourseInstance, fetchMountedInstances } from '../services/courseService';
-import { Badge, Button, Input } from './ui';
+import { Badge, Button, Card, Input, ConfirmDialog } from './ui';
+import { useToast } from './Toast';
+
+type Stage = 'VIEW' | 'SELECT' | 'ASSIGN';
+
+interface StagedCourse {
+  courseId: string;
+  code: string;
+  title: string;
+  credits: number;
+  type: CourseType;
+  tutorId: string;
+}
 
 interface MountedCourse {
   id: string;
   academicYear: string;
   semester: string;
   courseId: string;
-  courseCode?: string;
+  courseCode: string;
+  courseTitle: string;
+  credits: number;
   type: CourseType;
   tutorId: string;
-  programmeId?: string;
-  status: string;
+  tutorName: string;
+  isRegistrationOpen: boolean;
+  registrationDeadline: string; // ISO string or ''
 }
 
-const CURRENT_YEAR = '2025/2026';
+const ACADEMIC_YEARS = ['2024/2025', '2025/2026', '2026/2027'];
 const SEMESTERS = ['1', '2'];
-const COURSE_TYPES: CourseType[] = ['CORE', 'ELECTIVE'];
 
 const AdminCourseMounting: React.FC = () => {
-  const [mounted, setMounted] = useState<MountedCourse[]>([]);
-  const [catalog, setCatalog] = useState<CourseOffering[]>([]);
-  const [staff, setStaff] = useState<User[]>([]);
+  const { showToast } = useToast();
+  const [stage, setStage] = useState<Stage>('VIEW');
   const [loading, setLoading] = useState(true);
-
-  // Mount form
-  const [year, setYear] = useState(CURRENT_YEAR);
+  const [saving, setSaving] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  
+  const [bulkDeadline, setBulkDeadline] = useState('');
+  const [mounted, setMounted] = useState<MountedCourse[]>([]);
+  const [catalog, setCatalog] = useState<Course[]>([]);
+  const [staff, setStaff] = useState<User[]>([]);
+  const [academicYear, setAcademicYear] = useState('2025/2026');
   const [semester, setSemester] = useState('1');
-  const [selectedCourse, setSelectedCourse] = useState('');
-  const [courseType, setCourseType] = useState<CourseType>('CORE');
-  const [selectedTutor, setSelectedTutor] = useState('');
-  const [mounting, setMounting] = useState(false);
-  const [successMsg, setSuccessMsg] = useState('');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [stagedCourses, setStagedCourses] = useState<StagedCourse[]>([]);
+  const [viewSearch, setViewSearch] = useState('');
+  const [unmountTarget, setUnmountTarget] = useState<MountedCourse | null>(null);
 
-  // Filter
-  const [filterSem, setFilterSem] = useState('ALL');
-  const [search, setSearch] = useState('');
+  const tutors = useMemo(() => staff.filter(s => s.role === UserRole.TUTOR || s.role === UserRole.HOD), [staff]);
+  const catalogById = useMemo(() => new Map(catalog.map(c => [String((c as any).id), c as any])), [catalog]);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [mountedData, catalogData, staffData] = await Promise.all([
+      const [instances, catalogData, staffData, config] = await Promise.all([
         fetchMountedInstances(),
-        fetchCourses(),
+        fetchCourses() as Promise<any[]>,
         fetchStaffUsers(),
+        fetchAcademicConfig(),
       ]);
+
+      const staffMap = new Map(staffData.map(s => [s.id, s.name]));
+      const loadedCatalogMap = new Map((catalogData as any[]).map((c: any) => [String(c.id), c]));
+
+      const mountedData: MountedCourse[] = instances.map((inst: any) => {
+        const catalogEntry = loadedCatalogMap.get(String(inst.courseId));
+        return {
+        id: inst.id,
+        academicYear: inst.academicYear || '',
+        semester: inst.semester || '',
+        courseId: inst.courseId || '',
+        courseCode: inst.courseCode || '',
+        courseTitle: catalogEntry?.title || '',
+        credits: catalogEntry?.credits || 0,
+        type: inst.type || 'CORE',
+        tutorId: inst.tutorId || '',
+        tutorName: staffMap.get(inst.tutorId) || '',
+        isRegistrationOpen: !!(inst as any).isRegistrationOpen || !!(inst as any).is_registration_open || false,
+        registrationDeadline: (inst as any).registrationDeadline || (inst as any).registration_deadline || '',
+        };
+      });
+
       setMounted(mountedData);
-      setCatalog(catalogData);
+      setCatalog(catalogData as Course[]);
       setStaff(staffData);
+
+      if (config) {
+        setAcademicYear(config.academicYear || '2025/2026');
+        setSemester(config.semester || '1');
+      }
     } catch (e) {
       console.error('Failed to load course mounting data:', e);
+      showToast('Failed to load data. Please try again.', 'error');
     } finally {
       setLoading(false);
     }
+  }, [showToast]);
+
+  useEffect(() => { loadData(); }, [loadData]);
+
+  // Filter mounted courses for current year/semester
+  const currentMounted = useMemo(() => {
+    let result = mounted.filter(m => m.academicYear === academicYear && m.semester === semester);
+    if (viewSearch) {
+      const s = viewSearch.toLowerCase();
+      result = result.filter(m =>
+        m.courseCode.toLowerCase().includes(s) ||
+        m.courseTitle.toLowerCase().includes(s) ||
+        m.tutorName.toLowerCase().includes(s)
+      );
+    }
+    return result.sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+  }, [mounted, academicYear, semester, viewSearch]);
+
+  const mountedCourseIds = useMemo(() => new Set(currentMounted.map(m => m.courseId)), [currentMounted]);
+  const sortedCatalog = useMemo(() =>
+    (catalog as any[]).slice().sort((a: any, b: any) => (a.code || '').localeCompare(b.code || '')),
+    [catalog]
+  );
+  const filteredCatalog = useMemo(() => {
+    let result = sortedCatalog.filter((c: any) => !mountedCourseIds.has(String(c.id)));
+    if (catalogSearch) {
+      const s = catalogSearch.toLowerCase();
+      result = result.filter((c: any) =>
+        (c.code || '').toLowerCase().includes(s) ||
+        (c.title || '').toLowerCase().includes(s)
+      );
+    }
+    return result;
+  }, [sortedCatalog, mountedCourseIds, catalogSearch]);
+
+  const handleStartSetup = () => {
+    setSelectedIds(new Set());
+    setCatalogSearch('');
+    setStage('SELECT');
   };
 
-  useEffect(() => { loadData(); }, []);
+  const toggleCourseSelection = (courseId: string) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(courseId)) next.delete(courseId);
+      else next.add(courseId);
+      return next;
+    });
+  };
 
-  const staffMap = useMemo(() => new Map(staff.map(s => [s.id, s.name])), [staff]);
-  const catalogMap = useMemo(() => new Map(catalog.map(c => [c.id, c])), [catalog]);
-
-  const filteredMounted = useMemo(() => {
-    let result = mounted;
-    if (filterSem !== 'ALL') result = result.filter(m => m.semester === filterSem);
-    if (search) {
-      const s = search.toLowerCase();
-      result = result.filter(m => {
-        const cat = catalogMap.get(m.courseId);
-        const code = cat?.course?.code || m.courseCode || m.courseId;
-        const title = cat?.course?.title || '';
-        return code.toLowerCase().includes(s) || title.toLowerCase().includes(s) || m.id.toLowerCase().includes(s);
-      });
+  const handleSelectAll = () => {
+    if (selectedIds.size === filteredCatalog.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredCatalog.map((c: any) => String(c.id))));
     }
-    return result.sort((a, b) => a.id.localeCompare(b.id));
-  }, [mounted, filterSem, search, catalogMap]);
+  };
 
-  const handleMount = async () => {
-    if (!selectedCourse) return;
-    setMounting(true);
-    setSuccessMsg('');
+  const handleMountSelected = () => {
+    const staged: StagedCourse[] = Array.from(selectedIds).map(id => {
+      const c = catalogById.get(id);
+      return {
+        courseId: id,
+        code: c?.code || id,
+        title: c?.title || 'Untitled',
+        credits: c?.credits || 0,
+        type: 'CORE' as CourseType,
+        tutorId: '',
+      };
+    }).sort((a, b) => a.code.localeCompare(b.code));
+    setStagedCourses(staged);
+    setStage('ASSIGN');
+  };
+
+  const handleTutorChange = (courseId: string, tutorId: string) => {
+    setStagedCourses(prev => prev.map(c => c.courseId === courseId ? { ...c, tutorId } : c));
+  };
+
+  const handleTypeChange = (courseId: string, type: CourseType) => {
+    setStagedCourses(prev => prev.map(c => c.courseId === courseId ? { ...c, type } : c));
+  };
+
+  const handleRemoveStaged = (courseId: string) => {
+    setStagedCourses(prev => {
+      const next = prev.filter(c => c.courseId !== courseId);
+      if (next.length === 0) setStage('SELECT');
+      return next;
+    });
+  };
+
+  const handleAssignAllTutor = (tutorId: string) => {
+    setStagedCourses(prev => prev.map(c => ({ ...c, tutorId })));
+  };
+
+  const allTutorsAssigned = stagedCourses.length > 0 && stagedCourses.every(c => c.tutorId);
+
+  const handleSaveSession = async () => {
+    if (!allTutorsAssigned) return;
+    setSaving(true);
     try {
-      await mountCourseInstance(year, semester, selectedCourse, courseType, selectedTutor);
-      setSuccessMsg('Course mounted successfully!');
-      setSelectedCourse('');
-      setSelectedTutor('');
+      await Promise.all(stagedCourses.map(c =>
+        mountCourseInstance(academicYear, semester, c.courseId, c.type, c.tutorId)
+      ));
+      // Update academic config to set active session
+      await saveAcademicConfig({ academicYear, semester, isOpen: true });
+      showToast(`Successfully mounted ${stagedCourses.length} course${stagedCourses.length > 1 ? 's' : ''} for ${academicYear} Semester ${semester}.`, 'success');
+      setStagedCourses([]);
+      setSelectedIds(new Set());
+      setStage('VIEW');
       await loadData();
-      setTimeout(() => setSuccessMsg(''), 3000);
     } catch (e: any) {
-      console.error('Mount failed:', e);
-      setSuccessMsg('');
+      console.error('Save session failed:', e);
+      showToast(`Failed to save: ${e?.message || 'Unknown error'}`, 'error');
     } finally {
-      setMounting(false);
+      setSaving(false);
     }
   };
 
-  const handleAssignTutor = async (mountId: string, tutorId: string) => {
+  const handleUnmount = async () => {
+    if (!unmountTarget) return;
+    try {
+      await unmountCourseInstance(unmountTarget.id);
+      setMounted(prev => prev.filter(m => m.id !== unmountTarget.id));
+      showToast(`${unmountTarget.courseCode} unmounted.`, 'success');
+    } catch (e) {
+      showToast('Failed to unmount course.', 'error');
+    }
+    setUnmountTarget(null);
+  };
+
+  const handleReassignTutor = async (mountId: string, tutorId: string) => {
     try {
       await assignTutorToMountedCourse(mountId, tutorId);
-      setMounted(prev => prev.map(m => m.id === mountId ? { ...m, tutorId } : m));
+      setMounted(prev => prev.map(m => m.id === mountId
+        ? { ...m, tutorId, tutorName: staff.find(s => s.id === tutorId)?.name || '' }
+        : m
+      ));
     } catch (e) {
-      console.error('Assign tutor failed:', e);
+      showToast('Failed to reassign tutor.', 'error');
     }
   };
 
-  const handleUnmount = async (mountId: string) => {
-    if (!window.confirm(`Unmount ${mountId}? This will remove the course from this semester.`)) return;
+  const handleBulkRegistrationUpdate = async (open: boolean) => {
+    if (currentMounted.length === 0) return;
     try {
-      await unmountCourseInstance(mountId);
-      setMounted(prev => prev.filter(m => m.id !== mountId));
+      setProcessing(true);
+      await Promise.all(
+        currentMounted.map(m =>
+          import('../services/apiClient').then(api => api.updateCourseOffering(m.id, { 
+            isRegistrationOpen: open,
+            registrationDeadline: bulkDeadline ? new Date(bulkDeadline).toISOString() : null
+          }))
+        )
+      );
+      const updatedIds = new Set(currentMounted.map(m => m.id));
+      setMounted(prev => prev.map(m =>
+        updatedIds.has(m.id)
+          ? { ...m, isRegistrationOpen: open, registrationDeadline: bulkDeadline ? new Date(bulkDeadline).toISOString() : '' }
+          : m
+      ));
+      showToast(`Successfully ${open ? 'opened' : 'closed'} registration for all courses ${bulkDeadline ? 'with a deadline' : ''}.`, 'success');
     } catch (e) {
-      console.error('Unmount failed:', e);
+      showToast('Bulk update failed.', 'error');
+    } finally {
+      setProcessing(false);
     }
   };
+
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <i className="fa-solid fa-spinner fa-spin text-2xl text-brand-500 mr-3"></i>
-        <span className="text-slate-500">Loading course data...</span>
+      <Card>
+        <div className="flex items-center justify-center py-16">
+          <i className="fa-solid fa-spinner fa-spin text-2xl text-brand-500 mr-3" />
+          <span className="text-slate-500">Loading course data...</span>
+        </div>
+      </Card>
+    );
+  }
+
+  if (stage === 'SELECT') {
+    return (
+      <div className="space-y-4">
+        {/* Header */}
+        <Card>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                <i className="fa-solid fa-list-check mr-2 text-brand-500" />
+                Select Courses to Mount
+              </h2>
+              <p className="text-sm text-slate-500 mt-1">
+                Choose courses from the catalog for <strong>{academicYear} Semester {semester}</strong>.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <Badge variant="info" size="sm">{selectedIds.size} selected</Badge>
+              <Button variant="ghost" size="sm" onClick={() => setStage('VIEW')} icon="fa-solid fa-arrow-left">
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </Card>
+
+        {/* Search + Select All */}
+        <div className="flex flex-col sm:flex-row gap-3 items-center">
+          <div className="flex-1 w-full">
+            <Input
+              type="text"
+              placeholder="Search courses by code or title..."
+              icon="fa-solid fa-magnifying-glass"
+              value={catalogSearch}
+              onChange={e => setCatalogSearch(e.target.value)}
+            />
+          </div>
+          <Button variant="ghost" size="sm" onClick={handleSelectAll}>
+            {selectedIds.size === filteredCatalog.length ? 'Deselect All' : 'Select All'}
+          </Button>
+        </div>
+
+        {/* Course list */}
+        <Card>
+          {filteredCatalog.length === 0 ? (
+            <div className="text-center py-12 text-slate-400">
+              <i className="fa-solid fa-check-circle text-4xl mb-3" />
+              <p className="text-sm">All available courses have been mounted already.</p>
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[60vh] overflow-y-auto">
+              {filteredCatalog.map((c: any) => {
+                const id = String(c.id);
+                const isSelected = selectedIds.has(id);
+                return (
+                  <label
+                    key={id}
+                    className={`flex items-center gap-4 px-4 py-3 cursor-pointer transition-colors ${
+                      isSelected ? 'bg-brand-50 dark:bg-brand-900/20' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleCourseSelection(id)}
+                      className="rounded text-brand-600 focus:ring-brand-500"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="font-semibold text-slate-900 dark:text-white text-sm">
+                        {c.code || id}
+                      </div>
+                      <div className="text-xs text-slate-500 truncate">{c.title || 'Untitled'}</div>
+                    </div>
+                    <Badge variant="info" size="sm">{c.credits || 0} credits</Badge>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+
+        {/* Action */}
+        <div className="flex justify-end">
+          <Button
+            variant="primary"
+            onClick={handleMountSelected}
+            disabled={selectedIds.size === 0}
+            icon="fa-solid fa-arrow-right"
+          >
+            Mount {selectedIds.size} Course{selectedIds.size !== 1 ? 's' : ''} — Assign Tutors
+          </Button>
+        </div>
       </div>
     );
   }
 
-  return (
-    <div className="space-y-8">
-      {/* Mount New Course */}
-      <div>
-        <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Mount Course to Semester</h2>
-        <p className="text-sm text-slate-500 mb-4">Select a course from the catalog and assign it to an academic year and semester.</p>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Academic Year</label>
-            <select
-              value={year}
-              onChange={e => setYear(e.target.value)}
-              className="w-full px-3 py-2.5 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
-            >
-              <option value="2024/2025">2024/2025</option>
-              <option value="2025/2026">2025/2026</option>
-              <option value="2026/2027">2026/2027</option>
-            </select>
+  if (stage === 'ASSIGN') {
+    return (
+      <div className="space-y-4">
+        {/* Header */}
+        <Card>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                <i className="fa-solid fa-user-tie mr-2 text-brand-500" />
+                Assign Tutors
+              </h2>
+              <p className="text-sm text-slate-500 mt-1">
+                Assign a tutor to each course for <strong>{academicYear} Semester {semester}</strong>.
+                All courses must have a tutor before saving.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <Badge variant={allTutorsAssigned ? 'success' : 'warning'} size="sm">
+                {stagedCourses.filter(c => c.tutorId).length}/{stagedCourses.length} assigned
+              </Badge>
+              <Button variant="ghost" size="sm" onClick={() => setStage('SELECT')} icon="fa-solid fa-arrow-left">
+                Back
+              </Button>
+            </div>
           </div>
+        </Card>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Semester</label>
-            <select
-              value={semester}
-              onChange={e => setSemester(e.target.value)}
-              className="w-full px-3 py-2.5 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
-            >
-              {SEMESTERS.map(s => <option key={s} value={s}>Semester {s}</option>)}
-            </select>
-          </div>
+        {/* Bulk assign */}
+        {tutors.length > 0 && stagedCourses.length > 1 && (
+          <Card className="bg-slate-50 dark:bg-slate-800/50">
+            <div className="flex flex-col sm:flex-row items-center gap-3">
+              <span className="text-sm font-medium text-slate-600 dark:text-slate-400">Assign all to:</span>
+              <select
+                onChange={e => { if (e.target.value) handleAssignAllTutor(e.target.value); }}
+                defaultValue=""
+                className="px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
+              >
+                <option value="" disabled>— Select tutor for all —</option>
+                {tutors.map(t => <option key={t.id} value={t.id}>{t.name} ({t.role})</option>)}
+              </select>
+            </div>
+          </Card>
+        )}
 
-          <div>
-            <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Course Type</label>
-            <select
-              value={courseType}
-              onChange={e => setCourseType(e.target.value as CourseType)}
-              className="w-full px-3 py-2.5 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
-            >
-              {COURSE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-            </select>
-          </div>
-
-          <div className="sm:col-span-2">
-            <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Course</label>
-            <select
-              value={selectedCourse}
-              onChange={e => setSelectedCourse(e.target.value)}
-              className="w-full px-3 py-2.5 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
-            >
-              <option value="">— Select a course —</option>
-              {catalog.map(c => (
-                <option key={c.id} value={c.id}>
-                  {c.course?.code || c.id} — {c.course?.title || 'Untitled'}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Assign Tutor (optional)</label>
-            <select
-              value={selectedTutor}
-              onChange={e => setSelectedTutor(e.target.value)}
-              className="w-full px-3 py-2.5 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
-            >
-              <option value="">— No tutor —</option>
-              {staff.filter(s => s.role === UserRole.TUTOR || s.role === UserRole.HOD).map(s => (
-                <option key={s.id} value={s.id}>{s.name} ({s.role})</option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="mt-4 flex items-center gap-4">
-          <Button
-            variant="primary"
-            onClick={handleMount}
-            disabled={!selectedCourse || mounting}
-            loading={mounting}
-            icon="fa-solid fa-plus"
-          >
-            Mount Course
-          </Button>
-          {successMsg && <Badge variant="success"><i className="fa-solid fa-check-circle mr-1"></i>{successMsg}</Badge>}
-        </div>
-      </div>
-
-      {/* Mounted Courses List */}
-      <div>
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-            Mounted Courses
-            <span className="ml-2 text-sm font-normal text-slate-500">({filteredMounted.length})</span>
-          </h2>
-          <div className="flex items-center gap-3">
-            <select
-              value={filterSem}
-              onChange={e => setFilterSem(e.target.value)}
-              className="px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
-            >
-              <option value="ALL">All Semesters</option>
-              {SEMESTERS.map(s => <option key={s} value={s}>Semester {s}</option>)}
-            </select>
-            <input
-              type="text"
-              placeholder="Search courses..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm placeholder:text-slate-400 w-48"
-            />
-          </div>
-        </div>
-
-        {filteredMounted.length === 0 ? (
-          <div className="text-center py-12 text-slate-400">
-            <i className="fa-solid fa-inbox text-4xl mb-3"></i>
-            <p className="text-sm">No mounted courses found. Use the form above to mount courses.</p>
-          </div>
-        ) : (
+        {/* Course table with tutor assignment */}
+        <Card>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-700 text-left">
                   <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Course</th>
-                  <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Year</th>
-                  <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Sem</th>
+                  <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Credits</th>
                   <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Type</th>
                   <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Tutor</th>
-                  <th className="pb-3 font-bold text-slate-500 uppercase text-xs">Actions</th>
+                  <th className="pb-3 font-bold text-slate-500 uppercase text-xs w-10"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredMounted.map(m => {
-                  const cat = catalogMap.get(m.courseId);
-                  const code = cat?.course?.code || m.courseCode || m.courseId;
-                  const title = cat?.course?.title || '';
-                  return (
-                    <tr key={m.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                      <td className="py-3 pr-4">
-                        <div className="font-semibold text-slate-900 dark:text-white">{code}</div>
-                        {title && <div className="text-xs text-slate-500 truncate max-w-[200px]">{title}</div>}
-                      </td>
-                      <td className="py-3 pr-4 text-slate-600 dark:text-slate-400">{m.academicYear}</td>
-                      <td className="py-3 pr-4"><Badge variant="info" size="sm">Sem {m.semester}</Badge></td>
-                      <td className="py-3 pr-4"><Badge variant={m.type === 'CORE' ? 'primary' : 'warning'} size="sm">{m.type}</Badge></td>
-                      <td className="py-3 pr-4">
-                        <select
-                          value={m.tutorId || ''}
-                          onChange={e => handleAssignTutor(m.id, e.target.value)}
-                          className="px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white max-w-[160px]"
-                        >
-                          <option value="">Unassigned</option>
-                          {staff.filter(s => s.role === UserRole.TUTOR || s.role === UserRole.HOD).map(s => (
-                            <option key={s.id} value={s.id}>{s.name}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="py-3">
-                        <button
-                          onClick={() => handleUnmount(m.id)}
-                          className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded cursor-pointer"
-                          title="Unmount"
-                        >
-                          <i className="fa-solid fa-trash-can text-xs"></i>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {stagedCourses.map(c => (
+                  <tr key={c.courseId} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                    <td className="py-3 pr-4">
+                      <div className="font-semibold text-slate-900 dark:text-white">{c.code}</div>
+                      <div className="text-xs text-slate-500 truncate max-w-[200px]">{c.title}</div>
+                    </td>
+                    <td className="py-3 pr-4 text-slate-600 dark:text-slate-400">{c.credits}</td>
+                    <td className="py-3 pr-4">
+                      <select
+                        value={c.type}
+                        onChange={e => handleTypeChange(c.courseId, e.target.value as CourseType)}
+                        className="px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white"
+                      >
+                        <option value="CORE">CORE</option>
+                        <option value="ELECTIVE">ELECTIVE</option>
+                      </select>
+                    </td>
+                    <td className="py-3 pr-4">
+                      <select
+                        value={c.tutorId}
+                        onChange={e => handleTutorChange(c.courseId, e.target.value)}
+                        className={`px-2 py-1.5 border rounded bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white max-w-[180px] ${
+                          c.tutorId ? 'border-slate-300 dark:border-slate-600' : 'border-amber-400 dark:border-amber-600'
+                        }`}
+                      >
+                        <option value="">— Select tutor —</option>
+                        {tutors.map(t => <option key={t.id} value={t.id}>{t.name} ({t.role})</option>)}
+                      </select>
+                    </td>
+                    <td className="py-3">
+                      <button
+                        onClick={() => handleRemoveStaged(c.courseId)}
+                        className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
+                        title="Remove"
+                      >
+                        <i className="fa-solid fa-xmark text-xs" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
+        </Card>
+
+        {/* Save button */}
+        <div className="flex justify-end gap-3">
+          <Button variant="ghost" onClick={() => setStage('SELECT')}>
+            Back to Selection
+          </Button>
+          <Button
+            variant="primary"
+            onClick={handleSaveSession}
+            disabled={!allTutorsAssigned || saving}
+            loading={saving}
+            icon="fa-solid fa-floppy-disk"
+          >
+            Save Session ({stagedCourses.length} course{stagedCourses.length !== 1 ? 's' : ''})
+          </Button>
+        </div>
+
+        {!allTutorsAssigned && (
+          <p className="text-center text-sm text-amber-600 dark:text-amber-400">
+            <i className="fa-solid fa-triangle-exclamation mr-1" />
+            All courses must have a tutor assigned before saving.
+          </p>
         )}
       </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Year/Semester selector */}
+      <Card>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Academic Year</label>
+              <select
+                value={academicYear}
+                onChange={e => setAcademicYear(e.target.value)}
+                className="px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
+              >
+                {ACADEMIC_YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Semester</label>
+              <select
+                value={semester}
+                onChange={e => setSemester(e.target.value)}
+                className="px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
+              >
+                {SEMESTERS.map(s => <option key={s} value={s}>Semester {s}</option>)}
+              </select>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+
+              <Button variant="primary" onClick={handleStartSetup} icon="fa-solid fa-plus-circle">
+                Setup Courses
+              </Button>
+            </div>
+        </div>
+      </Card>
+
+      {/* Empty state or table */}
+      {currentMounted.length === 0 && !viewSearch ? (
+        <Card>
+          <div className="flex flex-col items-center justify-center py-16 text-center">
+            <div className="w-20 h-20 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center mb-6">
+              <i className="fa-solid fa-folder-open text-3xl text-slate-400" />
+            </div>
+            <h3 className="text-lg font-semibold text-slate-700 dark:text-slate-300 mb-2">
+              No courses have been mounted for {academicYear} Semester {semester} yet.
+            </h3>
+            <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mb-6">
+              Mount courses from the catalog, assign tutors, and open registration for students.
+            </p>
+            <Button variant="primary" onClick={handleStartSetup} icon="fa-solid fa-plus-circle">
+              Setup Courses
+            </Button>
+          </div>
+        </Card>
+      ) : (
+        <>
+          {/* Search + count */}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              Active Courses
+              <span className="ml-2 text-sm font-normal text-slate-500">({currentMounted.length})</span>
+            </h2>
+            <div className="w-full sm:w-64">
+              <Input
+                type="text"
+                placeholder="Search mounted courses..."
+                icon="fa-solid fa-magnifying-glass"
+                value={viewSearch}
+                onChange={e => setViewSearch(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {currentMounted.length > 0 && (() => {
+            const isAllOpen = currentMounted.every(m => m.isRegistrationOpen === true);
+            const isSomeOpen = currentMounted.some(m => m.isRegistrationOpen === true);
+            
+            return (
+            <Card className="bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="max-w-lg">
+                  <div className="flex items-center gap-3 mb-1">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Batch Registration Controls</h3>
+                    {isAllOpen ? (
+                      <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 shadow-[0_0_15px_rgba(16,185,129,0.15)] relative overflow-hidden">
+                        <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.8)]"></div>
+                        <span className="text-[10px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">All Open</span>
+                      </div>
+                    ) : isSomeOpen ? (
+                      <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 shadow-[0_0_15px_rgba(245,158,11,0.15)]">
+                        <div className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse shadow-[0_0_8px_rgba(245,158,11,0.8)]"></div>
+                        <span className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400">Partially Open</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/10 border border-rose-500/20 shadow-[0_0_15px_rgba(243,63,98,0.15)]">
+                        <div className="w-1.5 h-1.5 rounded-full bg-rose-500 shadow-[0_0_8px_rgba(243,63,98,0.8)]"></div>
+                        <span className="text-[10px] font-black uppercase tracking-widest text-rose-600 dark:text-rose-400">All Closed</span>
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500">Apply a single deadline and access state to all {currentMounted.length} active courses simultaneously.</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="datetime-local"
+                    value={bulkDeadline}
+                    onChange={e => setBulkDeadline(e.target.value)}
+                    className="px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-white min-w-[200px]"
+                  />
+                  <Button variant="ghost" size="sm" onClick={() => handleBulkRegistrationUpdate(true)} disabled={processing} icon="fa-solid fa-lock-open">
+                    Open All
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => handleBulkRegistrationUpdate(false)} disabled={processing} icon="fa-solid fa-lock">
+                    Close All
+                  </Button>
+                </div>
+              </div>
+            </Card>
+           );
+          })()}
+
+          <Card>
+            {currentMounted.length === 0 ? (
+              <div className="text-center py-8 text-slate-400">
+                <p className="text-sm">No courses match your search.</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-700 text-left">
+                      <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Course</th>
+                      <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Credits</th>
+                      <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Type</th>
+                      <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Tutor</th>
+                      <th className="pb-3 font-bold text-slate-500 uppercase text-xs w-10">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {currentMounted.map(m => (
+                      <tr key={m.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <td className="py-3 pr-4">
+                          <div className="font-semibold text-slate-900 dark:text-white">{m.courseCode}</div>
+                          {m.courseTitle && <div className="text-xs text-slate-500 truncate max-w-[200px]">{m.courseTitle}</div>}
+                        </td>
+                        <td className="py-3 pr-4 text-slate-600 dark:text-slate-400">{m.credits}</td>
+                        <td className="py-3 pr-4">
+                          <Badge variant={m.type === 'CORE' ? 'info' : 'warning'} size="sm">{m.type}</Badge>
+                        </td>
+                        <td className="py-3 pr-4">
+                          <select
+                            value={m.tutorId || ''}
+                            onChange={e => handleReassignTutor(m.id, e.target.value)}
+                            className="px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white max-w-[180px]"
+                          >
+                            <option value="">Unassigned</option>
+                            {tutors.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                          </select>
+                        </td>
+                        <td className="py-3">
+                          <button
+                            onClick={() => setUnmountTarget(m)}
+                            className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded cursor-pointer"
+                            title="Unmount course"
+                          >
+                            <i className="fa-solid fa-trash-can text-xs" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </>
+      )}
+
+      <ConfirmDialog
+        isOpen={!!unmountTarget}
+        onConfirm={handleUnmount}
+        onCancel={() => setUnmountTarget(null)}
+        title="Unmount Course"
+        message={`Remove ${unmountTarget?.courseCode || ''} from ${academicYear} Semester ${semester}? This will delete the course offering and any related registrations.`}
+        variant="danger"
+        confirmLabel="Unmount"
+      />
     </div>
   );
 };

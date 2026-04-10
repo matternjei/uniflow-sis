@@ -1,11 +1,10 @@
-import { collection, addDoc, serverTimestamp } from "firebase/firestore";
-import { db } from "../firebaseConfig";
 import { AuditAction } from "../types";
+import { USE_DJANGO_BACKEND, apiFetch } from "./apiClient";
 
 /**
- * Write an immutable audit log entry to the `audit_logs` Firestore collection.
- * Audit failure must never crash the calling workflow — the catch block writes a
- * recovery record to `audit_errors` so admins can identify and replay missed entries.
+ * Write an immutable audit log entry.
+ * Django mode: POST /api/v1/audit-logs/  (server also auto-logs via AuditMixin)
+ * Firebase mode: addDoc to `audit_logs` Firestore collection.
  */
 export const logAudit = async (
     userId: string,
@@ -21,17 +20,41 @@ export const logAudit = async (
         action,
         entityName,
         entityId,
-        timestamp: serverTimestamp(),
         ...(oldValue !== undefined && { oldValue }),
         ...(newValue !== undefined && { newValue }),
         ...(details !== undefined && { details }),
     };
-    try {
-        await addDoc(collection(db, "audit_logs"), entry);
-    } catch (e) {
-        console.error("Audit log write failed:", e); // non-critical: logged only
-        // Write to audit_errors so admins can identify and replay missed audit entries.
+
+    if (USE_DJANGO_BACKEND) {
         try {
+            await apiFetch('/audit-logs/', {
+                method: 'POST',
+                body: JSON.stringify({
+                    user_id: userId,
+                    action,
+                    entity_name: entityName,
+                    entity_id: entityId,
+                    old_value: oldValue,
+                    new_value: newValue,
+                    details,
+                }),
+            });
+        } catch (e) {
+            console.error("Audit log write failed:", e);
+        }
+        return;
+    }
+
+    // Firebase path
+    try {
+        const { collection, addDoc, serverTimestamp } = await import("firebase/firestore");
+        const { db } = await import("../firebaseConfig");
+        await addDoc(collection(db, "audit_logs"), { ...entry, timestamp: serverTimestamp() });
+    } catch (e) {
+        console.error("Audit log write failed:", e);
+        try {
+            const { collection, addDoc, serverTimestamp } = await import("firebase/firestore");
+            const { db } = await import("../firebaseConfig");
             await addDoc(collection(db, "audit_errors"), {
                 originalEntry: entry,
                 error: e instanceof Error ? e.message : String(e),

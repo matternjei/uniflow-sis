@@ -10,7 +10,7 @@ import {
   recordClinicalAttendance,
   signOffSkillLog,
   getSkillLogsForPosting,
-} from '../services/firebaseService';
+} from '../services/dataService';
 import { useAuth } from '../context/AuthContext';
 import { PageHeader, Card, Badge, Button, Tabs, EmptyState, PageLoader } from '../components/ui';
 

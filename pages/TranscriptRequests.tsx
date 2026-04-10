@@ -2,7 +2,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { RequestStatus, RequestType, ServiceRequest, RequestTypeConfig } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { createRequest, subscribeToStudentRequests, fetchStudentResults, checkHoldsForAction, uploadServiceRequestDocument, fetchRequestTypes } from '../services/firebaseService';
+import {
+    createRequest,
+    fetchStudentResults,
+    checkHoldsForAction,
+    fetchRequestTypes,
+    subscribeToStudentRequests,
+    uploadServiceRequestDocument,
+} from '../services/dataService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, PageLoader, EmptyState, Card, Modal } from '../components/ui';
 

@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { COURSE_CATALOG_MOCK } from '../services/mockData';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, Programme, ProgrammeCourse } from '../types';
 import { Navigate } from 'react-router-dom';
@@ -8,7 +7,8 @@ import {
   fetchProgrammeCourses,
   saveProgrammeCourse,
   deleteProgrammeCourse,
-} from '../services/firebaseService';
+  fetchCourses,
+} from '../services/dataService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Card, PageLoader } from '../components/ui';
 
@@ -23,6 +23,7 @@ const CurriculumMap: React.FC = () => {
   const [curriculumLoading, setCurriculumLoading] = useState(false);
   const [addingCourse, setAddingCourse] = useState(false);
   const [newPcForm, setNewPcForm] = useState({ courseId: '', levelId: 100, semesterNumber: 1, isCompulsory: true });
+  const [courseCatalog, setCourseCatalog] = useState<{id: string; course: {code: string; title: string}}[]>([]);
 
   if (user?.role !== UserRole.ADMIN) {
     return <Navigate to="/" replace />;
@@ -30,8 +31,9 @@ const CurriculumMap: React.FC = () => {
 
   useEffect(() => {
     const loadProgrammes = async () => {
-      const progs = await fetchProgrammes();
+      const [progs, catalog] = await Promise.all([fetchProgrammes(), fetchCourses()]);
       setProgrammes(progs);
+      setCourseCatalog(catalog);
       setLoading(false);
     };
     loadProgrammes();
@@ -70,7 +72,7 @@ const CurriculumMap: React.FC = () => {
   };
 
   const getCourseLabel = (courseId: string) => {
-    const entry = COURSE_CATALOG_MOCK.find(c => c.id === courseId);
+    const entry = courseCatalog.find(c => c.id === courseId);
     return entry ? `${entry.course.code} — ${entry.course.title}` : courseId;
   };
 
@@ -129,7 +131,7 @@ const CurriculumMap: React.FC = () => {
                     className="flex-1 min-w-48 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm"
                   >
                     <option value="">-- Select Course --</option>
-                    {COURSE_CATALOG_MOCK.map(c => (
+                    {courseCatalog.map(c => (
                       <option key={c.id} value={c.id}>{c.course.code} — {c.course.title}</option>
                     ))}
                   </select>

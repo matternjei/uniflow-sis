@@ -1,32 +1,36 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
+import UnsavedChangesModal from '../components/UnsavedChangesModal';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, ResultStatus, AcademicResult, Student, CourseOffering, RegistrationType, AcademicStanding, AuditAction, RegistrationStatus, AssessmentComponent, CourseConfig } from '../types';
 import { logAudit } from '../services/auditService';
 import {
     fetchStudents,
-    fetchActiveCoursesForEntry,
     fetchCourseResults,
     bulkUploadResults,
+    getAssessmentComponents,
+    saveAssessmentComponents,
+    fetchActiveCoursesForEntry,
     fetchCourseConfig,
     saveCourseConfig,
     fetchCourseRegistrations,
     updateStudentGPA,
     SystemIntegrity,
-    fetchAllRegistrationCounts,
     clearReturnReasonForResults,
     calculateOsceTotal,
-    getAssessmentComponents,
-    saveAssessmentComponents,
     validateComponentWeights,
-    DEFAULT_ASSESSMENT_COMPONENTS
-} from '../services/firebaseService';
+    DEFAULT_ASSESSMENT_COMPONENTS,
+} from '../services/dataService';
 import { generateSignedTemplate, parseSecureCSV } from '../services/csvService';
 import { useLocation } from 'react-router-dom';
 import { useToast } from '../components/Toast';
-import { PageHeader, Badge, Button, Card, Modal, EmptyState } from '../components/ui';
+import { PageHeader, Badge, Button, Card, Modal, EmptyState, ConfirmDialog } from '../components/ui';
 
 interface EnrolledStudentMetadata {
     studentId: string;
+    student?: number;
+    studentName?: string;
+    studentIdNumber?: string;
     registrationType: RegistrationType;
     registrationStatus: RegistrationStatus;
 }
@@ -44,8 +48,6 @@ const ResultsEntry: React.FC = () => {
   const [allStudents, setAllStudents] = useState<Student[]>([]);
   const [enrolledStudentData, setEnrolledStudentData] = useState<EnrolledStudentMetadata[]>([]);
   const [results, setResults] = useState<AcademicResult[]>([]);
-  const [regCounts, setRegCounts] = useState<Record<string, number>>({});
-  
   // UI States
   const [selectedBulkCourseId, setSelectedBulkCourseId] = useState<string>('');
   const selectedCourseObjRef = useRef<CourseOffering | null>(null);
@@ -61,6 +63,10 @@ const ResultsEntry: React.FC = () => {
   const [courseSearchTerm, setCourseSearchTerm] = useState('');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
+  // Confirm Dialog State
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const [confirmConfig, setConfirmConfig] = useState<{title: string; message: string; variant: 'danger' | 'warning' | 'info'} | null>(null);
+
   // OSCE Import State
   const [osceImporting, setOsceImporting] = useState(false);
   const [oscePreview, setOscePreview] = useState<{ studentId: string; studentName: string; osceTotal: number | null }[]>([]);
@@ -72,6 +78,10 @@ const ResultsEntry: React.FC = () => {
   const [editingComponents, setEditingComponents] = useState<AssessmentComponent[]>(DEFAULT_ASSESSMENT_COMPONENTS);
   const [compConfigSaving, setCompConfigSaving] = useState(false);
   const [compWeightError, setCompWeightError] = useState<string | null>(null);
+
+  // Unsaved changes tracking
+  const [isDirty, setIsDirty] = useState(false);
+  const originalResultsRef = useRef<string>('');
 
   // Configuration for Max Scores
   const [courseConfig, setCourseConfig] = useState({
@@ -109,28 +119,34 @@ const ResultsEntry: React.FC = () => {
       return "An unexpected error occurred. Please try again.";
   };
 
-
   // --- 1. INITIAL DATA LOADING ---
   useEffect(() => {
      const initData = async () => {
          setLoading(true);
          try {
-             const fetchedStudents = await fetchStudents();
-             setAllStudents(fetchedStudents);
-
              if (user) {
-                 const [activeCourses, counts] = await Promise.all([
-                     fetchActiveCoursesForEntry(user.role, user.id),
-                     fetchAllRegistrationCounts()
-                 ]);
-                 
+                 // Load courses FIRST — critical for the dropdown UI.
+                 // Students and reg counts load afterwards (with timeouts)
+                 // so hanging Firestore queries (e.g. App Check throttle) don't block the UI.
+                 const activeCourses = await fetchActiveCoursesForEntry(user.role, user.id);
                  setCourseList(activeCourses);
-                 setRegCounts(counts);
+                 setLoading(false); // Unlock UI as soon as courses are available
 
                  const preSelectedId = location.state?.courseId;
                  if (preSelectedId) {
                      const matched = activeCourses.find(c => c.id === preSelectedId);
                      if (matched) handleCourseSelect(matched);
+                 }
+
+                 // Load students (with timeout so hanging queries don't block UI)
+                 try {
+                     const students = await Promise.race([
+                         fetchStudents(),
+                         new Promise<Student[]>((_, reject) => setTimeout(() => reject(new Error('fetchStudents timed out')), 15_000)),
+                     ]);
+                     setAllStudents(students);
+                 } catch (err) {
+                     console.warn('Students load failed:', err);
                  }
              }
          } catch (error) {
@@ -168,21 +184,39 @@ const ResultsEntry: React.FC = () => {
               if (selectedCourse && selectedCourse.id === selectedBulkCourseId) {
                   const [config, courseResults, regData, comps] = await Promise.all([
                       fetchCourseConfig(selectedBulkCourseId),
-                      fetchCourseResults(selectedCourse.course.code),
+                      fetchCourseResults(
+                          selectedCourse.course.code,
+                          `${selectedCourse.year}_${selectedCourse.year + 1}_${selectedCourse.semester}`,
+                      ),
                       fetchCourseRegistrations(selectedBulkCourseId),
                       getAssessmentComponents(selectedBulkCourseId)
                   ]);
 
                   // Always set data — the cancelled flag only gates toasts/loading
-                  if (config) setCourseConfig(config as CourseConfig);
+                  if (config) setCourseConfig(config as unknown as { quizMax: number; midsemMax: number; examMax: number });
                   else setCourseConfig({ quizMax: 100, midsemMax: 100, examMax: 100 });
 
-                  const resolvedComps = comps.components;
+                  const resolvedComps = comps.components?.length > 0 ? comps.components : DEFAULT_ASSESSMENT_COMPONENTS;
                   setAssessmentComponents(resolvedComps);
                   setEditingComponents(resolvedComps);
 
-                  setResults(courseResults);
-                  setEnrolledStudentData(regData);
+                  // Map results with names from regData
+                  const hydratedResults = (courseResults || []).map(r => {
+                      const rAny = r as any;
+                      const reg = regData.find(reg => reg.studentId === r.studentId || String(reg.student) === String(rAny.student) || reg.studentId === rAny.studentIdNumber);
+                      return {
+                          ...r,
+                          studentName: reg?.studentName || r.studentName,
+                          studentId: r.studentId || rAny.studentIdNumber || String(rAny.student),
+                          studentIdNumber: rAny.studentIdNumber || r.studentId, // Index No
+                          studentMetadata: reg ? { name: reg.studentName, id: reg.studentId } : undefined
+                      };
+                  });
+
+                  setResults(hydratedResults as unknown as AcademicResult[]);
+                  originalResultsRef.current = JSON.stringify(hydratedResults);
+                  setIsDirty(false);
+                  setEnrolledStudentData(regData as unknown as EnrolledStudentMetadata[]);
 
                   if (!cancelled && regData.length === 0) {
                       showToast("No students found for this course.", 'error');
@@ -199,6 +233,9 @@ const ResultsEntry: React.FC = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedBulkCourseId]);
 
+  // --- UNSAVED CHANGES WARNING ---
+  const { isBlocked, confirmLeave, cancelLeave } = useUnsavedChanges(isDirty);
+
   // --- COMBOBOX HELPERS ---
   const handleCourseSelect = (course: CourseOffering) => {
       selectedCourseObjRef.current = course;
@@ -210,25 +247,39 @@ const ResultsEntry: React.FC = () => {
 
   const filteredCourses = courseList.filter(c => {
       const search = courseSearchTerm.toLowerCase();
-      const matchesSearch = c.course.code.toLowerCase().includes(search) || c.course.title.toLowerCase().includes(search);
-      return matchesSearch && (regCounts[c.id] || 0) > 0;
+      const originalMatch = c.course.code.toLowerCase().includes(search) || c.course.title.toLowerCase().includes(search);
+      // Expansion: Also match against the combined "CODE - Title" string to prevent "no active matches" when selected
+      const fullName = `${c.course.code} - ${c.course.title}`.toLowerCase();
+      const fullNameMatch = fullName.includes(search);
+      return originalMatch || fullNameMatch;
   });
 
   const enrolledStudents = useMemo(() => {
       if (!selectedBulkCourseId) return [];
-      return enrolledStudentData.map(reg => {
-          const student = allStudents.find(s => s.id === reg.studentId || s.studentId === reg.studentId);
-          return student ? { ...student, registrationType: reg.registrationType, registrationStatus: reg.registrationStatus } : {
-              id: reg.studentId,
-              studentId: reg.studentId,
-              name: `Student ${reg.studentId} (Profile Missing)`,
-              email: 'N/A',
-              registrationType: reg.registrationType,
-              registrationStatus: reg.registrationStatus,
-              gpa: 0, cgpa: 0, creditsEarned: 0, status: 'Active' as const,
-              academicStanding: AcademicStanding.GOOD_STANDING, attendanceDaysMissed: 0, failedCoursesCount: 0, isDeferred: false
-          } as Student & { registrationType: RegistrationType; registrationStatus: RegistrationStatus };
-      });
+      // Expansion: Only include students who have officially registered for the course.
+      // Dropped or unfinished registrations should not appear for result entry.
+      // We also include DEBARRED students so they are visible but locked.
+      // Status 'PAID' is considered valid equivalent to 'REGISTERED' when fee setup is active.
+      return enrolledStudentData
+          .filter(reg => reg.registrationStatus === 'REGISTERED' || (reg.registrationStatus as string) === 'PAID' || reg.registrationStatus === 'DEBARRED')
+          .map(reg => {
+              // Note: reg.student is the PK (integer), reg.studentIdNumber is the student identifier string (e.g. NTC...)
+              const student = allStudents.find(s => 
+                  String(s.id) === String(reg.student) || 
+                  s.studentId === reg.studentIdNumber ||
+                  s.studentId === reg.studentId // fallback for legacy compatibility
+              );
+              return student ? { ...student, registrationType: reg.registrationType, registrationStatus: reg.registrationStatus } : {
+                  id: String(reg.student || reg.studentId || ''),
+                  studentId: reg.studentIdNumber || reg.studentId || String(reg.student || ''),
+                  name: reg.studentName || `Student ${reg.studentIdNumber || reg.studentId || reg.student} (Profile Missing)`,
+                  email: 'N/A',
+                  registrationType: reg.registrationType,
+                  registrationStatus: reg.registrationStatus,
+                  gpa: 0, cgpa: 0, creditsEarned: 0, status: 'Active' as const,
+                  academicStanding: AcademicStanding.GOOD_STANDING, attendanceDaysMissed: 0, failedCoursesCount: 0, isDeferred: false
+              } as Student & { registrationType: RegistrationType; registrationStatus: RegistrationStatus };
+          });
   }, [allStudents, enrolledStudentData, selectedBulkCourseId]);
 
   const calculateTotalAndGrade = (q: number = 0, m: number = 0, e: number = 0, cfg = courseConfig, vp = false, trail = false) => {
@@ -350,6 +401,7 @@ const ResultsEntry: React.FC = () => {
       const { total, grade } = calcComponentTotal(entry, assessmentComponents, isTrail, isVacationPracticum);
       entry.score = total; entry.grade = grade;
       setResults(newResults);
+      setIsDirty(true);
   };
 
   const handleBatchSave = async (targetStatus: ResultStatus) => {
@@ -375,8 +427,8 @@ const ResultsEntry: React.FC = () => {
               .filter(sId => {
                   const existing = results.find(r => r.studentId === sId && r.courseCode === selectedCourse.course.code);
                   const currentStatus = existing?.status ?? ResultStatus.DRAFT;
-                  if (targetStatus === ResultStatus.DRAFT)     return currentStatus === ResultStatus.DRAFT || (isHODOrAdmin && currentStatus === ResultStatus.SUBMITTED);
-                  if (targetStatus === ResultStatus.SUBMITTED) return currentStatus === ResultStatus.DRAFT || (isHODOrAdmin && currentStatus === ResultStatus.SUBMITTED);
+                  if (targetStatus === ResultStatus.DRAFT)     return currentStatus === ResultStatus.DRAFT || currentStatus === ResultStatus.DEPT_RETURNED || (isHODOrAdmin && currentStatus === ResultStatus.SUBMITTED);
+                  if (targetStatus === ResultStatus.SUBMITTED) return currentStatus === ResultStatus.DRAFT || currentStatus === ResultStatus.DEPT_RETURNED || (isHODOrAdmin && currentStatus === ResultStatus.SUBMITTED);
                   if (targetStatus === ResultStatus.APPROVED)  return currentStatus === ResultStatus.SUBMITTED;
                   return false;
               })
@@ -385,33 +437,29 @@ const ResultsEntry: React.FC = () => {
       if (eligibleStudentIds.size === 0) {
           showToast(
               targetStatus === ResultStatus.DRAFT
-                  ? "No draft entries to save."
+                  ? "No draft entries to save. All entries may already be submitted or approved."
                   : targetStatus === ResultStatus.SUBMITTED
-                  ? "No draft results to submit. Already submitted or approved."
-                  : "No submitted results to approve.",
-              'error'
+                  ? "No results found to submit. Please ensure you have entered scores and they are in 'DRAFT' status."
+                  : "No submitted results found to approve.",
+              'info'
           );
           return;
       }
 
-      if (targetStatus === ResultStatus.SUBMITTED &&
-          !window.confirm(`Submit ${eligibleStudentIds.size} result(s) for HOD approval? CA scores will become visible to students.`)) {
-          return;
-      }
-      if (targetStatus === ResultStatus.APPROVED &&
-          !window.confirm(`Approve ${eligibleStudentIds.size} submitted result(s)? They will be ready to publish.`)) {
-          return;
-      }
-
+      const proceedWithSave = async () => {
       setIsSaving(true);
       const toastMsg = targetStatus === ResultStatus.DRAFT
           ? "Saving draft..."
           : targetStatus === ResultStatus.SUBMITTED
-          ? "Submitting for approval..."
+          ? "Releasing results..."
           : "Approving results...";
+      
+      console.log(`proceedWithSave: targetStatus=${targetStatus}, msg=${toastMsg}`);
       showToast(toastMsg, 'loading');
 
       try {
+          const semesterId = `${selectedCourse.year}_${selectedCourse.year + 1}_${selectedCourse.semester}`.replace(/[\/\s]/g, '_');
+
           const batchResults: AcademicResult[] = enrolledStudents
               .filter(student => eligibleStudentIds.has(student.studentId || student.id))
               .map(student => {
@@ -426,7 +474,7 @@ const ResultsEntry: React.FC = () => {
                   };
                   // Strip returnReason fields from the base before spreading to
                   // prevent stale return data from contaminating the new record object.
-                  const { returnReason: _rr, returnedAt: _ra, returnedBy: _rb, ...cleanBase } = base;
+                  const { returnReason: _rr, returnedAt: _ra, returnedBy: _rb, ...cleanBase } = base as (typeof base & { returnReason?: string; returnedAt?: string; returnedBy?: string });
 
                   // Apply TRAIL cap: resit scores must not exceed 50 (grade D)
                   const studentMeta = enrolledStudentData.find(r => r.studentId === sId);
@@ -448,6 +496,7 @@ const ResultsEntry: React.FC = () => {
                       grade: cappedGrade,
                       registrationType: regType,
                       status: effectiveStatus,
+                      semesterId,
                       isCAPublished: effectiveStatus === ResultStatus.SUBMITTED
                           || effectiveStatus === ResultStatus.APPROVED
                           || effectiveStatus === ResultStatus.PUBLISHED,
@@ -460,8 +509,7 @@ const ResultsEntry: React.FC = () => {
                   return updated;
               });
 
-          const semesterId = `${selectedCourse.year}_${selectedCourse.year + 1}_${selectedCourse.semester}`.replace(/[\/\s]/g, '_');
-          await bulkUploadResults(batchResults, semesterId);
+          await bulkUploadResults(batchResults);
 
           // Audit log
           const auditAction = targetStatus === ResultStatus.SUBMITTED ? AuditAction.RESULT_UPLOAD
@@ -501,11 +549,12 @@ const ResultsEntry: React.FC = () => {
               batchResults.forEach(r => map.set(r.id, r));
               return Array.from(map.values());
           });
+          setIsDirty(false);
 
           const successMsg = targetStatus === ResultStatus.DRAFT
               ? `Draft saved for ${batchResults.length} student(s).`
               : targetStatus === ResultStatus.SUBMITTED
-              ? `${batchResults.length} result(s) submitted for HOD approval.`
+              ? `${batchResults.length} result(s) released successfully.`
               : `${batchResults.length} result(s) approved. HOD can now publish.`;
           showToast(successMsg, 'success');
       } catch (error) {
@@ -513,19 +562,48 @@ const ResultsEntry: React.FC = () => {
       } finally {
           setIsSaving(false);
       }
+      };
+
+      if (targetStatus === ResultStatus.SUBMITTED) {
+          setPendingAction(() => proceedWithSave);
+          setConfirmConfig({
+              title: 'Release Results',
+              message: `Are you sure you want to release ${eligibleStudentIds.size} result(s)? CA scores (Quiz & Mid-Semester) will be immediately visible to students.`,
+              variant: 'warning',
+          });
+          return;
+      }
+      if (targetStatus === ResultStatus.APPROVED) {
+          setPendingAction(() => proceedWithSave);
+          setConfirmConfig({
+              title: 'Approve Results',
+              message: `Approve ${eligibleStudentIds.size} submitted result(s)? They will be ready to publish.`,
+              variant: 'warning',
+          });
+          return;
+      }
+
+      proceedWithSave();
   };
 
   const handleMaxScoreChange = async (type: 'quizMax' | 'midsemMax' | 'examMax', value: string) => {
       const numVal = parseFloat(value);
       if (isNaN(numVal) || numVal <= 0) return; 
+      
       const newConfig = { ...courseConfig, [type]: numVal };
       setCourseConfig(newConfig);
+
+      // Also sync with assessmentComponents if they exist for P3-T1 calculation logic
+      const compId = type === 'quizMax' ? 'quiz' : type === 'midsemMax' ? 'midsem' : 'exam';
+      setAssessmentComponents(prev => prev.map(c => c.id === compId ? { ...c, maxScore: numVal } : c));
+      
       if (selectedBulkCourseId) {
           saveCourseConfig(selectedBulkCourseId, newConfig).catch(console.error);
           const course = courseList.find(c => c.id === selectedBulkCourseId);
           if (course) {
               setResults(prev => prev.map(r => {
                   if (r.courseCode === course.course.code) {
+                      // Re-calculate using BOTH helpers to ensure consistency across UI columns
                       const { total, grade } = calculateTotalAndGrade(r.quizScore, r.midsemScore, r.examScore, newConfig, isVacationPracticum);
                       return { ...r, score: total, grade };
                   }
@@ -670,6 +748,7 @@ const ResultsEntry: React.FC = () => {
                 parseResult.data.forEach(r => map.set(r.id, r));
                 return Array.from(map.values());
             });
+            setIsDirty(true);
             showToast(`Import successful. Verified ${parseResult.meta.matchCount} students.`, 'success');
             setSelectedFile(null);
         } catch (error: unknown) {
@@ -849,19 +928,42 @@ const ResultsEntry: React.FC = () => {
           
           <Card padding="sm" className="flex flex-col lg:flex-row gap-4 items-start lg:items-center justify-between relative z-20">
               <div className="w-full lg:w-1/3 relative">
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Target Course</label>
+                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1 flex items-center gap-2">
+                      Target Course
+                      {selectedCourseObj?.semesterType === 'RESIT' && <Badge variant="warning" size="sm">RESIT SEMESTER</Badge>}
+                  </label>
                   <div className="relative">
                       <div className="flex items-center w-full px-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 focus-within:ring-2 focus-within:ring-brand-500" onClick={() => { searchInputRef.current?.focus(); setIsDropdownOpen(true); }}>
                           <i className="fa-solid fa-magnifying-glass text-slate-400 mr-2 text-sm"></i>
-                          <input ref={searchInputRef} type="text" value={courseSearchTerm} onChange={(e) => { setCourseSearchTerm(e.target.value); setIsDropdownOpen(true); }} onFocus={() => setIsDropdownOpen(true)} className="w-full bg-transparent outline-none text-sm text-slate-900 dark:text-white" placeholder="Search course code..." />
-                          <i className={`fa-solid fa-chevron-down text-slate-400 text-xs ml-2 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`}></i>
+                          <input 
+                            ref={searchInputRef} 
+                            type="text" 
+                            value={courseSearchTerm} 
+                            onChange={(e) => { setCourseSearchTerm(e.target.value); setIsDropdownOpen(true); }} 
+                            onFocus={(e) => { setIsDropdownOpen(true); e.target.select(); }}
+                            className="w-full bg-transparent outline-none text-sm text-slate-900 dark:text-white" 
+                            placeholder="Search course code..." 
+                          />
+                          {courseSearchTerm && (
+                             <button 
+                               onClick={(e) => { e.stopPropagation(); setCourseSearchTerm(''); setSelectedBulkCourseId(''); setIsDropdownOpen(true); }} 
+                               className="p-1 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-full text-slate-400 hover:text-slate-600 transition-colors mx-1"
+                               title="Clear selection"
+                             >
+                               <i className="fa-solid fa-circle-xmark text-xs"></i>
+                             </button>
+                           )}
+                          <i className={`fa-solid fa-chevron-down text-slate-400 text-xs ml-1 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`}></i>
                       </div>
                       {isDropdownOpen && (
                           <div ref={dropdownRef} className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl max-h-60 overflow-y-auto z-50">
-                              {filteredCourses.length === 0 ? <div className="p-3 text-center text-sm text-slate-500">No active matches.</div> : filteredCourses.map(c => (
+                              {filteredCourses.length === 0 ? <div className="p-3 text-center text-sm text-slate-500">No active matches found.</div> : filteredCourses.map(c => (
                                   <button key={c.id} onClick={() => handleCourseSelect(c)} className={`w-full text-left px-4 py-3 text-sm hover:bg-slate-50 dark:hover:bg-slate-800 transition flex items-center justify-between group ${selectedBulkCourseId === c.id ? 'bg-brand-50 dark:bg-brand-900/20' : ''}`}>
                                       <div><span className="font-bold text-slate-900 dark:text-white block group-hover:text-brand-600">{c.course.code}</span><span className="text-xs text-slate-500">{c.course.title}</span></div>
-                                      {selectedBulkCourseId === c.id && <i className="fa-solid fa-check text-brand-600"></i>}
+                                      <div className="flex items-center gap-2 shrink-0">
+                                          {c.semesterType === 'RESIT' && <Badge variant="warning" size="sm">RESIT</Badge>}
+                                          {selectedBulkCourseId === c.id && <i className="fa-solid fa-check text-brand-600"></i>}
+                                      </div>
                                   </button>
                               ))}
                           </div>
@@ -915,11 +1017,34 @@ const ResultsEntry: React.FC = () => {
                                        <span className="block text-[10px] font-normal text-slate-400 mt-0.5">{enrolledStudents.length} enrolled</span>
                                    </th>
                                    {isVacationPracticum ? (
-                                       <th className="px-4 py-4 w-40 text-center bg-amber-50/50 dark:bg-amber-900/10">Practicum Score (100%)</th>
+                                        <th className="px-4 py-4 w-40 text-center bg-amber-50/50 dark:bg-amber-900/10 border-x border-slate-100 dark:border-slate-800">
+                                            <div className="font-bold text-slate-700 dark:text-slate-200">Practicum Score (100%)</div>
+                                            <div className="mt-1.5 flex items-center justify-center gap-1.5">
+                                                <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight text-amber-600/70">Total:</span>
+                                                <input 
+                                                    type="number"
+                                                    className="w-12 h-6 text-xs text-center border-b border-amber-300 dark:border-amber-700 focus:border-amber-500 focus:outline-none bg-white/50 dark:bg-amber-900/20 rounded font-bold text-slate-700 dark:text-slate-200"
+                                                    value={courseConfig.examMax}
+                                                    onChange={(e) => handleMaxScoreChange('examMax', e.target.value)}
+                                                />
+                                            </div>
+                                        </th>
                                    ) : (
                                        [...assessmentComponents].sort((a, b) => a.order - b.order).map(comp => (
-                                           <th key={comp.id} className={`px-4 py-4 w-32 text-center ${comp.isExamOnly ? 'bg-purple-50/50 dark:bg-purple-900/10' : 'bg-blue-50/50 dark:bg-blue-900/10'}`}>
-                                               {comp.label} ({comp.weight}%)
+                                           <th key={comp.id} className={`px-4 py-4 w-32 border-x border-slate-100 dark:border-slate-800 text-center ${comp.isExamOnly ? 'bg-purple-50/50 dark:bg-purple-900/10' : 'bg-blue-50/50 dark:bg-blue-900/10'}`}>
+                                               <div className="font-bold text-slate-700 dark:text-slate-200">{comp.label} ({comp.weight}%)</div>
+                                               {!comp.isExamOnly && (
+                                                   <div className="mt-1.5 flex items-center justify-center gap-1.5 group font-medium">
+                                                       <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight whitespace-nowrap">Total:</span>
+                                                       <input 
+                                                           type="number"
+                                                           className="w-12 h-6 text-xs text-center border-b border-slate-300 dark:border-slate-600 focus:border-brand-500 focus:outline-none bg-white/50 dark:bg-slate-800/50 rounded font-bold text-slate-700 dark:text-slate-200 transition-all hover:bg-white dark:hover:bg-slate-800 cursor-text"
+                                                           value={comp.id === 'quiz' ? courseConfig.quizMax : comp.id === 'midsem' ? courseConfig.midsemMax : (comp.maxScore || 100)}
+                                                           onChange={(e) => handleMaxScoreChange(comp.id === 'quiz' ? 'quizMax' : 'midsemMax', e.target.value)}
+                                                           title={`Set raw total points for ${comp.label}`}
+                                                       />
+                                                   </div>
+                                               )}
                                            </th>
                                        ))
                                    )}
@@ -966,11 +1091,16 @@ const ResultsEntry: React.FC = () => {
                                                    <td key={comp.id} className={`px-4 py-4 text-center ${comp.isExamOnly ? 'bg-purple-50/20' : 'bg-blue-50/20'}`}>
                                                        <input
                                                            disabled={isLocked || (isTutor && !!comp.isExamOnly)}
-                                                           className="w-16 p-1.5 text-center border rounded bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600"
+                                                           className={`w-16 p-1.5 text-center border rounded bg-white dark:bg-slate-900 transition-colors ${
+                                                               (getScoreForComponent(result, comp.id) ?? 0) > (comp.maxScore || 100)
+                                                                   ? 'border-red-500 bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400'
+                                                                   : 'border-slate-300 dark:border-slate-600'
+                                                           }`}
                                                            value={getScoreForComponent(result, comp.id) ?? ''}
                                                            onChange={(e) => handleManualEntry(student.studentId || student.id, comp.id, e.target.value)}
                                                            type="number" min="0" max={comp.maxScore}
                                                            placeholder={isTutor && comp.isExamOnly ? 'Locked' : '-'}
+                                                           title={((getScoreForComponent(result, comp.id) ?? 0) > (comp.maxScore || 100)) ? `Max: ${comp.maxScore}` : ''}
                                                        />
                                                    </td>
                                                ))
@@ -1003,22 +1133,49 @@ const ResultsEntry: React.FC = () => {
                    </div>
                )}
                {tableData.length > 0 && (
-                   <div className="p-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 flex justify-end gap-3 sticky bottom-0 z-20">
+                   <div className="p-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 flex items-center justify-between sticky bottom-0 z-20">
+                       {isDirty && (
+                           <span className="flex items-center gap-2 text-xs font-medium text-amber-600 dark:text-amber-400">
+                               <span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse"></span>
+                               Unsaved changes
+                           </span>
+                       )}
+                       {!isDirty && <span />}
+                       <div className="flex gap-3">
                        <Button variant="outline" onClick={() => handleBatchSave(ResultStatus.DRAFT)} loading={isSaving} icon="fa-solid fa-floppy-disk" size="lg">
                            {isSaving ? 'Processing...' : 'Save as Draft'}
                        </Button>
                        {isTutor ? (
-                           <Button variant="primary" onClick={() => handleBatchSave(ResultStatus.SUBMITTED)} loading={isSaving} icon="fa-solid fa-paper-plane" size="lg" className="font-black uppercase tracking-wider shadow-lg shadow-brand-500/20">
-                               {isSaving ? 'Submitting...' : 'Submit for Approval'}
-                           </Button>
-                       ) : (
-                           <Button variant="primary" onClick={() => handleBatchSave(ResultStatus.SUBMITTED)} loading={isSaving} icon="fa-solid fa-paper-plane" size="lg" className="font-black uppercase tracking-wider shadow-lg shadow-brand-500/20">
-                               {isSaving ? 'Submitting...' : 'Submit for Approval'}
-                           </Button>
-                       )}
+                            <Button variant="primary" onClick={() => handleBatchSave(ResultStatus.SUBMITTED)} loading={isSaving} icon="fa-solid fa-paper-plane" size="lg" className="font-black uppercase tracking-wider shadow-lg shadow-brand-500/20">
+                                {isSaving ? 'Releasing...' : 'Release Results'}
+                            </Button>
+                        ) : (
+                            <Button variant="primary" onClick={() => handleBatchSave(ResultStatus.SUBMITTED)} loading={isSaving} icon="fa-solid fa-paper-plane" size="lg" className="font-black uppercase tracking-wider shadow-lg shadow-brand-500/20">
+                                {isSaving ? 'Releasing...' : 'Release Results'}
+                            </Button>
+                        )}
+                       </div>
                    </div>
                )}
           </Card>
+      <UnsavedChangesModal isOpen={isBlocked} onConfirm={confirmLeave} onCancel={cancelLeave} />
+      {confirmConfig && (
+        <ConfirmDialog
+          isOpen={!!confirmConfig}
+          title={confirmConfig.title}
+          message={confirmConfig.message}
+          variant={confirmConfig.variant}
+          onConfirm={async () => {
+            if (pendingAction) await pendingAction();
+            setConfirmConfig(null);
+            setPendingAction(null);
+          }}
+          onCancel={() => {
+            setConfirmConfig(null);
+            setPendingAction(null);
+          }}
+        />
+      )}
       </div>
   );
 }

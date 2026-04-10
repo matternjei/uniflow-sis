@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { fetchStudents, fetchRegisteredStudentIds } from '../services/firebaseService';
+import { fetchStudents, fetchRegisteredStudentIds } from '../services/dataService';
 import { UserRole } from '../types';
 
 const RegistrationProgressWidget: React.FC = () => {

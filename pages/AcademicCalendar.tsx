@@ -7,7 +7,7 @@ import {
   fetchFullSchedule,
   getStudentExamTimetable,
   fetchAnnouncements,
-} from '../services/firebaseService';
+} from '../services/dataService';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 

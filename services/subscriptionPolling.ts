@@ -1,0 +1,127 @@
+/**
+ * UniFlow SIS — Polling-based Subscription Wrappers
+ *
+ * Replaces Firestore onSnapshot realtime subscriptions with periodic polling
+ * against the Django REST API. Each function matches the original signature:
+ *   subscribe*(args, callback) → unsubscribe()
+ *
+ * Default poll interval: 30 seconds (configurable via POLL_INTERVAL_MS).
+ */
+
+import type {
+    AcademicResult,
+    ServiceRequest,
+    AppNotification,
+} from '../types';
+import * as django from './apiClient';
+
+const POLL_INTERVAL_MS = 30_000;
+
+type Unsubscribe = () => void;
+
+/** Helper: immediate fetch + setInterval, returns cleanup function. */
+function createPoller<T>(
+    fetcher: () => Promise<T>,
+    callback: (data: T) => void,
+    interval = POLL_INTERVAL_MS,
+): Unsubscribe {
+    let active = true;
+    const poll = async () => {
+        if (!active) return;
+        try {
+            const data = await fetcher();
+            if (active) callback(data);
+        } catch (e) {
+            console.warn('[subscriptionPolling] poll error:', e);
+        }
+    };
+    // Immediate first fetch
+    poll();
+    const id = setInterval(poll, interval);
+    return () => {
+        active = false;
+        clearInterval(id);
+    };
+}
+
+// ─── Student Results ─────────────────────────────────────────────────────────
+
+export const subscribeToStudentResults = (
+    studentId: string,
+    callback: (results: AcademicResult[]) => void,
+): Unsubscribe =>
+    createPoller(
+        () => django.getResults({ student: studentId }),
+        callback,
+    );
+
+// ─── Unread Results Count ────────────────────────────────────────────────────
+
+export const subscribeToUnreadResultsCount = (
+    studentId: string,
+    callback: (count: number) => void,
+): Unsubscribe =>
+    createPoller(
+        async () => {
+            const results = await django.getResults({ student: studentId, status: 'PUBLISHED' });
+            return results.filter((r: AcademicResult) => !r.isViewed).length;
+        },
+        callback,
+    );
+
+// ─── Student Registrations ───────────────────────────────────────────────────
+
+export const subscribeToStudentRegistrations = (
+    studentId: string,
+    callback: (courseIds: string[]) => void,
+): Unsubscribe =>
+    createPoller(
+        () => django.getStudentRegisteredCourseIds(studentId),
+        callback,
+    );
+
+// ─── All Service Requests (Admin/HOD) ────────────────────────────────────────
+
+export const subscribeToAllRequests = (
+    callback: (reqs: ServiceRequest[]) => void,
+): Unsubscribe =>
+    createPoller(
+        () => django.getAllRequests(),
+        callback,
+    );
+
+// ─── Student Service Requests ────────────────────────────────────────────────
+
+export const subscribeToStudentRequests = (
+    studentId: string,
+    callback: (reqs: ServiceRequest[]) => void,
+): Unsubscribe =>
+    createPoller(
+        () => django.getStudentRequests(studentId),
+        callback,
+    );
+
+// ─── Assessment Rules Active Flag ────────────────────────────────────────────
+
+export const subscribeToAssessmentRules = (
+    callback: (active: boolean) => void,
+): Unsubscribe =>
+    createPoller(
+        async () => {
+            const config = await django.getAssessmentConfig();
+            return !!config?.isActive;
+        },
+        callback,
+    );
+
+// ─── User Notifications ──────────────────────────────────────────────────────
+
+export const subscribeToUserNotifications = (
+    userId: string,
+    callback: (notifications: AppNotification[]) => void,
+): Unsubscribe =>
+    createPoller(
+        () => django.getNotifications(),
+        callback,
+        15_000, // notifications poll faster (15s)
+    );

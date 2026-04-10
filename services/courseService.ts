@@ -1,28 +1,16 @@
 
-import { doc, setDoc, deleteDoc, getDocs, collection, serverTimestamp, updateDoc, getDoc } from "firebase/firestore";
-import { db, authReady } from "../firebaseConfig";
 import { CourseType } from "../types";
+import * as django from "./apiClient";
 
 /**
- * COURSE MOUNTING ID SCHEMA
+ * COURSE MOUNTING ID SCHEMA (kept for client-side matching/display)
  * Schema: ${academicYear}_${semester}_${courseCode}
  * Example: 2023_2024_1_HAP111
- *
- * Robust sanitization ensures consistency across different data entry methods.
  */
 export const getMountId = (academicYear: string, semester: string, courseCode: string): string => {
-  // 1. Sanitize Year: Convert separators (/, -, space) to underscores
-  // Example: "2023/2024" -> "2023_2024"
   const sanitizedYear = academicYear.replace(/[\/\s\-]/g, '_');
-
-  // 2. Sanitize Semester: Keep only numeric values
   const sanitizedSem = semester.replace(/[^0-9]/g, '');
-
-  // 3. Sanitize Course Code: Remove all non-alphanumeric characters
-  // Example: "HAP 111" -> "HAP111"
   const sanitizedCode = courseCode.replace(/[^a-zA-Z0-9]/g, '');
-
-  // 4. Combine and force uppercase for database uniformity
   return `${sanitizedYear}_${sanitizedSem}_${sanitizedCode}`.toUpperCase();
 };
 
@@ -34,77 +22,66 @@ export const mountCourseInstance = async (
   tutorId: string = "",
   programmeId: string = ""
 ) => {
-  await authReady;
+  // Parse year from academicYear string (e.g. "2023/2024" → 2023)
+  const yearNum = parseInt(academicYear.replace(/[\/\s\-]/g, '_').split('_')[0], 10) || new Date().getFullYear();
 
-  // Resolve official code from Firestore course catalog
-  let code = courseId;
-  try {
-    const courseDoc = await getDoc(doc(db, "courses", courseId));
-    if (courseDoc.exists()) {
-      const data = courseDoc.data();
-      code = data?.course?.code || data?.code || courseId;
-    }
-  } catch {
-    // Fall through with courseId as code
-  }
-
-  const mountId = getMountId(academicYear, semester, code);
-
-  await setDoc(doc(db, "mounted_courses", mountId), {
-    academicYear,
+  const offering = await django.createCourseOffering({
+    course: courseId,
     semester,
-    courseId,
-    courseCode: code,
+    year: yearNum,
     type,
-    tutorId,
-    programmeId,
-    status: 'OPEN',
-    mountedAt: serverTimestamp()
-  }, { merge: true });
+    tutor: tutorId || null,
+    programme_id: programmeId,
+  });
 
-  return mountId;
+  return offering.id;
 };
 
 /**
  * Updates the assigned tutor for a specific mounted course instance.
  */
 export const assignTutorToMountedCourse = async (mountId: string, tutorId: string) => {
-    await authReady;
-    const ref = doc(db, "mounted_courses", mountId);
-    await updateDoc(ref, { 
-        tutorId,
-        assignedAt: serverTimestamp()
-    });
+  await django.updateCourseOffering(mountId, { tutor: tutorId || null });
 };
 
 export const unmountCourseInstance = async (mountId: string) => {
-  await authReady;
-  await deleteDoc(doc(db, "mounted_courses", mountId));
+  await django.deleteCourseOffering(mountId);
 };
 
 export const fetchMountedInstances = async () => {
-  await authReady;
-  const snap = await getDocs(collection(db, "mounted_courses"));
-  const instances: any[] = [];
-  snap.forEach(d => instances.push({ id: d.id, ...d.data() }));
-  return instances;
+  const offerings = await django.getCourseOfferings();
+  return offerings.map(o => {
+    const year = (o as any).year as number | undefined;
+    const coursePk = (o as any).coursePk;
+    return {
+      ...o,
+      id: o.id,
+      courseId: coursePk != null ? String(coursePk) : o.id,
+      courseCode: o.course?.code || '',
+      academicYear: year ? `${year}/${year + 1}` : '',
+      semester: String((o as any).semester || ''),
+      type: (o as any).type || 'CORE',
+      tutorId: o.tutorId || '',
+      programmeId: (o as any).programmeId || (o as any).programme_id || '',
+      status: 'OPEN',
+    };
+  });
 };
 
 export const fetchMountedMetadata = async () => {
-    await authReady;
-    const instances = await fetchMountedInstances();
-    
-    const ids: string[] = [];
-    const types: Record<string, CourseType> = {};
-    const assignments: Record<string, string> = {};
-    const yearMap: Record<string, string> = {};
+  const instances = await fetchMountedInstances();
 
-    instances.forEach(inst => {
-        ids.push(inst.courseId);
-        types[inst.courseId] = inst.type;
-        assignments[inst.id] = inst.tutorId; // Map tutor by MOUNT ID not course ID
-        yearMap[inst.courseId] = inst.academicYear;
-    });
+  const ids: string[] = [];
+  const types: Record<string, CourseType> = {};
+  const assignments: Record<string, string> = {};
+  const yearMap: Record<string, string> = {};
 
-    return { ids, types, assignments, yearMap, instances };
+  instances.forEach(inst => {
+    ids.push(inst.courseId);
+    types[inst.courseId] = inst.type as CourseType;
+    assignments[inst.id] = inst.tutorId;
+    yearMap[inst.courseId] = inst.academicYear;
+  });
+
+  return { ids, types, assignments, yearMap, instances };
 };

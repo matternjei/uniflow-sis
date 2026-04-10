@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { ClinicalPosting, ClinicalAllocation, ClinicalAttendance } from '../types';
 import {
-  fetchStudentClinicalPostings,
-  getStudentAllocations,
-  getStudentClinicalAttendance,
-  getClinicalAbsenceCount,
-} from '../services/firebaseService';
+    getStudentAllocations,
+    getStudentClinicalAttendance,
+    fetchStudentClinicalPostings,
+    getClinicalAbsenceCount,
+} from '../services/dataService';
 import { useAuth } from '../context/AuthContext';
 import { PageHeader, Card, Badge, EmptyState, PageLoader } from '../components/ui';
 

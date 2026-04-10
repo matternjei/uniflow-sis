@@ -7,7 +7,7 @@ import {
     StyleSheet,
     Font,
 } from '@react-pdf/renderer';
-import { AcademicBoardReport, AcademicBoardReportRow } from '../../services/firebaseService';
+import { AcademicBoardReport, AcademicBoardReportRow } from '../../services/dataService';
 
 Font.registerHyphenationCallback(word => [word]);
 

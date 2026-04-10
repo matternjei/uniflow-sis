@@ -9,7 +9,7 @@ import {
     fetchMountedCourses,
     SemesterResultSummary,
     CourseResultReport,
-} from '../services/firebaseService';
+} from '../services/dataService';
 import { PageHeader, Badge, Button, Card } from '../components/ui';
 
 const GRADE_COLORS: Record<string, string> = {

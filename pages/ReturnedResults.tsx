@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { AcademicResult, UserRole, AuditAction, ResultStatus } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { Navigate } from 'react-router-dom';
-import { fetchReturnedResultsForTutor, resubmitResult } from '../services/firebaseService';
+import { fetchReturnedResultsForTutor, resubmitResult } from '../services/dataService';
 import { logAudit } from '../services/auditService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, PageLoader, EmptyState, Card } from '../components/ui';

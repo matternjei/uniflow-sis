@@ -5,13 +5,13 @@ import {
 } from 'recharts';
 import { ClinicalSkillDefinition, ClinicalSkillLog, OsceScore, Student, UserRole } from '../types';
 import {
-  getSkillDefinitions,
-  getStudentSkillProgress,
-  getAllOsceStations,
-  getOsceScoresForMount,
-  fetchStudents,
-  fetchActiveCoursesForEntry,
-} from '../services/firebaseService';
+    getSkillDefinitions,
+    getStudentSkillProgress,
+    getAllOsceStations,
+    getOsceScoresForMount,
+    fetchStudents,
+    fetchActiveCoursesForEntry,
+} from '../services/dataService';
 import { useAuth } from '../context/AuthContext';
 import { PageHeader, Card, Badge, PageLoader, ProgressBar } from '../components/ui';
 

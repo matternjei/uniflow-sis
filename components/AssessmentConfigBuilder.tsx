@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { AssessmentConfig, AssessmentQuestion, AssessmentQuestionType } from '../types';
-import { fetchAssessmentConfig, saveAssessmentConfig } from '../services/firebaseService';
+import { fetchAssessmentConfig, saveAssessmentConfig } from '../services/dataService';
 import { useToast } from './Toast';
 
 const AssessmentConfigBuilder: React.FC = () => {

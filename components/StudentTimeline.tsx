@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Student, AcademicStanding, GpaSnapshot } from '../types';
-import { fetchStudentRegistrations, fetchGpaHistory } from '../services/firebaseService';
+import { fetchStudentRegistrations, fetchGpaHistory } from '../services/dataService';
 import { Card } from './ui';
 import Timeline, { TimelineEvent } from './ui/Timeline';
 

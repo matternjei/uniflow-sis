@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { fetchStudentRegisteredCourseIds, fetchStudentResults, fetchAcademicConfig } from '../services/firebaseService';
+import { fetchStudentRegisteredCourseIds, fetchStudentResults, fetchAcademicConfig, fetchCourses } from '../services/dataService';
 import { AcademicResult, ResultStatus } from '../types';
-import { COURSE_CATALOG_MOCK } from '../services/mockData';
 import { PageHeader, Card, Badge, EmptyState } from '../components/ui';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from 'recharts';
 
@@ -49,14 +48,15 @@ const GpaPredictor: React.FC = () => {
     if (!user) return;
     const load = async () => {
       try {
-        const config = await fetchAcademicConfig();
+        const [config, catalog] = await Promise.all([fetchAcademicConfig(), fetchCourses()]);
+        const catalogByCode = new Map(catalog.map(c => [c.course?.code, c]));
         const regIds = await fetchStudentRegisteredCourseIds(user.id, config.academicYear, config.semester);
 
         // Build course inputs from registered courses
         const inputs: CourseInput[] = regIds.map((mountId) => {
           const parts = mountId.split('_');
           const code = parts.slice(2).join('_');
-          const catalogEntry = COURSE_CATALOG_MOCK.find((c) => c.course.code === code);
+          const catalogEntry = catalogByCode.get(code);
           return {
             courseCode: code,
             courseTitle: catalogEntry?.course.title || code,
@@ -74,7 +74,7 @@ const GpaPredictor: React.FC = () => {
         let totalCredits = 0;
         results.forEach((r: AcademicResult) => {
           if (r.status === ResultStatus.PUBLISHED || r.status === ResultStatus.APPROVED) {
-            const cat = COURSE_CATALOG_MOCK.find((c) => c.course.code === r.courseCode);
+            const cat = catalogByCode.get(r.courseCode);
             if (cat) {
               const cr = cat.course.credits;
               totalPoints += (GRADE_POINTS[r.grade] || 0) * cr;

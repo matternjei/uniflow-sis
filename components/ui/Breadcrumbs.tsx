@@ -53,6 +53,8 @@ const routeLabels: Record<string, string> = {
   // Finance
   'finance': 'Finance',
   'report': 'Finance Report',
+  // Privacy
+  'privacy': 'Privacy & Data',
 };
 
 interface BreadcrumbsProps {

@@ -1,61 +1,52 @@
 
-import { doc, getDoc, setDoc, onSnapshot, Unsubscribe } from "firebase/firestore";
-import { db } from "../firebaseConfig";
 import { SystemFeatureFlags, DEFAULT_FEATURE_FLAGS } from "../types";
+import * as django from "./apiClient";
 
-const FLAGS_DOC_PATH = ["system_settings", "feature_flags"] as const;
+type Unsubscribe = () => void;
 
+const POLL_INTERVAL_MS = 30_000;
+
+/**
+ * Polls Django /api/v1/feature-flags/ and delivers updates via callback.
+ * Replaces the former Firestore onSnapshot listener.
+ */
 export const subscribeToFeatureFlags = (callback: (flags: SystemFeatureFlags) => void): Unsubscribe => {
-  const docRef = doc(db, FLAGS_DOC_PATH[0], FLAGS_DOC_PATH[1]);
-  
-  try {
-    return onSnapshot(
-      docRef,
-      (snap) => {
-        if (snap.exists()) {
-          callback({ ...DEFAULT_FEATURE_FLAGS, ...snap.data() } as SystemFeatureFlags);
-        } else {
-          callback(DEFAULT_FEATURE_FLAGS);
-        }
-      },
-      (error) => {
-        // Suppress and explain permission errors for realtime streams
-        if (error.code === 'permission-denied') {
-            console.warn("UniFlow: Feature Flag stream blocked by Firestore rules. Using local defaults.");
-        } else {
-            console.error("Feature Flags Sync Failure:", error.message);
-        }
+  let active = true;
+
+  const poll = async () => {
+    try {
+      const raw = await django.getFeatureFlags();
+      if (active) {
+        callback({ ...DEFAULT_FEATURE_FLAGS, ...raw } as SystemFeatureFlags);
+      }
+    } catch (err) {
+      console.warn("UniFlow: Feature flag poll failed, using defaults.", err);
+      if (active) {
         callback(DEFAULT_FEATURE_FLAGS);
       }
-    );
-  } catch (err) {
-    console.error("Feature Flags Critical Exception:", err);
-    callback(DEFAULT_FEATURE_FLAGS);
-    return () => {};
-  }
+    }
+  };
+
+  // Immediate fetch + interval
+  poll();
+  const timer = setInterval(poll, POLL_INTERVAL_MS);
+
+  return () => {
+    active = false;
+    clearInterval(timer);
+  };
 };
 
+/**
+ * Updates a single feature flag via Django REST API.
+ */
 export const updateFeatureFlag = async (key: keyof SystemFeatureFlags, value: boolean): Promise<void> => {
-  const docRef = doc(db, FLAGS_DOC_PATH[0], FLAGS_DOC_PATH[1]);
-  try {
-    await setDoc(docRef, { [key]: value }, { merge: true });
-  } catch (error: unknown) {
-    const code = error && typeof error === 'object' && 'code' in error ? (error as { code: string }).code : '';
-    if (code === 'permission-denied') {
-        console.error("UniFlow: Database write blocked. Ensure rules allow updates to /system_settings.");
-    }
-    throw error;
-  }
+  await django.updateFeatureFlag(String(key), value);
 };
 
+/**
+ * No-op — Django handles flag initialization via migrations/admin.
+ */
 export const initializeFlagsIfMissing = async (): Promise<void> => {
-  const docRef = doc(db, FLAGS_DOC_PATH[0], FLAGS_DOC_PATH[1]);
-  try {
-    const snap = await getDoc(docRef);
-    if (!snap.exists()) {
-      await setDoc(docRef, DEFAULT_FEATURE_FLAGS);
-    }
-  } catch (_error: unknown) {
-    // Fail silently - app uses local defaults from FeatureContext
-  }
+  // Django backend initialises defaults; nothing to do client-side.
 };

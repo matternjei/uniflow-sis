@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Navigate } from 'react-router-dom';
 import { AuditLog, AuditAction, UserRole } from '../types';
-import { fetchAuditLogs } from '../services/firebaseService';
+import { fetchAuditLogs } from '../services/dataService';
 import { useAuth } from '../context/AuthContext';
 import { PageHeader, Badge, Button, DataTable, Card } from '../components/ui';
 

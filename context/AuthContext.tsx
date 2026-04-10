@@ -1,10 +1,11 @@
 
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
-import { auth, db } from '../firebaseConfig';
-import { logoutUser } from '../services/firebaseService';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { auth } from '../firebaseConfig';
+import { USE_DJANGO_BACKEND } from '../services/apiClient';
 import { User } from '../types';
+
+const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
 
 interface AuthContextType {
   user: User | null;
@@ -19,6 +20,38 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastResetRef = useRef(0);
+  const userRef = useRef<User | null>(null);
+  userRef.current = user;
+
+  const resetIdleTimer = useCallback(() => {
+    const now = Date.now();
+    if (now - lastResetRef.current < 1000) return;
+    lastResetRef.current = now;
+    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    idleTimerRef.current = setTimeout(async () => {
+      if (userRef.current) {
+        try { await signOut(auth); } catch { /* ignore */ }
+        setUser(null);
+        sessionStorage.removeItem('uniflow_active_user');
+        sessionStorage.removeItem('uni_role');
+      }
+    }, SESSION_TIMEOUT_MS);
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+
+    const events: (keyof WindowEventMap)[] = ['mousedown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach(e => window.addEventListener(e, resetIdleTimer, { passive: true }));
+    resetIdleTimer();
+
+    return () => {
+      events.forEach(e => window.removeEventListener(e, resetIdleTimer));
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    };
+  }, [user, resetIdleTimer]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
@@ -39,24 +72,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
 
-        // Cache miss or stale — resolve profile from Firestore.
-        // Retry once after a short delay if user_auth_map is missing,
-        // because loginUser() may still be writing it after signIn.
         try {
-          let mapSnap = await getDoc(doc(db, "user_auth_map", fbUser.uid));
-          if (!mapSnap.exists()) {
-            // Race condition: onAuthStateChanged fired before _writeUserAuthMap completed
-            await new Promise(r => setTimeout(r, 800));
-            mapSnap = await getDoc(doc(db, "user_auth_map", fbUser.uid));
-          }
-          if (mapSnap.exists()) {
-            const { userId } = mapSnap.data() as { userId: string; role: string };
-            const userSnap = await getDoc(doc(db, "users", userId));
-            if (userSnap.exists()) {
-              const profile = { id: userSnap.id, ...userSnap.data(), authUid: fbUser.uid } as User;
-              setUser(profile);
-              sessionStorage.setItem('uniflow_active_user', JSON.stringify(profile));
+          async function resolveFromFirestore(uid: string, retryOnMiss: boolean): Promise<User | null> {
+            const { doc, getDoc } = await import('firebase/firestore');
+            const { db } = await import('../firebaseConfig');
+            let mapSnap = await getDoc(doc(db, 'user_auth_map', uid));
+            if (!mapSnap.exists() && retryOnMiss) {
+              await new Promise(r => setTimeout(r, 800));
+              mapSnap = await getDoc(doc(db, 'user_auth_map', uid));
             }
+            if (!mapSnap.exists()) return null;
+            const { userId } = mapSnap.data() as { userId: string; role: string };
+            const userSnap = await getDoc(doc(db, 'users', userId));
+            if (!userSnap.exists()) return null;
+            return { id: userSnap.id, ...userSnap.data(), authUid: uid } as User;
+          }
+
+          let profile: User | null = null;
+          if (USE_DJANGO_BACKEND) {
+            try {
+              const { getMe } = await import('../services/apiClient');
+              profile = await getMe();
+            } catch (djangoErr) {
+              console.warn('AuthContext: Django getMe() failed, trying Firestore fallback:', djangoErr);
+            }
+            if (!profile) profile = await resolveFromFirestore(fbUser.uid, false);
+          } else {
+            profile = await resolveFromFirestore(fbUser.uid, true);
+          }
+
+          if (profile) {
+            const userData = { ...profile, authUid: fbUser.uid } as User;
+            setUser(userData);
+            sessionStorage.setItem('uniflow_active_user', JSON.stringify(userData));
           }
         } catch (e) {
           console.error("AuthContext: Failed to resolve user profile:", e);
@@ -81,10 +129,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const logout = useCallback(async () => {
-    await logoutUser();
-    setUser(null);
-    sessionStorage.removeItem('uniflow_active_user');
-    sessionStorage.removeItem('uni_role');
+    try {
+      await signOut(auth);
+    } catch (e) {
+      console.error('AuthContext: Logout error', e);
+    } finally {
+      setUser(null);
+      sessionStorage.clear();
+      localStorage.removeItem('userRole');
+    }
   }, []);
 
   const value = useMemo(() => ({

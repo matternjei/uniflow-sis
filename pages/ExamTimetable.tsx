@@ -6,9 +6,9 @@ import {
     addExamSlot,
     updateExamSlot,
     deleteExamSlot,
+    getStudentExamTimetable,
     detectClashes,
-    getStudentExamTimetable
-} from '../services/firebaseService';
+} from '../services/dataService';
 import { PageHeader, Badge, Button, Modal, EmptyState, PageLoader } from '../components/ui';
 
 const LEVELS = [1, 2, 3, 4];
@@ -136,8 +136,8 @@ const ExamTimetable: React.FC = () => {
                     return updated;
                 });
             } else {
-                const newId = await addExamSlot(form);
-                const newSlot: ExamSlot = { ...form, id: newId, createdAt: new Date().toISOString() };
+                const saved = await addExamSlot(form);
+                const newSlot: ExamSlot = { ...form, id: saved.id ?? saved as unknown as string, createdAt: new Date().toISOString() };
                 setSlots(prev => {
                     const updated = [...prev, newSlot].sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
                     setClashPairs(detectClashes(updated));

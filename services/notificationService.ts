@@ -1,18 +1,9 @@
-import {
-    collection,
-    addDoc,
-    getDocs,
-    query,
-    orderBy,
-    limit,
-    serverTimestamp,
-} from "firebase/firestore";
-import { db } from "../firebaseConfig";
+import { USE_DJANGO_BACKEND, apiFetch, fetchList } from "./apiClient";
 
 // ============================================================================
-// MAIL QUEUE — Phase 7
-// Writes to the `mail_queue` Firestore collection.
-// Requires the Firebase Trigger Email Extension to actually deliver emails.
+// MAIL QUEUE
+// Django mode: POST /api/v1/notifications/
+// Firebase mode: Writes to the `mail_queue` Firestore collection.
 // Set VITE_EMAIL_SERVICE_ENABLED=true in .env.local to enable queuing.
 // ============================================================================
 
@@ -46,7 +37,25 @@ export const queueEmail = async (
         console.warn('[NotificationService] Email skipped — VITE_EMAIL_SERVICE_ENABLED is not set to true');
         return { success: true };
     }
+
+    if (USE_DJANGO_BACKEND) {
+        try {
+            await apiFetch('/notifications/', {
+                method: 'POST',
+                body: JSON.stringify({ to: [to], subject, html }),
+            });
+            return { success: true };
+        } catch (e) {
+            const errorMessage = e instanceof Error ? e.message : String(e);
+            console.error("queueEmail failed:", e);
+            return { success: false, error: errorMessage };
+        }
+    }
+
+    // Firebase path
     try {
+        const { collection, addDoc, serverTimestamp } = await import("firebase/firestore");
+        const { db } = await import("../firebaseConfig");
         await addDoc(collection(db, "mail_queue"), {
             to: [to],
             message: { subject, html },
@@ -55,9 +64,10 @@ export const queueEmail = async (
         return { success: true };
     } catch (e) {
         const errorMessage = e instanceof Error ? e.message : String(e);
-        console.error("queueEmail failed:", e); // non-critical: logged only
-        // Write to notification_errors so admins can identify missed emails.
+        console.error("queueEmail failed:", e);
         try {
+            const { collection, addDoc, serverTimestamp } = await import("firebase/firestore");
+            const { db } = await import("../firebaseConfig");
             await addDoc(collection(db, "notification_errors"), {
                 type: 'EMAIL',
                 recipientId: to,
@@ -147,7 +157,19 @@ export const queuePaymentConfirmation = async (
  * Fetch recent mail queue entries — for the NotificationLog admin page.
  */
 export const fetchMailQueue = async (limitCount = 50): Promise<MailQueueEntry[]> => {
+    if (USE_DJANGO_BACKEND) {
+        try {
+            return await fetchList<MailQueueEntry>(`/notifications/?limit=${limitCount}&ordering=-created_at`);
+        } catch (e) {
+            console.error("fetchMailQueue error:", e);
+            throw e;
+        }
+    }
+
+    // Firebase path
     try {
+        const { collection, getDocs, query, orderBy, limit } = await import("firebase/firestore");
+        const { db } = await import("../firebaseConfig");
         const q = query(
             collection(db, "mail_queue"),
             orderBy("createdAt", "desc"),

@@ -3,7 +3,7 @@ import {
   getPaymentCollectionSummary,
   PaymentCollectionSummary,
   fetchAcademicConfig,
-} from '../../services/firebaseService';
+} from '../../services/dataService';
 import { Card, Skeleton } from '../ui';
 
 const RING_SIZE = 120;
@@ -53,6 +53,7 @@ const RevenueWidget: React.FC = () => {
     const load = async () => {
       try {
         const config = await fetchAcademicConfig();
+        if (!config) throw new Error('No academic config available');
         const semesterId = `${config.academicYear}-${config.semester}`;
         const data = await getPaymentCollectionSummary(semesterId);
         setSummary(data);

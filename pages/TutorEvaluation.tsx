@@ -3,11 +3,15 @@ import {
   TutorAssessment, AssessmentConfig, CourseOffering
 } from '../types';
 import {
-  subscribeToAssessmentRules, fetchAssessmentConfig,
-  fetchMountedCourses, fetchStudentRegistrations,
-  fetchStudentAssessments, submitTutorAssessment,
-  fetchCourses, fetchStaffUsers,
-} from '../services/firebaseService';
+    fetchAssessmentConfig,
+    fetchMountedCourses,
+    fetchStudentRegistrations,
+    fetchStudentAssessments,
+    submitTutorAssessment,
+    fetchCourses,
+    fetchStaffUsers,
+    subscribeToAssessmentRules,
+} from '../services/dataService';
 import { useAuth } from '../context/AuthContext';
 import AssessmentModal from '../components/AssessmentModal';
 import { useToast } from '../components/Toast';

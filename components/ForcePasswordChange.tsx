@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { updateUserPassword } from '../services/firebaseService';
+import { updateUserPassword } from '../services/dataService';
 import { useToast } from './Toast';
 
 const ForcePasswordChange: React.FC = () => {

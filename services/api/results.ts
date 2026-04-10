@@ -1,0 +1,20 @@
+/** Results API functions — re-exported from apiClient.ts */
+export {
+  getResults,
+  submitResult,
+  updateResult,
+  getAllResults,
+  getDeptPendingResults,
+  getPrincipalPendingResults,
+  deptApproveResults,
+  deptReturnResult,
+  principalApproveResults,
+  publishResults,
+  bulkUploadResults,
+  bulkImportPastResults,
+  markResultsAsViewed,
+  getAssessmentComponents,
+  saveAssessmentComponents,
+  getBoardReport,
+  getStudentTranscript,
+} from '../apiClient';

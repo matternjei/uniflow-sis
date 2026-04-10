@@ -1,6 +1,6 @@
 
 import React, { useState } from 'react';
-import { adminClearCollection } from '../services/firebaseService';
+import { adminClearCollection } from '../services/dataService';
 import { useToast } from './Toast';
 
 type ActionType = 'CLEAR_REGISTRATIONS' | 'RESET_ASSESSMENTS' | 'FULL_RESET' | null;

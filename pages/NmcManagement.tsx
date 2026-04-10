@@ -4,8 +4,12 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { UserRole, NmcRecord, NmcExamStatus } from '../types';
-import { getNmcRecord, addNmcRecord, generateNmcExportData } from '../services/firebaseService';
-import { getStudentById } from '../services/firebaseService';
+import {
+    getNmcRecord,
+    addNmcRecord,
+    generateNmcExportData,
+} from '../services/dataService';
+import { getStudentById } from '../services/dataService';
 import { PageHeader, Badge, Button, Card, EmptyState } from '../components/ui';
 
 // ── Status badge helpers ──────────────────────────────────────────────────────

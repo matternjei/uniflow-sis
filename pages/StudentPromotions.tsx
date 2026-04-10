@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { STUDENTS_LIST_MOCK } from '../services/mockData';
 import { Student, AcademicStanding, UserRole, getGraduatingLevel } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { Navigate } from 'react-router-dom';
-import { PageHeader, Badge, Button, Card, Modal, EmptyState } from '../components/ui';
+import { PageHeader, Badge, Button, Card, Modal, EmptyState, ConfirmDialog } from '../components/ui';
 import {
     fetchStudents,
     updateStudentAcademicStanding,
@@ -13,7 +12,7 @@ import {
     checkGraduationEligibility,
     getClearanceRecord,
     EligibilityResult
-} from '../services/firebaseService';
+} from '../services/dataService';
 import { useToast } from '../components/Toast';
 
 // Extended interface for UI logic
@@ -33,6 +32,10 @@ const StudentPromotions: React.FC = () => {
   const [activeFilter, setActiveFilter] = useState<FilterCategory>('ALL');
   const [eligibilityModal, setEligibilityModal] = useState<{ studentId: string; studentName: string; type: 'promote' | 'graduate'; result: EligibilityResult } | null>(null);
   const [checkingId, setCheckingId] = useState<string | null>(null);
+
+  // ConfirmDialog state
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const [confirmConfig, setConfirmConfig] = useState<{title: string; message: string; variant: 'danger' | 'warning' | 'info'} | null>(null);
   
   // Security Check
   if (user?.role !== UserRole.HOD && user?.role !== UserRole.ADMIN) {
@@ -65,28 +68,21 @@ const StudentPromotions: React.FC = () => {
         try {
             const fetchedStudents = await fetchStudents();
             let processedStudents: StudentWithSuggestion[];
-            if (fetchedStudents.length > 0) {
-                processedStudents = fetchedStudents.map((u: any) => {
-                    const studentData = {
-                        ...u,
-                        studentId: u.studentId || u.id,
-                        gpa: u.gpa || 0.0,
-                        cgpa: u.cgpa || 0.0,
-                        creditsEarned: u.creditsEarned || 0,
-                        status: u.status || 'Active',
-                        academicStanding: u.academicStanding || AcademicStanding.GOOD_STANDING,
-                        attendanceDaysMissed: u.attendanceDaysMissed || 0,
-                        failedCoursesCount: u.failedCoursesCount || 0,
-                        isDeferred: !!u.isDeferred
-                    } as Student;
-                    return { ...studentData, suggestedStanding: calculateSuggestedStanding(studentData) };
-                });
-            } else {
-                processedStudents = STUDENTS_LIST_MOCK.map(student => ({
-                    ...student,
-                    suggestedStanding: calculateSuggestedStanding(student)
-                }));
-            }
+            processedStudents = fetchedStudents.map((u: any) => {
+                const studentData = {
+                    ...u,
+                    studentId: u.studentId || u.id,
+                    gpa: u.gpa || 0.0,
+                    cgpa: u.cgpa || 0.0,
+                    creditsEarned: u.creditsEarned || 0,
+                    status: u.status || 'Active',
+                    academicStanding: u.academicStanding || AcademicStanding.GOOD_STANDING,
+                    attendanceDaysMissed: u.attendanceDaysMissed || 0,
+                    failedCoursesCount: u.failedCoursesCount || 0,
+                    isDeferred: !!u.isDeferred
+                } as Student;
+                return { ...studentData, suggestedStanding: calculateSuggestedStanding(studentData) };
+            });
             setStudents(processedStudents);
         } catch (error) {
             console.error('Failed to load students:', error);
@@ -97,26 +93,28 @@ const StudentPromotions: React.FC = () => {
     loadStudents();
   }, []);
 
-  const handleAction = async (studentId: string, newStatus: AcademicStanding, reason: string) => {
-    if (!window.confirm(`Are you sure you want to change status to ${newStatus}? Reason: ${reason}`)) return;
-    setSavingId(studentId);
-    try {
+  const handleAction = (studentId: string, newStatus: AcademicStanding, reason: string) => {
+    setPendingAction(() => async () => {
+      setSavingId(studentId);
+      try {
         await updateStudentAcademicStanding(studentId, newStatus);
         setStudents(prev => prev.map(s => s.id === studentId ? {
             ...s,
             academicStanding: newStatus,
             isDeferred: newStatus === AcademicStanding.DEFERRED ? true : (newStatus === AcademicStanding.GOOD_STANDING ? false : s.isDeferred)
         } : s));
-    } catch (err) {
+      } catch (err) {
         console.error('Failed to update standing:', err);
         showToast('Failed to save. Please try again.', 'error');
-    } finally {
+      } finally {
         setSavingId(null);
-    }
+      }
+    });
+    setConfirmConfig({ title: 'Change Academic Standing', message: `Change status to ${newStatus}? Reason: ${reason}`, variant: 'warning' });
   };
 
-  const handleRejoin = async (studentId: string) => {
-      if (!window.confirm("Student reported later? Restore to Good Standing?")) return;
+  const handleRejoin = (studentId: string) => {
+    setPendingAction(() => async () => {
       setSavingId(studentId);
       try {
           await updateStudentAcademicStanding(studentId, AcademicStanding.GOOD_STANDING);
@@ -132,6 +130,8 @@ const StudentPromotions: React.FC = () => {
       } finally {
           setSavingId(null);
       }
+    });
+    setConfirmConfig({ title: 'Restore Standing', message: 'Student reported later? Restore to Good Standing?', variant: 'info' });
   };
 
   const handleCheckEligibility = async (student: StudentWithSuggestion, type: 'promote' | 'graduate') => {
@@ -527,6 +527,15 @@ const StudentPromotions: React.FC = () => {
             })
          )}
       </div>
+      <ConfirmDialog
+        isOpen={!!confirmConfig}
+        onConfirm={() => { pendingAction?.(); setPendingAction(null); setConfirmConfig(null); }}
+        onCancel={() => { setPendingAction(null); setConfirmConfig(null); }}
+        title={confirmConfig?.title || ''}
+        message={confirmConfig?.message || ''}
+        variant={confirmConfig?.variant || 'warning'}
+        confirmLabel="Confirm"
+      />
     </div>
   );
 };

@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useCallback, useRef, useEff
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
-type ToastType = 'success' | 'error' | 'warning' | 'loading';
+type ToastType = 'success' | 'error' | 'warning' | 'loading' | 'info';
 
 interface ToastItem {
   id: number;
@@ -35,6 +35,7 @@ const ICON_MAP: Record<ToastType, string> = {
   error: 'fa-triangle-exclamation',
   warning: 'fa-circle-exclamation',
   loading: 'fa-spinner fa-spin',
+  info: 'fa-circle-info',
 };
 
 const COLOR_MAP: Record<ToastType, string> = {
@@ -42,6 +43,7 @@ const COLOR_MAP: Record<ToastType, string> = {
   error: 'bg-red-600 border-red-500 text-white',
   warning: 'bg-amber-500 border-amber-400 text-white',
   loading: 'bg-slate-700 border-slate-600 text-white',
+  info: 'bg-blue-600 border-blue-500 text-white',
 };
 
 // ─── Provider ────────────────────────────────────────────────────────────────

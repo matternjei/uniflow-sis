@@ -10,16 +10,18 @@ import {
     fetchStudentRegisteredCourseIds,
     fetchSchedulesForCourses,
     fetchPendingResults,
-    subscribeToAllRequests,
     fetchFullSchedule,
     fetchAcademicConfig,
-    fetchSessionConfig,
     fetchMountedCourses,
     fetchReturnedResultsForTutor,
     fetchStudents,
     getStudentExamTimetable,
-    fetchActiveCoursesForEntry
-} from '../services/firebaseService';
+    subscribeToAllRequests,
+    fetchSessionConfig,
+    fetchActiveCoursesForEntry,
+    fetchAssessmentConfig,
+    fetchStudentAssessments,
+} from '../services/dataService';
 import { checkBackendHealth } from '../services/apiService';
 import { useNavigate } from 'react-router-dom';
 import RegistrationProgressWidget from '../components/RegistrationProgressWidget';
@@ -76,6 +78,10 @@ const Dashboard: React.FC = () => {
   const isTutor = user?.role === UserRole.TUTOR;
   const isStudent = user?.role === UserRole.STUDENT;
 
+  // Evaluation gate state
+  const [pendingEvalCount, setPendingEvalCount] = useState(0);
+  const [evalGateActive, setEvalGateActive] = useState(false);
+
   // Helper to convert day name to number (0=Sunday)
   const getDayNumber = (day: string) => {
       const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -122,7 +128,9 @@ const Dashboard: React.FC = () => {
         try {
             const config = await fetchAcademicConfig();
             setAcademicConfig(config);
-            
+
+            if (!config) return;
+
             // Fetch session specific config for the master session
             const sConf = await fetchSessionConfig(config.academicYear, config.semester);
             setSessionConfig(sConf);
@@ -181,6 +189,18 @@ const Dashboard: React.FC = () => {
                         .slice(0, 5);
                     setUpcomingExams(upcoming);
                 } catch (e) { console.error('Exam timetable fetch failed:', e); }
+
+                // Check for pending tutor evaluations
+                try {
+                    const assessConfig = await fetchAssessmentConfig();
+                    if (assessConfig?.isActive) {
+                        setEvalGateActive(true);
+                        const submitted = await fetchStudentAssessments(user.id);
+                        const submittedCourseIds = new Set(submitted.map(a => a.courseId));
+                        const pendingCount = regIds.filter(id => !submittedCourseIds.has(id)).length;
+                        setPendingEvalCount(pendingCount);
+                    }
+                } catch (e) { console.error('Evaluation check failed:', e); }
             } catch (e) {
                 console.error("Failed to check registration status", e);
                 processScheduleQueue([]);
@@ -432,6 +452,27 @@ const Dashboard: React.FC = () => {
                     isRegistered={isRegistered}
                 />
             )}
+            {evalGateActive && pendingEvalCount > 0 && (
+                <Card className="border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 mb-6">
+                    <div className="flex items-center gap-4">
+                        <div className="w-12 h-12 rounded-full bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center shrink-0">
+                            <i className="fa-solid fa-clipboard-check text-xl text-amber-600 dark:text-amber-400" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <h3 className="font-semibold text-amber-800 dark:text-amber-300">
+                                You have {pendingEvalCount} pending tutor evaluation{pendingEvalCount > 1 ? 's' : ''}
+                            </h3>
+                            <p className="text-sm text-amber-700 dark:text-amber-400">
+                                Complete all evaluations to unlock your academic results.
+                            </p>
+                        </div>
+                        <Button variant="primary" size="sm" onClick={() => navigate('/results')}>
+                            Complete Now
+                        </Button>
+                    </div>
+                </Card>
+            )}
+
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
                 <StatCard title="Current GPA" value={metrics.gpa} icon="fa-solid fa-star" color="amber" />
                 <StatCard title="Attendance" value={metrics.attendance === '--' ? '--' : `${metrics.attendance}%`} icon="fa-solid fa-calendar-check" color="green" />
@@ -554,7 +595,7 @@ const Dashboard: React.FC = () => {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {tutorCourses.map(c => (
-                        <div key={c.id} className="flex items-center gap-3 p-3 rounded-xl border border-slate-100 dark:border-slate-700 hover:border-brand-200 dark:hover:border-brand-700 transition-all hover:shadow-sm cursor-pointer" onClick={() => navigate('/results-entry')}>
+                        <div key={c.id} className="flex items-center gap-3 p-3 rounded-xl border border-slate-100 dark:border-slate-700 hover:border-brand-200 dark:hover:border-brand-700 transition-all hover:shadow-sm cursor-pointer" onClick={() => navigate('/results-entry', { state: { courseId: c.id } })}>
                           <div className="w-10 h-10 rounded-lg bg-brand-50 dark:bg-brand-900/30 flex items-center justify-center shrink-0">
                             <i className={`fa-solid ${c.type === 'CLINICAL' ? 'fa-stethoscope' : 'fa-book-open'} text-brand-600 dark:text-brand-400 text-sm`}></i>
                           </div>

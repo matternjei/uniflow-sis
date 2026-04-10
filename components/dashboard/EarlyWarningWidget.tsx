@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fetchStudents } from '../../services/firebaseService';
+import { fetchStudents } from '../../services/dataService';
 import { Student, AcademicStanding } from '../../types';
 import { Card, Badge, Button } from '../ui';
 
