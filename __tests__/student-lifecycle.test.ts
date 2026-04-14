@@ -107,6 +107,9 @@ import {
   AcademicStanding,
   ResultStatus,
   RegistrationType,
+  AnnouncementPriority,
+  AnnouncementAudience,
+  RequestStatus,
   type Student,
   type User,
   type AcademicResult,
@@ -322,20 +325,16 @@ describe('Student Lifecycle — Complete Workflow', () => {
   describe('3. Fee Management', () => {
     it('should add fee items for a semester', async () => {
       await addFeeItem({
-        id: 'fee1',
         name: 'Tuition Fee',
         amount: 5000,
         semesterId: SEMESTER_ID,
         isActive: true,
-        createdAt: new Date().toISOString(),
       });
       await addFeeItem({
-        id: 'fee2',
         name: 'Library Fee',
         amount: 200,
         semesterId: SEMESTER_ID,
         isActive: true,
-        createdAt: new Date().toISOString(),
       });
 
       const fees = await getFeeItems(SEMESTER_ID);
@@ -344,9 +343,9 @@ describe('Student Lifecycle — Complete Workflow', () => {
     });
 
     it('should calculate bill total from active fee items', async () => {
-      await addFeeItem({ id: 'fee1', name: 'Tuition', amount: 5000, semesterId: SEMESTER_ID, isActive: true, createdAt: '' });
-      await addFeeItem({ id: 'fee2', name: 'Library', amount: 200, semesterId: SEMESTER_ID, isActive: true, createdAt: '' });
-      await addFeeItem({ id: 'fee3', name: 'Old Fee', amount: 999, semesterId: SEMESTER_ID, isActive: false, createdAt: '' });
+      await addFeeItem({ name: 'Tuition', amount: 5000, semesterId: SEMESTER_ID, isActive: true});
+      await addFeeItem({ name: 'Library', amount: 200, semesterId: SEMESTER_ID, isActive: true});
+      await addFeeItem({ name: 'Old Fee', amount: 999, semesterId: SEMESTER_ID, isActive: false});
 
       const total = await calculateStudentBillTotal(SEMESTER_ID);
       expect(total).toBe(5200); // Only active items
@@ -355,7 +354,7 @@ describe('Student Lifecycle — Complete Workflow', () => {
     it('should deactivate a fee item', async () => {
       // addFeeItem uses addDoc (auto-ID), so we seed the store directly for a known ID
       __firestoreStore['fee_items'] = __firestoreStore['fee_items'] || {};
-      __firestoreStore['fee_items']['fee1'] = { name: 'Tuition', amount: 5000, semesterId: SEMESTER_ID, isActive: true, createdAt: '' };
+      __firestoreStore['fee_items']['fee1'] = { name: 'Tuition', amount: 5000, semesterId: SEMESTER_ID, isActive: true};
 
       await deactivateFeeItem('fee1');
 
@@ -363,8 +362,8 @@ describe('Student Lifecycle — Complete Workflow', () => {
     });
 
     it('should copy fee items from one semester to another', async () => {
-      await addFeeItem({ id: 'fee1', name: 'Tuition', amount: 5000, semesterId: '2023_2024_2', isActive: true, createdAt: '' });
-      await addFeeItem({ id: 'fee2', name: 'Library', amount: 200, semesterId: '2023_2024_2', isActive: true, createdAt: '' });
+      await addFeeItem({ name: 'Tuition', amount: 5000, semesterId: '2023_2024_2', isActive: true});
+      await addFeeItem({ name: 'Library', amount: 200, semesterId: '2023_2024_2', isActive: true});
 
       const copied = await copyFeeItemsFromSemester('2023_2024_2', SEMESTER_ID, 'admin01');
       expect(copied).toBe(2);
@@ -375,8 +374,8 @@ describe('Student Lifecycle — Complete Workflow', () => {
 
     it('should generate a student bill', async () => {
       // Setup fees
-      await addFeeItem({ id: 'fee1', name: 'Tuition', amount: 5000, semesterId: SEMESTER_ID, isActive: true, createdAt: '' });
-      await addFeeItem({ id: 'fee2', name: 'Library', amount: 200, semesterId: SEMESTER_ID, isActive: true, createdAt: '' });
+      await addFeeItem({ name: 'Tuition', amount: 5000, semesterId: SEMESTER_ID, isActive: true});
+      await addFeeItem({ name: 'Library', amount: 200, semesterId: SEMESTER_ID, isActive: true});
 
       // Setup student
       await bulkCreateUsers([TEST_STUDENT as User]);
@@ -389,7 +388,7 @@ describe('Student Lifecycle — Complete Workflow', () => {
     });
 
     it('should be idempotent — generating same bill twice returns existing', async () => {
-      await addFeeItem({ id: 'fee1', name: 'Tuition', amount: 5000, semesterId: SEMESTER_ID, isActive: true, createdAt: '' });
+      await addFeeItem({ name: 'Tuition', amount: 5000, semesterId: SEMESTER_ID, isActive: true});
       await bulkCreateUsers([TEST_STUDENT as User]);
 
       const bill1 = await generateStudentBill('S001', SEMESTER_ID);
@@ -398,7 +397,7 @@ describe('Student Lifecycle — Complete Workflow', () => {
     });
 
     it('should generate bills for all students', async () => {
-      await addFeeItem({ id: 'fee1', name: 'Tuition', amount: 5000, semesterId: SEMESTER_ID, isActive: true, createdAt: '' });
+      await addFeeItem({ name: 'Tuition', amount: 5000, semesterId: SEMESTER_ID, isActive: true});
       await bulkCreateUsers([TEST_STUDENT as User, TEST_STUDENT_2 as User]);
 
       const result = await generateBillsForAllStudents(SEMESTER_ID);
@@ -417,7 +416,7 @@ describe('Student Lifecycle — Complete Workflow', () => {
   // =========================================================================
   describe('4. Payment & Hold System', () => {
     beforeEach(async () => {
-      await addFeeItem({ id: 'fee1', name: 'Tuition', amount: 1000, semesterId: SEMESTER_ID, isActive: true, createdAt: '' });
+      await addFeeItem({ name: 'Tuition', amount: 1000, semesterId: SEMESTER_ID, isActive: true});
       await bulkCreateUsers([TEST_STUDENT as User]);
       await generateStudentBill('S001', SEMESTER_ID);
     });
@@ -701,20 +700,16 @@ describe('Student Lifecycle — Complete Workflow', () => {
     });
 
     it('should complete full approval chain to PUBLISHED', async () => {
-      const results = [
-        makeResult({ id: 'r1', studentId: 'S001', courseCode: 'HAP111', score: 85, grade: 'A', status: ResultStatus.SUBMITTED }),
-      ];
-
-      // Full chain: SUBMITTED → DEPT_APPROVED → PRINCIPAL_APPROVED → PUBLISHED
       await deptApproveResults(['r1'], 'hod01');
       await principalApproveResults(['r1'], 'admin01');
+      
+      const beforePublish = __firestoreStore['results']['r1'];
+      expect(beforePublish.status).toBe(ResultStatus.PRINCIPAL_APPROVED);
 
-      // Now publish
-      const principalApproved = [{ ...results[0], status: ResultStatus.PRINCIPAL_APPROVED }];
-      await publishResultsWithGPAUpdate(principalApproved, 'admin01');
+      await publishResultsWithGPAUpdate([{ id: 'r1', status: ResultStatus.PRINCIPAL_APPROVED } as AcademicResult], 'admin01');
 
-      const stored = __firestoreStore['results'];
-      expect(stored['r1'].status).toBe(ResultStatus.PUBLISHED);
+      const stored = __firestoreStore['results']['r1'];
+      expect(stored.status).toBe(ResultStatus.PUBLISHED);
     });
   });
 
@@ -737,6 +732,24 @@ describe('Student Lifecycle — Complete Workflow', () => {
       expect(stored.returnReason).toBe('Score needs verification');
       expect(stored.returnedByTier).toBe('DEPT');
       expect(stored.returnedBy).toBe('hod01');
+    });
+
+    it('should return result from PRINCIPAL back to DEPT (DEPT_APPROVED → DEPT_RETURNED)', async () => {
+      // Create a result and move it to DEPT_APPROVED (sitting with Principal)
+      await bulkUploadResults([
+        makeResult({ id: 'r2', studentId: 'S001', courseCode: 'HAP111', score: 85, grade: 'A', status: ResultStatus.SUBMITTED }),
+      ], SEMESTER_ID);
+      await deptApproveResults(['r2'], 'hod01');
+
+      // The Principal (or HOD) returns it
+      await deptReturnResult('r2', 'admin01', 'Principal requested score check');
+
+      const stored = __firestoreStore['results']['r2'];
+      expect(stored.status).toBe(ResultStatus.DEPT_RETURNED);
+      expect(stored.returnReason).toBe('Principal requested score check');
+      // Note: The backend hardcodes returned_by_tier='DEPT' for this endpoint in the new 2-tier flow.
+      expect(stored.returnedByTier).toBe('DEPT');
+      expect(stored.returnedBy).toBe('admin01');
     });
 
     it('should resubmit a returned result (clears return metadata)', async () => {
@@ -1318,7 +1331,7 @@ describe('Student Lifecycle — Complete Workflow', () => {
         studentId: 'S001',
         studentName: 'Jane Mensah',
         type: 'TRANSCRIPT',
-        status: 'PENDING',
+        status: RequestStatus.PENDING,
         dateRequested: new Date().toISOString(),
       });
 
@@ -1334,7 +1347,7 @@ describe('Student Lifecycle — Complete Workflow', () => {
         studentId: 'S001',
         studentName: 'Jane Mensah',
         type: 'RECOMMENDATION',
-        status: 'PENDING',
+        status: RequestStatus.PENDING,
         dateRequested: new Date().toISOString(),
         isAlumniRequest: true,
       });
@@ -1354,14 +1367,12 @@ describe('Student Lifecycle — Complete Workflow', () => {
 
     it('should add an NMC record for a student', async () => {
       await addNmcRecord({
-        id: 'S001',
         studentId: 'S001',
         studentName: 'Jane Mensah',
         examStatus: 'REGISTERED',
         examYear: '2024/2025',
         recordedBy: 'admin01',
-        createdAt: new Date().toISOString(),
-      });
+      }, 'admin01');
 
       const record = await getNmcRecord('S001');
       expect(record).toBeDefined();
@@ -1370,15 +1381,13 @@ describe('Student Lifecycle — Complete Workflow', () => {
 
     it('should update NMC record with license info', async () => {
       await addNmcRecord({
-        id: 'S001',
         studentId: 'S001',
         studentName: 'Jane Mensah',
         examStatus: 'PASSED',
         licenseNumber: 'NMC-2025-001',
         licenseDate: '2025-06-15',
         recordedBy: 'admin01',
-        createdAt: new Date().toISOString(),
-      });
+      }, 'admin01');
 
       const record = await getNmcRecord('S001');
       expect(record!.examStatus).toBe('PASSED');
@@ -1398,8 +1407,8 @@ describe('Student Lifecycle — Complete Workflow', () => {
         authorName: 'Admin User',
         authorRole: UserRole.ADMIN,
         datePosted: new Date().toISOString(),
-        priority: 'HIGH',
-        audience: 'ALL',
+        priority: AnnouncementPriority.HIGH,
+        audience: AnnouncementAudience.ALL,
       });
 
       const announcements = __firestoreStore['announcements'];
@@ -1512,7 +1521,7 @@ describe('Student Lifecycle — Complete Workflow', () => {
       await saveAcademicConfig({ academicYear: ACADEMIC_YEAR, semester: SEMESTER });
 
       // STEP 3: Setup fees and generate bill
-      await addFeeItem({ id: 'fee1', name: 'Tuition', amount: 2000, semesterId: SEMESTER_ID, isActive: true, createdAt: '' });
+      await addFeeItem({ name: 'Tuition', amount: 2000, semesterId: SEMESTER_ID, isActive: true });
       const bill = await generateStudentBill('S001', SEMESTER_ID);
       expect(bill.status).toBe('UNPAID');
 
@@ -1603,14 +1612,12 @@ describe('Student Lifecycle — Complete Workflow', () => {
 
       // STEP 14: NMC record for alumnus
       await addNmcRecord({
-        id: 'S001',
         studentId: 'S001',
         studentName: 'Jane Mensah',
         examStatus: 'PASSED',
         licenseNumber: 'NMC-2025-001',
         recordedBy: 'admin01',
-        createdAt: new Date().toISOString(),
-      });
+      }, 'admin01');
       const nmcRecord = await getNmcRecord('S001');
       expect(nmcRecord!.examStatus).toBe('PASSED');
       expect(nmcRecord!.licenseNumber).toBe('NMC-2025-001');
@@ -1621,7 +1628,7 @@ describe('Student Lifecycle — Complete Workflow', () => {
         studentId: 'S001',
         studentName: 'Jane Mensah',
         type: 'TRANSCRIPT',
-        status: 'PENDING',
+        status: RequestStatus.PENDING,
         dateRequested: new Date().toISOString(),
         isAlumniRequest: true,
       });
