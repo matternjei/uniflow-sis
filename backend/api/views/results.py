@@ -1,0 +1,1019 @@
+"""
+UniFlow SIS — Results domain views.
+"""
+
+from rest_framework import viewsets, status, filters
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.views import APIView
+from django.db.models import Q
+from django.db import transaction
+from django.contrib.auth.models import User, Group, Permission
+from django.contrib.contenttypes.models import ContentType
+from django.utils import timezone
+from decimal import Decimal
+
+from api.models import *  # noqa: F403
+from api.serializers import *  # noqa: F403
+from api.serializers.transcript import TranscriptResponseSerializer
+from api.grade_service import compute_grade, compute_semester_gpa, compute_cgpa_at_semester
+from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
+
+
+# ── Nursing-standard assessment weights ──────────────────────────────────────
+WEIGHT_QUIZ   = 15
+WEIGHT_MIDSEM = 25
+WEIGHT_EXAM   = 60
+
+
+def _calc_grade(score: float) -> str:
+    """Convert a 0-100 weighted total to a letter grade (Nursing standard)."""
+    if score >= 80: return 'A'
+    if score >= 75: return 'B+'
+    if score >= 70: return 'B'
+    if score >= 65: return 'C+'
+    if score >= 60: return 'C'
+    if score >= 55: return 'D+'
+    if score >= 50: return 'D'
+    return 'E'
+
+
+def _calc_weighted_score(
+    quiz: float, midsem: float, exam: float,
+    quiz_max: float = 100, midsem_max: float = 100, exam_max: float = 100,
+) -> float:
+    """Return a 0-100 weighted total using the Nursing standard weights."""
+    qmax = quiz_max or 100
+    mmax = midsem_max or 100
+    emax = exam_max or 100
+    return round(
+        (quiz / qmax) * WEIGHT_QUIZ +
+        (midsem / mmax) * WEIGHT_MIDSEM +
+        (exam / emax) * WEIGHT_EXAM,
+        2,
+    )
+
+
+
+class AcademicResultViewSet(viewsets.ModelViewSet):
+    """
+    /api/results/
+    Academic results with status and semester filtering.
+    Query params (staff only): ?status=SUBMITTED&semester_id=2024_2025_1
+    """
+
+    serializer_class = AcademicResultSerializer
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['course_code', 'student__student_id', 'status']
+    ordering_fields = ['semester_id', 'course_code', 'score', 'status']
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = AcademicResult.objects.select_related('student')
+
+        if not _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            # Students see only their own results in specific visible statuses
+            profile = _student_profile_for_user(user)
+            if not profile:
+                return AcademicResult.objects.none()
+            
+            qs = qs.filter(student=profile)
+            
+            # Respect explicit status filter if provided (must be in allowed list)
+            allowed_statuses = ['SUBMITTED', 'DEPT_APPROVED', 'PRINCIPAL_APPROVED', 'PUBLISHED', 'BOARD_APPROVED']
+            status_filter = self.request.query_params.get('status')
+            
+            if status_filter:
+                if status_filter in allowed_statuses:
+                    qs = qs.filter(status=status_filter)
+                else:
+                    # Requesting a hidden status (like DRAFT) returns nothing for students
+                    return AcademicResult.objects.none()
+            else:
+                qs = qs.filter(status__in=allowed_statuses)
+            
+            return qs
+
+        # Optional staff filters
+        status_filter = self.request.query_params.get('status')
+        if status_filter:
+            qs = qs.filter(status=status_filter)
+
+        semester_filter = self.request.query_params.get('semester_id')
+        if semester_filter:
+            qs = qs.filter(semester_id=semester_filter)
+
+        course_code_filter = self.request.query_params.get('course_code')
+        if course_code_filter:
+            qs = qs.filter(course_code=course_code_filter)
+
+        return qs
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        if self.action in ('create', 'update', 'partial_update', 'bulk_upload'):
+            return [IsStaffRole()]
+        return [IsAdminOrHOD()]  # destroy
+
+    # ── Custom business-logic actions ────────────────────────────────────────
+
+    @action(detail=False, methods=['post'], url_path='dept-approve')
+    @transaction.atomic
+    def dept_approve(self, request):
+        """HOD approves results at department level."""
+        ids = request.data.get('ids', [])
+        if not ids:
+            return Response({'detail': 'No result IDs provided.'}, status=status.HTTP_400_BAD_REQUEST)
+        count = AcademicResult.objects.filter(
+            id__in=ids, status='SUBMITTED'
+        ).update(status='DEPT_APPROVED')
+        AuditLog.objects.create(
+            user_id=request.user.username, action='RESULT_DEPT_APPROVED',
+            entity_name='academic_results', entity_id=','.join(str(i) for i in ids),
+            details=f'Dept approved {count} results',
+        )
+        return Response({'approved': count})
+
+    @action(detail=False, methods=['post'], url_path='dept-return')
+    @transaction.atomic
+    def dept_return(self, request):
+        """HOD returns results to tutor for correction."""
+        ids = request.data.get('ids', [])
+        reason = request.data.get('reason', '')
+        from django.utils import timezone
+        count = AcademicResult.objects.filter(
+            id__in=ids, status__in=['SUBMITTED', 'DEPT_APPROVED']
+        ).update(
+            status='DEPT_RETURNED', return_reason=reason,
+            returned_at=timezone.now(), returned_by=request.user.username,
+            returned_by_tier='DEPT',
+        )
+        return Response({'returned': count})
+
+    @action(detail=False, methods=['post'], url_path='principal-approve', permission_classes=[IsAdminGroup])
+    @transaction.atomic
+    def principal_approve(self, request):
+        """Principal/Admin final approval."""
+        ids = request.data.get('ids', [])
+        count = AcademicResult.objects.filter(
+            id__in=ids, status='DEPT_APPROVED'
+        ).update(status='PRINCIPAL_APPROVED')
+        AuditLog.objects.create(
+            user_id=request.user.username, action='RESULT_PRINCIPAL_APPROVED',
+            entity_name='academic_results', entity_id=','.join(str(i) for i in ids),
+            details=f'Principal approved {count} results',
+        )
+        return Response({'approved': count})
+
+    @action(detail=False, methods=['post'], url_path='publish', permission_classes=[IsAdminGroup])
+    @transaction.atomic
+    def publish(self, request):
+        """Publish approved results — makes them visible to students.
+
+        Delegates status flip, GPA/CGPA recompute, and email notification to
+        ResultService (Phase 2). Only results already in PRINCIPAL_APPROVED or
+        legacy APPROVED may advance to PUBLISHED — the guard lives here rather
+        than in the service so the service stays reusable for back-office fixes.
+        """
+        from api.services import ResultService
+
+        ids = request.data.get('ids', []) or []
+        candidate_ids = list(
+            AcademicResult.objects.filter(
+                id__in=ids, status__in=['PRINCIPAL_APPROVED', 'APPROVED']
+            ).values_list('id', flat=True)
+        )
+
+        outcome = ResultService().bulk_publish_results(candidate_ids)
+        published_ids = outcome['published']
+        count = len(published_ids)
+
+        AuditLog.objects.create(
+            user_id=request.user.username, action='RESULT_PUBLISHED',
+            entity_name='academic_results',
+            entity_id=','.join(str(i) for i in published_ids),
+            details=f'Published {count} results',
+        )
+        return Response({'published': count, 'failed': outcome['failed']})
+
+    @action(detail=False, methods=['post'], url_path='bulk-upload')
+    @transaction.atomic
+    def bulk_upload(self, request):
+        """Bulk upload / upsert results from the frontend grading sheet."""
+        records = request.data.get('records', [])
+        if not records:
+            return Response({'detail': 'No records provided.'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        if len(records) > 500:
+            return Response({'detail': 'Maximum 500 records allowed per upload batch to prevent resource exhaustion.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        created = 0
+        updated = 0
+        errors = []
+
+        for i, rec in enumerate(records):
+            # Resolve student: accept either PK (integer) or student_id (index string)
+            student_pk = rec.get('student')
+            student_id_number = rec.get('student_id') or rec.get('student_id_number')
+
+            profile = None
+            if student_pk:
+                try:
+                    profile = StudentProfile.objects.get(pk=student_pk)
+                except StudentProfile.DoesNotExist:
+                    pass
+
+            if not profile and student_id_number:
+                profile = StudentProfile.objects.filter(student_id=student_id_number).first()
+
+            if not profile:
+                errors.append(f'Row {i+1}: Student not found (pk={student_pk}, id={student_id_number})')
+                continue
+
+            course_code = rec.get('course_code', '')
+            semester_id = rec.get('semester_id', '')
+
+            if not course_code:
+                errors.append(f'Row {i+1}: Missing course_code')
+                continue
+
+            # Build updateable fields from the record
+            update_fields = {}
+            field_map = {
+                'quiz_score': 'quiz_score', 'midsem_score': 'midsem_score',
+                'exam_score': 'exam_score', 'score': 'score', 'grade': 'grade',
+                'status': 'status', 'registration_type': 'registration_type',
+                'quiz_max': 'quiz_max', 'midsem_max': 'midsem_max',
+                'exam_max': 'exam_max', 'is_ca_published': 'is_ca_published',
+                'mount_id': 'mount_id',
+                'submitted_at': 'submitted_at', 'submitted_by': 'submitted_by',
+            }
+            for api_field, model_field in field_map.items():
+                if api_field in rec:
+                    update_fields[model_field] = rec[api_field]
+
+            # Fetch AssessmentComponents to prevent hardcoded 100.0 defaults
+            mount_id = update_fields.get('mount_id')
+            if mount_id:
+                quiz_component = AssessmentComponent.objects.filter(
+                    mount_id=mount_id, component_id='quiz'
+                ).first()
+                midsem_component = AssessmentComponent.objects.filter(
+                    mount_id=mount_id, component_id='midsem'
+                ).first()
+
+                update_fields['quiz_max'] = quiz_component.max_score if quiz_component else 100.0
+                update_fields['midsem_max'] = midsem_component.max_score if midsem_component else 100.0
+            else:
+                if 'quiz_max' not in update_fields: update_fields['quiz_max'] = 100.0
+                if 'midsem_max' not in update_fields: update_fields['midsem_max'] = 100.0
+
+            # Status validation: only privileged roles can set advanced statuses (HOD / Admin)
+            if 'status' in update_fields:
+                requested_status = update_fields['status']
+                if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
+                    if requested_status not in ('DRAFT', 'SUBMITTED'):
+                        # Rejection is safer for security — tutors must not bypass the workflow
+                        errors.append(
+                            f'Row {i+1}: {profile.student_id} — Tutors are not permitted to '
+                            f'manually set status to {requested_status}.'
+                        )
+                        continue
+
+            # Server-side score recalculation — only runs when all three component
+            # scores are explicitly non-None.  A null exam_score means the exam
+            # has not been entered yet; score and grade must not be written.
+            if update_fields.get('exam_score') is not None:
+                q = float(update_fields.get('quiz_score') or 0.0)
+                m = float(update_fields.get('midsem_score') or 0.0)
+                e = float(update_fields.get('exam_score'))
+                qmax = float(update_fields.get('quiz_max') or 100.0)
+                mmax = float(update_fields.get('midsem_max') or 100.0)
+                emax = float(update_fields.get('exam_max') or 100.0)
+                calculated = _calc_weighted_score(q, m, e, qmax, mmax, emax)
+                if update_fields.get('registration_type') == 'TRAIL':
+                    calculated = min(calculated, 50.0)
+                update_fields['score'] = min(calculated, 100.0)
+                update_fields['grade'] = _calc_grade(update_fields['score'])
+            else:
+                update_fields.pop('score', None)
+                update_fields.pop('grade', None)
+
+            # Upsert: match on student + course_code + semester_id
+            lookup = {'student': profile, 'course_code': course_code}
+            if semester_id:
+                lookup['semester_id'] = semester_id
+
+            # Status guard: tutors cannot overwrite results that are past DRAFT/DEPT_RETURNED.
+            # HOD, Admin, and Registrar may edit at any stage.
+            if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
+                existing = AcademicResult.objects.filter(**lookup).first()
+                if existing and existing.status not in ('DRAFT', 'DEPT_RETURNED'):
+                    errors.append(
+                        f'Row {i+1}: {profile.student_id} / {course_code} is locked '
+                        f'(status={existing.status}). Only HOD/Admin can modify.'
+                    )
+                    continue
+
+            obj, was_created = AcademicResult.objects.update_or_create(
+                defaults=update_fields,
+                **lookup,
+            )
+            if was_created:
+                created += 1
+            else:
+                updated += 1
+
+        return Response({
+            'created': created,
+            'updated': updated,
+            'errors': errors,
+        })
+
+    @action(detail=False, methods=['post'], url_path='historical-import', permission_classes=[IsAdminGroup])
+    @transaction.atomic
+    def historical_import(self, request):
+        """
+        Import historical results with auto-creation of student profiles.
+        Accepts student index numbers — creates StudentProfile if not found.
+        Results are imported as PUBLISHED (visible in transcripts).
+        Admin only.
+        """
+        from django.contrib.auth.models import User as DjangoUser
+
+        if not _in_group(request.user, 'Admin'):
+            return Response(
+                {'detail': 'Only admins can import historical records.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        records = request.data.get('records', [])
+        if not records:
+            return Response(
+                {'detail': 'No records provided.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+            
+        if len(records) > 500:
+            return Response(
+                {'detail': 'Maximum 500 records allowed per import batch to prevent resource exhaustion.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        results_created = 0
+        students_created = 0
+        errors = []
+        student_cache = {}  # student_id -> StudentProfile
+
+        for i, rec in enumerate(records):
+            student_id = (rec.get('studentId') or '').strip().upper()
+            student_name = (rec.get('studentName') or student_id).strip()
+            course_code = (rec.get('courseCode') or '').strip().upper()
+            academic_year = (rec.get('academicYear') or '').strip()
+            semester = (rec.get('semester') or '').strip()
+
+            if not student_id or not course_code or not academic_year or not semester:
+                errors.append(f'Row {i + 1}: Missing required field(s)')
+                continue
+
+            # Build semester_id: "2024/2025" + "1" -> "2024_2025_1"
+            sem_id = academic_year.replace('/', '_') + '_' + semester
+
+            # Look up or auto-create student profile
+            profile = student_cache.get(student_id)
+            if not profile:
+                profile = StudentProfile.objects.filter(student_id=student_id).first()
+
+            if not profile:
+                # Auto-create student
+                email = f'{student_id.lower()}@ntcbolga.edu'
+                parts = student_name.split(' ', 1)
+                first_name = parts[0]
+                last_name = parts[1] if len(parts) > 1 else ''
+                firebase_uid = student_id  # placeholder until real auth
+
+                dj_user, _ = DjangoUser.objects.get_or_create(
+                    username=firebase_uid,
+                    defaults={
+                        'email': email,
+                        'first_name': first_name,
+                        'last_name': last_name,
+                    },
+                )
+                dj_user.set_unusable_password()
+                dj_user.save()
+
+                profile = StudentProfile.objects.create(
+                    user=dj_user,
+                    firebase_uid=firebase_uid,
+                    student_id=student_id,
+                    level=100,
+                    status='Active',
+                )
+                students_created += 1
+
+            student_cache[student_id] = profile
+
+            # Check for duplicate (same student + course + semester)
+            if AcademicResult.objects.filter(
+                student=profile, course_code=course_code, semester_id=sem_id
+            ).exists():
+                errors.append(
+                    f'Row {i + 1}: Result already exists for {student_id} / {course_code} / {sem_id}'
+                )
+                continue
+
+            quiz_raw = rec.get('quizScore')
+            quiz = float(quiz_raw) if quiz_raw not in (None, '') else None
+
+            midsem_raw = rec.get('midsemScore')
+            midsem = float(midsem_raw) if midsem_raw not in (None, '') else None
+
+            exam_raw = rec.get('examScore')
+            exam = float(exam_raw) if exam_raw not in (None, '') else None
+
+            quiz_max   = float(rec.get('quizMax',   100) or 100)
+            midsem_max = float(rec.get('midsemMax', 100) or 100)
+            exam_max   = float(rec.get('examMax',   100) or 100)
+            
+            provided_total = float(rec.get('totalScore', 0) or 0)
+            if provided_total:
+                total = min(provided_total, 100)
+            elif exam is not None:
+                q_safe = quiz or 0.0
+                m_safe = midsem or 0.0
+                total = min(_calc_weighted_score(q_safe, m_safe, exam, quiz_max, midsem_max, exam_max), 100)
+            else:
+                total = None
+            
+            grade = rec.get('grade', '')
+            if total is not None and not grade:
+                grade = _calc_grade(total)
+            elif exam is None:
+                grade = ''
+
+            AcademicResult.objects.create(
+                student=profile,
+                course_code=course_code,
+                quiz_score=quiz,
+                midsem_score=midsem,
+                exam_score=exam,
+                score=total,
+                grade=grade,
+                status='PUBLISHED',
+                semester_id=sem_id,
+                is_viewed=False,
+            )
+            results_created += 1
+
+        AuditLog.objects.create(
+            user_id=request.user.username,
+            action='HISTORICAL_IMPORT',
+            entity_name='academic_results',
+            entity_id='batch',
+            details=(
+                f'Historical import: {results_created} results created, '
+                f'{students_created} students auto-created, '
+                f'{len(errors)} errors'
+            ),
+        )
+
+        return Response({
+            'created': results_created,
+            'students_created': students_created,
+            'errors': errors,
+        })
+
+    @action(detail=False, methods=['post'], url_path='mark-viewed')
+    def mark_viewed(self, request):
+        """Mark all results as viewed for a student."""
+        student_id = request.data.get('student_id')
+        if not student_id:
+            return Response({'detail': 'student_id required.'}, status=status.HTTP_400_BAD_REQUEST)
+        count = AcademicResult.objects.filter(
+            student__student_id=student_id, is_viewed=False, status='PUBLISHED'
+        ).update(is_viewed=True)
+        return Response({'marked': count})
+
+    @action(detail=False, methods=['get'], url_path='board-report')
+    def board_report(self, request):
+        """Academic board report — summary by course and semester."""
+        semester_id = request.query_params.get('semester_id', '')
+        qs = AcademicResult.objects.filter(status='PUBLISHED')
+        if semester_id:
+            qs = qs.filter(semester_id=semester_id)
+        from django.db.models import Avg, Count, Q
+        summary = qs.values('course_code').annotate(
+            total=Count('id'),
+            avg_score=Avg('score'),
+            pass_count=Count('id', filter=Q(score__gte=50)),
+            fail_count=Count('id', filter=Q(score__lt=50)),
+        ).order_by('course_code')
+        return Response(list(summary))
+
+
+
+class ResitMountViewSet(viewsets.ModelViewSet):
+    """
+    /api/resits/
+    Resit session management.
+    - Admin/HOD: mount (create) resit sessions, list/retrieve all.
+    - Any authenticated user: list/retrieve active resit sessions.
+    - Student: POST /api/resits/{id}/register/ to register (validated).
+    """
+
+    serializer_class = ResitMountSerializer
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['course_code', 'course_title']
+    ordering_fields = ['date', 'created_at']
+
+    def get_queryset(self):
+        qs = ResitMount.objects.select_related('mounted_by').all()
+        semester_id = self.request.query_params.get('semester_id')
+        if semester_id:
+            qs = qs.filter(semester_id=semester_id)
+        is_active = self.request.query_params.get('is_active')
+        if is_active is not None:
+            qs = qs.filter(is_active=is_active.lower() == 'true')
+        return qs
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve', 'register_student'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+    def perform_create(self, serializer):
+        serializer.save(mounted_by=self.request.user)
+
+    @action(detail=True, methods=['post'], url_path='register')
+    @transaction.atomic
+    def register_student(self, request, pk=None):
+        """
+        POST /api/resits/{id}/register/
+
+        Register the authenticated student for this resit session.
+
+        Validation rules:
+          1. The resit session must be active (is_active=True).
+          2. The student must have a published (PUBLISHED or BOARD_APPROVED)
+             AcademicResult for the same course_code.
+          3. That result must be failing (score < 50).
+          4. The student must not already be registered for this resit.
+        """
+        resit_mount: ResitMount = self.get_object()
+
+        if not resit_mount.is_active:
+            return Response(
+                {'detail': 'This resit session is no longer active.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        profile = _student_profile_for_user(request.user)
+        if not profile:
+            return Response(
+                {'detail': 'No student profile found for your account.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Must have a published result for this course
+        published_result = (
+            AcademicResult.objects.filter(
+                student=profile,
+                course_code=resit_mount.course_code,
+                status__in=['PUBLISHED', 'BOARD_APPROVED'],
+            )
+            .order_by('-created_at')
+            .first()
+        )
+
+        if not published_result:
+            return Response(
+                {
+                    'detail': (
+                        f'No published result found for course {resit_mount.course_code}. '
+                        'You must have a published result for this course to register for a resit.'
+                    ),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not published_result.is_fail:
+            return Response(
+                {
+                    'detail': (
+                        f'Your result for {resit_mount.course_code} is passing '
+                        f'(score: {published_result.score}). '
+                        'Only students with a failing grade may register for a resit.'
+                    ),
+                    'score': published_result.score,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Prevent duplicate registration
+        if ResitRegistration.objects.filter(
+            student=profile, resit_mount=resit_mount
+        ).exists():
+            return Response(
+                {'detail': 'You are already registered for this resit session.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        reg = ResitRegistration.objects.create(
+            student=profile,
+            resit_mount=resit_mount,
+            original_result=published_result,
+        )
+        return Response(
+            ResitRegistrationSerializer(reg).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+
+class ResitRegistrationViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    /api/resit-registrations/
+    Read-only list/retrieve.  Creation is via POST /api/resits/{id}/register/.
+    """
+
+    serializer_class = ResitRegistrationSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar'):
+            return ResitRegistration.objects.select_related(
+                'student', 'resit_mount', 'original_result'
+            ).all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return ResitRegistration.objects.none()
+        return ResitRegistration.objects.filter(student=profile).select_related(
+            'resit_mount', 'original_result'
+        )
+
+
+
+class GpaSnapshotViewSet(viewsets.ModelViewSet):
+    queryset = GpaSnapshot.objects.select_related('student').all()
+    serializer_class = GpaSnapshotSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+    @action(detail=False, methods=['post'], url_path='save-snapshot', permission_classes=[IsAdminOrHOD])
+    @transaction.atomic
+    def save_snapshot(self, request):
+        """Save a GPA snapshot and update the student's GPA/CGPA."""
+        data = request.data
+        student_pk = data.get('student')
+        semester_id = data.get('semester_id', '')
+        try:
+            student = StudentProfile.objects.get(pk=student_pk)
+        except StudentProfile.DoesNotExist:
+            return Response({'detail': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
+        snapshot, created = GpaSnapshot.objects.update_or_create(
+            student=student, semester_id=semester_id,
+            defaults={
+                'academic_year': data.get('academic_year', ''),
+                'semester': data.get('semester', ''),
+                'semester_gpa': float(data.get('semester_gpa', 0)),
+                'cgpa': float(data.get('cgpa', 0)),
+                'credits_attempted': int(data.get('credits_attempted', 0)),
+            },
+        )
+        # Update student's GPA fields
+        student.gpa = snapshot.semester_gpa
+        student.cgpa = snapshot.cgpa
+        student.save(update_fields=['gpa', 'cgpa'])
+        return Response(GpaSnapshotSerializer(snapshot).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+
+class AssessmentConfigViewSet(viewsets.ModelViewSet):
+    """Tutor assessment configuration per semester. Admin writes, all read."""
+    queryset = AssessmentConfig.objects.all()
+    serializer_class = AssessmentConfigSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminGroup()]
+
+
+
+class TutorAssessmentViewSet(viewsets.ModelViewSet):
+    """Student evaluations of tutors. Students create; admin reads all."""
+    serializer_class = TutorAssessmentSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD'):
+            return TutorAssessment.objects.select_related('student').all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return TutorAssessment.objects.none()
+        return TutorAssessment.objects.filter(student=profile).select_related('student')
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve', 'create'):
+            return [IsAuthenticated()]
+        return [IsAdminGroup()]
+
+
+
+class AssessmentComponentViewSet(viewsets.ModelViewSet):
+    """Flexible assessment components per mount. Admin/HOD write, tutor+ read."""
+    queryset = AssessmentComponent.objects.all()
+    serializer_class = AssessmentComponentSerializer
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+
+# ─── Phase 2: Transcript endpoint ──────────────────────────────────────────────
+
+_GLOSSARY = {
+    'CC':    'Cumulative Credit — running total of credit units completed up to and including this semester.',
+    'GPA':   'Grade Point Average — weighted average of grade points for the current semester only.',
+    'CGPA':  'Cumulative Grade Point Average — weighted average of grade points across all completed semesters to date.',
+    'FCGPA': 'Final Cumulative GPA — CGPA calculated over all semesters in the full programme.',
+    '*':     'An asterisk beside a result indicates a resit attempt. Only the most recent published attempt counts toward CGPA.',
+}
+
+
+class StudentDemoteView(APIView):
+    """
+    POST /api/v1/students/{student_id}/demote/
+    Administratively demote a student to a previous programme year.
+    Updates current_programme_year and registers the history entry for the active session.
+    """
+    permission_classes = [IsAuthenticated, IsAdminGroup]
+
+    def post(self, request, student_id):
+        from django.shortcuts import get_object_or_404
+        student = get_object_or_404(StudentProfile, student_id=student_id)
+        
+        target_year = request.data.get('new_year')
+        if target_year is None:
+            target_year = student.current_programme_year - 1
+        else:
+            try:
+                target_year = int(target_year)
+            except (ValueError, TypeError):
+                return Response({"detail": "Invalid new_year value"}, status=status.HTTP_400_BAD_REQUEST)
+
+        if target_year < 1:
+            return Response({"detail": "Cannot demote below year 1"}, status=status.HTTP_400_BAD_REQUEST)
+            
+        # Identify active session from global config
+        config = AcademicConfig.objects.first()
+        if not config:
+            return Response({"detail": "Academic configuration missing"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            
+        session = AcademicSession.objects.filter(label=config.academic_year).first()
+        if not session:
+            # Try to infer session from start year
+            try:
+                start_year = int(config.academic_year.split('/')[0])
+                session = AcademicSession.objects.filter(start_year=start_year).first()
+            except (ValueError, IndexError):
+                pass
+                
+        if not session:
+            return Response({"detail": f"Academic session '{config.academic_year}' not found in database"}, status=status.HTTP_404_NOT_FOUND)
+
+        with transaction.atomic():
+            student.current_programme_year = target_year
+            student.save()
+
+            # Register history entry for this session so transcript logic groups any
+            # results from this session under the demoted year.
+            StudentProgrammeYearHistory.objects.update_or_create(
+                student=student,
+                academic_session=session,
+                defaults={'programme_year': target_year}
+            )
+
+            AuditLog.objects.create(
+                user_id=request.user.username,
+                action='STUDENT_DEMOTED',
+                entity_name='student',
+                entity_id=student.student_id,
+                details=f'Demoted to year {target_year} in session {session.label}',
+            )
+
+        return Response({
+            "student_id": student.student_id,
+            "new_programme_year": student.current_programme_year,
+            "academic_session": session.label,
+            "status": "Demotion successful"
+        })
+
+
+class StudentTranscriptView(APIView):
+    """
+    GET /api/v1/students/<student_id>/transcript/
+
+    Returns a fully structured transcript payload for the given student.
+
+    Access:
+      - Admin / HOD / Registrar: unrestricted
+      - Student (owner): own transcript only
+      - Others: 403
+
+    Constraints (from Phase 2 plan):
+      - CGPA uses only is_active_for_gpa=True rows.
+      - CC = running cumulative total across all prior semesters including current.
+      - Programme year grouping uses StudentProgrammeYearHistory records.
+      - Response includes grading_scales (all three) and glossary.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, student_id):
+        from collections import defaultdict
+        from django.db.models import Prefetch
+
+        user = request.user
+        
+        # --- 1. Consolidated Student Data (3 Queries via Prefetch) ---
+        # Query 1: Student + User
+        # Query 2: AcademicResults (PUBLISHED)
+        # Query 3: StudentProgrammeYearHistory + AcademicSession
+        results_prefetch = Prefetch(
+            'results',
+            queryset=AcademicResult.objects.filter(status='PUBLISHED').order_by('semester_id', 'course_code'),
+            to_attr='published_results'
+        )
+        history_prefetch = Prefetch(
+            'programme_year_history',
+            queryset=StudentProgrammeYearHistory.objects.select_related('academic_session').order_by('academic_session__start_year'),
+            to_attr='history_list'
+        )
+        
+        try:
+            student = StudentProfile.objects.select_related('user').prefetch_related(
+                results_prefetch, history_prefetch
+            ).get(student_id=student_id)
+        except StudentProfile.DoesNotExist:
+            return Response({'detail': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        # Access check (Consolidated to avoid extra queries)
+        is_staff = user.is_staff or user.is_superuser
+        if not is_staff:
+            # Identity: studentId passed must belong to the authenticated user's profile
+            if student.firebase_uid != user.username:
+                return Response({'detail': 'Access denied.'}, status=status.HTTP_403_FORBIDDEN)
+
+        # --- 2. Supporting Data (2 Queries) ---
+        
+        # Query 4: Grading Scales
+        grading_scales = list(GradeScale.objects.all().values(
+            'grading_type', 'min_score', 'max_score', 'grade_letter', 'grade_point'
+        ).order_by('grading_type', '-min_score'))
+
+        # Query 5: CourseOfferings + Courses
+        course_codes = list({r.course_code for r in student.published_results})
+        offering_data = CourseOffering.objects.filter(course__code__in=course_codes).select_related('course').values(
+            'course__code', 'course__title', 'course__credits', 'grading_type'
+        )
+        
+        # Maps from Query 5
+        credit_map = {}
+        title_map = {}
+        grading_type_map = {}
+        for off in offering_data:
+            code = off['course__code']
+            credit_map[code] = off['course__credits']
+            title_map[code]  = off['course__title']
+            grading_type_map[code] = off['grading_type']
+
+        # Query 6 REMOVED: Semesters
+        # We infer labels and types from registration_type and sequence in semester_id
+
+        # --- 3. Processing Logic (Memory Only) ---
+        year_sem_results = defaultdict(lambda: defaultdict(list))
+        for result in student.published_results:
+            sem_id  = result.semester_id or ''
+            # Infer prog_year from history session match in sem_id (e.g., "2024_2025" in "2024_2025_1")
+            prog_year = 1
+            for h in student.history_list:
+                sess_prefix = f"{h.academic_session.start_year}_{h.academic_session.start_year + 1}"
+                if sess_prefix in sem_id:
+                    prog_year = h.programme_year
+                    break
+            year_sem_results[prog_year][sem_id].append(result)
+
+        years_data = []
+        cumulative_credits        = 0
+        cumulative_gp_sum         = Decimal('0.0000')
+        cumulative_credits_active = 0
+
+        for prog_year in sorted(year_sem_results.keys()):
+            sem_dict = year_sem_results[prog_year]
+            
+            # Find session label for this programme year
+            session_label_for_year = 'Unknown Session'
+            for h in student.history_list:
+                if h.programme_year == prog_year:
+                    session_label_for_year = h.academic_session.label
+                    break
+
+            semesters_data = []
+            def sem_sort_key(sid):
+                # Infer sequence from last char: "2024_2025_1" -> 1
+                try: return int(sid.split('_')[-1])
+                except: return 99
+
+            for sem_id in sorted(sem_dict.keys(), key=sem_sort_key):
+                results_in_sem = sem_dict[sem_id]
+                
+                # Infer semester label from sequence
+                seq = sem_sort_key(sem_id)
+                sem_label = "FIRST SEMESTER" if seq == 1 else "SECOND SEMESTER" if seq == 2 else f"SEMESTER {seq}"
+                
+                # Check results for vacation/practical types
+                reg_types = {r.registration_type for r in results_in_sem}
+                sem_type = 'REGULAR'
+                if 'VACATION_PRACTICAL' in reg_types: sem_type = 'VACATION'
+                elif 'RESIT' in reg_types: sem_type = 'RESIT'
+                
+                result_rows        = []
+                s_gp_sum         = Decimal('0.0000')
+                s_credits        = 0
+                s_credits_active = 0
+
+                for r in results_in_sem:
+                    credits      = credit_map.get(r.course_code, 0)
+                    grading_type = grading_type_map.get(r.course_code, 'STANDARD')
+                    gp           = Decimal(str(r.grade_point))
+                    
+                    result_rows.append({
+                        'result_id':         str(r.id),
+                        'course_code':       r.course_code,
+                        'course_title':      title_map.get(r.course_code, ''),
+                        'credit_units':      credits,
+                        'score':             r.score,
+                        'grade_letter':      r.grade_letter or '',
+                        'grade_point':       gp,
+                        'attempt_number':    r.attempt_number,
+                        'is_active_for_gpa': r.is_active_for_gpa,
+                        'grading_type':      grading_type,
+                    })
+
+                    s_credits += credits
+                    if r.is_active_for_gpa and credits > 0:
+                        s_gp_sum         += gp * Decimal(str(credits))
+                        s_credits_active += credits
+
+                sem_gpa = (s_gp_sum / Decimal(str(s_credits_active))).quantize(Decimal('0.0001')) if s_credits_active > 0 else Decimal('0.0000')
+
+                cumulative_credits        += s_credits
+                cumulative_gp_sum         += s_gp_sum
+                cumulative_credits_active += s_credits_active
+
+                cgpa_at_sem = (cumulative_gp_sum / Decimal(str(cumulative_credits_active))).quantize(Decimal('0.0001')) if cumulative_credits_active > 0 else Decimal('0.0000')
+
+                semesters_data.append({
+                    'semester_label':          sem_label,
+                    'semester_type':           sem_type,
+                    'sequence':                seq,
+                    'results':                 result_rows,
+                    'semester_gpa':            sem_gpa,
+                    'semester_credit_count':   s_credits,
+                    'cumulative_credit_count': cumulative_credits,
+                    'cumulative_gpa':          cgpa_at_sem,
+                })
+
+            years_data.append({
+                'programme_year':         prog_year,
+                'academic_session_label': session_label_for_year,
+                'semesters':              semesters_data,
+            })
+
+        final_cgpa = (cumulative_gp_sum / Decimal(str(cumulative_credits_active))).quantize(Decimal('0.0001')) if cumulative_credits_active > 0 else Decimal('0.0000')
+
+        payload = {
+            'student_id':            student.student_id,
+            'student_name':          student.user.get_full_name() or student.user.username,
+            'programme':             getattr(student, 'programme', '') or '',
+            'date_of_admission':     getattr(student, 'date_of_admission', None),
+            'generated_at':          timezone.now(),
+            'years':                 years_data,
+            'final_cgpa':            final_cgpa,
+            'total_credits_earned':  cumulative_credits_active,
+            'grading_scales':        grading_scales,
+            'glossary':              _GLOSSARY,
+        }
+
+        serializer = TranscriptResponseSerializer(payload)
+        return Response(serializer.data)

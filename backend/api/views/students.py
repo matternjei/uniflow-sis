@@ -1,0 +1,281 @@
+"""
+UniFlow SIS — Students domain views.
+"""
+
+from rest_framework import viewsets, status, filters
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
+from django.db.models import Q
+from django.db import transaction
+from django.contrib.auth.models import User, Group, Permission
+from django.contrib.contenttypes.models import ContentType
+
+from api.models import *  # noqa: F403
+from api.serializers import *  # noqa: F403
+from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
+
+
+
+# ─── ViewSets ─────────────────────────────────────────────────────────────────
+
+class StudentViewSet(viewsets.ModelViewSet):
+    """
+    /api/students/
+    CRUD for student profiles.
+    - ADMIN: full CRUD
+    - HOD / REGISTRAR / TUTOR: read-only (all students)
+    - STUDENT: own profile only (read-only)
+    """
+
+    serializer_class = StudentProfileSerializer
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['student_id', 'user__email', 'user__first_name', 'user__last_name']
+    ordering_fields = ['student_id', 'level', 'gpa', 'cgpa']
+
+    def filter_queryset(self, queryset):
+        queryset = super().filter_queryset(queryset)
+        # Allow explicit department filtering via ?department=Nursing
+        dept = self.request.query_params.get('department')
+        if dept:
+            queryset = queryset.filter(department__iexact=dept)
+        return queryset
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'Registrar'):
+            return StudentProfile.objects.select_related('user').all()
+        if _in_group(user, 'HOD', 'Tutor'):
+            # Scope to the staff member's department (if set)
+            try:
+                staff = user.staff_profile
+                if staff.department:
+                    return StudentProfile.objects.filter(
+                        department__iexact=staff.department
+                    ).select_related('user')
+            except Exception:
+                pass
+            # Fallback: show all students if no department set
+            return StudentProfile.objects.select_related('user').all()
+        # Students see only their own profile
+        return StudentProfile.objects.filter(
+            firebase_uid=user.username
+        ).select_related('user')
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated(), IsOwnerOrStaff()]
+        # create / update / partial_update / destroy
+        return [IsAdminGroup()]
+
+    def check_object_permissions(self, request, obj):
+        super().check_object_permissions(request, obj)
+        if not _in_group(request.user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            if obj.firebase_uid != request.user.username:
+                self.permission_denied(request, message='You may only access your own profile.')
+
+    # ── Custom business-logic actions ────────────────────────────────────────
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAdminGroup])
+    @transaction.atomic
+    def promote(self, request, pk=None):
+        """Promote student to the next level."""
+        student = self.get_object()
+        new_level = student.level + 100
+        if new_level > 400:
+            return Response({'detail': 'Student is already at the highest level.'}, status=status.HTTP_400_BAD_REQUEST)
+        old_level = student.level
+        student.level = new_level
+        student.save(update_fields=['level'])
+        AuditLog.objects.create(
+            user_id=request.user.username, action='STUDENT_PROMOTED',
+            entity_name='users', entity_id=student.student_id,
+            old_value={'level': old_level}, new_value={'level': new_level},
+            details=f'Promoted from {old_level} to {new_level}',
+        )
+        return Response(StudentProfileSerializer(student).data)
+
+    @action(detail=True, methods=['patch'], url_path='standing', permission_classes=[IsAdminOrHOD])
+    @transaction.atomic
+    def update_standing(self, request, pk=None):
+        """Update a student's academic standing."""
+        student = self.get_object()
+        new_standing = request.data.get('academic_standing')
+        if not new_standing:
+            return Response({'detail': 'academic_standing required.'}, status=status.HTTP_400_BAD_REQUEST)
+        old_standing = student.academic_standing
+        student.academic_standing = new_standing
+        student.save(update_fields=['academic_standing'])
+        AuditLog.objects.create(
+            user_id=request.user.username, action='STANDING_UPDATED',
+            entity_name='users', entity_id=student.student_id,
+            old_value={'academic_standing': old_standing},
+            new_value={'academic_standing': new_standing},
+        )
+        return Response(StudentProfileSerializer(student).data)
+
+    @action(detail=False, methods=['post'], url_path='bulk-create', permission_classes=[IsAdminGroup])
+    @transaction.atomic
+    def bulk_create(self, request):
+        """Bulk create students from a list.
+
+        Accepts either { students: [...] } or { users: [...] } for frontend compat.
+        Each record can use 'student_id' or 'id' for the student identifier,
+        and 'firebase_uid' defaults to that identifier if not provided.
+        """
+        from django.contrib.auth.models import User as DjangoUser
+        records = request.data.get('students', request.data.get('users', []))
+        
+        if len(records) > 500:
+            return Response({'detail': 'Maximum 500 records allowed per creation batch to prevent resource exhaustion.'}, status=status.HTTP_400_BAD_REQUEST)
+            
+        created = 0
+        for rec in records:
+            student_id = rec.get('student_id', '') or rec.get('studentId', '') or rec.get('id', '')
+            if not student_id:
+                continue
+            email = rec.get('email', f'{student_id}@ntcbolga.edu')
+            name = rec.get('name', student_id)
+            parts = name.split(' ', 1)
+            first_name = parts[0]
+            last_name = parts[1] if len(parts) > 1 else ''
+            firebase_uid = rec.get('firebase_uid', '') or rec.get('firebaseUid', '') or student_id
+            if StudentProfile.objects.filter(student_id=student_id).exists():
+                continue
+            dj_user, _ = DjangoUser.objects.get_or_create(
+                username=firebase_uid,
+                defaults={'email': email, 'first_name': first_name, 'last_name': last_name},
+            )
+            dj_user.set_unusable_password()
+            dj_user.save()
+            StudentProfile.objects.create(
+                user=dj_user, firebase_uid=firebase_uid, student_id=student_id,
+                level=rec.get('level', 100), department=rec.get('department', ''),
+                program=rec.get('program', ''),
+            )
+            created += 1
+        return Response({'created': created})
+
+    @action(detail=False, methods=['post'], url_path='bulk-promote', permission_classes=[IsAdminGroup])
+    @transaction.atomic
+    def bulk_promote(self, request):
+        """Promote active students from one level to the next."""
+        from_level = request.data.get('from_level')
+        to_level = request.data.get('to_level')
+        department = request.data.get('department', '')  # optional filter
+
+        if not from_level or not to_level:
+            return Response({'detail': 'from_level and to_level required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        qs = StudentProfile.objects.filter(
+            status='Active', level=from_level,
+            academic_standing='GOOD_STANDING',
+        )
+        if department:
+            qs = qs.filter(department__iexact=department)
+
+        count = qs.update(level=to_level)
+        return Response({'promoted': count})
+
+
+
+# ─── Onboarding ──────────────────────────────────────────────────────────────
+
+class OnboardingChecklistViewSet(viewsets.ModelViewSet):
+    """Student onboarding progress tracking."""
+    serializer_class = OnboardingChecklistSerializer
+    queryset = OnboardingChecklist.objects.select_related('student__user').all()
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        # Students see only their own onboarding
+        if not _in_group(user, 'Admin', 'HOD', 'Registrar'):
+            profile = _student_profile_for_user(user)
+            if profile:
+                return qs.filter(student=profile)
+            return qs.none()
+        return qs
+
+    @action(detail=True, methods=['patch'], url_path='complete-step')
+    def complete_step(self, request, pk=None):
+        """Mark a single onboarding step as complete."""
+        checklist = self.get_object()
+        step = request.data.get('step')
+        valid_steps = ['password_changed', 'profile_verified', 'documents_uploaded', 'enrollment_confirmed']
+        if step not in valid_steps:
+            return Response({'detail': f'Invalid step. Choose from: {valid_steps}'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        setattr(checklist, step, True)
+        # Check if all steps are done
+        if all(getattr(checklist, s) for s in valid_steps):
+            from django.utils import timezone
+            checklist.completed_at = timezone.now()
+        checklist.save()
+        return Response(OnboardingChecklistSerializer(checklist).data)
+
+    @action(detail=False, methods=['get'], url_path='summary')
+    def summary(self, request):
+        """Admin summary: count of students at each onboarding stage."""
+        total = OnboardingChecklist.objects.count()
+        completed = OnboardingChecklist.objects.filter(completed_at__isnull=False).count()
+        return Response({
+            'total': total,
+            'completed': completed,
+            'pending_password': OnboardingChecklist.objects.filter(password_changed=False).count(),
+            'pending_profile': OnboardingChecklist.objects.filter(password_changed=True, profile_verified=False).count(),
+            'pending_documents': OnboardingChecklist.objects.filter(profile_verified=True, documents_uploaded=False).count(),
+            'pending_enrollment': OnboardingChecklist.objects.filter(documents_uploaded=True, enrollment_confirmed=False).count(),
+        })
+
+
+# ─── Guardian Portal ─────────────────────────────────────────────────────────
+
+
+# ─── Guardian Portal ─────────────────────────────────────────────────────────
+
+class GuardianViewSet(viewsets.ModelViewSet):
+    """Guardian profiles and ward data access."""
+    serializer_class = GuardianProfileSerializer
+    queryset = GuardianProfile.objects.select_related('user').prefetch_related('wards').all()
+
+    @action(detail=False, methods=['get'], url_path='dashboard')
+    def dashboard(self, request):
+        """Aggregated read-only dashboard for the logged-in guardian."""
+        try:
+            guardian = GuardianProfile.objects.get(firebase_uid=request.user.username)
+        except GuardianProfile.DoesNotExist:
+            return Response({'detail': 'Guardian profile not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        wards_data = []
+        for ward in guardian.wards.select_related('user').all():
+            # Latest GPA
+            latest_gpa = GpaSnapshot.objects.filter(student=ward).order_by('-semester_id').first()
+            # Outstanding fees
+            bills = StudentBill.objects.filter(student=ward)
+            outstanding = sum(b.outstanding_amount for b in bills)
+            # Active holds
+            holds = Hold.objects.filter(student=ward, is_active=True).values_list('type', flat=True)
+
+            wards_data.append({
+                'student_id': ward.student_id,
+                'name': ward.user.get_full_name() or ward.student_id,
+                'level': ward.level,
+                'department': ward.department,
+                'gpa': ward.gpa,
+                'cgpa': ward.cgpa,
+                'attendance_missed': ward.attendance_days_missed,
+                'outstanding_fees': float(outstanding),
+                'holds': list(holds),
+                'academic_standing': ward.academic_standing,
+                'semester_gpa': latest_gpa.gpa if latest_gpa else None,
+            })
+
+        return Response({
+            'guardian_name': guardian.user.get_full_name(),
+            'wards': wards_data,
+        })
+
+
+# ─── Hostel / Accommodation ──────────────────────────────────────────────────
+
