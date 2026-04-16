@@ -1,16 +1,19 @@
 /**
- * Domain-organized API re-exports.
+ * UniFlow SIS — Domain service barrel.
  *
- * New code can import from domain files:
- *   import { getStudents } from '../services/api/students';
- *
- * Or from this barrel:
- *   import { getStudents } from '../services/api';
- *
- * The root apiClient.ts remains the single source of truth.
+ * After Rule 2 decomposition, each domain owns its own file. The barrel
+ * re-exports all of them so callers can still:
+ *     import { x } from '../services/api';
  */
-export * from './students';
-export * from './courses';
-export * from './results';
-export * from './fees';
-export * from './clinical';
+export * from './_shared';
+export * from './authService';
+export * from './studentService';
+export * from './academicService';
+export * from './resultService';
+export * from './financeService';
+export * from './clinicalService';
+export * from './governanceService';
+export * from './notificationService';
+export * from './permissionsService';
+export * from './systemService';
+export * from './orchestration';

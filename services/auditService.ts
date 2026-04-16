@@ -1,5 +1,5 @@
 import { AuditAction } from "../types";
-import { USE_DJANGO_BACKEND, apiFetch } from "./apiClient";
+import { USE_DJANGO_BACKEND, apiFetch } from "./api";
 
 /**
  * Write an immutable audit log entry.

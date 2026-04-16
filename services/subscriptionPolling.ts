@@ -13,7 +13,7 @@ import type {
     ServiceRequest,
     AppNotification,
 } from '../types';
-import * as django from './apiClient';
+import * as django from './api';
 
 const POLL_INTERVAL_MS = 30_000;
 

@@ -1,6 +1,6 @@
 
 import { SystemFeatureFlags, DEFAULT_FEATURE_FLAGS } from "../types";
-import * as django from "./apiClient";
+import * as django from "./api";
 
 type Unsubscribe = () => void;
 

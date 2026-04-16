@@ -1,6 +1,6 @@
 
 import { CourseType } from "../types";
-import * as django from "./apiClient";
+import * as django from "./api";
 
 /**
  * COURSE MOUNTING ID SCHEMA (kept for client-side matching/display)
@@ -20,7 +20,8 @@ export const mountCourseInstance = async (
   courseId: string,
   type: CourseType,
   tutorId: string = "",
-  programmeId: string = ""
+  programmeId: string = "",
+  level: number = 100
 ) => {
   // Parse year from academicYear string (e.g. "2023/2024" → 2023)
   const yearNum = parseInt(academicYear.replace(/[\/\s\-]/g, '_').split('_')[0], 10) || new Date().getFullYear();
@@ -30,6 +31,7 @@ export const mountCourseInstance = async (
     semester,
     year: yearNum,
     type,
+    level,
     tutor: tutorId || null,
     programme_id: programmeId,
   });
@@ -61,6 +63,7 @@ export const fetchMountedInstances = async () => {
       academicYear: year ? `${year}/${year + 1}` : '',
       semester: String((o as any).semester || ''),
       type: (o as any).type || 'CORE',
+      level: (o as any).level || 100,
       tutorId: o.tutorId || '',
       programmeId: (o as any).programmeId || (o as any).programme_id || '',
       status: 'OPEN',

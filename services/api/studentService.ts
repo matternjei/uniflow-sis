@@ -1,0 +1,200 @@
+/**
+ * studentService.ts — decomposed from services/apiClient.ts (Rule 2).
+ * All function bodies copied verbatim; imports rewired to ./_shared.
+ */
+
+import type {
+    Student,
+    User,
+    AcademicResult,
+    CourseOffering,
+    Course,
+    MountedCourse,
+    PaymentRecord,
+    FeeItem,
+    StudentBill,
+    StudentBillItem,
+    ClinicalPosting,
+    ClinicalAttendance,
+    ClinicalFacility,
+    ClinicalAllocation,
+    ClinicalSkillDefinition,
+    ClinicalSkillLog,
+    OsceStation,
+    OsceScore,
+    ResultStatus,
+    Department,
+    Programme,
+    ProgrammeCourse,
+    CoursePrerequisite,
+    ClassSchedule,
+    ServiceRequest,
+    RequestStatus,
+    RequestTypeConfig,
+    AssessmentConfig,
+    AssessmentQuestion,
+    AssessmentComponent,
+    TutorAssessment,
+    AcademicConfig,
+    Announcement,
+    AppNotification,
+    Hold,
+    HoldType,
+    HoldBlockedAction,
+    GpaSnapshot,
+    ClearanceRecord,
+    ClearanceItem,
+    ClearanceItemStatus,
+    GraduationRecord,
+    NmcRecord,
+    AuditLog,
+    ExamSlot,
+    TranscriptResponse,
+    Semester,
+    CreateSemesterPayload,
+} from '../../types';
+import { apiFetch, fetchList, mapStudent, qs } from './_shared';
+import { getResults } from './resultService';
+
+export async function getStudents(params?: {
+    search?: string;
+    ordering?: string;
+    department?: string;
+}): Promise<Student[]> {
+    const qs = new URLSearchParams();
+    qs.set('page_size', '1000'); // fetch all students in one request
+    if (params?.search) qs.set('search', params.search);
+    if (params?.ordering) qs.set('ordering', params.ordering);
+    if (params?.department) qs.set('department', params.department);
+    const raw = await fetchList<Record<string, unknown>>(`/students/?${qs.toString()}`);
+    return raw.map(mapStudent);
+}
+
+export async function getStudentById(id: string | number): Promise<Student> {
+    // If numeric, fetch directly by Django PK
+    if (!isNaN(Number(id))) {
+        const raw = await apiFetch<Record<string, unknown>>(`/students/${id}/`);
+        return mapStudent(raw);
+    }
+    // Otherwise, search by student index number (e.g. "NTCBGRGN240026")
+    const results = await fetchList<Record<string, unknown>>(
+        `/students/?search=${encodeURIComponent(String(id))}&page_size=10`,
+    );
+    const match = results.find(
+        (r) => String(r.studentId) === String(id) || String(r.id) === String(id),
+    );
+    if (!match) throw new Error('Student not found');
+    return mapStudent(match);
+}
+
+export async function updateStudent(
+    id: string | number,
+    data: Partial<Student>,
+): Promise<Student> {
+    return apiFetch<Student>(`/students/${id}/`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+    });
+}
+
+export async function updateStudentProfile(userId: string, updates: Partial<Student>): Promise<Student> {
+    return apiFetch<Student>(`/students/${userId}/`, { method: 'PATCH', body: JSON.stringify(updates) });
+}
+
+export async function searchStudents(term: string): Promise<Student[]> {
+    return fetchList<Student>(`/students/${qs({ search: term })}`);
+}
+
+export async function getStudentTranscript(studentId: string): Promise<TranscriptResponse> {
+    return apiFetch<TranscriptResponse>(`/students/${studentId}/transcript/`);
+}
+
+// ─── Promotions & Graduation ─────────────────────────────────────────────────
+
+export interface EligibilityResult {
+    eligible: boolean;
+    reasons: string[];
+    checks?: Array<{ label: string; passed: boolean; detail?: string }>;
+}
+
+export async function checkPromotionEligibility(studentId: string, _student?: Partial<Student>): Promise<EligibilityResult> {
+    return apiFetch<EligibilityResult>(`/students/${studentId}/promote/`, { method: 'POST', body: JSON.stringify({ check_only: true }) });
+}
+
+export async function promoteStudent(studentId: string): Promise<Student> {
+    return apiFetch<Student>(`/students/${studentId}/promote/`, { method: 'POST', body: JSON.stringify({}) });
+}
+
+export async function demoteStudent(studentId: string, newYear?: number): Promise<{ student_id: string; new_programme_year: number }> {
+    return apiFetch<{ student_id: string; new_programme_year: number }>(`/students/${studentId}/demote/`, {
+        method: 'POST',
+        body: JSON.stringify({ new_year: newYear }),
+    });
+}
+
+export async function updateStudentAcademicStanding(studentId: string, standing: string): Promise<Student> {
+    return apiFetch<Student>(`/students/${studentId}/standing/`, {
+        method: 'PATCH', body: JSON.stringify({ academic_standing: standing }),
+    });
+}
+
+export async function saveStudentRegistrations(
+    studentId: string,
+    selections: Array<{ offeringId: string; studentDjangoPk: number; registrationType?: 'REGULAR' | 'TRAIL'; semesterId?: string }>,
+    deleteType: 'REGULAR' | 'TRAIL' | 'ALL' = 'ALL',
+): Promise<void> {
+    if (selections.length === 0) return;
+
+    const studentPk = selections[0].studentDjangoPk;
+
+    // Fetch existing registrations for this student using correct filter param
+    const existing = await fetchList<Record<string, unknown>>(
+        '/registrations/' + qs({ student: studentId }),
+    );
+
+    const toDelete = existing.filter((r: any) => {
+        if (deleteType === 'ALL') return true;
+        return r.registrationType === deleteType || r.registration_type === deleteType;
+    });
+
+    await Promise.allSettled(
+        toDelete.map((r: any) =>
+            apiFetch(`/registrations/${r.id}/`, { method: 'DELETE' }),
+        ),
+    );
+
+    // Create new registrations with correct Django field names
+    for (const sel of selections) {
+        await apiFetch('/registrations/', {
+            method: 'POST',
+            body: JSON.stringify({
+                student: studentPk,
+                offering: Number(sel.offeringId),
+                registration_type: sel.registrationType || 'REGULAR',
+                ...(sel.semesterId ? { semester_id: sel.semesterId } : {})
+            }),
+        });
+    }
+}
+
+export async function fetchStudentReferredCourses(studentId: string): Promise<AcademicResult[]> {
+    const results = await getResults({ student: studentId, status: 'PUBLISHED' });
+    return results.filter(r => r.grade === 'E' || r.grade === 'F');
+}
+
+export async function fetchStudentResitCourseIds(
+    studentId: string,
+    academicYear?: string,
+    semester?: string,
+): Promise<string[]> {
+    const regs = await fetchList<Record<string, unknown>>(
+        '/registrations/' + qs({ student_id: studentId, type: 'TRAIL' }),
+    );
+    return regs
+        .filter((r: any) => {
+            if (academicYear && r.academicYear !== academicYear) return false;
+            if (semester && r.semester !== semester) return false;
+            return true;
+        })
+        .map((r: any) => r.courseId || r.mountId || '');
+}

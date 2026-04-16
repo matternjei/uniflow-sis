@@ -1,0 +1,196 @@
+/**
+ * authService.ts — decomposed from services/apiClient.ts (Rule 2).
+ * All function bodies copied verbatim; imports rewired to ./_shared.
+ */
+
+import type {
+    Student,
+    User,
+    AcademicResult,
+    CourseOffering,
+    Course,
+    MountedCourse,
+    PaymentRecord,
+    FeeItem,
+    StudentBill,
+    StudentBillItem,
+    ClinicalPosting,
+    ClinicalAttendance,
+    ClinicalFacility,
+    ClinicalAllocation,
+    ClinicalSkillDefinition,
+    ClinicalSkillLog,
+    OsceStation,
+    OsceScore,
+    ResultStatus,
+    Department,
+    Programme,
+    ProgrammeCourse,
+    CoursePrerequisite,
+    ClassSchedule,
+    ServiceRequest,
+    RequestStatus,
+    RequestTypeConfig,
+    AssessmentConfig,
+    AssessmentQuestion,
+    AssessmentComponent,
+    TutorAssessment,
+    AcademicConfig,
+    Announcement,
+    AppNotification,
+    Hold,
+    HoldType,
+    HoldBlockedAction,
+    GpaSnapshot,
+    ClearanceRecord,
+    ClearanceItem,
+    ClearanceItemStatus,
+    GraduationRecord,
+    NmcRecord,
+    AuditLog,
+    ExamSlot,
+    TranscriptResponse,
+    Semester,
+    CreateSemesterPayload,
+} from '../../types';
+import { API_BASE_URL, apiFetch, mapStaffUser, mapStudent } from './_shared';
+import { getAuth, signInWithEmailAndPassword, updatePassword } from 'firebase/auth';
+
+export async function getMe(): Promise<User> {
+    const raw = await apiFetch<Record<string, unknown>>('/me/');
+    // /me/ can return student or staff profile
+    if (raw.role === 'STUDENT' || raw.studentId) {
+        return mapStudent(raw);
+    }
+    return mapStaffUser(raw);
+}
+
+export async function loginUserDjango(identifier: string, password: string): Promise<User> {
+    const cleanId = identifier.trim().toLowerCase();
+    const cleanPw = password.trim();
+
+    // Step 1: Resolve email from identifier
+    let email = cleanId.includes('@') ? cleanId : '';
+
+    if (!email && cleanId === 'admin') {
+        email = 'admin@ntcbolga.edu';
+    }
+
+    // Try Django local endpoint first (no Firebase dependency)
+    if (!email) {
+        try {
+            const res = await fetch(
+                `${API_BASE_URL}/auth/resolve-email/?identifier=${encodeURIComponent(identifier.trim())}`,
+                { method: 'GET', headers: { 'Content-Type': 'application/json' } },
+            );
+            if (res.ok) {
+                const data = await res.json();
+                if (data.email) email = data.email;
+            }
+        } catch (e) {
+            console.warn('Django resolve-email failed:', e);
+        }
+    }
+
+    // Fallback: resolveUserEmail Cloud Function
+    if (!email) {
+        try {
+            const { getFunctions, httpsCallableFromURL } = await import('firebase/functions');
+            const { functionUrls } = await import('../../firebaseConfig');
+            const resolveUrl = functionUrls.resolveUserEmail;
+            if (resolveUrl) {
+                const fns = getFunctions();
+                const resolve = httpsCallableFromURL<
+                    { identifier: string },
+                    { email: string | null }
+                >(fns, resolveUrl);
+                const result = await resolve({ identifier: identifier.trim() });
+                if (result.data.email) {
+                    email = result.data.email;
+                }
+            }
+        } catch (e) {
+            console.warn('resolveUserEmail Cloud Function failed:', e);
+        }
+    }
+
+    if (!email) {
+        throw new Error(`User [${identifier}] not found.`);
+    }
+
+    // Step 2: Firebase Auth sign-in (no Firestore involved)
+    const fbAuth = getAuth();
+    try {
+        await signInWithEmailAndPassword(fbAuth, email, cleanPw);
+    } catch (authErr: any) {
+        if (authErr?.code === 'auth/invalid-credential') {
+            throw new Error(
+                'Authentication failed. Please check your credentials and try again.',
+            );
+        }
+        if (authErr?.code === 'auth/quota-exceeded') {
+            throw new Error(
+                'Service temporarily unavailable due to high traffic. Please try again in a few minutes.',
+            );
+        }
+        if (authErr?.code === 'auth/network-request-failed') {
+            throw new Error(
+                'Network error: unable to reach authentication service. Please check your connection.',
+            );
+        }
+        throw new Error(authErr?.message || 'Authentication failed. Please check your credentials and try again.');
+    }
+
+    // Step 3: Bootstrap user via Cloud Function (Admin SDK — not Firestore client)
+    try {
+        const { getFunctions, httpsCallableFromURL } = await import('firebase/functions');
+        const { functionUrls } = await import('../../firebaseConfig');
+        if (functionUrls.bootstrapAuthMap) {
+            const fns = getFunctions();
+            const bootstrap = httpsCallableFromURL<unknown, { status: string; userId: string }>(
+                fns,
+                functionUrls.bootstrapAuthMap,
+            );
+            await bootstrap({});
+        }
+    } catch (e) {
+        // Non-critical: existing users already have profiles in Django
+        console.warn('bootstrapAuthMap failed (non-critical):', e);
+    }
+
+    // Step 4: Get user profile from Django REST API (with Firestore fallback)
+    try {
+        return await getMe();
+    } catch (djangoErr) {
+        console.warn('[loginUserDjango] getMe() failed, falling back to Firestore:', djangoErr);
+        // Fallback: resolve profile from Firestore via user_auth_map
+        const { doc, getDoc } = await import('firebase/firestore');
+        const { db } = await import('../../firebaseConfig');
+        const uid = fbAuth.currentUser?.uid;
+        if (!uid) throw djangoErr;
+        const mapSnap = await getDoc(doc(db, 'user_auth_map', uid));
+        if (!mapSnap.exists()) throw djangoErr;
+        const mapData = mapSnap.data();
+        const userSnap = await getDoc(doc(db, 'users', mapData.userId));
+        if (!userSnap.exists()) throw djangoErr;
+        const userData = userSnap.data() as User;
+        return { ...userData, id: mapData.userId, authUid: uid } as User;
+    }
+}
+
+export async function updateUserPasswordDjango(_userId: string, newPassword: string): Promise<void> {
+    const fbAuth = getAuth();
+    const currentUser = fbAuth.currentUser;
+    if (!currentUser) throw new Error('No authenticated session found. Please log in again.');
+    await updatePassword(currentUser, newPassword);
+
+    // Clear mustChangePassword flag via Django API (best-effort)
+    try {
+        await apiFetch('/me/', {
+            method: 'PATCH',
+            body: JSON.stringify({ mustChangePassword: false }),
+        });
+    } catch {
+        // Non-critical — password was changed successfully via Firebase Auth
+    }
+}

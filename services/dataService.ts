@@ -24,13 +24,13 @@ import type {
 } from '../types';
 
 // Re-export toggle flag, error class, and types for caller convenience
-export { USE_DJANGO_BACKEND } from './apiClient';
-export { ApiError } from './apiClient';
-export type { BackendHealthResult } from './apiClient';
-export { checkDjangoBackendHealth } from './apiClient';
-export type { ResitMount, EligibilityResult, CourseResultReport, SemesterResultSummary } from './apiClient';
+export { USE_DJANGO_BACKEND } from './api';
+export { ApiError } from './api';
+export type { BackendHealthResult } from './api';
+export { checkDjangoBackendHealth } from './api';
+export type { ResitMount, EligibilityResult, CourseResultReport, SemesterResultSummary } from './api';
 
-import * as django from './apiClient';
+import * as django from './api';
 import * as polling from './subscriptionPolling';
 import {
     DEFAULT_ASSESSMENT_COMPONENTS as _DEFAULT_ASSESSMENT_COMPONENTS,
@@ -448,7 +448,7 @@ export const fetchAssessmentsForTutor = django.getAssessmentsForTutor;
 // Auth (Firebase Auth sign-in + Django profile — no Firestore queries)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export { loginUserDjango as loginUser, updateUserPasswordDjango as updateUserPassword } from './apiClient';
+export { loginUserDjango as loginUser, updateUserPasswordDjango as updateUserPassword } from './api';
 
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -521,7 +521,7 @@ export const getAttendanceRates = django.getAttendanceRates;
 export const generateNmcExportData = django.generateNmcExportData;
 
 // Type re-exports
-export type { CoursePassRate, AttendanceRate, AcademicBoardReport, AcademicBoardReportRow, PaymentCollectionSummary } from './apiClient';
+export type { CoursePassRate, AttendanceRate, AcademicBoardReport, AcademicBoardReportRow, PaymentCollectionSummary } from './api';
 export type { OutstandingBalanceRow } from './firebaseService';
 
 

@@ -1,0 +1,294 @@
+/**
+ * academicService.ts — decomposed from services/apiClient.ts (Rule 2).
+ * All function bodies copied verbatim; imports rewired to ./_shared.
+ */
+
+import type {
+    Student,
+    User,
+    AcademicResult,
+    CourseOffering,
+    Course,
+    MountedCourse,
+    PaymentRecord,
+    FeeItem,
+    StudentBill,
+    StudentBillItem,
+    ClinicalPosting,
+    ClinicalAttendance,
+    ClinicalFacility,
+    ClinicalAllocation,
+    ClinicalSkillDefinition,
+    ClinicalSkillLog,
+    OsceStation,
+    OsceScore,
+    ResultStatus,
+    Department,
+    Programme,
+    ProgrammeCourse,
+    CoursePrerequisite,
+    ClassSchedule,
+    ServiceRequest,
+    RequestStatus,
+    RequestTypeConfig,
+    AssessmentConfig,
+    AssessmentQuestion,
+    AssessmentComponent,
+    TutorAssessment,
+    AcademicConfig,
+    Announcement,
+    AppNotification,
+    Hold,
+    HoldType,
+    HoldBlockedAction,
+    GpaSnapshot,
+    ClearanceRecord,
+    ClearanceItem,
+    ClearanceItemStatus,
+    GraduationRecord,
+    NmcRecord,
+    AuditLog,
+    ExamSlot,
+    TranscriptResponse,
+    Semester,
+    CreateSemesterPayload,
+} from '../../types';
+import { GRADE_POINTS, apiFetch, fetchList, mapCourseOffering, mapRegistration, qs } from './_shared';
+import { getResults } from './resultService';
+
+export async function getCourses(search?: string): Promise<CourseOffering[]> {
+    const query = search ? `?search=${encodeURIComponent(search)}` : '';
+    const raw = await fetchList<Record<string, unknown>>(`/courses/${query}`);
+    return raw.map(mapCourseOffering);
+}
+
+export async function getCourseOfferings(params?: {
+    semester?: string;
+    year?: number;
+}): Promise<CourseOffering[]> {
+    const qs = new URLSearchParams();
+    if (params?.semester) qs.set('semester', params.semester);
+    if (params?.year) qs.set('year', String(params.year));
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    const raw = await fetchList<Record<string, unknown>>(`/course-offerings/${query}`);
+    return raw.map(mapCourseOffering);
+}
+
+export async function registerCourse(payload: {
+    student: number;
+    offering: number;
+    registration_type?: 'REGULAR' | 'TRAIL';
+    semester_id?: string;
+}): Promise<{ id: number }> {
+    return apiFetch<{ id: number }>('/registrations/', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+    });
+}
+
+// ─── Course Management (extended) ────────────────────────────────────────────
+
+export async function getCourseById(courseId: string): Promise<Course> {
+    return apiFetch<Course>(`/courses/${courseId}/`);
+}
+
+export async function addCourse(data: Partial<Course>): Promise<Course> {
+    return apiFetch<Course>('/courses/', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function updateCourse(courseId: string, data: Partial<Course>): Promise<Course> {
+    return apiFetch<Course>(`/courses/${courseId}/`, { method: 'PATCH', body: JSON.stringify(data) });
+}
+
+export async function deleteCourse(courseId: string): Promise<void> {
+    await apiFetch(`/courses/${courseId}/`, { method: 'DELETE' });
+}
+
+export async function getActiveCoursesForEntry(semesterId?: string): Promise<CourseOffering[]> {
+    const raw = await fetchList<Record<string, unknown>>(`/course-offerings/${qs({ semester: semesterId })}`);
+    return raw.map(mapCourseOffering);
+}
+
+// ─── Registrations (extended) ────────────────────────────────────────────────
+
+export async function getStudentRegistrations(studentId: string): Promise<CourseOffering[]> {
+    const raw = await fetchList<Record<string, unknown>>(`/registrations/${qs({ student: studentId })}`);
+    return raw.map(mapRegistration);
+}
+
+export async function getCourseRegistrations(offeringId: string): Promise<Student[]> {
+    return fetchList<Student>(`/registrations/${qs({ offering: offeringId })}`);
+}
+
+export async function updateRegistrationStatus(regId: string, status: string): Promise<void> {
+    await apiFetch(`/registrations/${regId}/`, { method: 'PATCH', body: JSON.stringify({ registration_type: status }) });
+}
+
+export async function getStudentRegisteredCourseIds(studentId: string, _academicYear?: string, _semester?: string): Promise<string[]> {
+    const regs = await fetchList<{ offering: number }>(`/registrations/${qs({ student: studentId })}`);
+    return regs.map(r => String(r.offering));
+}
+
+export async function getRegistrationCounts(): Promise<Record<string, number>> {
+    const regs = await fetchList<{ offering: number }>('/registrations/');
+    const counts: Record<string, number> = {};
+    for (const r of regs) { counts[String(r.offering)] = (counts[String(r.offering)] || 0) + 1; }
+    return counts;
+}
+
+// ─── Academic Config ─────────────────────────────────────────────────────────
+
+export async function getAcademicConfig(): Promise<AcademicConfig | null> {
+    const list = await fetchList<AcademicConfig>('/academic-config/');
+    return list[0] ?? null;
+}
+
+export async function saveAcademicConfig(config: Partial<AcademicConfig>): Promise<AcademicConfig> {
+    const existing = await getAcademicConfig();
+    if (existing) {
+        return apiFetch<AcademicConfig>(`/academic-config/${(existing as AcademicConfig & { id: number }).id}/`, {
+            method: 'PATCH', body: JSON.stringify(config),
+        });
+    }
+    return apiFetch<AcademicConfig>('/academic-config/', { method: 'POST', body: JSON.stringify(config) });
+}
+
+export async function createCourseOffering(data: {
+    course: number | string;
+    semester: string;
+    year: number;
+    type?: string;
+    tutor?: number | string | null;
+    programme_id?: string;
+    level?: number;
+}): Promise<CourseOffering> {
+    const raw = await apiFetch<Record<string, unknown>>('/course-offerings/', {
+        method: 'POST',
+        body: JSON.stringify(data),
+    });
+    return mapCourseOffering(raw);
+}
+
+export async function updateCourseOffering(
+    id: string | number,
+    data: Partial<{
+        tutor: number | string | null;
+        type: string;
+        capacity: number;
+        isRegistrationOpen: boolean;
+        registrationDeadline: string | null;
+    }>,
+): Promise<CourseOffering> {
+    const payload: Record<string, any> = { ...data };
+    if ('isRegistrationOpen' in payload) {
+        payload.is_registration_open = payload.isRegistrationOpen;
+        delete payload.isRegistrationOpen;
+    }
+    if ('registrationDeadline' in payload) {
+        payload.registration_deadline = payload.registrationDeadline;
+        delete payload.registrationDeadline;
+    }
+
+    const raw = await apiFetch<Record<string, unknown>>(`/course-offerings/${id}/`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+    });
+    return mapCourseOffering(raw);
+}
+
+export async function deleteCourseOffering(id: string | number): Promise<void> {
+    await apiFetch(`/course-offerings/${id}/`, { method: 'DELETE' });
+}
+
+// ─── Programmes ──────────────────────────────────────────────────────────────
+
+export async function getProgrammes(): Promise<Programme[]> {
+    return fetchList<Programme>('/programmes/');
+}
+
+export async function saveProgramme(data: Partial<Programme>): Promise<Programme> {
+    if ((data as Programme & { id?: number }).id) {
+        return apiFetch<Programme>(`/programmes/${(data as Programme & { id: number }).id}/`, {
+            method: 'PATCH', body: JSON.stringify(data),
+        });
+    }
+    return apiFetch<Programme>('/programmes/', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function deleteProgramme(id: string): Promise<void> {
+    await apiFetch(`/programmes/${id}/`, { method: 'DELETE' });
+}
+
+// ─── Programme Courses ───────────────────────────────────────────────────────
+
+export async function getProgrammeCourses(programmeId?: string): Promise<ProgrammeCourse[]> {
+    return fetchList<ProgrammeCourse>(`/programme-courses/${qs({ programme: programmeId })}`);
+}
+
+export async function saveProgrammeCourse(data: Partial<ProgrammeCourse>): Promise<ProgrammeCourse> {
+    return apiFetch<ProgrammeCourse>('/programme-courses/', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function deleteProgrammeCourse(id: string): Promise<void> {
+    await apiFetch(`/programme-courses/${id}/`, { method: 'DELETE' });
+}
+
+// ─── Course Prerequisites ────────────────────────────────────────────────────
+
+export async function getCoursePrerequisites(courseId?: string): Promise<CoursePrerequisite[]> {
+    return fetchList<CoursePrerequisite>(`/course-prerequisites/${qs({ course: courseId })}`);
+}
+
+export async function addCoursePrerequisite(data: Partial<CoursePrerequisite>): Promise<CoursePrerequisite> {
+    return apiFetch<CoursePrerequisite>('/course-prerequisites/', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function deleteCoursePrerequisite(id: string): Promise<void> {
+    await apiFetch(`/course-prerequisites/${id}/`, { method: 'DELETE' });
+}
+
+export async function fetchRegisteredStudentIds(offeringId?: string): Promise<string[]> {
+    const regs = await fetchList<Record<string, unknown>>('/registrations/' + qs(offeringId ? { offering: offeringId } : {}));
+    return regs.map(r => String((r as any).studentId || (r as any).student || ''));
+}
+
+export async function checkPrerequisitesMet(
+    studentId: string,
+    courseId: string,
+): Promise<boolean> {
+    try {
+        const prereqs = await fetchList<Record<string, unknown>>(
+            '/course-prerequisites/' + qs({ course: courseId }),
+        );
+        if (prereqs.length === 0) return true;
+
+        const results = await getResults({ student: studentId, status: 'PUBLISHED' });
+        const passedCourses = new Set(
+            results.filter(r => (GRADE_POINTS[r.grade] ?? 0) >= 1.0).map(r => r.courseCode),
+        );
+
+        return prereqs.every((p: any) => passedCourses.has(p.prerequisiteCourseCode || p.prerequisite));
+    } catch {
+        return true; // fail open
+    }
+}
+
+export async function fetchCourseRegistrationsMap(
+    courseId: string,
+): Promise<Record<string, unknown>[]> {
+    return fetchList<Record<string, unknown>>(
+        '/registrations/' + qs({ course_id: courseId }),
+    );
+}
+
+export async function fetchSemesters(params?: { academicSession?: string }): Promise<Semester[]> {
+    const q = params?.academicSession ? qs({ academic_session: params.academicSession }) : '';
+    return fetchList<Semester>(`/semesters/${q}`);
+}
+
+export async function createSemester(payload: CreateSemesterPayload): Promise<Semester> {
+    return apiFetch<Semester>('/semesters/', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+    });
+}

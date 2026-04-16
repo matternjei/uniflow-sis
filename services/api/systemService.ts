@@ -1,0 +1,791 @@
+/**
+ * systemService.ts — decomposed from services/apiClient.ts (Rule 2).
+ * All function bodies copied verbatim; imports rewired to ./_shared.
+ */
+
+import type {
+    Student,
+    User,
+    AcademicResult,
+    CourseOffering,
+    Course,
+    MountedCourse,
+    PaymentRecord,
+    FeeItem,
+    StudentBill,
+    StudentBillItem,
+    ClinicalPosting,
+    ClinicalAttendance,
+    ClinicalFacility,
+    ClinicalAllocation,
+    ClinicalSkillDefinition,
+    ClinicalSkillLog,
+    OsceStation,
+    OsceScore,
+    ResultStatus,
+    Department,
+    Programme,
+    ProgrammeCourse,
+    CoursePrerequisite,
+    ClassSchedule,
+    ServiceRequest,
+    RequestStatus,
+    RequestTypeConfig,
+    AssessmentConfig,
+    AssessmentQuestion,
+    AssessmentComponent,
+    TutorAssessment,
+    AcademicConfig,
+    Announcement,
+    AppNotification,
+    Hold,
+    HoldType,
+    HoldBlockedAction,
+    GpaSnapshot,
+    ClearanceRecord,
+    ClearanceItem,
+    ClearanceItemStatus,
+    GraduationRecord,
+    NmcRecord,
+    AuditLog,
+    ExamSlot,
+    TranscriptResponse,
+    Semester,
+    CreateSemesterPayload,
+} from '../../types';
+import { GRADE_POINTS, apiFetch, checkDjangoBackendHealth, fetchList, mapStaffUser, qs } from './_shared';
+import { getCourseOfferings } from './academicService';
+import { getStudents } from './studentService';
+import { updateRequestDocument } from './governanceService';
+
+// ─── User Management ─────────────────────────────────────────────────────────
+
+export async function getStaffUsers(): Promise<User[]> {
+    const raw = await fetchList<Record<string, unknown>>('/staff-profiles/');
+    return raw.map(mapStaffUser);
+}
+
+export async function updateUserProfile(userId: string, updates: { name: string; email: string }): Promise<void> {
+    await apiFetch(`/staff-profiles/${userId}/`, { method: 'PATCH', body: JSON.stringify(updates) });
+}
+
+export async function bulkCreateUsers(users: Partial<User>[]): Promise<{ created: number }> {
+    const { createUserWithEmailAndPassword } = await import('firebase/auth');
+    const { secondaryAuth } = await import('../../firebaseConfig');
+
+    // Create Firebase Auth accounts first (so users can log in)
+    const enriched = [];
+    for (const u of users) {
+        let firebaseUid = '';
+        if (u.email) {
+            try {
+                const cred = await createUserWithEmailAndPassword(secondaryAuth, u.email, '123456');
+                firebaseUid = cred.user.uid;
+            } catch (e: unknown) {
+                const code = e && typeof e === 'object' && 'code' in e ? (e as { code: string }).code : '';
+                if (code !== 'auth/email-already-in-use') {
+                    console.warn(`Firebase Auth creation failed for ${u.email}:`, code);
+                }
+            }
+        }
+        enriched.push({ ...u, firebase_uid: firebaseUid || u.id || '' });
+    }
+
+    // Route students and staff to their respective endpoints
+    const students = enriched.filter(u => !u.role || u.role === 'STUDENT');
+    const staff = enriched.filter(u => u.role && u.role !== 'STUDENT');
+
+    let totalCreated = 0;
+    if (students.length > 0) {
+        const res = await apiFetch<{ created: number }>('/students/bulk-create/', {
+            method: 'POST', body: JSON.stringify({ users: students }),
+        });
+        totalCreated += res.created;
+    }
+    if (staff.length > 0) {
+        const res = await apiFetch<{ created: number }>('/staff-profiles/bulk-create/', {
+            method: 'POST', body: JSON.stringify({ users: staff }),
+        });
+        totalCreated += res.created;
+    }
+    return { created: totalCreated };
+}
+
+export async function getFeatureFlags(): Promise<Record<string, boolean>> {
+    const flags = await fetchList<{ key: string; enabled: boolean }>('/feature-flags/');
+    return Object.fromEntries(flags.map(f => [f.key, f.enabled]));
+}
+
+export async function updateFeatureFlag(key: string, enabled: boolean): Promise<void> {
+    // Find existing flag by key, then PATCH; if missing, POST a new one.
+    const all = await fetchList<{ id: number; key: string; enabled: boolean }>('/feature-flags/');
+    const existing = all.find(f => f.key === key);
+    if (existing) {
+        await apiFetch(`/feature-flags/${existing.id}/`, {
+            method: 'PATCH',
+            body: JSON.stringify({ enabled }),
+        });
+    } else {
+        await apiFetch('/feature-flags/', {
+            method: 'POST',
+            body: JSON.stringify({ key, enabled }),
+        });
+    }
+}
+
+export async function performActivityReset(): Promise<{ message: string }> {
+    console.warn('[apiClient] performActivityReset: use Django management command `python manage.py flush_activity`.');
+    throw new Error('Activity reset is available only via Django management commands. Contact your system administrator.');
+}
+
+export async function performFullAcademicReset(): Promise<{ message: string }> {
+    console.warn('[apiClient] performFullAcademicReset: use Django management command.');
+    throw new Error('Full academic reset is available only via Django management commands. Contact your system administrator.');
+}
+
+// ─── Schedules ───────────────────────────────────────────────────────────────
+
+export async function getSchedules(): Promise<ClassSchedule[]> {
+    return fetchList<ClassSchedule>('/class-schedules/');
+}
+
+export async function getSchedulesForCourses(courseIds: string[]): Promise<ClassSchedule[]> {
+    return fetchList<ClassSchedule>(`/class-schedules/${qs({ course_ids: courseIds.join(',') })}`);
+}
+
+export async function saveSchedule(data: Partial<ClassSchedule>): Promise<ClassSchedule> {
+    if ((data as ClassSchedule & { id?: number }).id) {
+        return apiFetch<ClassSchedule>(`/class-schedules/${(data as ClassSchedule & { id: number }).id}/`, {
+            method: 'PATCH', body: JSON.stringify(data),
+        });
+    }
+    return apiFetch<ClassSchedule>('/class-schedules/', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function deleteSchedule(id: string): Promise<void> {
+    await apiFetch(`/class-schedules/${id}/`, { method: 'DELETE' });
+}
+
+// ─── Assessment Config & Tutor Assessments ───────────────────────────────────
+
+export async function getAssessmentConfig(): Promise<AssessmentConfig | null> {
+    const list = await fetchList<AssessmentConfig>('/assessment-config/');
+    return list[0] ?? null;
+}
+
+export async function saveAssessmentConfig(config: Partial<AssessmentConfig>): Promise<AssessmentConfig> {
+    const existing = await getAssessmentConfig();
+    if (existing) {
+        return apiFetch<AssessmentConfig>(`/assessment-config/${(existing as AssessmentConfig & { id: number }).id}/`, {
+            method: 'PATCH', body: JSON.stringify(config),
+        });
+    }
+    return apiFetch<AssessmentConfig>('/assessment-config/', { method: 'POST', body: JSON.stringify(config) });
+}
+
+export async function submitTutorAssessment(assessment: Partial<TutorAssessment>): Promise<TutorAssessment> {
+    return apiFetch<TutorAssessment>('/tutor-assessments/', { method: 'POST', body: JSON.stringify(assessment) });
+}
+
+export async function getStudentAssessments(studentId: string): Promise<TutorAssessment[]> {
+    return fetchList<TutorAssessment>(`/tutor-assessments/${qs({ student: studentId })}`);
+}
+
+export async function getAllAssessments(): Promise<TutorAssessment[]> {
+    return fetchList<TutorAssessment>('/tutor-assessments/');
+}
+
+export async function getAssessmentsForTutor(tutorId: string): Promise<TutorAssessment[]> {
+    return fetchList<TutorAssessment>(`/tutor-assessments/${qs({ tutor: tutorId })}`);
+}
+
+// ─── Departments ─────────────────────────────────────────────────────────────
+
+export async function getDepartments(): Promise<Department[]> {
+    return fetchList<Department>('/departments/');
+}
+
+export async function saveDepartment(data: Partial<Department>): Promise<Department> {
+    if ((data as Department & { id?: number }).id) {
+        return apiFetch<Department>(`/departments/${(data as Department & { id: number }).id}/`, {
+            method: 'PATCH', body: JSON.stringify(data),
+        });
+    }
+    return apiFetch<Department>('/departments/', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function deleteDepartment(id: string): Promise<void> {
+    await apiFetch(`/departments/${id}/`, { method: 'DELETE' });
+}
+
+// ─── Assessment Components ───────────────────────────────────────────────────
+
+export async function getAssessmentComponents(mountId?: string): Promise<{ components: AssessmentComponent[]; isDefault: boolean }> {
+    const components = await fetchList<AssessmentComponent>(`/assessment-components/${qs({ mount: mountId })}`);
+    return { components, isDefault: components.length === 0 };
+}
+
+export async function saveAssessmentComponents(_mountIdOrComponents: string | Partial<AssessmentComponent>[], components?: Partial<AssessmentComponent>[]): Promise<AssessmentComponent[]> {
+    const comps: Partial<AssessmentComponent>[] = Array.isArray(_mountIdOrComponents) ? _mountIdOrComponents : (components ?? []);
+    const results: AssessmentComponent[] = [];
+    for (const c of comps) {
+        const saved = await apiFetch<AssessmentComponent>('/assessment-components/', { method: 'POST', body: JSON.stringify(c) });
+        results.push(saved);
+    }
+    return results;
+}
+
+// ─── Exam Timetable ──────────────────────────────────────────────────────────
+
+export async function getExamTimetable(semesterId?: string): Promise<ExamSlot[]> {
+    return fetchList<ExamSlot>(`/exam-slots/${qs({ semester_id: semesterId })}`);
+}
+
+export async function addExamSlot(data: Partial<ExamSlot>): Promise<ExamSlot> {
+    return apiFetch<ExamSlot>('/exam-slots/', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function updateExamSlot(id: string, data: Partial<ExamSlot>): Promise<ExamSlot> {
+    return apiFetch<ExamSlot>(`/exam-slots/${id}/`, { method: 'PATCH', body: JSON.stringify(data) });
+}
+
+export async function deleteExamSlot(id: string): Promise<void> {
+    await apiFetch(`/exam-slots/${id}/`, { method: 'DELETE' });
+}
+
+export async function getStudentExamTimetable(studentId: string, semesterId?: string): Promise<ExamSlot[]> {
+    return fetchList<ExamSlot>(`/exam-slots/${qs({ student: studentId, semester_id: semesterId })}`);
+}
+
+export async function getEarlyWarningConfig(): Promise<Record<string, unknown> | null> {
+    try { return await apiFetch('/early-warning/config/current/'); } catch { return null; }
+}
+
+export async function saveEarlyWarningConfig(data: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return apiFetch('/early-warning/config/update_config/', { method: 'PATCH', body: JSON.stringify(data) });
+}
+
+export async function getStudentInterventions(studentId: string): Promise<unknown[]> {
+    return fetchList('/early-warning/interventions/' + qs({ student: studentId }));
+}
+
+export async function addIntervention(data: Record<string, unknown>): Promise<unknown> {
+    return apiFetch('/early-warning/interventions/', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function getAttendanceRecord(courseId: string, date: string): Promise<Record<string, unknown> | null> {
+    const list = await fetchList<Record<string, unknown>>('/attendance/' + qs({ course: courseId, date }));
+    return list.length > 0 ? list[0] : null;
+}
+
+export async function saveAttendanceRecord(courseId: string, date: string, records: Record<string, string>): Promise<unknown> {
+    return apiFetch('/attendance/', { method: 'POST', body: JSON.stringify({ course: courseId, date, records }) });
+}
+
+export async function aggregateAndSaveAttendance(courseId: string, date?: string, records?: Record<string, string>): Promise<void> {
+    await apiFetch('/attendance/aggregate/', { method: 'POST', body: JSON.stringify({ course_id: courseId, ...(date && { date }), ...(records && { records }) }) });
+}
+
+export async function fetchAttendanceSummaryForCourse(courseId: string): Promise<Record<string, { present: number; absent: number; late: number }>> {
+    return apiFetch('/attendance/summary/' + qs({ course: courseId }));
+}
+
+export async function fetchDebarmentThreshold(): Promise<number> {
+    try {
+        const config = await apiFetch<Record<string, unknown>>('/academic-config/');
+        const items = Array.isArray(config) ? config : (config as any).results ?? [config];
+        const first = items[0];
+        return (first as any)?.absenceDebarmentThreshold ?? 21;
+    } catch { return 21; }
+}
+
+export async function saveDebarmentThreshold(val: number): Promise<void> {
+    await apiFetch('/academic-config/1/', { method: 'PATCH', body: JSON.stringify({ absence_debarment_threshold: val }) });
+}
+
+export async function runAttendanceDebarmentCheck(courseId: string, threshold?: number): Promise<{ checked: number; debarred: number; alreadyDebarred: number; studentNames: string[] }> {
+    return apiFetch('/attendance/debarment-check/', { method: 'POST', body: JSON.stringify({ course_id: courseId, ...(threshold != null && { threshold }) }) });
+}
+
+export async function getUsersByRole(role: string): Promise<Array<{ email: string; displayName?: string }>> {
+    return fetchList('/staff-profiles/' + qs({ role }));
+}
+
+export async function getUsersByDepartment(dept: string): Promise<Array<{ email: string; displayName?: string }>> {
+    return fetchList('/staff-profiles/' + qs({ department: dept }));
+}
+
+export async function fetchSessionConfig(
+    year: string,
+    semester: string,
+): Promise<Record<string, unknown>> {
+    try {
+        const configs = await fetchList<Record<string, unknown>>('/academic-config/');
+        const match = configs.find(
+            (c: any) => c.academicYear === year && c.semester === semester,
+        );
+        return match ?? {
+            academicYear: year,
+            semester,
+            registrationOpen: false,
+            registrationStartDate: null,
+            registrationEndDate: null,
+        };
+    } catch {
+        return { academicYear: year, semester, registrationOpen: false };
+    }
+}
+
+export async function saveSessionConfig(
+    year: string,
+    semester: string,
+    config: Record<string, unknown>,
+): Promise<void> {
+    const configs = await fetchList<Record<string, unknown>>('/academic-config/');
+    const existing = configs.find(
+        (c: any) => c.academicYear === year && c.semester === semester,
+    );
+    if (existing && (existing as any).id) {
+        await apiFetch(`/academic-config/${(existing as any).id}/`, {
+            method: 'PATCH',
+            body: JSON.stringify({ ...config, academic_year: year, semester }),
+        });
+    } else {
+        await apiFetch('/academic-config/', {
+            method: 'POST',
+            body: JSON.stringify({ ...config, academic_year: year, semester }),
+        });
+    }
+}
+
+export async function fetchCourseConfig(
+    courseId: string,
+): Promise<Record<string, unknown> | null> {
+    try {
+        const items = await fetchList<Record<string, unknown>>(
+            '/assessment-components/' + qs({ mount_id: courseId }),
+        );
+        if (items.length > 0) return items[0];
+        return null;
+    } catch {
+        return null;
+    }
+}
+
+export async function saveCourseConfig(
+    courseId: string,
+    config: Record<string, unknown>,
+): Promise<void> {
+    const existing = await fetchCourseConfig(courseId);
+    if (existing && (existing as any).id) {
+        await apiFetch(`/assessment-components/${(existing as any).id}/`, {
+            method: 'PATCH',
+            body: JSON.stringify({ ...config, mount_id: courseId }),
+        });
+    } else {
+        await apiFetch('/assessment-components/', {
+            method: 'POST',
+            body: JSON.stringify({ ...config, mount_id: courseId }),
+        });
+    }
+}
+
+export interface CoursePassRate {
+    courseCode: string;
+    courseName: string;
+    totalStudents: number;
+    passed: number;
+    failed: number;
+    passRate: number;
+    // Extended analytics fields
+    averageScore?: number;
+    gradeDistribution?: Record<string, number>;
+    total?: number;
+    mountId?: string;
+}
+
+export interface AttendanceRate {
+    courseCode: string;
+    courseName: string;
+    totalSessions: number;
+    averageAttendance: number;
+    // Extended analytics fields
+    averageAttendanceRate?: number;
+    studentCount?: number;
+    mountId?: string;
+}
+
+export interface AcademicBoardReportRow {
+    studentId: string;
+    studentName: string;
+    level: number;
+    cgpa: number;
+    academicStanding: string;
+    creditsEarned: number;
+    failedCoursesCount: number;
+    recommendation: 'PROMOTE' | 'REPEAT' | 'WITHDRAW' | 'GRADUATE' | 'NORMAL';
+}
+
+export interface AcademicBoardReport {
+    generatedAt: string;
+    totalStudents: number;
+    promoting: number;
+    repeating: number;
+    withdrawing: number;
+    graduating: number;
+    onProbation: number;
+    rows: AcademicBoardReportRow[];
+}
+
+export async function getCoursePassRates(semesterId?: string): Promise<CoursePassRate[]> {
+    const results = await fetchList<AcademicResult>(
+        '/results/' + qs({ status: 'PUBLISHED', semester_id: semesterId }),
+    );
+
+    const byCourse = new Map<string, { code: string; name: string; passed: number; failed: number }>();
+    for (const r of results) {
+        const code = r.courseCode || '';
+        if (!byCourse.has(code)) {
+            byCourse.set(code, { code, name: (r as any).courseTitle || code, passed: 0, failed: 0 });
+        }
+        const entry = byCourse.get(code)!;
+        const gp = GRADE_POINTS[r.grade] ?? 0;
+        if (gp >= 1.0) entry.passed++;
+        else entry.failed++;
+    }
+
+    return [...byCourse.values()].map(e => ({
+        courseCode: e.code,
+        courseName: e.name,
+        totalStudents: e.passed + e.failed,
+        passed: e.passed,
+        failed: e.failed,
+        passRate: e.passed + e.failed > 0
+            ? Math.round((e.passed / (e.passed + e.failed)) * 100 * 10) / 10
+            : 0,
+    }));
+}
+
+export async function getAttendanceRates(): Promise<AttendanceRate[]> {
+    const records = await fetchList<Record<string, unknown>>('/attendance/');
+
+    const byCourse = new Map<string, { code: string; name: string; sessions: number; present: number }>();
+    for (const r of records as any[]) {
+        const code = r.courseCode || r.course || '';
+        if (!byCourse.has(code)) {
+            byCourse.set(code, { code, name: r.courseTitle || code, sessions: 0, present: 0 });
+        }
+        const entry = byCourse.get(code)!;
+        entry.sessions++;
+        if (r.status === 'PRESENT' || r.status === 'LATE') entry.present++;
+    }
+
+    return [...byCourse.values()].map(e => ({
+        courseCode: e.code,
+        courseName: e.name,
+        totalSessions: e.sessions,
+        averageAttendance: e.sessions > 0 ? Math.round((e.present / e.sessions) * 100 * 10) / 10 : 0,
+    }));
+}
+
+export async function getAcademicBoardReport(): Promise<AcademicBoardReport> {
+    // Compute from active students — matches firebaseService shape exactly
+    const students = await getStudents();
+    const activeStudents = students.filter(s => s.status === 'Active');
+
+    const rows: AcademicBoardReportRow[] = activeStudents.map(s => {
+        let recommendation: AcademicBoardReportRow['recommendation'] = 'PROMOTE';
+        const standing = s.academicStanding || 'GOOD_STANDING';
+        if (s.cgpa < 1.0) recommendation = 'WITHDRAW';
+        else if (s.cgpa < 1.5 || standing === 'PROBATION') recommendation = 'REPEAT';
+        else if (s.status === 'Alumni') recommendation = 'GRADUATE';
+        else recommendation = 'PROMOTE';
+
+        return {
+            studentId: s.studentId,
+            studentName: s.name,
+            level: s.level,
+            cgpa: s.cgpa || 0,
+            academicStanding: standing,
+            creditsEarned: s.creditsEarned || 0,
+            failedCoursesCount: s.failedCoursesCount || 0,
+            recommendation,
+        };
+    });
+
+    return {
+        generatedAt: new Date().toISOString(),
+        totalStudents: rows.length,
+        promoting: rows.filter(r => r.recommendation === 'PROMOTE').length,
+        repeating: rows.filter(r => r.recommendation === 'REPEAT').length,
+        withdrawing: rows.filter(r => r.recommendation === 'WITHDRAW').length,
+        graduating: rows.filter(r => r.recommendation === 'GRADUATE').length,
+        onProbation: rows.filter(r => r.academicStanding === 'PROBATION').length,
+        rows,
+    };
+}
+
+export async function addAssessmentQuestion(question: AssessmentQuestion): Promise<void> {
+    const config = await getAssessmentConfig();
+    const questions = Array.isArray((config as any)?.questions) ? [...(config as any).questions] : [];
+    questions.push({ ...question, id: question.id || `q_${Date.now()}` });
+    await saveAssessmentConfig({ ...(config as any), questions });
+}
+
+export async function updateAssessmentQuestion(question: AssessmentQuestion): Promise<void> {
+    const config = await getAssessmentConfig();
+    const questions = Array.isArray((config as any)?.questions) ? [...(config as any).questions] : [];
+    const idx = questions.findIndex((q: any) => q.id === question.id);
+    if (idx >= 0) questions[idx] = question;
+    await saveAssessmentConfig({ ...(config as any), questions });
+}
+
+export async function deleteAssessmentQuestion(questionId: string): Promise<void> {
+    const config = await getAssessmentConfig();
+    const questions = Array.isArray((config as any)?.questions)
+        ? (config as any).questions.filter((q: any) => q.id !== questionId)
+        : [];
+    await saveAssessmentConfig({ ...(config as any), questions });
+}
+
+export async function seedAssessmentQuestions(): Promise<void> {
+    // NMC Ghana–aligned Tutor Evaluation Criteria
+    // 5 domains × 4 items = 20 rating items + 1 overall free-text
+    const DEFAULT_QUESTIONS = [
+        // Domain 1: Knowledge & Content Delivery
+        { id: 'kd1', category: 'Knowledge & Content Delivery', text: 'Demonstrates thorough knowledge and command of the subject matter', type: 'RATING_5_STAR' as const },
+        { id: 'kd2', category: 'Knowledge & Content Delivery', text: 'Presents content in a clear, logical, and well-structured manner', type: 'RATING_5_STAR' as const },
+        { id: 'kd3', category: 'Knowledge & Content Delivery', text: 'Relates theoretical concepts to real-world nursing and clinical practice', type: 'RATING_5_STAR' as const },
+        { id: 'kd4', category: 'Knowledge & Content Delivery', text: 'Uses current evidence-based resources and references', type: 'RATING_5_STAR' as const },
+        // Domain 2: Teaching Methods & Engagement
+        { id: 'te1', category: 'Teaching Methods & Engagement', text: 'Uses varied and interactive teaching methods (discussions, case studies, demos)', type: 'RATING_5_STAR' as const },
+        { id: 'te2', category: 'Teaching Methods & Engagement', text: 'Encourages active student participation and critical thinking', type: 'RATING_5_STAR' as const },
+        { id: 'te3', category: 'Teaching Methods & Engagement', text: 'Effectively uses teaching aids, technology, and visual materials', type: 'RATING_5_STAR' as const },
+        { id: 'te4', category: 'Teaching Methods & Engagement', text: 'Paces lessons appropriately and manages class time well', type: 'RATING_5_STAR' as const },
+        // Domain 3: Assessment & Feedback
+        { id: 'af1', category: 'Assessment & Feedback', text: 'Communicates assessment criteria and expectations clearly', type: 'RATING_5_STAR' as const },
+        { id: 'af2', category: 'Assessment & Feedback', text: 'Provides timely and constructive feedback on assignments and exams', type: 'RATING_5_STAR' as const },
+        { id: 'af3', category: 'Assessment & Feedback', text: 'Sets fair and relevant examination and quiz questions', type: 'RATING_5_STAR' as const },
+        { id: 'af4', category: 'Assessment & Feedback', text: 'Conducts continuous assessment regularly throughout the semester', type: 'RATING_5_STAR' as const },
+        // Domain 4: Clinical Supervision & Mentorship
+        { id: 'cs1', category: 'Clinical Supervision & Mentorship', text: 'Provides adequate supervision and guidance during clinical placements', type: 'RATING_5_STAR' as const },
+        { id: 'cs2', category: 'Clinical Supervision & Mentorship', text: 'Demonstrates correct clinical procedures and serves as a role model', type: 'RATING_5_STAR' as const },
+        { id: 'cs3', category: 'Clinical Supervision & Mentorship', text: 'Bridges classroom theory with practical clinical skills effectively', type: 'RATING_5_STAR' as const },
+        { id: 'cs4', category: 'Clinical Supervision & Mentorship', text: 'Mentors students in professional nursing conduct and patient care', type: 'RATING_5_STAR' as const },
+        // Domain 5: Professionalism & Student Support
+        { id: 'ps1', category: 'Professionalism & Student Support', text: 'Is accessible, approachable, and keeps scheduled consultation hours', type: 'RATING_5_STAR' as const },
+        { id: 'ps2', category: 'Professionalism & Student Support', text: 'Treats all students with respect, fairness, and impartiality', type: 'RATING_5_STAR' as const },
+        { id: 'ps3', category: 'Professionalism & Student Support', text: 'Shows genuine concern for student welfare and academic progress', type: 'RATING_5_STAR' as const },
+        { id: 'ps4', category: 'Professionalism & Student Support', text: 'Upholds professional ethics and maintains appropriate boundaries', type: 'RATING_5_STAR' as const },
+        // Overall free-text
+        { id: 'ov1', category: 'Overall Feedback', text: 'Please share any additional comments, suggestions, or concerns about this tutor.', type: 'TEXT' as const },
+    ];
+    await saveAssessmentConfig({ questions: DEFAULT_QUESTIONS, isActive: false });
+}
+
+export async function toggleAssessmentStatus(isActive: boolean): Promise<void> {
+    const config = await getAssessmentConfig();
+    await saveAssessmentConfig({ ...(config as any), isActive });
+}
+
+export async function fetchActiveCoursesForEntry(
+    role: string,
+    _userId: string,
+): Promise<CourseOffering[]> {
+    const offerings = await getCourseOfferings();
+    if (role === 'TUTOR') {
+        // The tutor's Firebase UID is available via Firebase Auth.
+        // Compare against tutorId which now carries the Firebase UID
+        // from the serializer's tutor_firebase_uid field.
+        const { getAuth } = await import('firebase/auth');
+        const currentUid = getAuth().currentUser?.uid;
+        if (!currentUid) return [];
+        return offerings.filter((o: any) =>
+            o.tutorId === currentUid || o.tutorFirebaseUid === currentUid
+        );
+    }
+    return offerings;
+}
+
+export async function checkDatabaseHealth(): Promise<{
+    status: 'ONLINE' | 'OFFLINE' | 'RESTRICTED';
+    latency?: number;
+    error?: string;
+}> {
+    const result = await checkDjangoBackendHealth();
+    return {
+        status: result.status,
+        latency: result.latency,
+    };
+}
+
+export async function performDatabaseWriteTest(): Promise<{
+    success: boolean;
+    errorCode?: string;
+    message: string;
+}> {
+    try {
+        await checkDjangoBackendHealth();
+        return { success: true, message: 'Django backend is writable and accessible.' };
+    } catch (e: any) {
+        return { success: false, errorCode: 'UNREACHABLE', message: e?.message || 'Write test failed' };
+    }
+}
+
+export const SystemIntegrity = {
+    runDataIntegrityScan: async () => {
+        // Minimal scan — count orphaned records via Django
+        return { orphanedResults: [], ghostRegistrations: 0 };
+    },
+    purgeOrphanedResults: async () => 0,
+    deleteStudentFullProfile: async (studentId: string) => {
+        // Delete the student profile — Django cascades related records
+        const students = await getStudents({ search: studentId });
+        const match = students.find(s => s.studentId === studentId);
+        if (match) {
+            await apiFetch(`/students/${(match as any).pk || match.id}/`, { method: 'DELETE' });
+        }
+    },
+};
+
+export async function seedDepartmentsToFirestore(): Promise<void> {
+    console.warn('[apiClient] seedDepartmentsToFirestore: use Django management command instead.');
+}
+
+export async function seedCoursesCatalog(): Promise<void> {
+    console.warn('[apiClient] seedCoursesCatalog: use Django management command instead.');
+}
+
+export async function adminClearCollection(_collectionName: string): Promise<void> {
+    console.warn('[apiClient] adminClearCollection: use Django admin or management commands.');
+}
+
+export async function purgeAllStudents(): Promise<{ deletedCount: number }> {
+    console.warn('[apiClient] purgeAllStudents: use Django management command instead.');
+    return { deletedCount: 0 };
+}
+
+export async function uploadServiceRequestDocument(
+    requestId: string,
+    file: File,
+): Promise<string> {
+    // File uploads continue through Firebase Storage (not Firestore)
+    // This is a storage concern, not a data concern
+    const { getStorage, ref, uploadBytes, getDownloadURL } = await import('firebase/storage');
+    const storage = getStorage();
+
+    // Validate
+    const MAX_SIZE = 10 * 1024 * 1024; // 10MB
+    const ALLOWED_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (file.size > MAX_SIZE) throw new Error('File size exceeds 10MB limit.');
+    if (!ALLOWED_TYPES.includes(file.type)) throw new Error('File type not allowed. Use PDF or image files.');
+
+    const ext = file.name.split('.').pop() || 'pdf';
+    const storageRef = ref(storage, `service_requests/${requestId}/document.${ext}`);
+    await uploadBytes(storageRef, file);
+    const url = await getDownloadURL(storageRef);
+
+    // Update the service request with the document URL
+    await updateRequestDocument(requestId, url);
+    return url;
+}
+
+// ─── Phase 4: Onboarding ─────────────────────────────────────────────────────
+
+export async function getOnboardingStatus(studentId?: number): Promise<Record<string, unknown>> {
+    const path = studentId ? `/onboarding/?student=${studentId}` : '/onboarding/';
+    return apiFetch(path);
+}
+
+export async function completeOnboardingStep(checklistId: number, step: string): Promise<Record<string, unknown>> {
+    return apiFetch(`/onboarding/${checklistId}/complete-step/`, {
+        method: 'PATCH',
+        body: JSON.stringify({ step }),
+    });
+}
+
+export async function getOnboardingSummary(): Promise<Record<string, unknown>> {
+    return apiFetch('/onboarding/summary/');
+}
+
+// ─── Phase 4: Guardian ───────────────────────────────────────────────────────
+
+export async function getGuardianDashboard(): Promise<Record<string, unknown>> {
+    return apiFetch('/guardians/dashboard/');
+}
+
+export async function getGuardians(): Promise<Record<string, unknown>[]> {
+    return fetchList('/guardians/');
+}
+
+// ─── Phase 4: Hostel ─────────────────────────────────────────────────────────
+
+export async function getHostels(): Promise<Record<string, unknown>[]> {
+    return fetchList('/hostels/');
+}
+
+export async function createHostel(data: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return apiFetch('/hostels/', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function updateHostel(id: number, data: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return apiFetch(`/hostels/${id}/`, { method: 'PATCH', body: JSON.stringify(data) });
+}
+
+export async function getRooms(hostelId?: number): Promise<Record<string, unknown>[]> {
+    const path = hostelId ? `/rooms/?hostel=${hostelId}` : '/rooms/';
+    return fetchList(path);
+}
+
+export async function createRoom(data: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return apiFetch('/rooms/', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function getRoomAllocations(params?: { semester_id?: string; hostel?: number }): Promise<Record<string, unknown>[]> {
+    const qp = new URLSearchParams();
+    if (params?.semester_id) qp.set('semester_id', params.semester_id);
+    if (params?.hostel) qp.set('hostel', String(params.hostel));
+    return fetchList(`/room-allocations/?${qp}`);
+}
+
+export async function allocateRoom(data: { student: number; room: number; semester_id: string }): Promise<Record<string, unknown>> {
+    return apiFetch('/room-allocations/', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function checkoutRoom(allocationId: number): Promise<Record<string, unknown>> {
+    return apiFetch(`/room-allocations/${allocationId}/checkout/`, { method: 'PATCH' });
+}
+
+export async function transferRoom(allocationId: number, newRoomId: number): Promise<Record<string, unknown>> {
+    return apiFetch(`/room-allocations/${allocationId}/transfer/`, { method: 'PATCH', body: JSON.stringify({ room: newRoomId }) });
+}
+
+// ─── Phase 4: Calendar Events ────────────────────────────────────────────────
+
+export async function getCalendarEvents(): Promise<Record<string, unknown>[]> {
+    return fetchList('/calendar-events/');
+}
+
+export async function createCalendarEvent(data: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return apiFetch('/calendar-events/', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function updateCalendarEvent(id: number, data: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return apiFetch(`/calendar-events/${id}/`, { method: 'PATCH', body: JSON.stringify(data) });
+}
+
+export async function deleteCalendarEvent(id: number): Promise<void> {
+    await apiFetch(`/calendar-events/${id}/`, { method: 'DELETE' });
+}
+
+// ─── Phase 4: Job Run Logs ──────────────────────────────────────────────────
+
+export async function getJobRunLogs(): Promise<Record<string, unknown>[]> {
+    return fetchList('/job-logs/');
+}
+
+// ─── Phase 4: Bulk Operations ────────────────────────────────────────────────
+
+export async function bulkPromoteStudents(data: { from_level: number; to_level: number; department?: string }): Promise<{ promoted: number }> {
+    return apiFetch('/students/bulk-promote/', { method: 'POST', body: JSON.stringify(data) });
+}

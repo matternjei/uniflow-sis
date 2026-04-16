@@ -1,4 +1,4 @@
-import { USE_DJANGO_BACKEND, apiFetch, fetchList } from "./apiClient";
+import { USE_DJANGO_BACKEND, apiFetch, fetchList } from "./api";
 
 // ============================================================================
 // MAIL QUEUE
