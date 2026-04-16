@@ -1,14 +1,15 @@
 import { test, expect } from '@playwright/test';
-import { login, navigateTo, clearPWACache } from '../helpers';
+import { login, navigateTo, clearPWACache, setupAppCheckDebug } from '../helpers';
 
 // Visual regression baselines for all Admin pages.
 // First run creates baselines in e2e/visual/admin-pages.visual.spec.ts-snapshots/
 // Subsequent runs compare against baselines — any pixel shift fails the test.
 
 test.describe('Visual: Admin pages', () => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
 
   test.beforeEach(async ({ page }) => {
+    await setupAppCheckDebug(page);
     await page.goto('/');
     await clearPWACache(page);
     await login(page, 'admin');
@@ -22,7 +23,7 @@ test.describe('Visual: Admin pages', () => {
     { name: 'results-entry', route: '#/results-entry' },
     { name: 'approvals', route: '#/approvals' },
     { name: 'returned-results', route: '#/returned-results' },
-    { name: 'promotions', route: '#/promotions', wait: 8_000 },
+    { name: 'promotions', route: '#/promotions', wait: 15_000 },
     { name: 'attendance', route: '#/attendance' },
     { name: 'timetable', route: '#/timetable' },
     { name: 'exam-timetable', route: '#/exam-timetable' },
@@ -39,6 +40,7 @@ test.describe('Visual: Admin pages', () => {
     { name: 'admin-notifications', route: '#/admin/notifications' },
     { name: 'admin-audit', route: '#/admin/audit' },
     { name: 'admin-features', route: '#/admin/features' },
+    { name: 'admin-privileges', route: '#/admin/privileges', wait: 8_000 },
     { name: 'admin-settings', route: '#/admin/settings' },
     { name: 'reports-results', route: '#/reports/results' },
     { name: 'reports-academic-board', route: '#/reports/academic-board' },

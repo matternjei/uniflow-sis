@@ -3,10 +3,12 @@ import {
   login, navigateTo, clearPWACache, clickButton, clickButtonExact,
   setReactInput, setTableInput, selectCourse, autoConfirm,
   expectMainContent, expectNoVisibleErrors, getTableInputs,
+  setupAppCheckDebug,
 } from './helpers';
 
 test.describe('Results approval pipeline', () => {
   test.beforeEach(async ({ page }) => {
+    await setupAppCheckDebug(page);
     await page.goto('/');
     await clearPWACache(page);
   });
@@ -65,12 +67,12 @@ test.describe('Results approval pipeline', () => {
     const inputs = await getTableInputs(page);
     expect(inputs.length).toBeGreaterThan(0);
 
-    // Check for Submit button
-    const hasSubmit = await page.evaluate(() =>
+    // Check for action button (Release Results, Approve Results, or Submit)
+    const hasActionBtn = await page.evaluate(() =>
       !!Array.from(document.querySelectorAll('button'))
-        .find(b => b.textContent?.includes('Submit'))
+        .find(b => b.textContent?.includes('Release') || b.textContent?.includes('Approve') || b.textContent?.includes('Submit'))
     );
-    expect(hasSubmit).toBe(true);
+    expect(hasActionBtn).toBe(true);
     await expectNoVisibleErrors(page);
   });
 
@@ -85,8 +87,14 @@ test.describe('Results approval pipeline', () => {
     const mainText = await page.locator('main').textContent();
     expect(mainText).toContain('Department');
 
-    // HOD should NOT see Principal tab
-    expect(mainText).not.toContain('Principal');
+    // HOD should NOT have a clickable Principal approval tab (button)
+    // Note: "Principal Approved" appears as a status pipeline label, not a tab
+    const hasPrincipalTab = await page.evaluate(() =>
+      !!Array.from(document.querySelectorAll('button')).find(
+        b => b.textContent?.trim() === 'Principal'
+      )
+    );
+    expect(hasPrincipalTab).toBe(false);
     await expectNoVisibleErrors(page);
   });
 

@@ -3,7 +3,7 @@ import { clearPWACache } from '../helpers';
 
 test.describe('Visual: Login page', () => {
   test('login-page', async ({ page }) => {
-    await page.goto('/#/login');
+    await page.goto('/login');
     await clearPWACache(page);
     await page.waitForSelector('input[placeholder*="Index"]', { timeout: 30_000 });
     await page.waitForTimeout(2_000);

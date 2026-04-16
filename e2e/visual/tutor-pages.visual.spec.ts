@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test';
-import { login, navigateTo, clearPWACache } from '../helpers';
+import { login, navigateTo, clearPWACache, setupAppCheckDebug } from '../helpers';
 
 test.describe('Visual: Tutor pages', () => {
   test.setTimeout(120_000);
 
   test.beforeEach(async ({ page }) => {
+    await setupAppCheckDebug(page);
     await page.goto('/');
     await clearPWACache(page);
     await login(page, 'tutor');

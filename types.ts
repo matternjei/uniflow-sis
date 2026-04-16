@@ -133,6 +133,7 @@ export interface CourseOffering {
   capacity: number;
   schedule: string; // Legacy string, kept for backward compatibility if needed
   type: CourseType;
+  level?: number; // 100, 200, 300 — student year level
   programmeId?: string; // Links mount to a specific programme
   // Extended fields from Django mapCourseOffering
   courseId?: string;

@@ -5,7 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Bolga NTC - Student Information System</title>
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#15803d" />
+    <meta name="theme-color" content="#626AA3" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script>
@@ -13,31 +16,43 @@
         darkMode: 'class',
         theme: {
           extend: {
+            fontFamily: {
+              sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            },
+            borderRadius: {
+              DEFAULT: '0.5rem',
+            },
+            boxShadow: {
+              'soft': '0 2px 15px -3px rgba(124, 108, 196, 0.08), 0 1px 6px -1px rgba(0,0,0,0.04)',
+              'soft-hover': '0 8px 25px -5px rgba(124, 108, 196, 0.15), 0 4px 10px -2px rgba(0,0,0,0.05)',
+              'soft-lg': '0 15px 40px -10px rgba(124, 108, 196, 0.12)',
+              'inner-soft': 'inset 0 2px 6px rgba(124, 108, 196, 0.06)',
+            },
             colors: {
               brand: {
-                50: '#f0f9ff',
-                100: '#e0f2fe',
-                200: '#bae6fd',
-                300: '#7dd3fc',
-                400: '#38bdf8',
-                500: '#0ea5e9',
-                600: '#0284c7',
-                700: '#0369a1',
-                800: '#075985',
-                900: '#0c4a6e',
-                950: '#082f49',
+                50: '#f5f3ff',
+                100: '#ede9fe',
+                200: '#ddd6fe',
+                300: '#c4b5fd',
+                400: '#a78bfa',
+                500: '#7c6cc4',
+                600: '#626AA3',
+                700: '#534d8a',
+                800: '#3f3874',
+                900: '#2e2460',
+                950: '#1e1550',
               },
               accent: {
-                50: '#fffbeb',
-                100: '#fef3c7',
-                200: '#fde68a',
-                300: '#fcd34d',
-                400: '#fbbf24',
-                500: '#f59e0b',
-                600: '#d97706',
-                700: '#b45309',
-                800: '#92400e',
-                900: '#78350f',
+                50: '#ecfeff',
+                100: '#cffafe',
+                200: '#a5f3fc',
+                300: '#67e8f9',
+                400: '#22d3ee',
+                500: '#06b6d4',
+                600: '#0891b2',
+                700: '#0e7490',
+                800: '#155e75',
+                900: '#164e63',
               }
             },
             animation: {
@@ -75,19 +90,54 @@
     </script>
     <style>
       /* Gradient Card Utilities */
-      .card-gradient-blue { background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%); }
+      .card-gradient-blue { background: linear-gradient(135deg, #626AA3 0%, #534d8a 100%); }
       .card-gradient-emerald { background: linear-gradient(135deg, #059669 0%, #047857 100%); }
       .card-gradient-amber { background: linear-gradient(135deg, #d97706 0%, #b45309 100%); }
-      .card-gradient-purple { background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%); }
+      .card-gradient-purple { background: linear-gradient(135deg, #7c6cc4 0%, #626AA3 100%); }
       .card-gradient-rose { background: linear-gradient(135deg, #e11d48 0%, #be123c 100%); }
 
-      /* Hover Lift Effect */
+      /* ── SaaS Design System — Hover & Interactive ── */
       .hover-lift {
-        transition: transform 0.2s ease, box-shadow 0.2s ease;
+        transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
       }
       .hover-lift:hover {
         transform: translateY(-2px);
-        box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1);
+        box-shadow: 0 8px 30px -4px rgba(0,0,0,0.1);
+      }
+
+      /* Interactive elements base */
+      .ui-interactive {
+        transition: all 0.2s ease-in-out;
+      }
+      .ui-interactive:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 8px 30px -4px rgba(0,0,0,0.1);
+      }
+      .ui-interactive:active {
+        transform: translateY(0);
+      }
+
+      /* Soft card surface */
+      .ui-surface {
+        background: white;
+        border-radius: 0.75rem;
+        box-shadow: 0 2px 15px -3px rgba(124, 108, 196, 0.08), 0 1px 6px -1px rgba(0,0,0,0.04);
+        border: 1px solid rgba(124, 108, 196, 0.08);
+      }
+      .dark .ui-surface {
+        background: rgb(30 41 59);
+        border-color: rgb(51 65 85);
+      }
+
+      /* Table row hover */
+      .ui-table-row {
+        transition: background-color 0.15s ease-in-out;
+      }
+      .ui-table-row:hover {
+        background-color: rgba(124, 108, 196, 0.04);
+      }
+      .dark .ui-table-row:hover {
+        background-color: rgba(124, 108, 196, 0.06);
       }
 
       /* ── Blob / organic icon shapes ── */
@@ -132,18 +182,18 @@
 
       /* Custom scrollbar for better aesthetics */
       ::-webkit-scrollbar {
-        width: 8px;
-        height: 8px;
+        width: 6px;
+        height: 6px;
       }
       ::-webkit-scrollbar-track {
-        background: #f1f1f1; 
+        background: #f5f3ff;
       }
       ::-webkit-scrollbar-thumb {
-        background: #cbd5e1; 
-        border-radius: 4px;
+        background: #c4b5fd;
+        border-radius: 6px;
       }
       ::-webkit-scrollbar-thumb:hover {
-        background: #94a3b8; 
+        background: #a78bfa;
       }
 
       /* Global Animations */
@@ -261,7 +311,29 @@
       }
       .login-input-focus:focus-within {
         transform: translateY(-1px);
-        box-shadow: 0 4px 20px -4px rgba(14, 165, 233, 0.3);
+        box-shadow: 0 4px 20px -4px rgba(124, 108, 196, 0.35);
+      }
+
+      /* ── Focus-Visible Outlines (Accessibility) ── */
+      a:focus-visible,
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      textarea:focus-visible,
+      [tabindex]:focus-visible,
+      [role="button"]:focus-visible {
+        outline: 2px solid #7c6cc4;
+        outline-offset: 2px;
+        border-radius: 2px;
+      }
+      .dark a:focus-visible,
+      .dark button:focus-visible,
+      .dark input:focus-visible,
+      .dark select:focus-visible,
+      .dark textarea:focus-visible,
+      .dark [tabindex]:focus-visible,
+      .dark [role="button"]:focus-visible {
+        outline-color: #a78bfa;
       }
 
       /* Disable Number Input Spinners & Scroll */
@@ -273,9 +345,25 @@
       input[type=number] {
         -moz-appearance: textfield;
       }
+
+      /* ── Reduced Motion ── */
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+          scroll-behavior: auto !important;
+        }
+        .hover-lift:hover,
+        .ui-interactive:hover,
+        .login-input-focus:focus-within {
+          transform: none !important;
+        }
+      }
     </style>
 </head>
-  <body class="bg-gray-50 text-slate-900 dark:bg-slate-900 dark:text-slate-100">
+  <body class="bg-[#f8f7fc] text-slate-900 dark:bg-slate-900 dark:text-slate-100">
+    <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[9999] focus:px-4 focus:py-2 focus:bg-brand-600 focus:text-white focus:rounded-lg focus:shadow-lg focus:outline-none">Skip to content</a>
     <div id="root"></div>
     <script type="module" src="/index.tsx"></script>
   </body>

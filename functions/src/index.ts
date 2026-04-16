@@ -16,3 +16,4 @@ export {
 export { cleanupWebauthnChallenges } from "./cleanupChallenges";
 export { resolveUserEmail } from "./resolveUserEmail";
 export { adminResetPassword } from "./adminResetPassword";
+export { sendPasswordReset } from "./sendPasswordReset";

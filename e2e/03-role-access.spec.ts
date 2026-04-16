@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { login, clearPWACache, getSidebarLinks, navigateTo, expectMainContent } from './helpers';
+import { login, clearPWACache, setupAppCheckDebug, getSidebarLinks, navigateTo, expectMainContent } from './helpers';
 
 test.describe('Role-based access control', () => {
   test.beforeEach(async ({ page }) => {
+    await setupAppCheckDebug(page);
     await page.goto('/');
     await clearPWACache(page);
   });
@@ -18,6 +19,7 @@ test.describe('Role-based access control', () => {
     expect(linkText).toContain('User');
     expect(linkText).toContain('Department');
     expect(linkText).toContain('Audit');
+    expect(linkText).toContain('Privileges');
   });
 
   // ── HOD sidebar ──────────────────────────────────────────────────────────
@@ -32,6 +34,7 @@ test.describe('Role-based access control', () => {
     // HOD should NOT see admin-only sections like User Management or Audit Log
     expect(linkText).not.toContain('User Management');
     expect(linkText).not.toContain('Audit Log');
+    expect(linkText).not.toContain('Privileges');
   });
 
   // ── HOD pages load correctly ─────────────────────────────────────────────
@@ -71,6 +74,7 @@ test.describe('Role-based access control', () => {
     // Tutor should NOT see admin sections
     expect(linkText).not.toContain('Audit Log');
     expect(linkText).not.toContain('User Management');
+    expect(linkText).not.toContain('Privileges');
   });
 
   // ── Tutor exam field locking ─────────────────────────────────────────────
@@ -110,6 +114,7 @@ test.describe('Role-based access control', () => {
     // Student should NOT see admin or staff sections
     expect(linkText).not.toContain('User Management');
     expect(linkText).not.toContain('Audit Log');
+    expect(linkText).not.toContain('Privileges');
   });
 
   // ── Student page access ──────────────────────────────────────────────────

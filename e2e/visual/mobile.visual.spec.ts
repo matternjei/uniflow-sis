@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { login, navigateTo, clearPWACache } from '../helpers';
+import { login, navigateTo, clearPWACache, setupAppCheckDebug } from '../helpers';
 
 // Mobile viewport visual regression tests
 test.use({ viewport: { width: 375, height: 812 } });
@@ -8,6 +8,7 @@ test.describe('Visual: Mobile viewport', () => {
   test.setTimeout(120_000);
 
   test.beforeEach(async ({ page }) => {
+    await setupAppCheckDebug(page);
     await page.goto('/');
     await clearPWACache(page);
     await login(page, 'student');

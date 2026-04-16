@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { login, signOut, clearPWACache, ACCOUNTS, type AccountKey } from './helpers';
+import { login, signOut, clearPWACache, setupAppCheckDebug, ACCOUNTS, type AccountKey } from './helpers';
 
 test.describe('Authentication', () => {
   test.beforeEach(async ({ page }) => {
+    await setupAppCheckDebug(page);
     await page.goto('/');
     await clearPWACache(page);
   });
@@ -15,7 +16,7 @@ test.describe('Authentication', () => {
     test(`login as ${acct.role} (${acct.name})`, async ({ page }) => {
       await login(page, key);
       // Should land on dashboard (hash no longer contains "login")
-      expect(page.url()).not.toContain('#/login');
+      expect(page.url()).not.toContain('/login');
       // Dashboard should have main content
       const main = page.locator('main');
       await expect(main).toBeVisible({ timeout: 10_000 });
@@ -30,14 +31,14 @@ test.describe('Authentication', () => {
   test('sign out redirects to login', async ({ page }) => {
     await login(page, 'admin');
     await signOut(page);
-    expect(page.url()).toContain('#/login');
+    expect(page.url()).toContain('/login');
     await expect(page.locator('input[placeholder*="Index"]')).toBeVisible({ timeout: 5_000 });
   });
 
   // ── Invalid credentials ──────────────────────────────────────────────────
 
   test('invalid credentials show error', async ({ page }) => {
-    await page.goto('/#/login');
+    await page.goto('/login');
     await page.waitForSelector('input[placeholder*="Index"]', { timeout: 10_000 });
 
     // Use evaluate for React 19 controlled inputs
@@ -79,6 +80,6 @@ test.describe('Authentication', () => {
     await page.reload();
     await page.waitForTimeout(3_000);
     // Should not be redirected to login
-    expect(page.url()).not.toContain('#/login');
+    expect(page.url()).not.toContain('/login');
   });
 });

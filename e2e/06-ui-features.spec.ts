@@ -1,11 +1,12 @@
 import { test, expect } from '@playwright/test';
 import {
-  login, navigateTo, clearPWACache, clickButton,
+  login, navigateTo, clearPWACache, setupAppCheckDebug, clickButton,
   expectMainContent, expectNoVisibleErrors,
 } from './helpers';
 
 test.describe('UI features', () => {
   test.beforeEach(async ({ page }) => {
+    await setupAppCheckDebug(page);
     await page.goto('/');
     await clearPWACache(page);
   });
@@ -39,6 +40,7 @@ test.describe('UI features', () => {
         const btn = Array.from(document.querySelectorAll('button'))
           .find(b => b.textContent?.includes('🌙') || b.textContent?.includes('☀')
             || b.getAttribute('aria-label')?.includes('dark')
+            || b.getAttribute('aria-label')?.includes('light')
             || b.getAttribute('aria-label')?.includes('theme'));
         btn?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
       });
@@ -82,12 +84,12 @@ test.describe('UI features', () => {
 
   test('invalid route redirects to dashboard', async ({ page }) => {
     await login(page, 'admin');
-    await page.evaluate(() => { window.location.hash = '#/nonexistent-page-xyz'; });
+    await page.evaluate(() => { window.history.pushState({}, '', '/nonexistent-page-xyz'); window.dispatchEvent(new PopStateEvent('popstate')); });
     await page.waitForTimeout(3_000);
 
     // Should redirect to root dashboard (wildcard route: * → /)
-    const hash = await page.evaluate(() => window.location.hash);
-    expect(hash).not.toContain('nonexistent');
+    const pathname = await page.evaluate(() => window.location.pathname);
+    expect(pathname).not.toContain('nonexistent');
   });
 
   // ── Page error boundaries ────────────────────────────────────────────────
@@ -106,7 +108,7 @@ test.describe('UI features', () => {
 
   test('pages show loading state then content', async ({ page }) => {
     await login(page, 'admin');
-    await page.evaluate(() => { window.location.hash = '#/student-directory'; });
+    await page.evaluate(() => { window.history.pushState({}, '', '/student-directory'); window.dispatchEvent(new PopStateEvent('popstate')); });
 
     // Should eventually show content (not stuck on loading)
     await page.waitForFunction(
@@ -172,14 +174,14 @@ test.describe('UI features', () => {
     await login(page, 'student');
 
     // Try navigating to admin-only page
-    await page.evaluate(() => { window.location.hash = '#/admin/users'; });
+    await page.evaluate(() => { window.history.pushState({}, '', '/admin/users'); window.dispatchEvent(new PopStateEvent('popstate')); });
     await page.waitForTimeout(3_000);
 
     // Should redirect away from admin page or show access denied
-    const hash = await page.evaluate(() => window.location.hash);
+    const pathname = await page.evaluate(() => window.location.pathname);
     const mainText = await page.locator('main').textContent();
     // Either redirected to dashboard or shows unauthorized message
-    const isRedirected = !hash.includes('admin/users');
+    const isRedirected = !pathname.includes('admin/users');
     const hasAccessDenied = /unauthorized|access denied|not allowed/i.test(mainText || '');
     expect(isRedirected || hasAccessDenied).toBe(true);
   });

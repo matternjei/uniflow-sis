@@ -1,11 +1,12 @@
 import { test, expect } from '@playwright/test';
 import {
-  login, navigateTo, clearPWACache,
+  login, navigateTo, clearPWACache, setupAppCheckDebug,
   expectMainContent, expectNoVisibleErrors, getSidebarLinks,
 } from './helpers';
 
 test.describe('HOD flows', () => {
   test.beforeEach(async ({ page }) => {
+    await setupAppCheckDebug(page);
     await page.goto('/');
     await clearPWACache(page);
     await login(page, 'hod');
@@ -89,6 +90,7 @@ test.describe('HOD flows', () => {
 
 test.describe('Tutor flows', () => {
   test.beforeEach(async ({ page }) => {
+    await setupAppCheckDebug(page);
     await page.goto('/');
     await clearPWACache(page);
     await login(page, 'tutor');

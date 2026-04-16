@@ -7,9 +7,9 @@ on:
     branches: [main]
 
 jobs:
-  build:
+  frontend:
+    name: Frontend (lint, test, build)
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
 
@@ -24,5 +24,32 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
+      - name: Run tests
+        run: npm test
+
       - name: Build
         run: npm run build
+
+  backend:
+    name: Django Backend Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      USE_SQLITE_FOR_TESTS: "1"
+      DJANGO_SECRET_KEY: "ci-test-secret-key-not-for-production"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Django tests
+        run: pytest --cov=api --cov-report=term-missing -v --tb=short

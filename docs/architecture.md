@@ -88,7 +88,7 @@ in per environment without touching the React component tree.
 
 ```
 VITE_USE_DJANGO_BACKEND=false  →  all calls go through firebaseService.ts
-VITE_USE_DJANGO_BACKEND=true   →  all calls go through services/apiClient.ts
+VITE_USE_DJANGO_BACKEND=true   →  all calls go through services/api/* (domain services)
 ```
 
 ### Architecture Diagram
@@ -97,7 +97,7 @@ VITE_USE_DJANGO_BACKEND=true   →  all calls go through services/apiClient.ts
 React Pages / Components
         │
         ▼
-services/apiClient.ts  ──(VITE_USE_DJANGO_BACKEND=true)──►  Django REST API
+services/api/* (domain)  ──(VITE_USE_DJANGO_BACKEND=true)──►  Django REST API
                                                                     │
 services/firebaseService.ts  ◄──(false, default)──                 ▼
         │                                                     PostgreSQL 15
@@ -109,7 +109,10 @@ Firebase Firestore
 
 | File | Purpose |
 |------|---------|
-| `services/apiClient.ts` | Fetch-based API client; injects Firebase Bearer token; exports typed functions mirroring `firebaseService.ts` |
+| `services/api/_shared.ts` | Fetch primitives — `apiFetch`, `fetchList`, Firebase Bearer injection, case conversion, DRF unwrapping |
+| `services/api/{auth,student,academic,result,finance,clinical,governance,notification,permissions,system}Service.ts` | Per-domain HTTP wrappers (Rule 2 decomposition, 2026-04-15) |
+| `services/api/orchestration.ts` | Preview→confirm admin bulk ops (mount / clone-resit / promote) |
+| `services/api/index.ts` | Barrel re-exporting all domain services for `import { x } from 'services/api'` |
 | `services/apiService.ts` | Legacy health-check utility (preserved) |
 | `backend/authentication.py` | DRF `FirebaseAuthentication` — verifies Firebase ID tokens, auto-provisions Django users, maps roles to Groups |
 | `backend/uniflow/settings.py` | `REST_FRAMEWORK`, `CORS`, Firebase Admin SDK init |

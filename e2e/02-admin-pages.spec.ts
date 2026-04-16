@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import {
-  login, navigateTo, clearPWACache,
+  login, navigateTo, clearPWACache, setupAppCheckDebug,
   expectHeading, expectMainContent, expectNoVisibleErrors,
 } from './helpers';
 
@@ -13,6 +13,7 @@ test.describe('Admin — All pages load', () => {
   });
 
   test.beforeEach(async ({ page }) => {
+    await setupAppCheckDebug(page);
     await page.goto('/');
     await login(page, 'admin');
   });
@@ -77,6 +78,7 @@ test.describe('Admin — All pages load', () => {
     { route: '#/admin/notifications', heading: 'Notif' },
     { route: '#/admin/audit',         heading: 'Audit' },
     { route: '#/admin/features',      heading: 'Feature' },
+    { route: '#/admin/privileges',    heading: 'Privilege' },
     { route: '#/admin/settings',      heading: 'Setting' },
   ];
 

@@ -1,420 +1,310 @@
 # UniFlow SIS — Claude Code Instructions
 
 ## Golden Rules
-- **Never delete existing working code** — only extend it. Strictly add to or wrap existing functionality without breaking any current implementation.
-- Always run `npm test` after changes to verify nothing is broken.
-- Always run `npm run build` before deploying to verify the build passes.
-- **This is a PRODUCTION application** — no demo/mock data. All data comes from real Firestore. Do not add demo fallbacks or mock data to any new code.
+- **Never delete existing working code** — only extend or wrap it.
+- Run `npm test` after every change. Run `npm run build` before deploying.
+- **Production only** — no demo/mock data. All data comes from real PostgreSQL via Django.
 
-## Deployment
-- **Live URL:** https://gen-lang-client-0681402585.web.app
-- **Firebase Project:** `gen-lang-client-0681402585`
-- **Hosting:** Firebase Hosting
-- **Deploy commands:**
-  ```
-  npm run build
-  firebase deploy --only hosting
-  ```
-- **Deploy Cloud Functions:**
-  ```
-  cd functions && npm run build && cd ..
-  firebase deploy --only functions
-  ```
-- **Deploy everything:**
-  ```
-  npm run build && cd functions && npm run build && cd ..
-  firebase deploy
-  ```
-- Must run `firebase login --no-localhost` first if not authenticated (WSL environment).
+---
 
-### Django Backend (Cloud Run)
-- **Service URL:** `https://uniflow-backend-939399476292.us-central1.run.app`
-- **Health check:** `curl https://uniflow-backend-939399476292.us-central1.run.app/api/v1/health/`
-- **Cloud SQL:** `uniflow-db` (POSTGRES_16, db-f1-micro, us-central1)
-- **Artifact Registry:** `us-central1-docker.pkg.dev/gen-lang-client-0681402585/uniflow/backend:latest`
-- **Secrets:** `db-password`, `django-secret-key` in Google Secret Manager
-- **Rebuild & redeploy backend:**
-  ```
-  gcloud builds submit --tag us-central1-docker.pkg.dev/gen-lang-client-0681402585/uniflow/backend:latest backend/
-  gcloud run deploy uniflow-backend --image us-central1-docker.pkg.dev/gen-lang-client-0681402585/uniflow/backend:latest --region us-central1
-  ```
-- **Cost:** ~$9-14/month (Cloud SQL ~$8, Cloud Run scales to zero)
+## Local Development
 
-## Admin Login
-- **Email:** `admin@ntcbolga.edu`
-- **Password:** `123456`
-- **Firebase Auth UID:** `qNrS8cpllFeNVcFa8TL5l3vY3LB2`
-- **Firestore doc ID:** `admin1`
-- Admin bootstrap is handled by `bootstrapAuthMap` Cloud Function (Admin SDK) — creates Firestore user doc + `user_auth_map` on first login.
-- All new users created via User Management get password `123456` with `mustChangePassword: true`.
-- **If admin password is lost:** reset via Firebase Console (Authentication → find user) or deploy a temporary Cloud Function using `admin.auth().updateUser(uid, {password:'123456'})`.
+```bash
+# Backend (always python3 — WSL has no python alias)
+cd /home/mattern/nursing-sms-new/backend
+source venv/bin/activate
+python3 manage.py runserver        # http://localhost:8000
+
+# Frontend
+cd /home/mattern/nursing-sms-new
+npm run dev                        # http://localhost:3000
+
+# Useful commands
+python3 manage.py migrate
+python3 manage.py shell
+python3 manage.py backfill_transcript_data
+python3 manage.py backfill_programme_year_history
+fuser -k 8000/tcp                  # kill port if already in use
+```
+
+**Database:** PostgreSQL local — `uniflow_db`, user `uniflow`, `localhost:5432`
+
+**Env file:** `backend/.env` — `DB_NAME`, `DB_USER`, `DB_PASS`, `DB_HOST`, `DB_PORT`, `FIREBASE_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `SMS_ENABLED`, `HUBTEL_CLIENT_ID`, `HUBTEL_CLIENT_SECRET`
+
+---
+
+## Admin Credentials
+- **Email:** `admin@ntcbolga.edu` | **Password:** `123456` | **Firebase Auth UID:** `qNrS8cpllFeNVcFa8TL5l3vY3LB2`
+- All new users: password `123456`, `mustChangePassword: true`.
+- Lost password: see password reset command in Auth section below.
+
+---
 
 ## Project Structure
-Flat layout — no `src/` subdirectory.
 ```
 /home/mattern/nursing-sms-new/
-├── App.tsx                    # All routes (HashRouter)
-├── Layout.tsx                 # ErrorBoundary per pathname + OfflineBanner
-├── types.ts                   # All TypeScript interfaces (single source of truth)
-├── pages/                     # All page components
+├── App.tsx                        # React Router — all page routes
+├── Layout.tsx                     # Shell: Sidebar + TopBar + ErrorBoundary + FAB
+├── types.ts                       # ALL TypeScript interfaces (single source of truth)
+├── pages/                         # One file per page/feature
 ├── components/
-│   ├── Sidebar.tsx            # Navigation (NavGroup/NavItem)
-│   └── OfflineBanner.tsx      # Offline detection + pending writes
+│   ├── Sidebar.tsx                # Navigation (NavGroup/NavItem)
+│   ├── TopBar.tsx                 # Theme toggle + user menu
+│   ├── MobileBottomNav.tsx        # Mobile tab bar (lg:hidden)
+│   ├── FloatingActionButton.tsx   # Role-aware FAB (mobile only)
+│   ├── CommandPalette.tsx
+│   ├── ForcePasswordChange.tsx    # mustChangePassword wall
+│   ├── Confetti.tsx
+│   ├── Toast.tsx                  # Toast context + hook
+│   └── ui/                        # Design system (Button, Card, Modal, Badge, Tabs, etc.)
+│       └── index.ts               # Re-exports all ui components
+├── context/
+│   └── AuthContext.tsx            # Firebase auth state + user profile (role, id, name)
 ├── services/
-│   ├── firebaseService.ts     # All Firestore service functions (~4300 lines)
-│   ├── notificationService.ts # Email queue (mail_queue collection)
-│   ├── offlineStorage.ts      # IndexedDB via idb
-│   ├── apiClient.ts           # Django REST client (enabled, Cloud Run backend)
-│   └── webauthnService.ts     # WebAuthn passkey functions
-├── context/AuthContext.tsx     # Auth state + onAuthStateChanged + user_auth_map retry
-├── firebaseConfig.ts          # Firebase init (ignoreUndefinedProperties: true)
-├── __tests__/
-│   ├── setup.ts               # In-memory Firestore mock
-│   ├── student-lifecycle.test.ts  # 125 tests — full lifecycle
-│   └── login-password.test.ts     # 13 tests — login/password protection
-├── functions/                 # Cloud Functions (bootstrapAuthMap, WebAuthn, geminiProxy)
-│   └── src/
-│       ├── index.ts           # Exports all functions
-│       ├── bootstrapAuthMap.ts # Admin bootstrap + user_auth_map provisioning
-│       ├── webauthnVerify.ts   # 6 WebAuthn Cloud Functions
-│       ├── geminiProxy.ts     # Gemini AI proxy
-│       └── cleanupChallenges.ts
-├── backend/                   # Django REST backend (LIVE on Cloud Run)
-├── firestore.rules            # Security rules
-└── .env.local                 # Environment variables (not committed)
+│   └── apiClient.ts               # ALL backend calls (~2500 lines). Only file that hits Django.
+├── hooks/
+│   └── usePrivileges.ts           # RBAC from Django /api/v1/permissions/tree/
+├── backend/
+│   ├── manage.py
+│   ├── authentication.py          # FirebaseAuthentication — token verify + Django user provisioning
+│   ├── requirements.txt
+│   ├── .env                       # DB creds, FIREBASE_PROJECT_ID, SMS keys
+│   ├── uniflow/
+│   │   ├── settings.py
+│   │   └── urls.py                # Mounts /api/v1/
+│   └── api/
+│       ├── urls.py                # 60+ ViewSet router registrations
+│       ├── grade_service.py       # Grade computation (queries GradeScale table)
+│       ├── sms_service.py         # Hubtel SMS gateway
+│       ├── signals.py             # AcademicResult post_save → attempt tracking
+│       ├── models/
+│       │   ├── academics.py       # AcademicSession, Semester, Course, CourseOffering, AcademicConfig
+│       │   ├── students.py        # StudentProfile, StudentProgrammeYearHistory, OnboardingChecklist
+│       │   ├── results.py         # AcademicResult, GpaSnapshot, ResitMount, GradeScale
+│       │   ├── finance.py         # FeeItem, StudentBill, StudentBillItem, PaymentRecord
+│       │   ├── clinical.py        # ClinicalPosting, ClinicalAttendance, OsceStation, OsceScore
+│       │   ├── governance.py      # Hold, ClearanceRecord, GraduationRecord, AuditLog, ServiceRequest
+│       │   ├── notifications.py   # AppNotification, Announcement, SmsLog
+│       │   └── system.py          # SystemFeatureFlag, StaffProfile, UserAuthMap, PrivacyConsent
+│       ├── views/
+│       │   ├── academics.py       # StudentViewSet, CourseViewSet, CourseOfferingViewSet, SemesterViewSet
+│       │   ├── results.py         # AcademicResultViewSet, GpaSnapshotViewSet, StudentTranscriptView
+│       │   ├── finance.py         # FeeItemViewSet, StudentBillViewSet, PaymentViewSet
+│       │   ├── clinical.py        # ClinicalPosting/Attendance/Skill/OSCE ViewSets
+│       │   ├── governance.py      # Hold, Clearance, Graduation, NMC, AuditLog ViewSets
+│       │   ├── notifications.py   # AppNotification, Announcement, SmsLog ViewSets
+│       │   ├── permissions.py     # RBAC: permission_tree, role_templates, user_permissions
+│       │   ├── students.py        # get_staff_profile, get_current_user, resolve_user_email
+│       │   └── system.py          # health_check, FeatureFlag, StaffProfile, EarlyWarning ViewSets
+│       ├── management/commands/
+│       │   ├── backfill_transcript_data.py
+│       │   └── backfill_programme_year_history.py
+│       └── serializers/           # One file per domain, mirrors models/
 ```
 
 ## Stack
-React 19.2 + TypeScript + Vite + Tailwind CSS + React Router 7.9 + Firebase Firestore + Firebase Auth + Google Gemini AI + Paystack + Recharts + vite-plugin-pwa + idb + @react-pdf/renderer
+React 19.2 + TypeScript + Vite + Tailwind CSS + React Router 7.9 + Firebase Auth + Django REST + PostgreSQL + Gemini AI + Paystack + Recharts + vite-plugin-pwa + idb + @react-pdf/renderer
 
-## Production Login Flow (firebaseService.ts)
-1. Resolve email from identifier: `admin` → `admin@ntcbolga.edu`, email addresses used directly, other IDs resolved via `resolveUserEmail` Cloud Function
-2. `signInWithEmailAndPassword` — all users must have Firebase Auth accounts (created via User Management)
-3. `bootstrapAuthMap` Cloud Function (Admin SDK, bypasses security rules) — creates `user_auth_map` entry + admin user doc if missing
-4. Fallback: `user_auth_map` lookup → email query → ID query
-5. No demo seeding — all users managed via admin User Management page
+---
 
-## Deployed Cloud Functions
-- `bootstrapAuthMap` — solves chicken-and-egg auth problem; auto-creates admin user doc for `admin@ntcbolga.edu` on first login
-- `geminiProxy` — proxies Gemini AI requests
-- `webauthnGenerateRegistrationOptions` / `webauthnVerifyRegistration` / `webauthnGenerateAuthOptions` / `webauthnVerifyAuthentication` / `webauthnListCredentials` / `webauthnRemoveCredential` — WebAuthn passkey auth
+## Auth & Login Flow
 
-## Key Firestore Collections
-- `users` — all user profiles (admin, staff, students)
-- `user_auth_map` — maps Firebase Auth UID → Firestore user ID + role
-- `academic_results` / `results` — grades per student per course
-- `course_offerings` / `mounted_courses` — courses per semester
-- `registrations` — student enrollments
-- `gpa_history` — GPA snapshots
-- `fee_items` / `student_bills` / `student_bill_items` — fee system
-- `holds` — academic/finance holds on students
-- `payments` — payment transactions
-- `clearance_records` / `graduation_records` — end-of-program
-- `nmc_records` — NMC licensing data
-- `clinical_*` — clinical postings, allocations, attendance, skills, OSCE
-- `audit_logs` — all auditable actions
-- `mail_queue` — email notifications
-- `service_requests` — transcript/letter requests
-- `webauthn_challenges` / `webauthn_auth_challenges` — passkey auth
+```
+Browser → Firebase signInWithEmailAndPassword
+        → ID token (JWT, 1hr) stored in AuthContext
+        → Every apiClient.ts call: Authorization: Bearer <token>
+        → Django authentication.py FirebaseAuthentication:
+            ├── firebase_admin.auth.verify_id_token(token)
+            ├── Auto-create Django User on first login (set_unusable_password)
+            ├── Sync role from Firebase custom claim → Django Group
+            └── Returns (django_user, decoded_token)
+```
 
-## Firestore Security Rules Summary
-- All reads/writes require authentication (`isAuth()`)
-- Role lookup via `user_auth_map/{uid}.role` (not from user doc directly)
-- Admin: full access to everything
-- HOD/Registrar: manage academic data, users, results, fees
-- Tutor: create/update results, attendance, clinical data
-- Student: read own data, create registrations, read published results
-- `bootstrapAuthMap` Cloud Function bypasses rules via Admin SDK
+**Role resolution order (Django):** (1) Firebase custom claim `role` → (2) Django Group → (3) `_resolve_role_from_db()` via `UserAuthMap`
+
+**Login identifier resolution (`loginUserDjango()`):**
+1. Contains `@` → use directly as email
+2. `admin` → hardcoded `admin@ntcbolga.edu`
+3. `POST /api/v1/auth/resolve-email/` with `{identifier}`
+4. Firebase Cloud Function `resolveUserEmail` as fallback
+5. Throw "User not found" if all fail
+
+**Password reset (Django shell):**
+```bash
+cd /home/mattern/nursing-sms-new/backend
+python3 manage.py shell -c "
+import firebase_admin.auth
+firebase_admin.auth.update_user('<FIREBASE_UID>', password='123456')
+print('Done')
+"
+```
+
+---
 
 ## Coding Conventions
-- All Firestore writes use `serverTimestamp()` for `createdAt`
-- All service functions wrapped in try/catch
+- All service functions wrapped in try/catch.
 - Role guard: `canWrite = user?.role === UserRole.ADMIN || user?.role === UserRole.HOD`
 - Tutor write: `canEnter = canManage || user?.role === UserRole.TUTOR`
-- `setDoc` with `merge: true` for upserts (never bare `setDoc` that overwrites)
-- Sidebar: collapsible NavGroups (academics, students, admin, comm, clinical)
+- All Django calls go through `apiClient.ts` — never call endpoints directly from components.
+- **`fetchList()` for list endpoints, `apiFetch()` for single objects.** DRF returns `{count, results:[]}` — calling `apiFetch()` on a list endpoint then `.map()` will crash.
+- Always use `python3`, not `python` — WSL has no `python` alias.
 
-## Result Workflow & Calculations
-- **Two-Tier Approval**: SUBMITTED (Tutor) → DEPT_APPROVED (HOD) → PRINCIPAL_APPROVED (Principal/Admin) → PUBLISHED.
-- **Immediate CA Visibility**: Continuous Assessment (CA) scores (Quiz and Midsem) are immediately visible to students once the tutor clicks **"Release Results"** (Status: SUBMITTED, `isCAPublished: true`).
-- **Calculation Weights (Nursing Standard)**:
-  - **Quiz**: 15%
-  - **Mid-Semester**: 25%
-  - **Final Exam**: 60%
-- **Backend Bulk Upload**: The `bulk_upload` endpoint performs an **upsert** (`update_or_create`) matching by `student_id` (index number), `course_code`, and `semester_id`.
-- **Tutor Restrictions**: Tutors strictly enter CA scores; final publication to transcripts remains restricted to HOD/Admin.
-- **Traffic Light Indicators**: Faculty result entry has "Traffic Light" (Green/Red) indicators for registration status (Green = REGISTERED/PAID, Red = Unregistered/Pending).
+---
+
+## Result Workflow
+**Lifecycle:** Mount → Register (+ fee gate) → Enter CA → Submit → HOD Approve → Principal Approve → Publish → Student views
+
+**Approval states:**
+```
+DRAFT (tutor saves)
+  → SUBMITTED + is_ca_published=True (tutor releases)  ← student sees CA
+    → DEPT_APPROVED (HOD)
+    → DEPT_RETURNED (HOD returns for correction) → tutor resubmits to SUBMITTED
+      → PRINCIPAL_APPROVED (Admin)
+        → PUBLISHED  ← student sees full result + grade
+```
+
+**Score weights:** Quiz 15% / Midsem 25% / Exam 60%. Backend is authoritative — `bulk_upload` recalculates server-side when all three components are present. Frontend totals are display-only.
+
+**Result entry locking:**
+- Tutors can only edit results in `DRAFT` or `DEPT_RETURNED` status. Once `SUBMITTED`, the UI locks and the backend rejects tutor overwrites with a 400.
+- HOD/Admin can edit at any status.
+- Backend guard in `bulk_upload`: non-Admin/HOD requests targeting status outside `{DRAFT, DEPT_RETURNED}` → 400 error.
+
+**Result fetch:** Staff result-entry page queries `/api/v1/results/?course_code=<code>&semester_id=<id>`. Both params required — omitting either returns no results.
+
+**GPA & student visibility:**
+- GPA calculated only from `PUBLISHED` results.
+- Student must complete Tutor Evaluation before viewing published results (evaluation gate).
+
+**Fee gate:** If a `FeeItem` exists for the semester, student's `StudentBill.status` must be `PAID`. If no `FeeItem` exists, registration is unrestricted. Returns HTTP 400 with `fee_status` + `semester_id` on failure. Wrapped in `transaction.atomic`.
+
+**Known API field:** Approval endpoint uses `ids`, not `result_ids` — always verify in `apiClient.ts`.
+
+**Traffic lights:** Green = REGISTERED/PAID, Red = Unregistered/Pending.
+
+---
+
+## Key API Endpoints
+
+Base URL (local): `http://localhost:8000/api/v1/`
+
+All endpoints require `Authorization: Bearer <firebase_id_token>` except:
+- `GET /health/` — no auth
+- `POST /auth/resolve-email/` — no auth (pre-login)
+
+| Method | Endpoint | Notes |
+|--------|----------|-------|
+| GET | `/me/` | Current user profile |
+| POST | `/auth/resolve-email/` | `{identifier}` → `{email}` |
+| GET/POST | `/students/` | `?search=`, `?student_id=` |
+| GET/PATCH | `/students/{id}/` | |
+| GET | `/students/{id}/transcript/` | Full transcript + GPA breakdown |
+| POST | `/students/{id}/demote/` | Demote to previous year |
+| GET/POST | `/courses/` | Course catalog |
+| GET/POST | `/course-offerings/` | Mounted courses. `?semester=&year=` |
+| GET/POST | `/semesters/` | `?semester_type=REGULAR/RESIT` |
+| GET/POST | `/registrations/` | POST validates fee gate |
+| GET/POST | `/results/` | `?course_code=X&semester_id=Y` (both required) |
+| GET/PATCH | `/results/{id}/` | Update scores/status |
+| POST | `/results/bulk-upload/` | Upsert scores; status guard enforced |
+| POST | `/results/dept-approve/` | HOD approval — body: `{ ids: [...] }` |
+| POST | `/results/principal-approve/` | Admin approval — body: `{ ids: [...] }` |
+| POST | `/results/publish/` | Publish — body: `{ ids: [...] }` |
+| GET/POST | `/holds/` | Student holds (academic/finance) |
+| GET/POST | `/clearance-records/` | |
+| GET/POST | `/gpa-snapshots/` | `?student=&semester_id=` |
+| GET/POST | `/announcements/` | |
+| GET | `/notifications/` | For current user |
+| GET | `/audit-logs/` | |
+| GET/POST | `/academic-config/` | Semester open/close toggle |
+| GET | `/feature-flags/` | |
+| GET | `/permissions/tree/` | RBAC tree for current user role |
+
+**List endpoint pattern:** DRF returns `{count, next, previous, results:[]}`. Always use `fetchList()` in `apiClient.ts`, not `apiFetch()`.
+
+---
+
+## Security
+- **Rate limiting:** Django middleware on all API endpoints.
+- **Role enforcement:** Django permission classes (`IsAdminGroup`, `IsStaffRole`, `IsTutorRole`) on every view — role sourced from PostgreSQL, not Firebase claims.
+
+---
 
 ## Testing
+```bash
+# Frontend unit tests (vitest)
+npm test
+npm run test:watch
+
+# Django backend tests
+cd backend && python3 manage.py test api.tests
+
+# E2E (Playwright)
+npm run test:e2e
+npm run test:e2e:headed
+npm run test:e2e:mobile          # Pixel 5
+
+# Visual regression
+npm run test:visual
+npm run test:visual:update       # Regenerate after intentional UI changes
+
+# Full pipeline: unit → build → deploy → E2E → visual
+npm run test:all
 ```
-npm test                  # vitest unit tests (single pass)
-npm run test:watch        # vitest watch mode
-npm run test:workflow:pytest # verify full cycle backend logic (Mounting -> Reg -> Scores -> Approve -> Publish)
-npm run test:workflow:all # run both backend and Playwright E2E full workflow checks
-npm run test:e2e          # Playwright functional E2E (185 tests, 18 spec files)
-npm run test:e2e:headed   # E2E with visible browser
-npm run test:e2e:mobile   # Mobile Chrome (Pixel 5) tests only
-npm run test:visual       # Visual regression (58 baselines across all roles/modes)
-npm run test:visual:update # Regenerate visual baselines after intentional UI changes
-npm run test:all          # Full pipeline: unit → build → deploy → E2E → visual
-```
-- **Unit tests:** 135 tests in `__tests__/` — mock layer in `setup.ts` (in-memory `__firestoreStore` + `__auditLogs`)
-- **E2E tests:** 185 tests in `e2e/*.spec.ts` (18 spec files) — auth, admin pages, role access, results pipeline, student/tutor/HOD flows, UI features, CRUD, workflows, privileges, accessibility, DataTable features, privacy/GDPR, clinical workflows, finance workflows, mobile responsiveness, cross-role data isolation
-- **Playwright projects:** chromium (desktop) + mobile-chrome (Pixel 5)
-- **Visual regression:** 58 baselines in `e2e/visual/` — admin (42), student (16), HOD (12), tutor (12), privileges (8), dark mode (6), mobile (6), login (1)
-
-## Security Hardening
-- **App Check:** reCAPTCHA Enterprise in `firebaseConfig.ts` (`enforceAppCheck: true` on all Cloud Functions — enforced)
-- **Rate Limiting:** Firestore-based sliding-window limiter in `functions/src/rateLimiter.ts` — applied to all Cloud Functions
-- **IDOR Prevention:** `service_requests` rules tightened to `isHODOrAbove()`, tutor analytics uses scoped query
-
-## Environment Variables (.env.local)
-- `VITE_FIREBASE_*` — Firebase config (required)
-- `VITE_DEMO_MODE` — **removed** (demo seeding no longer exists; all users managed via admin UI)
-- `VITE_EMAIL_SERVICE_ENABLED` — enables email notifications
-- `VITE_USE_DJANGO_BACKEND=true` — Django REST mode enabled (Cloud Run backend)
-
-## Recent Implementations (Phase 8 Finalization)
-- **Conditional course registration fee gate** — `POST /api/v1/registrations/` checks if an active `FeeItem` exists for the semester.
-   - If a `FeeItem` exists: Student's `StudentBill` must have `status='PAID'` to register.
-   - If NO `FeeItem` exists: Registration is unrestricted (fee paying is optional).
-   - Returns HTTP 400 with `fee_status` and `semester_id` fields on failure.
-   - Wrapped in `transaction.atomic`.
-- **Registration & Workflow**: 
-  - **Fee Gate**: Registration is restricted to `PAID` students if a `FeeItem` exists; otherwise unrestricted.
-  - **E2E Testing**: `e2e/workflow-full-results.spec.ts` covers the full lifecycle from mounting to published results.
+Key backend test: `backend/api/tests/test_backfill.py` — covers CGPA integrity.
 
 ---
 
-# Dependency-First Debugging (Mandatory for Every Issue)
+# Dependency-First Debugging
 
-## The Foundational Rule
+**Mandatory rule:** Never write a single line of fix code until the full dependency chain is audited. Every broken feature is a symptom — the root cause always lives upstream.
 
-UniFlow SIS is a strictly layered system:
+**System hierarchy:** Admin configures → HOD governs → Tutors act → Students experience.
 
-```
-Admin configures → HOD governs → Tutors act → Students experience
-```
+The student-facing UI is always the last place to look, never the first.
 
-Every broken feature or missing data is a **symptom**. The root cause always lives upstream. **You are never allowed to write a single line of fix code until you have audited the full dependency chain for the affected module.** This applies to every issue — small UI glitches, missing data, broken forms, wrong counts, and full feature failures alike.
+## Layer Index
 
----
-
-## System Layer Map
-
-Walk this map top-to-bottom whenever an issue is reported. Identify the module, then trace every layer above it before touching any code.
-
----
-
-### Layer 1 — Authentication & Role Resolution
-**This is the foundation. If anything here is wrong, every module below fails silently.**
-
-Checks:
-- Is the Firebase Auth UID present and valid in `user_auth_map/{uid}`?
-- Does `user_auth_map/{uid}.role` match the expected role (`ADMIN`, `HOD`, `TUTOR`, `STUDENT`)?
-- Is `AuthContext.tsx` correctly reading and exposing `user.role` and `user.id` to the frontend?
-- Did `bootstrapAuthMap` run successfully on first login (check Cloud Function logs if auth is broken for a new user)?
-- Is Django's `_extract_role()` / `_resolve_role_from_db()` correctly inferring the role from Firebase claims for API requests?
-- Is the correct portal/dashboard being rendered for the role?
-- Are `firestore.rules` granting the correct permissions for this role (role is checked via `user_auth_map/{uid}.role`, not the user doc)?
-
-Key files: `context/AuthContext.tsx`, `functions/src/bootstrapAuthMap.ts`, `firestore.rules`, `backend/api/views/permissions.py`
-
-**Downstream dependents:** Every single module below.
-
----
-
-### Layer 2 — Academic Setup (Session & Semester)
-**Nothing in UniFlow functions without an active session. This is the master gate for all academic data.**
-
-Checks:
-- Is there an active `AcademicSession` in Django with `is_active=True`?
-- Does the active session have a correctly configured `Semester` (start date, end date, semester number)?
-- Are courses mounted to the active semester via `MountedCourse` / `course_offerings`?
-- Is the active session queryable by all downstream roles (check Django API response at `/api/v1/academic-sessions/?is_active=true`)?
-- Are `SemesterCourse` records linked to the correct semester?
-
-Key files: `backend/api/models/academic.py`, `backend/api/views/academic.py`, `services/apiClient.ts`
-
-**Downstream dependents:** Course Registration, Result Entry, Tutor Evaluation, Student Portal, HOD/Admin views.
-
----
-
-### Layer 3 — Course Registration (Student)
-**Depends on Layer 2 being complete AND the admin registration toggle being open AND fee gate passing.**
-
-Checks:
-- Is the active session correctly set? (Layer 2)
-- Is the Admin registration toggle set to `OPEN` in `AcademicConfig` or the relevant settings document?
-- If a `FeeItem` exists for the semester: is the student's `StudentBill.status = 'PAID'`? (Fee gate — returns HTTP 400 with `fee_status` if not paid)
-- Are `MountedCourse` records published for the active semester?
-- Is the student's registration record written correctly to `registrations` (Firestore) and `Registration` model (Django)?
-- Is the registration visible to the tutor's student list for result entry?
-- Does the student have any `holds` (academic/finance) blocking registration?
-
-Key files: `backend/api/views/academic.py` (`POST /api/v1/registrations/`), `pages/course-registration/`, `firestore.rules`
-
-**Downstream dependents:** Result Entry, Tutor Evaluation, Student Portal course display, traffic light indicators in Result Entry.
-
----
-
-### Layer 4 — Result Entry (Tutor)
-**Depends on Layer 3. Tutors can only enter CA scores. HOD/Admin enter exam scores.**
-
-Checks:
-- Is the active session correctly set? (Layer 2)
-- Is the tutor correctly assigned to the course (`CourseAssignment` or equivalent in Django)?
-- Can the tutor see the correct list of registered students? (Traffic light = Green means REGISTERED/PAID)
-- Is the result entry form POSTing/PATCHing to the correct endpoint (`/api/v1/results/` or `/api/v1/results/{id}/`)?
-- Is the `AcademicResult` being written with the correct `student_id`, `course_code`, and `semester_id`?
-- Is the session/semester context attached correctly at time of entry?
-- Are `firestore.rules` / Django permissions allowing the tutor write? (Tutors: `canEnter = canManage || user?.role === UserRole.TUTOR`)
-- Is the weighted score calculated via `_calc_weighted_score` (Quiz 15% / Midsem 25% / Exam 60%), not a raw sum?
-- Is the result status correctly set (`DRAFT` on save, `SUBMITTED` + `isCAPublished: true` on release)?
-
-Key files: `pages/results-entry/`, `services/apiClient.ts` (`updateResult`, approval functions), `backend/api/views/academic.py`, `backend/api/models/academic.py`
-
-**Downstream dependents:** Result Approval/Moderation, Student Results display.
-
----
-
-### Layer 5 — Result Approval & Moderation (HOD → Admin)
-**Depends on Layer 4. Two-tier gate before results reach students.**
-
-Approval states: `SUBMITTED` → `DEPT_APPROVED` (HOD) → `PRINCIPAL_APPROVED` (Admin) → `PUBLISHED`
-
-Checks:
-- Have tutors submitted results for all relevant courses (`status = SUBMITTED`)?
-- Is the HOD approval API call sending `ids` (not `result_ids`) in the request body? (Known past bug — check `apiClient.ts` approval functions)
-- Is `updateResult(result.id, { quizScore, midsemScore, examScore })` called with the correct ID, not the full object?
-- Is the Global Assessment Gate configured correctly in admin settings?
-- After HOD approval (`DEPT_APPROVED`), is Admin completing principal approval (`PRINCIPAL_APPROVED` → `PUBLISHED`)?
-- Is the `PUBLISHED` result being written to the path that the student result fetch reads from?
-
-Key files: `pages/Approvals.tsx`, `services/apiClient.ts` (approval functions), `backend/api/views/academic.py`
-
-**Downstream dependents:** Student Results display.
-
----
-
-### Layer 6 — Tutor Evaluation (Student → Gate for Published Results)
-**Depends on Layers 2 and 3. Evaluation must be complete before student can view PUBLISHED results.**
-
-Checks:
-- Is the active session correctly set? (Layer 2)
-- Is the student registered for courses? (Layer 3)
-- Is the Evaluation Gate toggle active in admin settings?
-- Has the student already submitted an evaluation for this tutor/course combination (idempotency check)?
-- Is the evaluation submission writing to the correct Firestore path / Django endpoint?
-- Is `hasCompletedEvaluation` (or equivalent flag) being correctly read back by the results visibility check in the student portal?
-
-Key files: `pages/TutorEvaluation.tsx` (or equivalent), `services/firebaseService.ts` (evaluation completion check), admin settings document
-
-**Downstream dependents:** Student Results display (evaluation is a hard gate on PUBLISHED results).
-
----
-
-### Layer 7 — Student Portal (Dashboard, Results, Profile)
-**The final consumer of all upstream layers. A broken student view is always the last symptom, never the first cause.**
-
-Only investigate this layer after confirming Layers 1–6 are clean.
-
-Checks:
-- Auth & role correct? (Layer 1)
-- Active session exists? (Layer 2)
-- Student registered for courses? (Layer 3)
-- Results submitted and approved through the full approval chain? (Layers 4–5)
-- Tutor evaluation complete if gate is active? (Layer 6)
-- Is `isCAPublished: true` set for CA-visible results (SUBMITTED status)?
-- Is the TanStack Query cache stale — does a hard refresh or `queryClient.invalidateQueries()` resolve the display issue?
-- Is the fetch in `apiClient.ts` hitting the correct Django endpoint with the correct `semester_id` and `student_id`?
-- Are Firestore security rules allowing `student` role to read their own result documents?
-
-Key files: `pages/StudentResults.tsx` (or equivalent), `services/apiClient.ts`, `context/AuthContext.tsx`
-
----
-
-### Layer 8 — Admin / HOD Portal
-**Depends on Layers 1 and 2.**
-
-Checks:
-- Role correctly identifies user as `ADMIN` or `HOD` via `user_auth_map`? (Layer 1)
-- Active session exists for management views? (Layer 2)
-- Are admin-only Firestore paths and Django permission classes (`IsAdminGroup`, `IsStaffRole`) correctly restricting access?
-- Are toggle states (registration open, assessment gate, evaluation gate) being read from and written to the correct Firestore document or Django `AcademicConfig` model?
-- Is `usePrivileges` hook loading RBAC permissions from Django, with the role-based fallback kicking in correctly when permissions are not yet loaded?
-
-Key files: `pages/admin/`, `hooks/usePrivileges.ts`, `backend/api/views/permissions.py`, `firestore.rules`
-
----
-
-### Layer 9 — Notifications & Announcements
-**Depends on Layers 1 and 2.**
-
-Checks:
-- Is the notification targeted to the correct role(s)?
-- Is the active session context attached where required?
-- Is the Firestore listener or `mail_queue` fetch reading from the correct collection path?
-- Is the Hubtel SMS gateway (`sms_service.py`) configured and reachable for SMS notifications?
-
-Key files: `services/notificationService.ts`, `backend/api/views/system.py`, `backend/api/models/system.py` (SmsLog)
-
----
-
-### Layer 10 — Clinical Workflows
-**Depends on Layers 1 and 2. Orthogonal to the results pipeline but shares the same auth and session gates.**
-
-Checks:
-- Is the student assigned to a clinical posting for the active semester?
-- Is attendance being written to `clinical_attendance` with the correct `posting_id` and `student_id`?
-- Are OSCE scores being saved to the correct Django endpoint?
-- Are Firestore rules permitting tutor writes to `clinical_*` collections?
-
-Key files: `pages/clinical/`, `services/firebaseService.ts` (clinical functions), `backend/api/views/clinical.py`
+| # | Layer | Gate condition | Key files |
+|---|-------|---------------|-----------|
+| 1 | Auth & Role | Firebase Auth token valid + Django resolves role from PostgreSQL + `AuthContext` exposes correct `user.role` | `AuthContext.tsx`, `firebaseConfig.ts`, `backend/api/views/permissions.py` |
+| 2 | Academic Setup | `AcademicConfig.is_open=True` + Semester + CourseOfferings exist (no `is_active` flag on models — current inferred from AcademicConfig) | `backend/api/models/academics.py`, `backend/api/views/academics.py`, `apiClient.ts` |
+| 3 | Course Registration | Layer 2 clean + `AcademicConfig.is_open=True` + fee gate passed + no holds | `backend/api/views/academics.py` (POST `/api/v1/registrations/`), `pages/course-registration/` |
+| 4 | Result Entry | Layer 3 clean + tutor assigned to CourseOffering + status `DRAFT`→`SUBMITTED` | `pages/results-entry/`, `apiClient.ts`, `backend/api/views/results.py` |
+| 5 | Result Approval | Layer 4 clean + `ids` field (not `result_ids`) + full chain: DEPT_APPROVED → PRINCIPAL_APPROVED → PUBLISHED | `pages/Approvals.tsx`, `apiClient.ts`, `backend/api/views/results.py` |
+| 6 | Tutor Evaluation | Layers 2–3 clean + eval gate active + not already submitted | `pages/TutorEvaluation.tsx`, `apiClient.ts` |
+| 7 | Student Portal | Layers 1–6 clean + `isCAPublished` set + cache not stale | `pages/StudentResults.tsx`, `apiClient.ts`, `AuthContext.tsx` |
+| 8 | Admin/HOD Portal | Layer 1 clean + `IsAdminGroup`/`IsStaffRole` + toggle states correct | `pages/admin/`, `hooks/usePrivileges.ts`, `permissions.py` |
+| 9 | Notifications | Layers 1–2 clean + correct role targeting + Hubtel SMS reachable | `backend/api/views/notifications.py`, `backend/api/sms_service.py` |
+| 10 | Clinical | Layers 1–2 clean + student has posting + correct `posting_id` | `pages/clinical/`, `apiClient.ts`, `backend/api/views/clinical.py` |
 
 ---
 
 ## Mandatory Audit Block
 
-Before writing a single line of fix code, output this block in full. Do not abbreviate. Do not skip layers. Do not begin fixing until the root cause layer is confirmed.
+Output this block in full before writing any fix code:
 
 ```
 DEPENDENCY AUDIT
-Issue reported: [restate the issue exactly as reported]
-Module identified: [layer name and number from the map above]
+Issue reported: [restate exactly]
+Module identified: [layer name and number]
 
-Layer audit (walk each relevant layer top-to-bottom):
-- Layer 1 — Auth & Role: CLEAN | ISSUE FOUND: [exact description]
-- Layer 2 — Academic Setup: CLEAN | ISSUE FOUND: [exact description]
-- Layer 3 — Course Registration: CLEAN | ISSUE FOUND: [exact description]  ← skip if not relevant
-- Layer 4 — Result Entry: CLEAN | ISSUE FOUND: [exact description]          ← skip if not relevant
-- Layer 5 — Result Approval: CLEAN | ISSUE FOUND: [exact description]       ← skip if not relevant
-- Layer 6 — Tutor Evaluation: CLEAN | ISSUE FOUND: [exact description]      ← skip if not relevant
-- Layer 7 — Student Portal: CLEAN | ISSUE FOUND: [exact description]        ← only after layers above
-- Layer 8 — Admin/HOD Portal: CLEAN | ISSUE FOUND: [exact description]      ← if relevant
-- Layer 9 — Notifications: CLEAN | ISSUE FOUND: [exact description]         ← if relevant
-- Layer 10 — Clinical: CLEAN | ISSUE FOUND: [exact description]              ← if relevant
+Layer audit:
+- Layer 1 — Auth & Role:         CLEAN | ISSUE: [description]  ← Firebase token valid? Django role resolved?
+- Layer 2 — Academic Setup:       CLEAN | ISSUE: [description]
+- Layer 3 — Course Registration:  CLEAN | ISSUE: [description]   ← skip if not relevant
+- Layer 4 — Result Entry:         CLEAN | ISSUE: [description]   ← skip if not relevant
+- Layer 5 — Result Approval:      CLEAN | ISSUE: [description]   ← skip if not relevant
+- Layer 6 — Tutor Evaluation:     CLEAN | ISSUE: [description]   ← skip if not relevant
+- Layer 7 — Student Portal:       CLEAN | ISSUE: [description]   ← only after layers above
+- Layer 8 — Admin/HOD Portal:     CLEAN | ISSUE: [description]   ← if relevant
+- Layer 9 — Notifications:        CLEAN | ISSUE: [description]   ← if relevant
+- Layer 10 — Clinical:            CLEAN | ISSUE: [description]   ← if relevant
 
-Root cause confirmed at: Layer [N] — [layer name]
-Scope of fix: [exact file(s), function(s), Firestore path(s), or Django endpoint(s) to change]
-Downstream verification plan: [which layers below the fix point will be checked after the fix]
+Root cause confirmed at: Layer [N] — [name]
+Scope of fix: [exact files, functions, Django endpoints, or PostgreSQL models]
+Downstream verification plan: [layers to re-check after fix]
 ```
 
----
-
-## After the Fix
-
-1. Re-check every layer **downstream** of the fix point and confirm they still behave correctly.
-2. If fixing an upstream layer uncovers a secondary issue downstream, audit that issue separately using the same protocol. Do not chain fixes silently.
-3. Report: what was fixed, at which layer, and what was verified downstream before declaring done.
-
----
-
-## Non-Negotiable Summary
-
-- Admin configures. HOD governs. Tutors act. Students experience.
-- The full result lifecycle is: Mount → Register (+ fee gate) → Enter CA → Submit → Approve (HOD) → Approve (Admin) → Publish → Evaluate tutor → Student views results.
-- Any broken upstream gate silently breaks everything below it.
-- The student-facing UI is always the last place to look, never the first.
-- The result approval API uses `ids` (not `result_ids`) — always verify this field name in `apiClient.ts`.
-- Role is always resolved from `user_auth_map/{uid}.role` in Firestore, and from Firebase claims / `_resolve_role_from_db()` fallback in Django. Never trust the user doc alone.
+After fixing: re-check every downstream layer. If a secondary issue surfaces, audit it separately — do not chain fixes silently. Report what was fixed, at which layer, and what was verified downstream.

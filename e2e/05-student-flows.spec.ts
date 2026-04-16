@@ -1,11 +1,12 @@
 import { test, expect } from '@playwright/test';
 import {
-  login, navigateTo, clearPWACache,
+  login, navigateTo, clearPWACache, setupAppCheckDebug,
   expectMainContent, expectNoVisibleErrors,
 } from './helpers';
 
 test.describe('Student flows', () => {
   test.beforeEach(async ({ page }) => {
+    await setupAppCheckDebug(page);
     await page.goto('/');
     await clearPWACache(page);
     await login(page, 'student');

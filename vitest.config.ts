@@ -4,8 +4,8 @@ import path from 'path';
 export default defineConfig({
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, '.'),
-    },
+      '@': path.resolve(__dirname, '.')
+    }
   },
   test: {
     globals: true,
@@ -13,5 +13,5 @@ export default defineConfig({
     include: ['__tests__/**/*.test.ts'],
     setupFiles: ['__tests__/setup.ts'],
     testTimeout: 30000,
-  },
+  }
 });

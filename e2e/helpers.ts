@@ -84,14 +84,21 @@ export async function setTableInput(page: Page, rowIndex: number, colIndex: numb
 // Navigation & Auth
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Navigate to a hash route and wait for main content to render. */
-export async function navigateTo(page: Page, hashRoute: string) {
+/** Navigate to a route and wait for main content to render.
+ *  Accepts paths with or without leading '#' for backwards compatibility. */
+export async function navigateTo(page: Page, route: string) {
+  // Strip leading '#' if present (legacy hash-route format)
+  const pathname = route.startsWith('#') ? route.slice(1) : route;
+
   // Capture current main content to detect when it changes
   const prevContent = await page.evaluate(() =>
     document.querySelector('main')?.textContent?.slice(0, 100) || ''
   );
 
-  await page.evaluate((hash) => { window.location.hash = hash; }, hashRoute);
+  await page.evaluate((p) => {
+    window.history.pushState({}, '', p);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, pathname);
 
   // Wait for content to change from previous page AND not be loading
   await page.waitForFunction(
@@ -105,17 +112,30 @@ export async function navigateTo(page: Page, hashRoute: string) {
       return (changed || !prev) && hasContent && notLoading;
     },
     prevContent,
-    { timeout: 15_000 },
+    { timeout: 25_000 },
   );
+}
+
+/** Inject App Check debug token so Firestore/Cloud Functions work in headless Chromium.
+ *  Must be called BEFORE page.goto() — the token overrides the reCAPTCHA Enterprise provider. */
+export async function setupAppCheckDebug(page: Page) {
+  await page.addInitScript(() => {
+    // @ts-ignore — Firebase SDK checks this global before initializing App Check
+    self.FIREBASE_APPCHECK_DEBUG_TOKEN = '74727b7a-cd79-42a1-aa0e-9a60a59121ba';
+  });
 }
 
 /** Clear PWA caches and service workers. */
 export async function clearPWACache(page: Page) {
   await page.evaluate(async () => {
-    const regs = await navigator.serviceWorker.getRegistrations();
-    await Promise.all(regs.map(r => r.unregister()));
-    const keys = await caches.keys();
-    await Promise.all(keys.map(k => caches.delete(k)));
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(r => r.unregister()));
+    }
+    if (typeof caches !== 'undefined') {
+      const keys = await caches.keys();
+      await Promise.all(keys.map(k => caches.delete(k)));
+    }
   });
 }
 
@@ -123,19 +143,23 @@ export async function clearPWACache(page: Page) {
 export async function login(page: Page, account: AccountKey) {
   const { id, password } = ACCOUNTS[account];
 
+  // Clear stale PWA cache that may still serve hash-based routing
+  await clearPWACache(page);
+
   // If already on a page with Sign Out, sign out first
   const hasSignOut = await page.evaluate(() =>
     !!Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('Sign Out'))
   );
   if (hasSignOut) {
     await clickButton(page, 'Sign Out');
-    await page.waitForURL('**/#/login', { timeout: 5_000 });
+    await page.waitForURL('**/login', { timeout: 5_000 });
     await page.waitForTimeout(1_000);
   }
 
   // Navigate to login if not there
-  if (!page.url().includes('#/login')) {
-    await page.goto('/#/login');
+  if (!page.url().includes('/login')) {
+    await page.goto('/login');
+    await page.waitForTimeout(2_000);
   }
 
   await page.waitForSelector('input[placeholder*="Index"]', { timeout: 30_000 });
@@ -143,10 +167,13 @@ export async function login(page: Page, account: AccountKey) {
   await setReactInput(page, 'input[type="password"]', password);
   await page.waitForTimeout(1_000);
   await clickButton(page, 'Sign In');
-  // Wait for dashboard to load (hash changes from #/login to #/)
-  // App Check token initialization may add latency on first login
+  // Wait for dashboard to load (Sidebar appears)
   await page.waitForFunction(
-    () => !window.location.hash.includes('login'),
+    () => {
+      const isLogin = window.location.pathname.includes('login') || window.location.hash.includes('login');
+      const hasSidebar = !!document.querySelector('nav');
+      return !isLogin && hasSidebar;
+    },
     { timeout: 30_000 },
   );
   await page.waitForTimeout(2_000);
@@ -154,9 +181,25 @@ export async function login(page: Page, account: AccountKey) {
 
 /** Sign out the current user. */
 export async function signOut(page: Page) {
+  // If not already on a page with Sign Out, sidebar might be closed on mobile
+  const signoutExists = await page.evaluate(() =>
+    !!Array.from(document.querySelectorAll('button, a')).find(el => el.textContent?.includes('Sign Out'))
+  );
+
+  if (!signoutExists) {
+    // Try opening the sidebar by clicking the menu button
+    await page.click('button[aria-label*="menu"]', { timeout: 2000 }).catch(() => {});
+  }
+
   await clickButton(page, 'Sign Out');
-  await page.waitForURL('**/#/login', { timeout: 5_000 });
-  await page.waitForTimeout(500);
+  // Wait for the redirect to login page (either via pathname or existence of ID input)
+  await page.waitForFunction(() => 
+    window.location.pathname.includes('/login') || 
+    window.location.hash.includes('/login') ||
+    !!document.querySelector('input[placeholder*="Index"]'), 
+    { timeout: 15_000 }
+  );
+  await page.waitForTimeout(1_000);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -181,6 +224,10 @@ export async function expectNoVisibleErrors(page: Page) {
 
 /** Get all sidebar link texts. */
 export async function getSidebarLinks(page: Page): Promise<string[]> {
+  // Wait for at least some links to appear beyond the basic ones, ensuring the sidebar is populated
+  // This helps avoid race conditions where we check before the user role has resolved.
+  await page.waitForFunction(() => document.querySelectorAll('nav a').length > 4, { timeout: 10_000 });
+  
   return page.evaluate(() =>
     Array.from(document.querySelectorAll('nav a')).map(a => a.textContent?.trim() || '')
   );
@@ -203,10 +250,29 @@ export async function autoConfirm(page: Page) {
   await page.evaluate(() => { window.confirm = () => true; });
 }
 
-/** Select a course in Results Entry by typing and clicking. */
+/** Select a course in Results Entry by typing and clicking.
+ *  Polls until course data loads (handles slow Firestore queries). */
 export async function selectCourse(page: Page, courseCode: string) {
-  await setReactInput(page, 'input[placeholder*="Search course"]', courseCode);
-  await page.waitForTimeout(1_500);
+  // Poll until the dropdown shows the target course (data may still be loading)
+  for (let attempt = 0; attempt < 15; attempt++) {
+    await page.click('input[placeholder*="Search course"]');
+    await page.waitForTimeout(500);
+    await setReactInput(page, 'input[placeholder*="Search course"]', courseCode);
+    await page.waitForTimeout(1_500);
+
+    const found = await page.evaluate((code) =>
+      !!Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes(code)),
+      courseCode,
+    );
+    if (found) {
+      await clickButton(page, courseCode);
+      await page.waitForTimeout(3_000);
+      return;
+    }
+    // Data not ready yet — clear search, wait, and retry
+    await setReactInput(page, 'input[placeholder*="Search course"]', '');
+    await page.waitForTimeout(2_000);
+  }
+  // Final attempt — will throw if still not found
   await clickButton(page, courseCode);
-  await page.waitForTimeout(3_000);
 }

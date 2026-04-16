@@ -1,12 +1,13 @@
 import { test, expect } from '@playwright/test';
 import {
-  login, navigateTo, clearPWACache, clickButton, clickButtonExact,
+  login, navigateTo, clearPWACache, setupAppCheckDebug, clickButton, clickButtonExact,
   setReactInput, autoConfirm,
   expectMainContent, expectNoVisibleErrors,
 } from './helpers';
 
 test.describe('Admin CRUD operations', () => {
   test.beforeEach(async ({ page }) => {
+    await setupAppCheckDebug(page);
     await page.goto('/');
     await clearPWACache(page);
     await login(page, 'admin');
@@ -65,7 +66,7 @@ test.describe('Admin CRUD operations', () => {
 
   // ── Student Directory ────────────────────────────────────────────────────
 
-  test('student directory: card click opens detail modal', async ({ page }) => {
+  test('student directory: card click navigates to profile page', async ({ page }) => {
     await navigateTo(page, '#/student-directory');
     await page.waitForTimeout(3_000);
 
@@ -76,7 +77,6 @@ test.describe('Admin CRUD operations', () => {
         (clickable as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
         return true;
       }
-      // Try clicking first table row
       const row = document.querySelector('main table tbody tr');
       if (row) {
         row.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
@@ -86,13 +86,10 @@ test.describe('Admin CRUD operations', () => {
     });
 
     if (clicked) {
-      await page.waitForTimeout(2_000);
-      // Check for modal/panel opening
-      const hasModal = await page.evaluate(() =>
-        !!document.querySelector('[role="dialog"], .fixed.inset-0, .modal')
-      );
-      // Modal should appear or detail panel
-      // Just verify no errors occurred
+      await page.waitForTimeout(3_000);
+      // Should navigate to student profile page
+      const pathname = await page.evaluate(() => window.location.pathname);
+      expect(pathname).toContain('/student-directory/');
     }
     await expectNoVisibleErrors(page);
   });
