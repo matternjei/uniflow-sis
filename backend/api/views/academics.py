@@ -1,0 +1,302 @@
+"""
+UniFlow SIS — Academics domain views.
+"""
+
+from rest_framework import viewsets, status, filters
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
+from django.db.models import Q
+from django.db import transaction
+from django.contrib.auth.models import User, Group, Permission
+from django.contrib.contenttypes.models import ContentType
+
+from api.models import *  # noqa: F403
+from api.serializers import *  # noqa: F403
+from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
+
+
+
+class CourseViewSet(viewsets.ModelViewSet):
+    """
+    /api/courses/
+    Course catalog CRUD.
+    """
+
+    queryset = Course.objects.all()
+    serializer_class = CourseSerializer
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['code', 'title', 'department']
+    ordering_fields = ['code', 'title', 'credits']
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+
+
+class CourseOfferingViewSet(viewsets.ModelViewSet):
+    """
+    /api/course-offerings/
+    Mounted course offerings per semester.
+    """
+
+    queryset = CourseOffering.objects.select_related('course', 'tutor').all()
+    serializer_class = CourseOfferingSerializer
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['course__code', 'course__title', 'semester']
+    ordering_fields = ['year', 'semester', 'course__code']
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+    def create(self, request, *args, **kwargs):
+        """Upsert: if (course, semester, year, level) already exists, update it."""
+        data = request.data
+        lookup = {
+            'course_id': data.get('course'),
+            'semester': data.get('semester'),
+            'year': data.get('year'),
+            'level': data.get('level', 100),
+        }
+        try:
+            existing = CourseOffering.objects.get(**lookup)
+            serializer = self.get_serializer(existing, data=data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_200_OK)
+        except CourseOffering.DoesNotExist:
+            return super().create(request, *args, **kwargs)
+
+
+
+class SemesterViewSet(viewsets.ModelViewSet):
+    """
+    /api/v1/semesters/
+    CRUD for Semester records. Admin/HOD may write; authenticated users may read.
+    """
+    queryset = Semester.objects.select_related('academic_session').all()
+    serializer_class = SemesterSerializer
+    filter_backends = [filters.OrderingFilter]
+    ordering_fields = ['academic_session__start_year', 'sequence']
+    ordering = ['academic_session__start_year', 'sequence']
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+
+class CourseRegistrationViewSet(viewsets.ModelViewSet):
+    """
+    /api/registrations/
+    Student course registrations.
+
+    Business Rule: POST is blocked with HTTP 400 if the student's StudentBill
+    for the relevant semester is not status='PAID'.  The whole operation runs
+    inside transaction.atomic to ensure atomicity.
+    """
+
+    serializer_class = CourseRegistrationSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = CourseRegistration.objects.select_related(
+            'student', 'offering__course'
+        )
+        if _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            # Staff can filter by student query param (student_id string)
+            student_param = self.request.query_params.get('student')
+            if student_param:
+                qs = qs.filter(student__student_id=student_param)
+            
+            # Support both 'offering' (standard) and 'course_id' (frontend compatibility)
+            offering_param = self.request.query_params.get('offering') or self.request.query_params.get('course_id')
+            if offering_param:
+                qs = qs.filter(offering_id=offering_param)
+
+            # Isolation: Tutors only see registrations for their own courses
+            if _in_group(user, 'Tutor') and not _in_group(user, 'Admin', 'HOD'):
+                qs = qs.filter(offering__tutor=user)
+                
+            return qs.all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return CourseRegistration.objects.none()
+        return qs.filter(student=profile)
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve', 'destroy'):
+            return [IsAuthenticated()]
+        if self.action == 'create':
+            # Authenticated users may create; business-logic gate is in create()
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        """
+        Enforce registration gate + fee-cleared check before registering a course.
+        Uses transaction.atomic to prevent partial writes.
+        """
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        # Pop the helper field — it is not a model field
+        semester_id_override: str = serializer.validated_data.pop('semester_id', '')
+
+        student: StudentProfile = serializer.validated_data['student']
+        offering: CourseOffering = serializer.validated_data['offering']
+
+        # Non-admin/HOD students may only register themselves
+        if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
+            if student.firebase_uid != request.user.username:
+                return Response(
+                    {'detail': 'You may only register courses for your own profile.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        # Resolve semester_id: caller-supplied > derived from offering
+        semester_id = semester_id_override.strip() or offering.standard_semester_id
+
+        # ── Eligibility (AcademicConfig + fee gate + bill) ───────────────────
+        # Fail-closed per Phase 2: the service checks the SPECIFIC semester's
+        # AcademicConfig (not just the latest), the new fee_gate_open flag, and
+        # the student's bill status. It honours the legacy `fee_gate_enabled`
+        # feature flag as an ops kill-switch.
+        from api.services import RegistrationService
+        RegistrationService().validate_registration_eligibility(student, semester_id)
+
+        # ── Active holds gate ────────────────────────────────────────────────
+        from api.models.governance import Hold
+        if Hold.objects.filter(student=student, is_active=True).exists():
+            return Response(
+                {'detail': 'Registration blocked: you have an active hold on your account. Contact administration.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # ── Per-offering gate (deadline + is_registration_open) ──────────────
+        from django.utils import timezone as tz
+        if not offering.is_registration_open:
+            return Response(
+                {'detail': 'Course registration is currently closed for this offering.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if offering.registration_deadline and tz.now() > offering.registration_deadline:
+            return Response(
+                {
+                    'detail': (
+                        f'The registration deadline for {offering.course.code} has passed '
+                        f'({offering.registration_deadline.strftime("%Y-%m-%d %H:%M UTC")}).'
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        # ── End per-offering gate ─────────────────────────────────────────────
+
+        # ── Resit/Trail guard ────────────────────────────────────────────────
+        if serializer.validated_data.get('registration_type') == 'TRAIL':
+            course_code = offering.course.code
+            # Gate 1: student must have a prior published failing grade (E)
+            has_failing_grade = AcademicResult.objects.filter(
+                student=student,
+                course_code=course_code,
+                grade_letter='E',
+                status='PUBLISHED',
+            ).exists()
+            if not has_failing_grade:
+                return Response(
+                    {
+                        'detail': (
+                            'Student has no failing grade for this course '
+                            'and cannot register for the resit.'
+                        ),
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            # Gate 2: a ResitMount must be open for this course+semester
+            resit_exists = ResitMount.objects.filter(
+                course_code=course_code,
+                semester_id=semester_id,
+                is_active=True,
+            ).exists()
+            if not resit_exists:
+                return Response(
+                    {
+                        'detail': (
+                            f'No active resit session exists for {course_code} '
+                            f'in semester {semester_id}. '
+                            'Contact your HOD or Registrar to open a resit session.'
+                        ),
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        # ── End resit guard ──────────────────────────────────────────────────
+
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+
+
+
+
+# ─── Phase 2–7 ViewSets ─────────────────────────────────────────────────────
+
+class DepartmentViewSet(viewsets.ModelViewSet):
+    queryset = Department.objects.select_related('hod').all()
+    serializer_class = DepartmentSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminGroup()]
+
+
+
+class ProgrammeViewSet(viewsets.ModelViewSet):
+    queryset = Programme.objects.select_related('department').all()
+    serializer_class = ProgrammeSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+
+
+class ProgrammeCourseViewSet(viewsets.ModelViewSet):
+    queryset = ProgrammeCourse.objects.select_related('programme', 'course').all()
+    serializer_class = ProgrammeCourseSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+
+
+class CoursePrerequisiteViewSet(viewsets.ModelViewSet):
+    queryset = CoursePrerequisite.objects.select_related('course', 'prerequisite_course').all()
+    serializer_class = CoursePrerequisiteSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+
+
+class AcademicConfigViewSet(viewsets.ModelViewSet):
+    """Academic year/semester settings. Admin writes, all read."""
+    queryset = AcademicConfig.objects.all()
+    serializer_class = AcademicConfigSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminGroup()]
+
+

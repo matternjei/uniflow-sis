@@ -1,6 +1,12 @@
 """
 Management command: backfill_programme_year_history
 
+DEPRECATED (2026-04-14, Phase 2): No longer used in normal operations.
+Year-boundary promotion is now handled by PromotionService.promote_students()
+(see backend/api/services/promotion_service.py), which writes
+StudentProgrammeYearHistory rows inline. Retained for emergency historical
+data repair only.
+
 Populates StudentProgrammeYearHistory for students that were created before
 Phase 7 introduced the history table.
 

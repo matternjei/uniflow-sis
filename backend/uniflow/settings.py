@@ -1,8 +1,18 @@
 
 import os
 from pathlib import Path
+from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Load .env from backend/ directory (ignored in production where env vars are set by Cloud Run)
+load_dotenv(BASE_DIR / '.env')
+
+# ─── SMS (Hubtel) ────────────────────────────────────────────────────────────
+SMS_ENABLED = os.environ.get('SMS_ENABLED', 'false').lower() == 'true'
+HUBTEL_CLIENT_ID = os.environ.get('HUBTEL_CLIENT_ID', '')
+HUBTEL_CLIENT_SECRET = os.environ.get('HUBTEL_CLIENT_SECRET', '')
+HUBTEL_SENDER_ID = os.environ.get('HUBTEL_SENDER_ID', 'NTC Bolga')
 
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'INSECURE-DEV-KEY-CHANGE-IN-PRODUCTION')
 DEBUG = os.environ.get('DJANGO_DEBUG', 'False').lower() == 'true'
@@ -17,7 +27,9 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'rest_framework',
     'corsheaders',
-    'api',
+    'drf_spectacular',
+    'django_celery_results',
+    'api.apps.ApiConfig',
 ]
 
 MIDDLEWARE = [
@@ -27,8 +39,31 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'api.middleware.audit_middleware.AuditMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+]
+
+# Rule 5 — Paths whose views already write to AuditLog manually.
+# AuditMiddleware uses substring match (`p in request.path`) to skip these.
+AUDIT_EXEMPT_PATHS = [
+    '/api/v1/audit-logs/',
+    # StudentViewSet.promote / update_standing
+    '/promote/',
+    '/standing/',
+    # AcademicResultViewSet manual writes
+    '/dept-approve/',
+    '/principal-approve/',
+    '/publish/',
+    '/historical-import/',
+    '/save-snapshot/',
+    # Governance — holds, graduation, clearance, anonymize
+    '/api/v1/holds/',
+    '/api/v1/graduation-records/',
+    '/api/v1/clearance-records/',
+    '/anonymize/',
+    # System admin reset
+    '/admin-system-reset/',
 ]
 
 ROOT_URLCONF = 'uniflow.urls'
@@ -51,16 +86,24 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'uniflow.wsgi.application'
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': os.environ.get('DB_NAME', 'uniflow'),
-        'USER': os.environ.get('DB_USER', 'postgres'),
-        'PASSWORD': os.environ.get('DB_PASS', 'postgres'),
-        'HOST': os.environ.get('DB_HOST', 'localhost'),
-        'PORT': os.environ.get('DB_PORT', '5432'),
+if os.environ.get('USE_SQLITE_FOR_TESTS'):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'test_db.sqlite3',
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.environ.get('DB_NAME', 'uniflow_db'),
+            'USER': os.environ.get('DB_USER', 'uniflow'),
+            'PASSWORD': os.environ.get('DB_PASS', ''),
+            'HOST': os.environ.get('DB_HOST', 'localhost'),
+            'PORT': os.environ.get('DB_PORT', '5432'),
+        }
+    }
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -95,8 +138,25 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
     ],
-    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'DEFAULT_PAGINATION_CLASS': 'api.pagination.FlexiblePageNumberPagination',
     'PAGE_SIZE': 50,
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': '100/minute',
+        'user': '600/minute',
+    },
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+}
+
+# --- DRF SPECTACULAR (OpenAPI / Swagger) ---
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'UniFlow SIS API',
+    'DESCRIPTION': 'Student Information System API for Bolga Nursing Training College',
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
 }
 
 # --- FIREBASE ADMIN SDK ---
@@ -110,6 +170,49 @@ if not firebase_admin._apps:
     if _cred_path:
         firebase_admin.initialize_app(fb_credentials.Certificate(_cred_path))
     else:
-        # Falls back to Application Default Credentials (ADC) when running on GCP/Cloud Run
-        firebase_admin.initialize_app()
+        # On Cloud Run: ADC provides project ID automatically.
+        # Locally: FIREBASE_PROJECT_ID env var supplies it via .env file.
+        _project_id = os.environ.get('FIREBASE_PROJECT_ID')
+        _options = {'projectId': _project_id} if _project_id else {}
+        firebase_admin.initialize_app(options=_options)
+
+
+# --- CELERY (Task Queue) ---
+# Worker: `celery -A uniflow worker --loglevel=info` (separate terminal).
+# Tests run with EAGER=True so no broker is needed for `manage.py test`.
+import sys as _sys
+
+CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'redis://localhost:6379/0')
+CELERY_RESULT_BACKEND = 'django-db'
+CELERY_ACCEPT_CONTENT = ['json']
+CELERY_TASK_SERIALIZER = 'json'
+CELERY_RESULT_SERIALIZER = 'json'
+CELERY_TIMEZONE = 'Africa/Accra'
+
+# Run tasks synchronously when running the test suite, so the suite does not
+# require a Redis broker. Production and dev `runserver` are unaffected.
+_RUNNING_TESTS = (
+    'test' in _sys.argv
+    or 'pytest' in _sys.argv[0]
+    or os.environ.get('CELERY_TASK_ALWAYS_EAGER', '').lower() == 'true'
+)
+if _RUNNING_TESTS:
+    CELERY_TASK_ALWAYS_EAGER = True
+    CELERY_TASK_EAGER_PROPAGATES = True
+
+
+# --- EMAIL ---
+# Default backend is console (writes emails to stdout) so dev does not require
+# Mailhog or SMTP. Override via .env for SMTP (Mailhog locally, Gmail in prod).
+EMAIL_BACKEND = os.environ.get(
+    'EMAIL_BACKEND',
+    'django.core.mail.backends.console.EmailBackend',
+)
+EMAIL_HOST = os.environ.get('EMAIL_HOST', 'localhost')
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', 1025))
+EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'False').lower() == 'true'
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'noreply@ntcbolga.edu')
+FRONTEND_BASE_URL = os.environ.get('FRONTEND_BASE_URL', 'http://localhost:3000')
 

@@ -1,0 +1,514 @@
+"""
+Phase 2 — Service layer tests.
+
+Covers GradeService, GPAService, ResultService, MountingService,
+PromotionService, RegistrationService.
+
+`captureOnCommitCallbacks(execute=True)` is used wherever a service queues a
+Celery task via ``transaction.on_commit`` so the queued side effect actually
+runs inside the test transaction (TestCase normally rolls back without
+firing on_commit). With ``CELERY_TASK_ALWAYS_EAGER=True`` (settings.py),
+this puts the email straight into ``django.core.mail.outbox``.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+
+from django.contrib.auth.models import User
+from django.core import mail
+from django.test import TestCase
+from django.test.testcases import TestCase as _TC
+
+from api.models.academics import (
+    AcademicConfig,
+    AcademicSession,
+    Course,
+    CourseOffering,
+    CourseRegistration,
+    Department,
+    Programme,
+    ProgrammeCourse,
+    Semester,
+)
+from api.models.finance import FeeItem, StudentBill
+from api.models.results import AcademicResult, GpaSnapshot
+from api.models.students import (
+    StudentProfile,
+    StudentProgrammeYearHistory,
+)
+from api.models.system import SystemFeatureFlag
+from api.services import (
+    GPAService,
+    GradeService,
+    MountingService,
+    PromotionService,
+    RegistrationService,
+    ResultService,
+)
+
+
+# ─── Shared fixture helpers ─────────────────────────────────────────────────
+
+def _make_session(start_year: int) -> AcademicSession:
+    return AcademicSession.objects.create(
+        start_year=start_year,
+        label=f"{start_year}/{start_year + 1}",
+    )
+
+
+def _make_semester(
+    session: AcademicSession,
+    sequence: int,
+    semester_type: str = "REGULAR",
+    parent: Semester | None = None,
+) -> Semester:
+    return Semester.objects.create(
+        academic_session=session,
+        sequence=sequence,
+        semester_type=semester_type,
+        semester_number=sequence,
+        label=f"{session.label} S{sequence}",
+        parent_semester=parent,
+    )
+
+
+def _make_dept(code: str = "GEN") -> Department:
+    return Department.objects.create(name=f"Dept {code}", code=code)
+
+
+def _make_programme(dept: Department, name: str = "Diploma in Nursing", duration: int = 3) -> Programme:
+    return Programme.objects.create(
+        name=name,
+        award_type="DIPLOMA",
+        duration_years=duration,
+        department=dept,
+    )
+
+
+def _make_course(code: str, title: str = "Test Course", credits: int = 3) -> Course:
+    return Course.objects.create(code=code, title=title, credits=credits)
+
+
+def _make_programme_course(prog: Programme, course: Course, level: int = 100, sem: int = 1) -> ProgrammeCourse:
+    return ProgrammeCourse.objects.create(
+        programme=prog,
+        course=course,
+        level_id=level,
+        semester_number=sem,
+    )
+
+
+def _make_offering(
+    course: Course,
+    year: int,
+    semester: str = "1",
+    level: int = 100,
+    grading_type: str = "STANDARD",
+    is_open: bool = True,
+    semester_type: str = "REGULAR",
+) -> CourseOffering:
+    return CourseOffering.objects.create(
+        course=course,
+        year=year,
+        semester=semester,
+        level=level,
+        grading_type=grading_type,
+        is_registration_open=is_open,
+        semester_type=semester_type,
+    )
+
+
+def _make_student(
+    student_id: str,
+    admission_year: int = 2024,
+    programme_year: int = 1,
+    program: str = "",
+    standing: str = "GOOD_STANDING",
+    status: str = "Active",
+    email: str = "",
+) -> StudentProfile:
+    user = User.objects.create_user(
+        username=f"u_{student_id}",
+        password="x",
+        email=email or f"{student_id}@ntcbolga.edu",
+        first_name="Test",
+        last_name=student_id,
+    )
+    return StudentProfile.objects.create(
+        user=user,
+        student_id=student_id,
+        firebase_uid=f"u_{student_id}",
+        admission_year=admission_year,
+        current_programme_year=programme_year,
+        program=program,
+        academic_standing=standing,
+        status=status,
+    )
+
+
+def _make_result(
+    student: StudentProfile,
+    course_code: str,
+    semester_id: str,
+    quiz: float = 80,
+    midsem: float = 80,
+    exam: float = 80,
+    status: str = "DEPT_APPROVED",
+    grade_point: Decimal = Decimal("3.00"),
+    grade_letter: str = "B",
+    mount_id: str = "",
+) -> AcademicResult:
+    """
+    Create an AcademicResult. The model.save() override auto-derives `score`
+    and `grade` from quiz/midsem/exam scores. We manually assign grade_letter
+    + grade_point afterwards (post_save signal would otherwise set them only
+    when status flips to PUBLISHED).
+    """
+    r = AcademicResult.objects.create(
+        student=student,
+        course_code=course_code,
+        semester_id=semester_id,
+        quiz_score=quiz,
+        midsem_score=midsem,
+        exam_score=exam,
+        quiz_max=100,
+        midsem_max=100,
+        exam_max=100,
+        status=status,
+        mount_id=mount_id,
+    )
+    AcademicResult.objects.filter(pk=r.pk).update(
+        grade_letter=grade_letter,
+        grade_point=grade_point,
+        is_active_for_gpa=True,
+    )
+    return AcademicResult.objects.get(pk=r.pk)
+
+
+# ─── GradeService ───────────────────────────────────────────────────────────
+
+class GradeServiceTests(TestCase):
+    def test_compute_grade_weighted_lookup(self):
+        """80/80/80 → weighted 80 → 'A' (4.00) via STANDARD GradeScale."""
+        student = _make_student("S001")
+        r = _make_result(student, "TST101", "2024_2025_1", quiz=80, midsem=80, exam=80)
+        letter, point = GradeService().compute_grade(r)
+        self.assertEqual(letter, "A")
+        self.assertEqual(point, Decimal("4.00"))
+
+    def test_compute_grade_below_pass(self):
+        """40/40/40 → weighted 40 → 'E' (0.00)."""
+        student = _make_student("S002")
+        r = _make_result(student, "TST102", "2024_2025_1", quiz=40, midsem=40, exam=40)
+        letter, point = GradeService().compute_grade(r)
+        self.assertEqual(letter, "E")
+        self.assertEqual(point, Decimal("0.00"))
+
+    def test_compute_grade_unknown_grading_type_raises(self):
+        student = _make_student("S003")
+        r = _make_result(student, "TST103", "2024_2025_1")
+        # Force an unknown grading type via attribute (no GradeScale rows match)
+        r.grading_type = "NO_SUCH_SCALE"
+        with self.assertRaises(ValueError):
+            GradeService().compute_grade(r)
+
+
+# ─── GPAService ─────────────────────────────────────────────────────────────
+
+class GPAServiceTests(TestCase):
+    def test_update_student_gpa_writes_snapshot_and_student_fields(self):
+        student = _make_student("S010")
+        _make_course("ANA101", credits=3)
+        _make_course("PHY101", credits=2)
+        _make_result(
+            student, "ANA101", "2024_2025_1",
+            status="PUBLISHED", grade_point=Decimal("4.00"), grade_letter="A",
+        )
+        _make_result(
+            student, "PHY101", "2024_2025_1",
+            status="PUBLISHED", grade_point=Decimal("3.00"), grade_letter="B",
+        )
+
+        GPAService().update_student_gpa(student, "2024_2025_1")
+        student.refresh_from_db()
+
+        # GPA = (4*3 + 3*2) / 5 = 18/5 = 3.60
+        self.assertAlmostEqual(student.gpa, 3.60, places=2)
+        self.assertAlmostEqual(student.cgpa, 3.60, places=2)
+        self.assertEqual(student.credits_earned, 5)
+
+        snap = GpaSnapshot.objects.get(student=student, semester_id="2024_2025_1")
+        self.assertAlmostEqual(snap.semester_gpa, 3.60, places=2)
+        self.assertAlmostEqual(snap.cgpa, 3.60, places=2)
+        self.assertEqual(snap.credits_attempted, 5)
+        self.assertEqual(snap.academic_year, "2024_2025")
+        self.assertEqual(snap.semester, "1")
+
+    def test_update_student_gpa_skips_when_no_published_results(self):
+        student = _make_student("S011")
+        # Should be a no-op (logs warning, returns).
+        GPAService().update_student_gpa(student, "2024_2025_1")
+        self.assertFalse(
+            GpaSnapshot.objects.filter(student=student).exists()
+        )
+
+
+# ─── ResultService.publish_result ───────────────────────────────────────────
+
+class ResultServicePublishTests(TestCase):
+    def setUp(self):
+        self.student = _make_student("S100", email="s100@ntcbolga.edu")
+        _make_course("BIO101", credits=3)
+        # Existing DEPT_APPROVED result, ready to publish.
+        self.result = _make_result(
+            self.student, "BIO101", "2024_2025_1",
+            status="DEPT_APPROVED", grade_point=Decimal("4.00"), grade_letter="A",
+        )
+
+    def test_publish_result_sets_status_updates_gpa_queues_email(self):
+        # captureOnCommitCallbacks(execute=True) drains the on_commit queue
+        # so the queued email task actually fires.
+        with self.captureOnCommitCallbacks(execute=True):
+            published = ResultService().publish_result(self.result.id)
+
+        self.assertEqual(published.status, "PUBLISHED")
+        self.result.refresh_from_db()
+        self.assertEqual(self.result.status, "PUBLISHED")
+
+        # GPA snapshot written (3 credits * 4.0 grade-point = 4.0 GPA)
+        snap = GpaSnapshot.objects.get(
+            student=self.student, semester_id="2024_2025_1"
+        )
+        self.assertAlmostEqual(snap.semester_gpa, 4.00, places=2)
+        self.assertAlmostEqual(snap.cgpa, 4.00, places=2)
+
+        self.student.refresh_from_db()
+        self.assertAlmostEqual(self.student.gpa, 4.00, places=2)
+
+        # Email queued and (eager) sent
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("s100@ntcbolga.edu", mail.outbox[0].to)
+        self.assertIn("BIO101", mail.outbox[0].body)
+
+    def test_publish_result_idempotent(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            ResultService().publish_result(self.result.id)
+        # Second publish should short-circuit without queuing another email.
+        with self.captureOnCommitCallbacks(execute=True):
+            r2 = ResultService().publish_result(self.result.id)
+
+        self.assertEqual(r2.status, "PUBLISHED")
+        # Only the first publish dispatched an email.
+        self.assertEqual(len(mail.outbox), 1)
+
+
+# ─── MountingService ────────────────────────────────────────────────────────
+
+class MountingServiceTests(TestCase):
+    def setUp(self):
+        self.dept = _make_dept("NUR")
+        self.prog = _make_programme(self.dept, name="Diploma Nursing", duration=3)
+        self.session = _make_session(2024)
+        self.regular = _make_semester(self.session, 1, semester_type="REGULAR")
+        self.resit = _make_semester(self.session, 3, semester_type="RESIT", parent=self.regular)
+        self.c1 = _make_course("NUR111", credits=3)
+        self.c2 = _make_course("NUR112", credits=2)
+        _make_programme_course(self.prog, self.c1, level=100, sem=1)
+        _make_programme_course(self.prog, self.c2, level=100, sem=1)
+
+    def test_preview_bulk_mount_returns_correct_dict_no_writes(self):
+        out = MountingService().preview_bulk_mount(self.prog.id, self.regular.id, 100)
+        self.assertEqual(out["total_to_mount"], 2)
+        self.assertEqual(out["already_mounted"], [])
+        self.assertEqual(out["level"], 100)
+        codes = sorted(e["course_code"] for e in out["to_mount"])
+        self.assertEqual(codes, ["NUR111", "NUR112"])
+        # No writes.
+        self.assertFalse(CourseOffering.objects.exists())
+
+    def test_bulk_mount_creates_offerings_and_is_idempotent(self):
+        out1 = MountingService().bulk_mount(self.prog.id, self.regular.id, 100)
+        self.assertCountEqual(out1["created"], ["NUR111", "NUR112"])
+        self.assertEqual(out1["skipped"], [])
+        self.assertEqual(CourseOffering.objects.count(), 2)
+
+        out2 = MountingService().bulk_mount(self.prog.id, self.regular.id, 100)
+        self.assertEqual(out2["created"], [])
+        self.assertCountEqual(out2["skipped"], ["NUR111", "NUR112"])
+        self.assertEqual(CourseOffering.objects.count(), 2)
+
+    def test_clone_resit_offerings_creates_then_idempotent(self):
+        MountingService().bulk_mount(self.prog.id, self.regular.id, 100)
+        out = MountingService().clone_resit_offerings(self.regular.id, self.resit.id)
+        self.assertCountEqual(out["created"], ["NUR111", "NUR112"])
+        self.assertEqual(
+            CourseOffering.objects.filter(semester_type="RESIT").count(), 2
+        )
+
+        # Idempotent re-run.
+        out2 = MountingService().clone_resit_offerings(self.regular.id, self.resit.id)
+        self.assertEqual(out2["created"], [])
+        self.assertCountEqual(out2["skipped"], ["NUR111", "NUR112"])
+
+    def test_clone_resit_rejects_unrelated_resit_semester(self):
+        other_session = _make_session(2025)
+        unrelated_resit = _make_semester(other_session, 3, semester_type="RESIT")
+        with self.assertRaises(ValueError):
+            MountingService().clone_resit_offerings(self.regular.id, unrelated_resit.id)
+
+
+# ─── PromotionService ───────────────────────────────────────────────────────
+
+class PromotionServiceTests(TestCase):
+    def setUp(self):
+        # Migration 0008 seeds two demo students (S1001/S1002) with status=Active;
+        # they would otherwise be picked up by the eligibility query and pollute
+        # assertions. Drop them so each test sees only the fixtures it created.
+        StudentProfile.objects.all().delete()
+        User.objects.exclude(is_superuser=True).delete()
+
+        self.session = _make_session(2024)
+        self.s1 = _make_student("P001", programme_year=1, email="p001@ntcbolga.edu")
+        self.s2 = _make_student("P002", programme_year=2, email="p002@ntcbolga.edu")
+        self.s_grad = _make_student("P003", programme_year=3, email="p003@ntcbolga.edu")
+        self.s_blocked = _make_student(
+            "P004", programme_year=1, standing="SUSPENDED",
+        )
+
+    def test_promote_students_increments_year_and_records_history(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            out = PromotionService().promote_students(self.session.id)
+
+        self.assertCountEqual(out["promoted"], ["P001", "P002"])
+        self.assertEqual(out["skipped"], [])
+
+        self.s1.refresh_from_db()
+        self.s2.refresh_from_db()
+        self.assertEqual(self.s1.current_programme_year, 2)
+        self.assertEqual(self.s1.level, 200)
+        self.assertEqual(self.s2.current_programme_year, 3)
+        self.assertEqual(self.s2.level, 300)
+
+        # History rows written.
+        self.assertTrue(StudentProgrammeYearHistory.objects.filter(
+            student=self.s1, academic_session=self.session, programme_year=2
+        ).exists())
+        self.assertTrue(StudentProgrammeYearHistory.objects.filter(
+            student=self.s2, academic_session=self.session, programme_year=3
+        ).exists())
+
+        # Year-3 student already at programme cap (default 3) — excluded.
+        self.s_grad.refresh_from_db()
+        self.assertEqual(self.s_grad.current_programme_year, 3)
+
+        # Blocked-standing student excluded.
+        self.s_blocked.refresh_from_db()
+        self.assertEqual(self.s_blocked.current_programme_year, 1)
+
+        # Two promotion emails queued.
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_promote_students_idempotent(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            PromotionService().promote_students(self.session.id)
+        with self.captureOnCommitCallbacks(execute=True):
+            out2 = PromotionService().promote_students(self.session.id)
+
+        # Second run: nothing is promoted.
+        # - P001 is still under the year cap but already has a history row →
+        #   skipped (idempotent guard fires).
+        # - P002 was promoted 2→3 in run 1; year cap reached → not in the
+        #   eligible candidate list at all this run.
+        self.assertEqual(out2["promoted"], [])
+        self.assertEqual(out2["skipped"], ["P001"])
+        self.s1.refresh_from_db()
+        self.s2.refresh_from_db()
+        self.assertEqual(self.s1.current_programme_year, 2)
+        self.assertEqual(self.s2.current_programme_year, 3)
+        # And no extra emails went out on the second run.
+        self.assertEqual(len(mail.outbox), 2)
+
+
+# ─── RegistrationService ────────────────────────────────────────────────────
+
+class RegistrationServiceTests(TestCase):
+    SEM = "2024_2025_1"
+
+    def setUp(self):
+        self.student = _make_student("R001")
+        self.course = _make_course("REG101", credits=3)
+        self.offering = _make_offering(self.course, year=2024, semester="1", level=100, is_open=True)
+
+    def _config(self, is_open=True, fee_gate_open=True):
+        return AcademicConfig.objects.create(
+            academic_year="2024/2025",
+            semester="1",
+            is_open=is_open,
+            fee_gate_open=fee_gate_open,
+        )
+
+    def _bill(self, status="PAID"):
+        return StudentBill.objects.create(
+            student=self.student,
+            semester_id=self.SEM,
+            total_amount=Decimal("1000"),
+            paid_amount=Decimal("1000") if status == "PAID" else Decimal("0"),
+            outstanding_amount=Decimal("0") if status == "PAID" else Decimal("1000"),
+            status=status,
+        )
+
+    def test_no_academic_config_blocks(self):
+        with self.assertRaises(Exception):
+            RegistrationService().validate_registration_eligibility(self.student, self.SEM)
+
+    def test_config_closed_blocks(self):
+        self._config(is_open=False)
+        with self.assertRaises(Exception):
+            RegistrationService().validate_registration_eligibility(self.student, self.SEM)
+
+    def test_fee_gate_closed_blocks(self):
+        self._config(is_open=True, fee_gate_open=False)
+        with self.assertRaises(Exception):
+            RegistrationService().validate_registration_eligibility(self.student, self.SEM)
+
+    def test_no_bill_blocks(self):
+        self._config(is_open=True, fee_gate_open=True)
+        with self.assertRaises(Exception):
+            RegistrationService().validate_registration_eligibility(self.student, self.SEM)
+
+    def test_partial_bill_blocks(self):
+        self._config(is_open=True, fee_gate_open=True)
+        self._bill(status="PARTIAL")
+        with self.assertRaises(Exception):
+            RegistrationService().validate_registration_eligibility(self.student, self.SEM)
+
+    def test_paid_bill_passes(self):
+        self._config(is_open=True, fee_gate_open=True)
+        self._bill(status="PAID")
+        # Should NOT raise.
+        RegistrationService().validate_registration_eligibility(self.student, self.SEM)
+
+    def test_kill_switch_skips_fee_checks(self):
+        """When SystemFeatureFlag('fee_gate_enabled')=False, finance gates are skipped."""
+        self._config(is_open=True, fee_gate_open=False)
+        SystemFeatureFlag.objects.create(key="fee_gate_enabled", enabled=False)
+        # Even with fee_gate_open=False and no bill, this must pass.
+        RegistrationService().validate_registration_eligibility(self.student, self.SEM)
+
+    def test_register_courses_idempotent(self):
+        self._config(is_open=True, fee_gate_open=True)
+        self._bill(status="PAID")
+
+        regs1 = RegistrationService().register_courses(
+            self.student, [self.offering.id], self.SEM
+        )
+        self.assertEqual(len(regs1), 1)
+
+        regs2 = RegistrationService().register_courses(
+            self.student, [self.offering.id], self.SEM
+        )
+        # Already registered — no new rows.
+        self.assertEqual(regs2, [])
+        self.assertEqual(
+            CourseRegistration.objects.filter(student=self.student).count(), 1
+        )

@@ -1,0 +1,139 @@
+"""
+UniFlow SIS — Clinical domain views.
+"""
+
+from rest_framework import viewsets, status, filters
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
+from django.db.models import Q, Count, Sum, Avg
+from django.contrib.auth.models import User, Group, Permission
+from django.contrib.contenttypes.models import ContentType
+
+from api.models import *  # noqa: F403
+from api.serializers import *  # noqa: F403
+from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
+
+
+
+class ClinicalPostingViewSet(viewsets.ModelViewSet):
+    """
+    /api/clinical/postings/
+    Clinical rotation posting management.
+    """
+
+    queryset = ClinicalPosting.objects.select_related('supervisor', 'created_by').all()
+    serializer_class = ClinicalPostingSerializer
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['cohort_label', 'hospital_name', 'ward_name']
+    ordering_fields = ['start_date', 'status']
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+
+
+class ClinicalAttendanceViewSet(viewsets.ModelViewSet):
+    """
+    /api/clinical/attendance/
+    Daily clinical attendance records.
+    """
+
+    serializer_class = ClinicalAttendanceSerializer
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['posting__cohort_label', 'student__student_id']
+    ordering_fields = ['date', 'status']
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            return ClinicalAttendance.objects.select_related(
+                'posting', 'student', 'recorded_by'
+            ).all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return ClinicalAttendance.objects.none()
+        return ClinicalAttendance.objects.filter(student=profile).select_related('posting')
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsStaffRole()]
+
+    def perform_create(self, serializer):
+        serializer.save(recorded_by=self.request.user)
+
+
+# ─── Phase 2–7 ViewSets ─────────────────────────────────────────────────────
+
+
+class ClinicalFacilityViewSet(viewsets.ModelViewSet):
+    queryset = ClinicalFacility.objects.all()
+    serializer_class = ClinicalFacilitySerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+
+
+class ClinicalAllocationViewSet(viewsets.ModelViewSet):
+    queryset = ClinicalAllocation.objects.select_related('posting', 'student', 'allocated_by').all()
+    serializer_class = ClinicalAllocationSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+
+
+class ClinicalSkillDefinitionViewSet(viewsets.ModelViewSet):
+    queryset = ClinicalSkillDefinition.objects.all()
+    serializer_class = ClinicalSkillDefinitionSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+
+
+class ClinicalSkillLogViewSet(viewsets.ModelViewSet):
+    queryset = ClinicalSkillLog.objects.select_related('student', 'skill', 'posting').all()
+    serializer_class = ClinicalSkillLogSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsStaffRole()]
+
+
+
+class OsceStationViewSet(viewsets.ModelViewSet):
+    queryset = OsceStation.objects.all()
+    serializer_class = OsceStationSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+
+
+class OsceScoreViewSet(viewsets.ModelViewSet):
+    queryset = OsceScore.objects.select_related('student', 'station').all()
+    serializer_class = OsceScoreSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsStaffRole()]
+
+

@@ -31,6 +31,8 @@ backend/**/__pycache__/
 backend/venv/
 backend/.venv/
 backend/db.sqlite3
+backend/.env
+backend/service-account.json
 
 # Functions
 functions/node_modules/
@@ -38,3 +40,31 @@ functions/lib/
 
 # Firebase
 .firebase/
+
+# Refactor backup (Phase 3 god-file decomposition; kept on disk only)
+services/apiClient.ts.bak.*
+
+# Claude Code / agent workspaces
+.claude/
+audit-screenshots/
+audit_log.md
+
+# Secrets / credentials
+backend/serviceAccountKey.json
+backend/.env.production.local
+
+# Test artifacts & generated output
+coverage/
+test-results/
+playwright-report/
+functions/test-results/
+backend/test_db.sqlite3
+backend/pytest_output.txt
+schema.yml
+
+# Scratch / ad-hoc files
+run_audit.sh
+E2E_TEST_PROMPT.md
+PLAYWRIGHT_TEST_PROMPT.md
+test-report-*.md
+backend/test_registration_*.py

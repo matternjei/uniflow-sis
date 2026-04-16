@@ -1,0 +1,149 @@
+"""
+UniFlow SIS — Academics domain serializers.
+"""
+
+from rest_framework import serializers
+from api.models import *  # noqa: F403
+from django.contrib.auth.models import User
+
+
+# ─── Semesters ───────────────────────────────────────────────────────────────
+
+class SemesterSerializer(serializers.ModelSerializer):
+    academic_session_label = serializers.CharField(source='academic_session.label', read_only=True)
+
+    class Meta:
+        model = Semester
+        fields = [
+            'id', 'academic_session', 'academic_session_label',
+            'label', 'semester_type', 'sequence', 'semester_number',
+            'parent_semester',
+        ]
+
+
+# ─── Courses ──────────────────────────────────────────────────────────────────
+
+class CourseSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Course
+        fields = ['id', 'code', 'title', 'credits', 'department', 'description']
+
+
+
+class CourseOfferingSerializer(serializers.ModelSerializer):
+    course_code = serializers.CharField(source='course.code', read_only=True)
+    course_title = serializers.CharField(source='course.title', read_only=True)
+    course_credits = serializers.IntegerField(source='course.credits', read_only=True)
+    tutor_name = serializers.SerializerMethodField()
+    tutor_firebase_uid = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CourseOffering
+        fields = [
+            'id', 'course', 'course_code', 'course_title', 'course_credits',
+            'tutor', 'tutor_name', 'tutor_firebase_uid',
+            'semester', 'year', 'enrolled', 'capacity',
+            'type', 'level', 'programme_id',
+            'is_registration_open', 'registration_deadline',
+            'grading_type', 'semester_type',
+        ]
+
+    def get_tutor_name(self, obj):
+        if obj.tutor:
+            return obj.tutor.get_full_name() or obj.tutor.username
+        return None
+
+    def get_tutor_firebase_uid(self, obj):
+        if obj.tutor:
+            return obj.tutor.username
+        return None
+
+
+
+class CourseRegistrationSerializer(serializers.ModelSerializer):
+    offering_detail = CourseOfferingSerializer(source='offering', read_only=True)
+    registration_status = serializers.SerializerMethodField()
+    student_name = serializers.CharField(source='student.name', read_only=True)
+    student_id_number = serializers.CharField(source='student.student_id', read_only=True)
+    # semester_id accepted on write so the view can run the fee-cleared check.
+    # It is NOT stored on this model; it's popped before save.
+    semester_id = serializers.CharField(
+        write_only=True,
+        required=False,
+        default='',
+        help_text=(
+            "Semester identifier used to look up the student's bill "
+            "(e.g. '2024_2025_1'). If omitted, derived from the offering."
+        ),
+    )
+
+    class Meta:
+        model = CourseRegistration
+        fields = [
+            'id', 'student', 'offering', 'offering_detail',
+            'registration_type', 'registration_status',
+            'student_name', 'student_id_number',
+            'registered_at', 'semester_id',
+        ]
+        read_only_fields = ['id', 'registered_at']
+
+    def get_registration_status(self, obj):
+        """
+        Dynamically determine the status of this registration based on fee clearance.
+        - If 'PAID' in billing -> 'PAID'
+        - Else -> 'REGISTERED'
+        """
+        semester_id = obj.offering.standard_semester_id
+        
+        # Fee clearance check (mirrors view logic)
+        from api.models.finance import StudentBill, FeeItem
+        if FeeItem.objects.filter(semester_id=semester_id, is_active=True).exists():
+            bill = StudentBill.objects.filter(
+                student=obj.student, semester_id=semester_id
+            ).first()
+            if bill and bill.status == 'PAID':
+                return 'PAID'
+            return 'REGISTERED' # Fallback for edge cases where record exists but bill status changed
+        return 'REGISTERED'
+
+
+# ─── Fees & Billing ───────────────────────────────────────────────────────────
+
+
+# ─── Phase 2–7 New Serializers ───────────────────────────────────────────────
+
+class DepartmentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Department
+        fields = '__all__'
+
+
+
+class ProgrammeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Programme
+        fields = '__all__'
+
+
+
+class ProgrammeCourseSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ProgrammeCourse
+        fields = '__all__'
+
+
+
+class CoursePrerequisiteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CoursePrerequisite
+        fields = '__all__'
+
+
+
+class AcademicConfigSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AcademicConfig
+        fields = '__all__'
+        read_only_fields = ['id', 'updated_at']
+
+

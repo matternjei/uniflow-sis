@@ -29,11 +29,13 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
 from . import views
+from .views.results import StudentTranscriptView
 
 router = DefaultRouter()
 router.register(r'students',              views.StudentViewSet,             basename='student')
 router.register(r'courses',               views.CourseViewSet,              basename='course')
 router.register(r'course-offerings',      views.CourseOfferingViewSet,      basename='course-offering')
+router.register(r'semesters',             views.SemesterViewSet,            basename='semester')
 router.register(r'registrations',         views.CourseRegistrationViewSet,  basename='registration')
 router.register(r'fees',                  views.FeeItemViewSet,             basename='fee')
 router.register(r'bills',                 views.StudentBillViewSet,         basename='bill')
@@ -68,10 +70,60 @@ router.register(r'class-schedules',       views.ClassScheduleViewSet,        bas
 router.register(r'service-requests',      views.ServiceRequestViewSet,       basename='service-request')
 router.register(r'announcements',         views.AnnouncementViewSet,         basename='announcement')
 
+# Phase 1A: Migration — new routes
+router.register(r'notifications',         views.AppNotificationViewSet,      basename='notification')
+router.register(r'assessment-config',     views.AssessmentConfigViewSet,     basename='assessment-config')
+router.register(r'tutor-assessments',     views.TutorAssessmentViewSet,      basename='tutor-assessment')
+router.register(r'academic-config',       views.AcademicConfigViewSet,       basename='academic-config')
+router.register(r'feature-flags',         views.SystemFeatureFlagViewSet,    basename='feature-flag')
+router.register(r'request-types',         views.RequestTypeConfigViewSet,    basename='request-type')
+router.register(r'assessment-components', views.AssessmentComponentViewSet,  basename='assessment-component')
+router.register(r'attendance',            views.AttendanceRecordViewSet,     basename='attendance')
+router.register(r'user-auth-map',         views.UserAuthMapViewSet,          basename='user-auth-map')
+router.register(r'staff-profiles',        views.StaffProfileViewSet,         basename='staff-profile')
+
+# Early Warning
+router.register(r'early-warning/config',         views.EarlyWarningConfigViewSet,        basename='early-warning-config')
+router.register(r'early-warning/interventions',   views.EarlyWarningInterventionViewSet,  basename='early-warning-intervention')
+
+# Phase 4 — Onboarding, Guardian, Hostel, SMS, Calendar, Jobs
+router.register(r'onboarding',          views.OnboardingChecklistViewSet,  basename='onboarding')
+router.register(r'guardians',           views.GuardianViewSet,             basename='guardian')
+router.register(r'hostels',             views.HostelViewSet,               basename='hostel')
+router.register(r'rooms',               views.RoomViewSet,                 basename='room')
+router.register(r'room-allocations',    views.RoomAllocationViewSet,       basename='room-allocation')
+router.register(r'sms-logs',            views.SmsLogViewSet,               basename='sms-log')
+router.register(r'calendar-events',     views.CalendarEventViewSet,        basename='calendar-event')
+router.register(r'job-logs',            views.JobRunLogViewSet,            basename='job-log')
+
+# Phase 5 — GDPR / Privacy
+router.register(r'privacy/consents',       views.PrivacyConsentViewSet,       basename='privacy-consent')
+router.register(r'privacy/export-requests', views.DataExportRequestViewSet,   basename='data-export-request')
+
 urlpatterns = [
     # ── Legacy non-router endpoints (preserved) ────────────────────────────────
     path('health/', views.health_check, name='health_check'),
     path('staff/<str:staff_id>/', views.get_staff_profile, name='staff_profile'),
+    # ── Current user profile ──────────────────────────────────────────────────
+    path('me/', views.get_current_user, name='current-user'),
+    # ── Pre-login identifier → email resolution (no auth required) ───────────
+    path('auth/resolve-email/', views.resolve_user_email, name='resolve-user-email'),
+    # ── Admin system reset (iterative testing) ─────────────────────────────────
+    path('system/reset/', views.admin_system_reset, name='system-reset'),
+    # ── RBAC: Permissions & Roles ─────────────────────────────────────────────
+    path('permissions/tree/', views.permission_tree, name='permission-tree'),
+    path('roles/', views.role_templates, name='role-templates'),
+    path('users/<str:user_id>/permissions/', views.user_permissions, name='user-permissions'),
+    # ── Phase 2: Transcript ────────────────────────────────────────────────────
+    path('students/<str:student_id>/transcript/', StudentTranscriptView.as_view(), name='student-transcript'),
+    path('students/<str:student_id>/demote/', views.results.StudentDemoteView.as_view(), name='student-demote'),
+    # ── Phase 2: Mounting orchestration (ADMIN or HOD) ─────────────────────────
+    path('mounting/preview/',     views.mounting_preview,     name='mounting-preview'),
+    path('mounting/bulk-mount/',  views.mounting_bulk_mount,  name='mounting-bulk-mount'),
+    path('mounting/clone-resit/', views.mounting_clone_resit, name='mounting-clone-resit'),
+    # ── Phase 2: Promotion orchestration (ADMIN) ──────────────────────────────
+    path('promotion/preview/',    views.promotion_preview,    name='promotion-preview'),
+    path('promotion/promote/',    views.promotion_promote,    name='promotion-promote'),
     # ── DRF router (all ViewSets) ──────────────────────────────────────────────
     path('', include(router.urls)),
 ]

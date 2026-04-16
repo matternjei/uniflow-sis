@@ -1,0 +1,460 @@
+"""
+UniFlow SIS — Governance domain views.
+"""
+
+import hashlib
+import json
+from django.utils import timezone
+from rest_framework import viewsets, status
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
+from django.db.models import Q
+from django.db import transaction
+from django.contrib.auth.models import User, Group, Permission
+from django.contrib.contenttypes.models import ContentType
+
+from api.models import *  # noqa: F403
+from api.serializers import *  # noqa: F403
+from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff
+
+
+
+class HoldViewSet(viewsets.ModelViewSet):
+    queryset = Hold.objects.select_related('student', 'placed_by', 'lifted_by').all()
+    serializer_class = HoldSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve', 'check_actions'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHODOrRegistrar()]
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAdminOrHODOrRegistrar])
+    @transaction.atomic
+    def lift(self, request, pk=None):
+        """Lift (deactivate) a hold."""
+        from django.utils import timezone
+        hold = self.get_object()
+        if not hold.is_active:
+            return Response({'detail': 'Hold is already lifted.'}, status=status.HTTP_400_BAD_REQUEST)
+        hold.is_active = False
+        hold.lifted_by = request.user
+        hold.lifted_by_name = request.user.get_full_name() or request.user.username
+        hold.lifted_at = timezone.now()
+        hold.save()
+        AuditLog.objects.create(
+            user_id=request.user.username, action='HOLD_LIFTED',
+            entity_name='holds', entity_id=str(hold.pk),
+            details=f'Lifted {hold.type} hold on {hold.student_name}',
+        )
+        return Response(HoldSerializer(hold).data)
+
+    @action(detail=False, methods=['get'], url_path='check-actions')
+    def check_actions(self, request):
+        """Check if a student has holds blocking a specific action."""
+        student_id = request.query_params.get('student_id', '')
+        blocked_action = request.query_params.get('action', '')
+        holds = Hold.objects.filter(
+            student__student_id=student_id, is_active=True,
+        )
+        if blocked_action:
+            holds = holds.filter(blocked_actions__contains=[blocked_action])
+        return Response({
+            'blocked': holds.exists(),
+            'holds': HoldSerializer(holds, many=True).data,
+        })
+
+
+
+class ClearanceRecordViewSet(viewsets.ModelViewSet):
+    queryset = ClearanceRecord.objects.select_related('student').all()
+    serializer_class = ClearanceRecordSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHODOrRegistrar()]
+
+    @action(detail=False, methods=['post'], url_path='initiate', permission_classes=[IsAdminOrHODOrRegistrar])
+    @transaction.atomic
+    def initiate(self, request):
+        """Initiate clearance for a student — creates record + items for all offices."""
+        student_pk = request.data.get('student')
+        if not student_pk:
+            return Response({'detail': 'student ID required.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            student = StudentProfile.objects.get(pk=student_pk)
+        except StudentProfile.DoesNotExist:
+            return Response({'detail': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
+        record, created = ClearanceRecord.objects.get_or_create(
+            student=student,
+            defaults={
+                'student_name': student.user.get_full_name() or student.student_id,
+                'initiated_by': request.user.username,
+            },
+        )
+        if created:
+            for office in ['FINANCE', 'LIBRARY', 'REGISTRAR', 'HOD', 'HOSTEL']:
+                ClearanceItem.objects.create(clearance=record, office=office)
+        return Response(ClearanceRecordSerializer(record).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+
+class ClearanceItemViewSet(viewsets.ModelViewSet):
+    queryset = ClearanceItem.objects.select_related('clearance', 'clearance__student').all()
+    serializer_class = ClearanceItemSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHODOrRegistrar()]
+
+
+
+class GraduationRecordViewSet(viewsets.ModelViewSet):
+    queryset = GraduationRecord.objects.select_related('student').all()
+    serializer_class = GraduationRecordSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
+
+    @action(detail=False, methods=['get'], url_path='check-eligibility')
+    def check_eligibility(self, request):
+        """Check if a student is eligible for graduation."""
+        student_id = request.query_params.get('student_id', '')
+        try:
+            student = StudentProfile.objects.get(student_id=student_id)
+        except StudentProfile.DoesNotExist:
+            return Response({'detail': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
+        # Check clearance
+        try:
+            clearance = ClearanceRecord.objects.get(student=student)
+            is_cleared = clearance.is_fully_cleared
+        except ClearanceRecord.DoesNotExist:
+            is_cleared = False
+        # Check holds
+        has_holds = Hold.objects.filter(student=student, is_active=True).exists()
+        # Check CGPA
+        min_cgpa = 1.5
+        eligible = is_cleared and not has_holds and student.cgpa >= min_cgpa
+        return Response({
+            'eligible': eligible,
+            'student_id': student_id,
+            'cgpa': student.cgpa,
+            'min_cgpa': min_cgpa,
+            'is_cleared': is_cleared,
+            'has_holds': has_holds,
+        })
+
+    @action(detail=False, methods=['post'], url_path='graduate', permission_classes=[IsAdminOrHOD])
+    @transaction.atomic
+    def graduate(self, request):
+        """Graduate a student — creates GraduationRecord + updates student status."""
+        student_pk = request.data.get('student')
+        if not student_pk:
+            return Response({'detail': 'student required.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            student = StudentProfile.objects.get(pk=student_pk)
+        except StudentProfile.DoesNotExist:
+            return Response({'detail': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if GraduationRecord.objects.filter(student=student).exists():
+            return Response({'detail': 'Student already graduated.'}, status=status.HTTP_400_BAD_REQUEST)
+        # Eligibility checks
+        try:
+            clearance = ClearanceRecord.objects.get(student=student)
+            if not clearance.is_fully_cleared:
+                return Response({'detail': 'Student has not been fully cleared.'}, status=status.HTTP_400_BAD_REQUEST)
+        except ClearanceRecord.DoesNotExist:
+            return Response({'detail': 'No clearance record found for student.'}, status=status.HTTP_400_BAD_REQUEST)
+        if Hold.objects.filter(student=student, is_active=True).exists():
+            return Response({'detail': 'Student has active holds and cannot graduate.'}, status=status.HTTP_400_BAD_REQUEST)
+        min_cgpa = 1.5
+        if student.cgpa < min_cgpa:
+            return Response(
+                {'detail': f'Student CGPA ({student.cgpa}) is below the minimum ({min_cgpa}).'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        # Classify award
+        cgpa = student.cgpa
+        if cgpa >= 3.6:
+            award = 'Distinction'
+        elif cgpa >= 3.0:
+            award = 'Merit'
+        elif cgpa >= 2.5:
+            award = 'Credit'
+        else:
+            award = 'Pass'
+        import datetime
+        record = GraduationRecord.objects.create(
+            student=student,
+            student_name=student.user.get_full_name() or student.student_id,
+            cgpa=cgpa, award=award,
+            program_name=student.program,
+            graduation_year=datetime.date.today().year,
+            graduated_by=request.user.username,
+            credits_earned=student.credits_earned,
+        )
+        student.status = 'Alumni'
+        student.academic_standing = 'GRADUATED'
+        student.save(update_fields=['status', 'academic_standing'])
+        AuditLog.objects.create(
+            user_id=request.user.username, action='STUDENT_GRADUATED',
+            entity_name='users', entity_id=student.student_id,
+            details=f'Graduated with {award} (CGPA: {cgpa})',
+        )
+        return Response(GraduationRecordSerializer(record).data, status=status.HTTP_201_CREATED)
+
+
+
+class NmcRecordViewSet(viewsets.ModelViewSet):
+    queryset = NmcRecord.objects.select_related('student').all()
+    serializer_class = NmcRecordSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHODOrRegistrar()]
+
+
+# ─── GDPR / Privacy ─────────────────────────────────────────────────────────
+
+
+def _collect_student_data(student):
+    """Collect all PII and related data for a student into a dictionary."""
+    user = student.user
+    data = {
+        'personal': {
+            'username': user.username,
+            'first_name': user.first_name,
+            'last_name': user.last_name,
+            'email': user.email,
+            'student_id': student.student_id,
+            'date_of_birth': str(student.date_of_birth) if student.date_of_birth else None,
+            'sex': student.sex,
+            'address': student.address,
+            'phone': student.phone,
+            'national_id': student.national_id,
+            'nmc_index_number': student.nmc_index_number,
+            'avatar_url': student.avatar_url,
+            'next_of_kin_name': student.next_of_kin_name,
+            'next_of_kin_phone': student.next_of_kin_phone,
+            'next_of_kin_relation': student.next_of_kin_relation,
+        },
+        'academic': {
+            'department': student.department,
+            'program': student.program,
+            'level': student.level,
+            'gpa': student.gpa,
+            'cgpa': student.cgpa,
+            'credits_earned': student.credits_earned,
+            'status': student.status,
+            'academic_standing': student.academic_standing,
+            'admission_year': student.admission_year,
+        },
+        'registrations': list(
+            CourseRegistration.objects.filter(student=student)
+            .values('id', 'academic_year', 'semester', 'status', 'registered_at')
+        ),
+        'results': list(
+            AcademicResult.objects.filter(student=student)
+            .values('id', 'course_code', 'course_name', 'academic_year', 'semester',
+                    'ca_score', 'exam_score', 'total_score', 'grade', 'status')
+        ),
+        'gpa_history': list(
+            GpaSnapshot.objects.filter(student=student)
+            .values('academic_year', 'semester', 'gpa', 'cgpa', 'credits_earned')
+        ),
+        'payments': list(
+            PaymentRecord.objects.filter(student=student)
+            .values('id', 'amount', 'reference', 'method', 'status', 'paid_at')
+        ),
+        'bills': list(
+            StudentBill.objects.filter(student=student)
+            .values('id', 'academic_year', 'semester', 'total_amount', 'amount_paid', 'status')
+        ),
+        'clinical': list(
+            ClinicalAttendance.objects.filter(student=student)
+            .values('id', 'date', 'status', 'hours')
+        ),
+        'holds': list(
+            Hold.objects.filter(student=student)
+            .values('id', 'type', 'reason', 'is_active', 'placed_at', 'lifted_at')
+        ),
+        'service_requests': list(
+            ServiceRequest.objects.filter(student=student)
+            .values('id', 'request_type', 'status', 'created_at')
+        ),
+        'consents': list(
+            PrivacyConsent.objects.filter(user=user)
+            .values('consent_type', 'granted', 'granted_at', 'revoked_at')
+        ),
+        'export_metadata': {
+            'exported_at': timezone.now().isoformat(),
+            'format': 'JSON',
+            'note': 'This file contains all personal data held by UniFlow SIS.',
+        },
+    }
+    # Serialize dates/datetimes to strings
+    return json.loads(json.dumps(data, default=str))
+
+
+class PrivacyConsentViewSet(viewsets.ModelViewSet):
+    serializer_class = PrivacyConsentSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        # Admin sees all, others see only their own
+        from .permissions import _in_group
+        if _in_group(user, 'admin'):
+            return PrivacyConsent.objects.all()
+        return PrivacyConsent.objects.filter(user=user)
+
+    def get_permissions(self):
+        return [IsAuthenticated()]
+
+    def perform_create(self, serializer):
+        ip = self.request.META.get('HTTP_X_FORWARDED_FOR', self.request.META.get('REMOTE_ADDR', ''))
+        if ',' in ip:
+            ip = ip.split(',')[0].strip()
+        serializer.save(user=self.request.user, ip_address=ip or None)
+
+    @action(detail=True, methods=['post'])
+    def revoke(self, request, pk=None):
+        """Revoke a previously granted consent."""
+        consent = self.get_object()
+        if not consent.granted:
+            return Response({'detail': 'Consent already revoked.'}, status=status.HTTP_400_BAD_REQUEST)
+        consent.granted = False
+        consent.revoked_at = timezone.now()
+        consent.save(update_fields=['granted', 'revoked_at'])
+        AuditLog.objects.create(
+            user_id=request.user.username, action='CONSENT_REVOKED',
+            entity_name='privacy_consents', entity_id=str(consent.pk),
+            details=f'Revoked {consent.consent_type} consent',
+        )
+        return Response(PrivacyConsentSerializer(consent).data)
+
+
+class DataExportRequestViewSet(viewsets.ModelViewSet):
+    serializer_class = DataExportRequestSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        from .permissions import _in_group
+        if _in_group(user, 'admin'):
+            return DataExportRequest.objects.all()
+        return DataExportRequest.objects.filter(user=user)
+
+    def get_permissions(self):
+        return [IsAuthenticated()]
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+    @action(detail=True, methods=['post'], url_path='process')
+    @transaction.atomic
+    def process_export(self, request, pk=None):
+        """Process a pending export request — collects data and marks ready."""
+        export_req = self.get_object()
+        if export_req.status not in ('PENDING', 'PROCESSING'):
+            return Response({'detail': f'Cannot process request in {export_req.status} state.'}, status=status.HTTP_400_BAD_REQUEST)
+        export_req.status = 'PROCESSING'
+        export_req.save(update_fields=['status'])
+        # Find the student profile for this user
+        try:
+            student = StudentProfile.objects.get(user=export_req.user)
+        except StudentProfile.DoesNotExist:
+            export_req.status = 'READY'
+            export_req.completed_at = timezone.now()
+            export_req.expires_at = timezone.now() + timezone.timedelta(hours=72)
+            export_req.save()
+            return Response({'detail': 'No student profile found. Export contains minimal data.', 'data': {
+                'personal': {'username': export_req.user.username, 'email': export_req.user.email},
+                'export_metadata': {'exported_at': timezone.now().isoformat()},
+            }})
+        data = _collect_student_data(student)
+        export_req.status = 'READY'
+        export_req.completed_at = timezone.now()
+        export_req.expires_at = timezone.now() + timezone.timedelta(hours=72)
+        export_req.save()
+        AuditLog.objects.create(
+            user_id=request.user.username, action='DATA_EXPORTED',
+            entity_name='data_export_requests', entity_id=str(export_req.pk),
+            details=f'Student data exported for {student.student_id}',
+        )
+        return Response({'status': 'READY', 'data': data})
+
+    @action(detail=True, methods=['get'], url_path='download')
+    def download(self, request, pk=None):
+        """Download the exported data as JSON."""
+        export_req = self.get_object()
+        if export_req.status != 'READY':
+            return Response({'detail': 'Export not ready.'}, status=status.HTTP_400_BAD_REQUEST)
+        if export_req.expires_at and timezone.now() > export_req.expires_at:
+            export_req.status = 'EXPIRED'
+            export_req.save(update_fields=['status'])
+            return Response({'detail': 'Export has expired. Please request a new one.'}, status=status.HTTP_410_GONE)
+        try:
+            student = StudentProfile.objects.get(user=export_req.user)
+            data = _collect_student_data(student)
+        except StudentProfile.DoesNotExist:
+            data = {'personal': {'username': export_req.user.username, 'email': export_req.user.email}}
+        export_req.download_count += 1
+        export_req.save(update_fields=['download_count'])
+        return Response(data)
+
+    @action(detail=True, methods=['post'], url_path='anonymize', permission_classes=[IsAdminGroup])
+    @transaction.atomic
+    def anonymize(self, request, pk=None):
+        """Right to erasure — anonymize all PII for the student. Admin only."""
+        export_req = self.get_object()
+        target_user = export_req.user
+        try:
+            student = StudentProfile.objects.get(user=target_user)
+        except StudentProfile.DoesNotExist:
+            return Response({'detail': 'No student profile found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        uid_hash = hashlib.sha256(str(student.pk).encode()).hexdigest()[:12]
+
+        # Anonymize User model
+        target_user.first_name = 'REDACTED'
+        target_user.last_name = f'USER-{uid_hash}'
+        target_user.email = f'redacted-{uid_hash}@deleted.local'
+        target_user.is_active = False
+        target_user.save()
+
+        # Anonymize StudentProfile PII
+        student.phone = ''
+        student.address = ''
+        student.date_of_birth = None
+        student.national_id = ''
+        student.nmc_index_number = ''
+        student.avatar_url = ''
+        student.next_of_kin_name = ''
+        student.next_of_kin_phone = ''
+        student.next_of_kin_relation = ''
+        student.status = 'Withdrawn'
+        student.save()
+
+        # Anonymize guardian links
+        GuardianProfile.objects.filter(wards=student).update(phone='')
+        student.guardians.clear()
+
+        # Log the erasure
+        AuditLog.objects.create(
+            user_id=request.user.username, action='DATA_ANONYMIZED',
+            entity_name='users', entity_id=student.student_id,
+            details=f'PII anonymized for student {student.student_id} (hash: {uid_hash}). '
+                    f'Academic records retained in anonymized form.',
+        )
+
+        return Response({
+            'status': 'anonymized',
+            'student_id': student.student_id,
+            'hash': uid_hash,
+            'note': 'PII has been anonymized. Academic records are retained for institutional reporting.',
+        })
+
+

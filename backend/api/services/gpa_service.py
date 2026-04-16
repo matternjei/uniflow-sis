@@ -1,0 +1,111 @@
+"""
+GPAService — atomic GPA/CGPA recompute + snapshot write.
+
+Must be called inside an existing ``transaction.atomic()`` block; the service
+does not open its own transaction so the caller (e.g. ResultService) controls
+commit boundaries and ``on_commit`` callbacks.
+
+Credit hours come from ``Course.credits`` looked up by ``AcademicResult.course_code``.
+AcademicResult itself does not carry a ``credit_hours`` column — this matches the
+legacy ``api.grade_service.compute_semester_gpa`` behaviour.
+"""
+from __future__ import annotations
+
+from decimal import Decimal, ROUND_HALF_UP
+
+from api.models.academics import Course
+from api.models.results import AcademicResult, GpaSnapshot
+from api.models.students import StudentProfile
+
+from .base import BaseService
+
+
+class GPAService(BaseService):
+    service_name = "GPAService"
+
+    def update_student_gpa(self, student: StudentProfile, semester_id: str) -> None:
+        """
+        Recompute semester GPA (for ``semester_id``) and CGPA (cumulative across all
+        PUBLISHED results), write to ``StudentProfile`` and upsert a ``GpaSnapshot``.
+        """
+        published = AcademicResult.objects.filter(
+            student=student,
+            status="PUBLISHED",
+            is_active_for_gpa=True,
+        )
+
+        if not published.exists():
+            self.log_warning(
+                f"No published results for {student.student_id}; skipping GPA update."
+            )
+            return
+
+        credit_map = self._credit_map([r.course_code for r in published])
+
+        semester_gpa = self._compute_gpa(
+            [r for r in published if r.semester_id == semester_id], credit_map
+        )
+        cgpa, credits_earned = self._compute_gpa_with_credits(list(published), credit_map)
+
+        student.gpa = float(semester_gpa)
+        student.cgpa = float(cgpa)
+        student.credits_earned = int(credits_earned)
+        student.save(update_fields=["gpa", "cgpa", "credits_earned"])
+
+        academic_year, semester_token = self._parse_semester_id(semester_id)
+
+        GpaSnapshot.objects.update_or_create(
+            student=student,
+            semester_id=semester_id,
+            defaults={
+                "academic_year": academic_year,
+                "semester": semester_token,
+                "semester_gpa": float(semester_gpa),
+                "cgpa": float(cgpa),
+                "credits_attempted": int(credits_earned),
+            },
+        )
+
+        self.log_info(
+            f"{student.student_id}: GPA={semester_gpa} CGPA={cgpa} "
+            f"Credits={credits_earned}"
+        )
+
+    # ── helpers ─────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _parse_semester_id(semester_id: str) -> tuple[str, str]:
+        """Split "YYYY_YYYY_N" into ("YYYY_YYYY", "N"). Falls back to (sid, "")."""
+        parts = (semester_id or "").rsplit("_", 1)
+        if len(parts) == 2:
+            return parts[0], parts[1]
+        return semester_id or "", ""
+
+    def _credit_map(self, course_codes: list[str]) -> dict[str, int]:
+        codes = {c for c in course_codes if c}
+        return {
+            c.code: c.credits
+            for c in Course.objects.filter(code__in=codes).only("code", "credits")
+        }
+
+    def _compute_gpa(self, results, credit_map: dict[str, int]) -> Decimal:
+        gpa, _ = self._compute_gpa_with_credits(results, credit_map)
+        return gpa
+
+    def _compute_gpa_with_credits(
+        self, results, credit_map: dict[str, int]
+    ) -> tuple[Decimal, int]:
+        total_points = Decimal("0")
+        total_credits = 0
+        for r in results:
+            credits = credit_map.get(r.course_code, 0)
+            if credits <= 0 or r.grade_point is None:
+                continue
+            total_points += Decimal(str(r.grade_point)) * Decimal(str(credits))
+            total_credits += credits
+        if total_credits == 0:
+            return Decimal("0.00"), 0
+        gpa = (total_points / Decimal(str(total_credits))).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        return gpa, total_credits

@@ -7,9 +7,12 @@ Flow:
   3. Auto-provision a Django User if one does not exist yet (cold-start provisioning).
      The provisioned user gets set_unusable_password() because Firebase is the
      single source of truth for credentials.
-  4. On EVERY authenticated request (not just the first), sync the Firebase role
-     claim to Django Groups and is_staff/is_superuser flags so that role changes
-     in Firebase propagate to Django on the next API call without any manual sync.
+  4. Resolve the role from `UserAuthMap` (one indexed lookup by firebase_uid).
+     On cache hit, skip the Firebase claim → DB-fallback chain entirely and skip
+     the Django Group sync when the cached role already matches. On cache miss,
+     resolve via _extract_role(), persist to UserAuthMap, and run group sync.
+     Admin role changes through the UI must update UserAuthMap synchronously
+     (see Phase 2 — role-mutation views).
 
 Usage in settings.py:
   REST_FRAMEWORK = {
@@ -89,11 +92,34 @@ class FirebaseAuthentication(BaseAuthentication):
             user.set_unusable_password()
             user.save(update_fields=['password'])
 
-        # Always sync role on every authenticated request (not just on creation).
-        # This ensures Firebase role changes take effect on the next API call
-        # without requiring any out-of-band Django admin action.
-        role = _extract_role(decoded)
-        _assign_role(user, role)
+        # Role resolution: UserAuthMap cache first (one indexed lookup by uid).
+        # On cache miss, fall back to the full _extract_role() chain (Firebase
+        # claim → email inference → DB lookup), then persist for next time.
+        from api.models import UserAuthMap
+
+        cached = UserAuthMap.objects.filter(firebase_uid=uid).only(
+            'id', 'role', 'user_id'
+        ).first()
+        if cached and cached.role:
+            role = cached.role.upper()
+            cache_hit = True
+            # Backfill the FK lazily for rows imported before the column existed.
+            if cached.user_id is None:
+                UserAuthMap.objects.filter(pk=cached.pk).update(user=user)
+        else:
+            role = _extract_role(decoded, user)
+            cache_hit = False
+            UserAuthMap.objects.update_or_create(
+                firebase_uid=uid,
+                defaults={'user': user, 'role': role, 'email': email or ''},
+            )
+
+        # Sync Django Group + is_staff flags only on cache miss (first login or
+        # role change). Cached hits skip this entirely — `_assign_role` already
+        # only writes when state differs, but skipping the call avoids three
+        # ORM queries (group lookup + groups.values_list + flags compare).
+        if not cache_hit:
+            _assign_role(user, role)
 
         return (user, decoded)
 
@@ -103,7 +129,35 @@ class FirebaseAuthentication(BaseAuthentication):
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
 
-def _extract_role(decoded: dict) -> str:
+def _resolve_role_from_db(uid: str, email: str, user: User, fallback: str) -> str:
+    """
+    Look up the user's role from UserAuthMap or StaffProfile when Firebase
+    claims / email inference return STUDENT but the user may actually be staff.
+    Email inference can misclassify staff (e.g. j.oconnell@ doesn't contain 'hod').
+    """
+    from api.models import UserAuthMap, StaffProfile
+    from django.db.models import Q
+
+    try:
+        auth_map = UserAuthMap.objects.filter(
+            Q(firebase_uid=uid) | Q(email__iexact=email)
+        ).values('role').first()
+        if auth_map and auth_map['role']:
+            return auth_map['role'].upper()
+    except Exception:
+        pass
+
+    try:
+        staff = user.staff_profile
+        if staff and staff.role:
+            return staff.role.upper()
+    except Exception:
+        pass
+
+    return fallback
+
+
+def _extract_role(decoded: dict, user: User | None = None) -> str:
     """
     Extract the role from the decoded Firebase token.
     Priority: custom 'role' claim > 'claims' dict > email-domain inference.
@@ -129,6 +183,8 @@ def _extract_role(decoded: dict) -> str:
         return 'REGISTRAR'
     if 'staff' in email.lower() or 'tutor' in email.lower():
         return 'TUTOR'
+    if user is not None:
+        return _resolve_role_from_db(decoded.get('uid', ''), email, user, 'STUDENT')
     return 'STUDENT'
 
 
@@ -160,7 +216,10 @@ def _assign_role(user: User, role: str) -> None:
     if update_fields:
         user.save(update_fields=update_fields)
 
-    # Only update M2M group membership if current groups differ from expected
+    # Only update M2M group membership if current groups differ from expected.
+    # Note: user-level permission overrides (user.user_permissions) are preserved
+    # across group changes — they are a separate M2M and are not affected by
+    # groups.set().
     group, _ = Group.objects.get_or_create(name=group_name)
     current_group_names = set(user.groups.values_list('name', flat=True))
     if current_group_names != {group_name}:

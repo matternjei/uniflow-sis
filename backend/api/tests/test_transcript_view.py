@@ -1,0 +1,235 @@
+import pytest
+from decimal import Decimal
+from django.urls import reverse
+from rest_framework.test import APIClient
+from api.models import (
+    AcademicSession, Semester, Course, CourseOffering, 
+    StudentProfile, AcademicResult, StudentProgrammeYearHistory, GradeScale,
+    AcademicConfig
+)
+from django.contrib.auth.models import User, Group
+
+@pytest.fixture
+def api_client():
+    return APIClient()
+
+@pytest.fixture
+def setup_transcript_data():
+    # 1. Create sessions and semesters
+    session1 = AcademicSession.objects.create(start_year=2024, label="2024/2025")
+    session2 = AcademicSession.objects.create(start_year=2025, label="2025/2026")
+    
+    sem1 = Semester.objects.create(academic_session=session1, sequence=1, label="FIRST SEMESTER", semester_type='REGULAR')
+    sem2 = Semester.objects.create(academic_session=session1, sequence=2, label="SECOND SEMESTER", semester_type='REGULAR')
+    sem3 = Semester.objects.create(academic_session=session2, sequence=1, label="FIRST SEMESTER", semester_type='REGULAR')
+
+    # 2. Create courses
+    c1 = Course.objects.create(code="NUR101", title="Intro to Nursing", credits=3)
+    c2 = Course.objects.create(code="NUR102", title="Anatomy", credits=4)
+    c3 = Course.objects.create(code="NUR201", title="Pathology", credits=3)
+    c4 = Course.objects.create(code="NUR202", title="Pharmacology", credits=3)
+
+    # 3. Create offerings
+    co1 = CourseOffering.objects.create(course=c1, semester='1', year=2024, grading_type='STANDARD')
+    co2 = CourseOffering.objects.create(course=c2, semester='1', year=2024, grading_type='STANDARD')
+    co3 = CourseOffering.objects.create(course=c1, semester='2', year=2024, grading_type='STANDARD')
+    co4 = CourseOffering.objects.create(course=c3, semester='1', year=2025, grading_type='STANDARD')
+
+    # 4. Create student
+    # Note: _student_profile_for_user expects user.username == student.firebase_uid
+    username = "student1"
+    user = User.objects.create_user(username=username, password="password")
+    student = StudentProfile.objects.create(user=user, student_id="STU100", firebase_uid=username)
+    
+    # 5. Programme History
+    StudentProgrammeYearHistory.objects.create(student=student, academic_session=session1, programme_year=1)
+    StudentProgrammeYearHistory.objects.create(student=student, academic_session=session2, programme_year=2)
+
+    # 6. Results
+    # Year 1, Sem 1
+    # 2024_2025_1 string concept
+    s1_id = "2024_2025_1"
+    AcademicResult.objects.create(
+        student=student, course_code="NUR101", score=40.0, exam_score=40.0, 
+        status='PUBLISHED', semester_id=s1_id, mount_id=co1.id, 
+        grade_letter='E', grade_point=Decimal('0.00'), attempt_number=1, is_active_for_gpa=False
+    )
+    AcademicResult.objects.create(
+        student=student, course_code="NUR102", score=72.0, exam_score=72.0, 
+        status='PUBLISHED', semester_id=s1_id, mount_id=co2.id,
+        grade_letter='B', grade_point=Decimal('3.00'), attempt_number=1, is_active_for_gpa=True
+    )
+    
+    # Year 1, Sem 2 (Resit of NUR101)
+    s2_id = "2024_2025_2"
+    AcademicResult.objects.create(
+        student=student, course_code="NUR101", score=80.0, exam_score=80.0, 
+        status='PUBLISHED', semester_id=s2_id, mount_id=co3.id,
+        grade_letter='A', grade_point=Decimal('4.00'), attempt_number=2, is_active_for_gpa=True
+    )
+
+    # Year 2, Sem 1
+    s3_id = "2025_2026_1"
+    AcademicResult.objects.create(
+        student=student, course_code="NUR201", score=76.0, exam_score=76.0, 
+        status='PUBLISHED', semester_id=s3_id, mount_id=co4.id,
+        grade_letter='B+', grade_point=Decimal('3.50'), attempt_number=1, is_active_for_gpa=True
+    )
+
+    return student
+
+@pytest.mark.django_db
+def test_transcript_view_as_student(api_client, setup_transcript_data):
+    student = setup_transcript_data
+    api_client.force_authenticate(user=student.user)
+    
+    url = reverse('student-transcript', kwargs={'student_id': student.student_id})
+    response = api_client.get(url)
+    
+    assert response.status_code == 200
+    data = response.data
+    
+    assert data['student_id'] == student.student_id
+    assert len(data['years']) == 2
+    
+    # Assert fields: grading_scales and glossary
+    assert 'grading_scales' in data
+    assert 'glossary' in data
+    assert 'CC' in data['glossary']
+    assert 'GPA' in data['glossary']
+    assert 'CGPA' in data['glossary']
+    
+    # Year 1
+    year1 = data['years'][0]
+    # Sem 1 Year 1
+    sem1 = year1['semesters'][0]
+    # CC after semester 1 equals semester 1 credit total (7 credits)
+    assert sem1['semester_credit_count'] == 7
+    assert sem1['cumulative_credit_count'] == 7
+    
+    # Sem 2 Year 1
+    sem2 = year1['semesters'][1]
+    # CC after semester 2 equals the running sum (7 + 3 = 10)
+    assert sem2['cumulative_credit_count'] == 10
+    
+    # Year 2, Sem 1
+    sem3 = data['years'][1]['semesters'][0]
+    # CC for all: 10 + 3 = 13
+    assert sem3['cumulative_credit_count'] == 13
+    
+    # Retake Verification:
+    # NUR101 attempt 1 was 40.0 (E), attempt 2 was 80.0 (A).
+    # Active credits: NUR102 (4) + NUR101 (3) + NUR201 (3) = 10
+    # Points: NUR102(3.0*4) + NUR101(4.0*3) + NUR201(3.5*3) = 12 + 12 + 10.5 = 34.5
+    # CGPA: 34.5 / 10 = 3.4500
+    assert Decimal(data['final_cgpa']) == Decimal('3.4500')
+    assert data['total_credits_earned'] == 10 # Only active credits count Toward earned (E is not earned)
+
+@pytest.mark.django_db
+def test_transcript_view_unauthorized(api_client, setup_transcript_data):
+    # Create another student
+    other_username = "other_student"
+    other_user = User.objects.create_user(username=other_username, password="password")
+    StudentProfile.objects.create(user=other_user, student_id="STU999", firebase_uid=other_username)
+    api_client.force_authenticate(user=other_user)
+    
+    student = setup_transcript_data # STU100
+    url = reverse('student-transcript', kwargs={'student_id': student.student_id})
+    response = api_client.get(url)
+    
+    # A STUDENT role user cannot fetch another student's transcript
+    assert response.status_code == 403
+
+@pytest.mark.django_db
+def test_transcript_view_empty_results(api_client):
+    username = "new_student"
+    user = User.objects.create_user(username=username, password="password")
+    student = StudentProfile.objects.create(user=user, student_id="STU200", firebase_uid=username)
+    api_client.force_authenticate(user=user)
+    
+    url = reverse('student-transcript', kwargs={'student_id': student.student_id})
+    response = api_client.get(url)
+    
+    # A student with no published results returns years: [] with HTTP 200
+    assert response.status_code == 200
+    assert response.data['years'] == []
+    assert Decimal(response.data['final_cgpa']) == 0
+    assert response.data['total_credits_earned'] == 0
+
+@pytest.mark.django_db
+def test_transcript_view_queries(api_client, setup_transcript_data):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+    
+    student = setup_transcript_data
+    api_client.force_authenticate(user=student.user)
+    url = reverse('student-transcript', kwargs={'student_id': student.student_id})
+    
+    with CaptureQueriesContext(connection) as queries:
+        response = api_client.get(url)
+        assert response.status_code == 200
+    
+    # Original spec required <= 5 database queries regardless of result count.
+    # Current implementation uses:
+    # 1. User lookup
+    # 2. StudentProfile lookup (+ Programme join)
+    # 3. ProgrammeYearHistory (grouped)
+    # 4. AcademicResults (bulk fetch)
+    # 5. GradeScales (bulk fetch)
+    query_count = len(queries)
+    print(f"\nActual Query Count: {query_count}")
+    assert query_count <= 5
+
+@pytest.mark.django_db
+def test_transcript_view_as_staff(api_client, setup_transcript_data):
+    admin = User.objects.create_superuser(username="admin_user", password="password", email="admin@test.com")
+    group, _ = Group.objects.get_or_create(name='Admin')
+    admin.groups.add(group)
+    
+    api_client.force_authenticate(user=admin)
+    
+    student = setup_transcript_data
+    url = reverse('student-transcript', kwargs={'student_id': student.student_id})
+    response = api_client.get(url)
+    
+    assert response.status_code == 200
+    assert response.data['student_id'] == student.student_id
+
+@pytest.mark.django_db
+def test_student_demote(api_client, setup_transcript_data):
+    # Setup staff user
+    admin = User.objects.create_superuser(username="admin_demote", password="password")
+    group, _ = Group.objects.get_or_create(name='Admin')
+    admin.groups.add(group)
+    api_client.force_authenticate(user=admin)
+
+    student = setup_transcript_data # Starts at Year 2 based on setup_transcript_data
+    # Ensure setup_transcript_data set it to 2.
+    student.current_programme_year = 2
+    student.save()
+
+    # Setup active config for demotion session tagging
+    session2 = AcademicSession.objects.get(label="2025/2026")
+    AcademicConfig.objects.create(
+        academic_year="2025/2026",
+        semester="1",
+        is_open=True
+    )
+
+    url = reverse('student-demote', kwargs={'student_id': student.student_id})
+    response = api_client.post(url)
+
+    assert response.status_code == 200
+    assert response.data['status'] == 'Demotion successful'
+    
+    # Refresh from DB
+    student.refresh_from_db()
+    assert student.current_programme_year == 1
+    
+    # Check history
+    history = StudentProgrammeYearHistory.objects.filter(
+        student=student, 
+        academic_session=session2
+    ).first()
+    assert history is not None
+    assert history.programme_year == 1

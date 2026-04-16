@@ -1,0 +1,201 @@
+"""
+UniFlow SIS — Finance domain views.
+"""
+
+from rest_framework import viewsets, status, filters
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
+from django.db.models import Q
+from django.db import transaction
+from django.contrib.auth.models import User, Group, Permission
+from django.contrib.contenttypes.models import ContentType
+
+from api.models import *  # noqa: F403
+from api.serializers import *  # noqa: F403
+from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
+
+
+
+class FeeItemViewSet(viewsets.ModelViewSet):
+    """
+    /api/fees/
+    Fee catalogue CRUD.
+    """
+
+    queryset = FeeItem.objects.select_related('created_by').all()
+    serializer_class = FeeItemSerializer
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['name', 'semester_id']
+    ordering_fields = ['semester_id', 'name', 'amount']
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAdminOrHODOrRegistrar()]
+        return [IsAdminOrHOD()]
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+    @action(detail=False, methods=['post'], url_path='bulk-adjust', permission_classes=[IsAdminGroup])
+    @transaction.atomic
+    def bulk_adjust(self, request):
+        """Adjust amounts for multiple fee items at once."""
+        adjustments = request.data.get('adjustments', [])
+        # Each: {id: <fee_item_id>, amount: <new_amount>}
+        updated = 0
+        for adj in adjustments:
+            fee_id = adj.get('id')
+            new_amount = adj.get('amount')
+            if fee_id and new_amount is not None:
+                FeeItem.objects.filter(pk=fee_id).update(amount=new_amount)
+                updated += 1
+        return Response({'updated': updated})
+
+
+
+class StudentBillViewSet(viewsets.ModelViewSet):
+    """
+    /api/bills/
+    Student billing records.
+    """
+
+    serializer_class = StudentBillSerializer
+    filter_backends = [filters.OrderingFilter]
+    ordering_fields = ['semester_id', 'status', 'total_amount']
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar'):
+            return StudentBill.objects.select_related('student').all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return StudentBill.objects.none()
+        return StudentBill.objects.filter(student=profile).select_related('student')
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHODOrRegistrar()]
+
+    @action(detail=False, methods=['post'], url_path='bulk-generate', permission_classes=[IsAdminGroup])
+    @transaction.atomic
+    def bulk_generate(self, request):
+        """Generate bills for all active students in a semester."""
+        semester_id = request.data.get('semester_id')
+        total_amount = float(request.data.get('total_amount', 0))
+        if not semester_id:
+            return Response({'detail': 'semester_id required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        students = StudentProfile.objects.filter(status='Active').exclude(
+            bills__semester_id=semester_id,
+        )
+        created = 0
+        for student in students:
+            StudentBill.objects.create(
+                student=student,
+                semester_id=semester_id,
+                total_amount=total_amount,
+                paid_amount=0,
+                outstanding_amount=total_amount,
+                status='UNPAID',
+            )
+            created += 1
+        return Response({'created': created})
+
+
+
+class PaymentViewSet(viewsets.ModelViewSet):
+    """
+    /api/payments/
+    Payment transaction records.
+    """
+
+    serializer_class = PaymentRecordSerializer
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['reference', 'student__student_id']
+    ordering_fields = ['timestamp', 'amount']
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar'):
+            return PaymentRecord.objects.select_related(
+                'student', 'student_bill', 'recorded_by'
+            ).all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return PaymentRecord.objects.none()
+        return PaymentRecord.objects.filter(student=profile).select_related('student')
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHODOrRegistrar()]
+
+    def perform_create(self, serializer):
+        serializer.save(recorded_by=self.request.user)
+
+    @action(detail=False, methods=['get'], url_path='collection-summary', permission_classes=[IsAdminOrHODOrRegistrar])
+    def collection_summary(self, request):
+        """GET /api/payments/collection-summary/?semester_id=2025_2026_1"""
+        from django.db.models import Sum, Count
+        semester_id = request.query_params.get('semester_id', '').strip()
+
+        # Aggregate billing stats from StudentBill for the semester
+        bill_qs = StudentBill.objects.all()
+        if semester_id:
+            bill_qs = bill_qs.filter(semester_id=semester_id)
+
+        bill_agg = bill_qs.aggregate(
+            total_billed=Sum('total_amount'),
+            total_collected=Sum('paid_amount'),
+        )
+        total_billed = float(bill_agg['total_billed'] or 0)
+        total_collected = float(bill_agg['total_collected'] or 0)
+        total_outstanding = total_billed - total_collected
+
+        bill_count = bill_qs.count()
+        paid_count = bill_qs.filter(status='PAID').count()
+        partial_count = bill_qs.filter(status='PARTIAL').count()
+        unpaid_count = bill_qs.filter(status='UNPAID').count()
+        collection_rate = round((total_collected / total_billed) * 100) if total_billed > 0 else 0
+
+        # Transaction-level breakdown by channel (PaymentRecord)
+        payment_qs = PaymentRecord.objects.all()
+        if semester_id:
+            payment_qs = payment_qs.filter(student_bill__semester_id=semester_id)
+
+        by_channel = list(
+            payment_qs.values('channel').annotate(
+                total=Sum('amount'), count=Count('id')
+            ).order_by('-total')
+        )
+
+        return Response({
+            'semesterId': semester_id,
+            'totalBilled': total_billed,
+            'totalCollected': total_collected,
+            'totalOutstanding': total_outstanding,
+            'billCount': bill_count,
+            'paidCount': paid_count,
+            'partialCount': partial_count,
+            'unpaidCount': unpaid_count,
+            'collectionRate': collection_rate,
+            'byChannel': [
+                {'channel': r['channel'], 'total': float(r['total'] or 0), 'count': r['count']}
+                for r in by_channel
+            ],
+        })
+
+
+
+class StudentBillItemViewSet(viewsets.ModelViewSet):
+    queryset = StudentBillItem.objects.select_related('bill', 'student', 'fee_item').all()
+    serializer_class = StudentBillItemSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHODOrRegistrar()]
+
+

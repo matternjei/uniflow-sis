@@ -1,6 +1,11 @@
 """
 Management command: backfill_transcript_data
 
+DEPRECATED (2026-04-14, Phase 2): No longer used in normal operations.
+GPA/CGPA is now computed atomically by GPAService.update_student_gpa() during
+result publishing (see backend/api/services/result_service.py). Retained for
+emergency historical data repair only.
+
 Populates grade_letter, grade_point, attempt_number, and is_active_for_gpa
 on existing AcademicResult rows that were created before Phase 7 introduced
 these fields.
@@ -113,17 +118,19 @@ class Command(BaseCommand):
                     sid = student.student_id if student else str(student_id)
 
                     # Sequence ALL results together (NULL-score and scored alike).
-                    # Every row gets a deterministic attempt_number and exactly one
-                    # row per student+course_code is left is_active_for_gpa=True
-                    # (the chronologically last one, regardless of whether it has a
-                    # score).  NULL-score rows skip grade computation but must still
-                    # participate in sequencing — leaving them at the default
-                    # (attempt_number=1, is_active_for_gpa=True) while a scored row
-                    # is also active would cause CGPA double-counting.
+                    # Every row gets a deterministic attempt_number.
+                    # is_active_for_gpa is True only for the chronologically last
+                    # SCORED result — NULL-score rows are never GPA-active because
+                    # the GPA aggregator has no guard for ungraded rows and would
+                    # treat grade_point=0 as a real failed attempt, corrupting CGPA.
+                    last_scored_idx = None
+                    for i, r in enumerate(results):
+                        if r.score is not None:
+                            last_scored_idx = i
+
                     for idx, r in enumerate(results, start=1):
-                        is_latest = idx == len(results)
                         r.attempt_number = idx
-                        r.is_active_for_gpa = is_latest
+                        r.is_active_for_gpa = (r.score is not None) and (idx - 1 == last_scored_idx)
 
                         if r.score is None:
                             warnings.append(

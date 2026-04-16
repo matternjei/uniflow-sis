@@ -1,0 +1,21 @@
+# UniFlow SIS — Scheduled Background Jobs
+# Copy relevant lines to your crontab: crontab -e
+# Adjust paths to match your deployment.
+
+BACKEND_DIR=/home/mattern/nursing-sms-new/backend
+PYTHON=$BACKEND_DIR/venv/bin/python
+
+# Auto-debar students exceeding attendance threshold (daily at 1am)
+0 1 * * * cd $BACKEND_DIR && $PYTHON manage.py auto_debar >> /var/log/uniflow/auto_debar.log 2>&1
+
+# Fee payment reminders (weekly on Monday at 6am)
+0 6 * * 1 cd $BACKEND_DIR && $PYTHON manage.py fee_reminders >> /var/log/uniflow/fee_reminders.log 2>&1
+
+# Recalculate GPA/CGPA (weekly on Sunday at 2am)
+0 2 * * 0 cd $BACKEND_DIR && $PYTHON manage.py recalc_gpa >> /var/log/uniflow/recalc_gpa.log 2>&1
+
+# Expire resolved holds (daily at 3am)
+0 3 * * * cd $BACKEND_DIR && $PYTHON manage.py expire_holds >> /var/log/uniflow/expire_holds.log 2>&1
+
+# Process calendar events / auto-actions (daily at 6am)
+0 6 * * * cd $BACKEND_DIR && $PYTHON manage.py process_calendar_events >> /var/log/uniflow/calendar_events.log 2>&1

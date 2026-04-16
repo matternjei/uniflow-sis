@@ -204,6 +204,132 @@ def test_backfill_transcript_rolls_back_on_error():
         assert r.is_active_for_gpa is True  # rollback must not alter this field
 
 
+@pytest.mark.django_db
+def test_backfill_mixed_null_and_scored_attempts():
+    """NULL-score published attempt must be sequenced alongside scored attempts.
+    Only the latest attempt should remain is_active_for_gpa=True.  Before this fix,
+    the NULL row kept its default (attempt_number=1, is_active_for_gpa=True) while
+    the scored row was also marked active, causing CGPA double-counting."""
+    session_22 = _make_session(2022)
+    _make_semester(session_22, sequence=1)
+    session_23 = _make_session(2023)
+    _make_semester(session_23, sequence=1)
+    course = _make_course("NUR301", credits=3)
+    off_22 = _make_offering(course, year=2022, semester="1")
+    off_23 = _make_offering(course, year=2023, semester="1")
+    student = _make_student("S300")
+
+    # First attempt: score is NULL (e.g. migrated from Firestore before score was entered)
+    null_row = _make_result(
+        student, "NUR301", score=None,  # type: ignore[arg-type]
+        semester_id="2022_2023_1", mount_id=off_22.id,
+    )
+    # Second attempt: scored, chronologically later semester
+    scored_row = _make_result(
+        student, "NUR301", score=72.0,
+        semester_id="2023_2024_1", mount_id=off_23.id,
+    )
+
+    call_command("backfill_transcript_data", stdout=StringIO())
+
+    null_row.refresh_from_db()
+    scored_row.refresh_from_db()
+
+    # NULL row is first in sequence — must NOT be active for GPA
+    assert null_row.attempt_number == 1
+    assert null_row.is_active_for_gpa is False
+    assert null_row.grade_letter == ""
+    assert null_row.grade_point == Decimal("0")
+
+    # Scored row is latest — must be active with correct grade
+    assert scored_row.attempt_number == 2
+    assert scored_row.is_active_for_gpa is True
+    assert scored_row.grade_letter == "B"
+    assert scored_row.grade_point == Decimal("3.00")
+
+
+@pytest.mark.django_db
+def test_backfill_null_score_after_scored_attempt_does_not_corrupt_gpa():
+    """Regression: a later NULL-score PUBLISHED row must NOT become is_active_for_gpa=True.
+    Before the fix, the chronologically last row was always marked active regardless of
+    whether it had a score, which zeroed out an earlier valid pass in GPA calculations."""
+    session_22 = _make_session(2022)
+    _make_semester(session_22, sequence=1)
+    session_23 = _make_session(2023)
+    _make_semester(session_23, sequence=1)
+    course = _make_course("NUR401", credits=3)
+    off_22 = _make_offering(course, year=2022, semester="1")
+    off_23 = _make_offering(course, year=2023, semester="1")
+    student = _make_student("S401")
+
+    # First attempt: scored pass
+    scored_row = _make_result(
+        student, "NUR401", score=75.0,
+        semester_id="2022_2023_1", mount_id=off_22.id,
+    )
+    # Second attempt: NULL score (e.g. result sheet submitted without a score)
+    null_row = _make_result(
+        student, "NUR401", score=None,  # type: ignore[arg-type]
+        semester_id="2023_2024_1", mount_id=off_23.id,
+    )
+
+    call_command("backfill_transcript_data", stdout=StringIO())
+
+    scored_row.refresh_from_db()
+    null_row.refresh_from_db()
+
+    # Scored row is first — must remain the active GPA record
+    assert scored_row.attempt_number == 1
+    assert scored_row.is_active_for_gpa is True
+    assert scored_row.grade_letter == "B+"
+    assert scored_row.grade_point == Decimal("3.50")
+
+    # NULL row is last but must NOT be active — it must not zero out the scored pass
+    assert null_row.attempt_number == 2
+    assert null_row.is_active_for_gpa is False
+    assert null_row.grade_letter == ""
+    assert null_row.grade_point == Decimal("0")
+
+
+@pytest.mark.django_db
+def test_backfill_legacy_firestore_mount_id_grading():
+    """Results migrated from Firestore have mount_id set to the raw Firestore
+    document ID (e.g. '2022_2023_1_NUR302'), not the Django PK.  The grading_map
+    must be indexed by CourseOffering.legacy_firestore_id as well as .id so that
+    non-STANDARD offerings are applied correctly instead of silently falling back
+    to STANDARD."""
+    session = _make_session(2022)
+    _make_semester(session, sequence=1)
+    course = _make_course("NUR302", credits=3)
+    # This offering is identified in Firestore by its legacy string ID
+    CourseOffering.objects.create(
+        course=course,
+        year=2022,
+        semester="1",
+        grading_type="VACATION_PRACTICAL",
+        legacy_firestore_id="2022_2023_1_NUR302",
+    )
+    student = _make_student("S301")
+
+    # mount_id carries the raw Firestore string, not str(offering.pk)
+    _make_result(
+        student, "NUR302", score=67.0,
+        semester_id="2022_2023_1",
+        mount_id="2022_2023_1_NUR302",  # type: ignore[arg-type]
+    )
+
+    call_command("backfill_transcript_data", stdout=StringIO())
+
+    r = AcademicResult.objects.get(student=student, course_code="NUR302")
+    # VACATION_PRACTICAL scale: 65–69.99 → C (2.00)
+    # STANDARD scale:           65–69.99 → C+ (2.50)
+    # A wrong fallback to STANDARD would produce grade_point=2.50.
+    assert r.grade_letter == "C"
+    assert r.grade_point == Decimal("2.00")
+    assert r.attempt_number == 1
+    assert r.is_active_for_gpa is True
+
+
 # ---------- backfill_programme_year_history tests ----------
 
 @pytest.mark.django_db

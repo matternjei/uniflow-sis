@@ -1,0 +1,53 @@
+from django.contrib import admin
+from django.apps import apps
+from django.utils.translation import gettext_lazy as _
+from api.models import StudentProfile, CourseRegistration, AcademicResult
+
+# 1. Custom Setup for Students
+@admin.register(StudentProfile)
+class StudentProfileAdmin(admin.ModelAdmin):
+    list_display = ('user', 'nmc_index_number', 'admission_number', 'department')
+    search_fields = ('user__username', 'user__first_name', 'user__last_name', 'nmc_index_number', 'admission_number')
+
+# 2. Setup for Course Registrations
+@admin.register(CourseRegistration)
+class CourseRegistrationAdmin(admin.ModelAdmin):
+    list_display = ('student', 'offering', 'registration_type', 'registered_at')
+    list_filter = ('registration_type', 'student__department')
+    search_fields = ('student__user__last_name', 'student__nmc_index_number')
+
+# 3. Custom filter for Analytics
+class ScoreRangeFilter(admin.SimpleListFilter):
+    title = _('Score Range')
+    parameter_name = 'score'
+
+    def lookups(self, request, model_admin):
+        return (
+            ('distinction', _('80% and Above (Distinction)')),
+            ('pass', _('50% to 79% (Pass)')),
+            ('fail', _('Below 50% (Fail)')),
+        )
+
+    def queryset(self, request, queryset):
+        if self.value() == 'distinction':
+            return queryset.filter(score__gte=80)
+        if self.value() == 'pass':
+            return queryset.filter(score__gte=50, score__lt=80)
+        if self.value() == 'fail':
+            return queryset.filter(score__lt=50)
+        return queryset
+
+# 4. Setup for Academic Results (Applying the filter here)
+@admin.register(AcademicResult)
+class AcademicResultAdmin(admin.ModelAdmin):
+    list_display = ('student', 'course_code', 'score', 'grade', 'status')
+    list_filter = (ScoreRangeFilter, 'status', 'registration_type')
+    search_fields = ('student__user__last_name', 'student__nmc_index_number', 'course_code')
+
+# 5. Auto-Register the rest of the tables
+for model in apps.get_models():
+    if model._meta.app_label not in ['admin', 'auth', 'contenttypes', 'sessions', 'messages', 'staticfiles']:
+        try:
+            admin.site.register(model)
+        except admin.sites.AlreadyRegistered:
+            pass
