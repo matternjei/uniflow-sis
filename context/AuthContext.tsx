@@ -2,7 +2,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
-import { USE_DJANGO_BACKEND } from '../services/apiClient';
+import { USE_DJANGO_BACKEND } from '../services/api';
 import { User } from '../types';
 
 const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
@@ -91,7 +91,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           let profile: User | null = null;
           if (USE_DJANGO_BACKEND) {
             try {
-              const { getMe } = await import('../services/apiClient');
+              const { getMe } = await import('../services/api');
               profile = await getMe();
             } catch (djangoErr) {
               console.warn('AuthContext: Django getMe() failed, trying Firestore fallback:', djangoErr);

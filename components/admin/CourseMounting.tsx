@@ -8,6 +8,8 @@ interface CourseMountingProps {
   setTargetYear: (year: string) => void;
   targetSemester: string;
   setTargetSemester: (sem: string) => void;
+  targetLevel: string;
+  setTargetLevel: (level: string) => void;
   targetProgrammeId: string;
   setTargetProgrammeId: (id: string) => void;
   programmes: Programme[];
@@ -21,6 +23,8 @@ const CourseMounting: React.FC<CourseMountingProps> = ({
   setTargetYear,
   targetSemester,
   setTargetSemester,
+  targetLevel,
+  setTargetLevel,
   targetProgrammeId,
   setTargetProgrammeId,
   programmes,
@@ -56,6 +60,16 @@ const CourseMounting: React.FC<CourseMountingProps> = ({
             >
               <option value="1">First Semester</option>
               <option value="2">Second Semester</option>
+            </select>
+
+            <select
+              value={targetLevel}
+              onChange={(e) => setTargetLevel(e.target.value)}
+              className="w-full p-3 rounded-xl border-2 border-transparent bg-slate-50 dark:bg-slate-900 text-sm font-bold focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white transition-all"
+            >
+              <option value="100">Level 100 (First Year)</option>
+              <option value="200">Level 200 (Second Year)</option>
+              <option value="300">Level 300 (Third Year)</option>
             </select>
 
             <select

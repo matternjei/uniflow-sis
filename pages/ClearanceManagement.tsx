@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { ClearanceRecord, ClearanceItem, ClearanceOffice, ClearanceItemStatus, UserRole } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
@@ -11,6 +11,7 @@ import {
     getStudentsClearanceStatus,
 } from '../services/dataService';
 import { PageHeader, Badge, Button, Card, Modal, Tabs, EmptyState } from '../components/ui';
+import Confetti from '../components/Confetti';
 
 const OFFICE_LABELS: Record<ClearanceOffice, string> = {
     FINANCE: 'Finance',
@@ -54,6 +55,10 @@ const ClearanceManagement: React.FC = () => {
     const [updateModal, setUpdateModal] = useState<{ record: ClearanceRecord; item: ClearanceItem } | null>(null);
     const [updateStatus, setUpdateStatus] = useState<ClearanceItemStatus>('CLEARED');
     const [updateNotes, setUpdateNotes] = useState('');
+
+    // Confetti celebration
+    const [showConfetti, setShowConfetti] = useState(false);
+    const handleConfettiDone = useCallback(() => setShowConfetti(false), []);
 
     const isAdmin = user?.role === UserRole.ADMIN;
     const isHOD = user?.role === UserRole.HOD;
@@ -130,6 +135,12 @@ const ClearanceManagement: React.FC = () => {
             );
             setUpdateModal(null);
             await loadRecords();
+            // Celebrate when student is newly fully cleared
+            if (updateStatus === 'CLEARED') {
+                const refreshed = await getStudentsClearanceStatus();
+                const rec = refreshed.find(r => r.studentId === updateModal.record.studentId);
+                if (rec?.isFullyCleared) setShowConfetti(true);
+            }
         } catch (e: unknown) {
             console.error('Failed to update clearance item:', e);
             showToast(e instanceof Error ? e.message : 'Failed to update. Please try again.', 'error');
@@ -149,6 +160,7 @@ const ClearanceManagement: React.FC = () => {
 
     return (
         <div className="space-y-6">
+            <Confetti active={showConfetti} onComplete={handleConfettiDone} />
             {loadError && (
                 <div className="px-4 py-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 text-sm">
                     <i className="fa-solid fa-triangle-exclamation mr-2"></i>{loadError}

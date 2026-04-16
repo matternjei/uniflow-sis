@@ -12,7 +12,7 @@ import {
   getStaffUsers,
   getStudents,
 } from '../services/dataService';
-import type { PermissionModule, RoleTemplate, UserPermissions } from '../services/apiClient';
+import type { PermissionModule, RoleTemplate, UserPermissions } from '../services/api';
 
 // ── Module display names & icons ─────────────────────────────────────────────
 const MODULE_META: Record<string, { label: string; icon: string }> = {
@@ -119,8 +119,10 @@ const AdminPrivileges: React.FC = () => {
     }
   };
 
-  // Toggle individual permission
+  // Toggle individual permission — inherited role permissions cannot be toggled.
   const togglePermission = (codename: string) => {
+    const roleTemplate = roles.find(r => r.name === selectedRole);
+    if (roleTemplate?.permissions.includes(codename)) return;
     setCheckedPerms(prev => {
       const next = new Set(prev);
       if (next.has(codename)) {
@@ -132,16 +134,19 @@ const AdminPrivileges: React.FC = () => {
     });
   };
 
-  // Toggle entire module
+  // Toggle entire module — only toggleable (non-inherited) permissions are affected.
   const toggleModule = (module: PermissionModule) => {
-    const moduleCodes = module.permissions.map(p => p.codename);
-    const allChecked = moduleCodes.every(c => checkedPerms.has(c));
+    const roleTemplate = roles.find(r => r.name === selectedRole);
+    const rolePerms = new Set(roleTemplate?.permissions ?? []);
+    const togglableCodes = module.permissions.map(p => p.codename).filter(c => !rolePerms.has(c));
+    if (togglableCodes.length === 0) return;
+    const allChecked = togglableCodes.every(c => checkedPerms.has(c));
     setCheckedPerms(prev => {
       const next = new Set(prev);
       if (allChecked) {
-        moduleCodes.forEach(c => next.delete(c));
+        togglableCodes.forEach(c => next.delete(c));
       } else {
-        moduleCodes.forEach(c => next.add(c));
+        togglableCodes.forEach(c => next.add(c));
       }
       return next;
     });
@@ -152,14 +157,13 @@ const AdminPrivileges: React.FC = () => {
     if (!selectedUserId || !userPerms) return;
     setSaving(true);
     try {
-      // Determine what to add/remove relative to the base role's permissions
+      // Inherited role permissions are read-only (disabled in the UI), so checkedPerms
+      // only ever contains role perms (always present) plus user overrides.
+      // addPerms = overrides to grant; removePerms = overrides to revoke.
       const roleTemplate = roles.find(r => r.name === selectedRole);
       const rolePerms = new Set(roleTemplate?.permissions ?? []);
 
-      // Permissions user has that aren't in the role template = add overrides
       const addPerms = [...checkedPerms].filter(p => !rolePerms.has(p));
-      // Permissions in the role template that user unchecked = we can't remove group perms,
-      // but we track them. For now, add only the extras.
       const removePerms = userPerms.userOverrides.filter(p => !checkedPerms.has(p));
 
       const result = await updateUserPermissions(selectedUserId, {
@@ -440,15 +444,19 @@ const AdminPrivileges: React.FC = () => {
                               return (
                                 <label
                                   key={perm.codename}
-                                  className={`flex items-center gap-3 p-2.5 rounded-lg cursor-pointer transition-all hover:bg-slate-50 dark:hover:bg-slate-800/50 ${
-                                    isChecked ? 'bg-brand-50/50 dark:bg-brand-900/10' : ''
-                                  }`}
+                                  title={isFromRole && !isOverride ? 'Granted by base role — change the base role to remove' : undefined}
+                                  className={`flex items-center gap-3 p-2.5 rounded-lg transition-all ${
+                                    isFromRole && !isOverride
+                                      ? 'cursor-not-allowed opacity-70'
+                                      : 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                                  } ${isChecked ? 'bg-brand-50/50 dark:bg-brand-900/10' : ''}`}
                                 >
                                   <input
                                     type="checkbox"
                                     checked={isChecked}
+                                    disabled={!!(isFromRole && !isOverride)}
                                     onChange={() => togglePermission(perm.codename)}
-                                    className="w-4 h-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700"
+                                    className="w-4 h-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700 disabled:cursor-not-allowed"
                                   />
                                   <div className="flex-1 min-w-0">
                                     <p className="text-sm text-slate-800 dark:text-slate-200 leading-tight">{perm.name}</p>
@@ -460,8 +468,8 @@ const AdminPrivileges: React.FC = () => {
                                     </span>
                                   )}
                                   {isFromRole && !isOverride && (
-                                    <span className="text-[10px] bg-slate-100 dark:bg-slate-700 text-slate-500 px-1.5 py-0.5 rounded">
-                                      role
+                                    <span className="text-[10px] bg-slate-100 dark:bg-slate-700 text-slate-500 px-1.5 py-0.5 rounded flex items-center gap-1">
+                                      <i className="fa-solid fa-lock text-[9px]"></i> role
                                     </span>
                                   )}
                                 </label>

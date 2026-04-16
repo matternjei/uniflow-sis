@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types';
-import { apiFetch, fetchList } from '../services/apiClient';
+import { apiFetch, fetchList } from '../services/api';
 import { useToast } from '../components/Toast';
 import { Card, Button, Badge, PageHeader, ConfirmDialog } from '../components/ui';
 

@@ -3,7 +3,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, CourseOffering, Announcement, AnnouncementPriority, AcademicResult, ResultStatus, ClassSchedule, ExamSlot } from '../types';
 import StatCard from '../components/StatCard';
-import { Button, Card } from '../components/ui';
+import { Button, Card, ProgressRing } from '../components/ui';
 import {
     fetchStudentResults,
     fetchAnnouncements,
@@ -381,7 +381,7 @@ const Dashboard: React.FC = () => {
       switch (priority) {
           case AnnouncementPriority.URGENT: return 'bg-red-50 dark:bg-red-900/10 border-red-500 text-red-700 dark:text-red-500';
           case AnnouncementPriority.HIGH: return 'bg-amber-50 dark:bg-amber-900/10 border-amber-500 text-amber-700 dark:text-amber-500';
-          default: return 'bg-blue-50 dark:bg-blue-900/10 border-blue-500 text-blue-700 dark:text-blue-500';
+          default: return 'bg-brand-50 dark:bg-brand-900/10 border-brand-500 text-brand-700 dark:text-brand-400';
       }
   };
 
@@ -408,30 +408,35 @@ const Dashboard: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Welcome Banner — compact */}
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl lg:text-2xl font-extrabold text-slate-800 dark:text-white tracking-tight">
-            {getGreeting()}, {firstName}
-          </h1>
-          <p className="text-sm text-slate-400 dark:text-slate-500 mt-0.5">{roleSubtitle[user?.role || ''] || 'User'}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {isStudent && (
-            <>
-              <Button variant="outline" size="sm" icon="fa-solid fa-book-open" onClick={() => navigate('/courses')} className="!rounded-full !text-xs">Courses</Button>
-              <Button variant="outline" size="sm" icon="fa-solid fa-chart-bar" onClick={() => navigate('/results')} className="!rounded-full !text-xs">Results</Button>
-            </>
-          )}
-          {isTutor && (
-            <Button variant="outline" size="sm" icon="fa-solid fa-pen-to-square" onClick={() => navigate('/results-entry')} className="!rounded-full !text-xs">Enter Results</Button>
-          )}
-          {(isAdmin || isHOD) && (
-            <>
-              <Button variant="outline" size="sm" icon="fa-solid fa-check-double" onClick={() => navigate('/approvals')} className="!rounded-full !text-xs">Approvals</Button>
-              <Button variant="outline" size="sm" icon="fa-solid fa-address-book" onClick={() => navigate('/student-directory')} className="!rounded-full !text-xs">Students</Button>
-            </>
-          )}
+      {/* Welcome Banner */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-brand-600 to-brand-500 dark:from-brand-800 dark:to-brand-700 px-6 py-5 shadow-soft">
+        {/* Decorative background circles */}
+        <div className="absolute -top-6 -right-6 w-36 h-36 rounded-full bg-white/10 pointer-events-none" />
+        <div className="absolute -bottom-8 -right-2 w-24 h-24 rounded-full bg-white/5 pointer-events-none" />
+        <div className="relative flex items-center justify-between gap-4">
+          <div>
+            <p className="text-brand-200 text-xs font-semibold uppercase tracking-widest mb-1">{roleSubtitle[user?.role || ''] || 'User'}</p>
+            <h1 className="text-xl lg:text-2xl font-extrabold text-white tracking-tight">
+              {getGreeting()}, {firstName}
+            </h1>
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {isStudent && (
+              <>
+                <Button variant="ghost" size="sm" icon="fa-solid fa-book-open" onClick={() => navigate('/courses')} className="!rounded-full !text-xs !bg-white/15 !text-white hover:!bg-white/25 !border-0">Courses</Button>
+                <Button variant="ghost" size="sm" icon="fa-solid fa-chart-bar" onClick={() => navigate('/results')} className="!rounded-full !text-xs !bg-white/15 !text-white hover:!bg-white/25 !border-0">Results</Button>
+              </>
+            )}
+            {isTutor && (
+              <Button variant="ghost" size="sm" icon="fa-solid fa-pen-to-square" onClick={() => navigate('/results-entry')} className="!rounded-full !text-xs !bg-white/15 !text-white hover:!bg-white/25 !border-0">Enter Results</Button>
+            )}
+            {(isAdmin || isHOD) && (
+              <>
+                <Button variant="ghost" size="sm" icon="fa-solid fa-check-double" onClick={() => navigate('/approvals')} className="!rounded-full !text-xs !bg-white/15 !text-white hover:!bg-white/25 !border-0">Approvals</Button>
+                <Button variant="ghost" size="sm" icon="fa-solid fa-address-book" onClick={() => navigate('/student-directory')} className="!rounded-full !text-xs !bg-white/15 !text-white hover:!bg-white/25 !border-0">Students</Button>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
@@ -473,12 +478,61 @@ const Dashboard: React.FC = () => {
                 </Card>
             )}
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
                 <StatCard title="Current GPA" value={metrics.gpa} icon="fa-solid fa-star" color="amber" />
                 <StatCard title="Attendance" value={metrics.attendance === '--' ? '--' : `${metrics.attendance}%`} icon="fa-solid fa-calendar-check" color="green" />
                 <StatCard title="Fee Balance" value={`GH₵${metrics.feeBalance.toLocaleString()}`} icon="fa-solid fa-file-invoice-dollar" color="purple" />
                 <StatCard title="Credits Earned" value={`${metrics.creditsEarned}/120`} icon="fa-solid fa-graduation-cap" color="blue" />
             </div>
+
+            {/* Progress Rings — semester & degree completion */}
+            <Card className="p-5 mb-6">
+              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">Academic Progress</p>
+              <div className="flex items-center justify-around flex-wrap gap-4">
+                <div className="flex flex-col items-center gap-1.5">
+                  <ProgressRing
+                    value={Math.min(100, (Number(metrics.gpa) / 4.0) * 100)}
+                    size={72}
+                    strokeWidth={7}
+                    color="#f97316"
+                    label={metrics.gpa}
+                    sublabel="GPA"
+                  />
+                  <span className="text-[10px] text-slate-500 font-medium">GPA / 4.0</span>
+                </div>
+                <div className="flex flex-col items-center gap-1.5">
+                  <ProgressRing
+                    value={Math.min(100, (metrics.creditsEarned / 120) * 100)}
+                    size={72}
+                    strokeWidth={7}
+                    color="#7c6cc4"
+                    label={`${metrics.creditsEarned}`}
+                    sublabel="/ 120"
+                  />
+                  <span className="text-[10px] text-slate-500 font-medium">Credits</span>
+                </div>
+                <div className="flex flex-col items-center gap-1.5">
+                  <ProgressRing
+                    value={metrics.attendance === '--' ? 0 : Number(metrics.attendance)}
+                    size={72}
+                    strokeWidth={7}
+                    color="#10b981"
+                    label={metrics.attendance === '--' ? '--' : `${metrics.attendance}%`}
+                  />
+                  <span className="text-[10px] text-slate-500 font-medium">Attendance</span>
+                </div>
+                <div className="flex flex-col items-center gap-1.5">
+                  <ProgressRing
+                    value={metrics.feeBalance === 0 ? 100 : 0}
+                    size={72}
+                    strokeWidth={7}
+                    color={metrics.feeBalance === 0 ? '#10b981' : '#f97316'}
+                    label={metrics.feeBalance === 0 ? '✓' : '!'}
+                  />
+                  <span className="text-[10px] text-slate-500 font-medium">Fees</span>
+                </div>
+              </div>
+            </Card>
 
             {/* Upcoming Exams Widget */}
             {upcomingExams.length > 0 && (

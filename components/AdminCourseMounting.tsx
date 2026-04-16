@@ -25,6 +25,7 @@ interface MountedCourse {
   courseTitle: string;
   credits: number;
   type: CourseType;
+  level: number;
   tutorId: string;
   tutorName: string;
   isRegistrationOpen: boolean;
@@ -47,6 +48,7 @@ const AdminCourseMounting: React.FC = () => {
   const [staff, setStaff] = useState<User[]>([]);
   const [academicYear, setAcademicYear] = useState('2025/2026');
   const [semester, setSemester] = useState('1');
+  const [level, setLevel] = useState('100');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [catalogSearch, setCatalogSearch] = useState('');
   const [stagedCourses, setStagedCourses] = useState<StagedCourse[]>([]);
@@ -80,6 +82,7 @@ const AdminCourseMounting: React.FC = () => {
         courseTitle: catalogEntry?.title || '',
         credits: catalogEntry?.credits || 0,
         type: inst.type || 'CORE',
+        level: inst.level || 100,
         tutorId: inst.tutorId || '',
         tutorName: staffMap.get(inst.tutorId) || '',
         isRegistrationOpen: !!(inst as any).isRegistrationOpen || !!(inst as any).is_registration_open || false,
@@ -107,7 +110,7 @@ const AdminCourseMounting: React.FC = () => {
 
   // Filter mounted courses for current year/semester
   const currentMounted = useMemo(() => {
-    let result = mounted.filter(m => m.academicYear === academicYear && m.semester === semester);
+    let result = mounted.filter(m => m.academicYear === academicYear && m.semester === semester && m.level === parseInt(level));
     if (viewSearch) {
       const s = viewSearch.toLowerCase();
       result = result.filter(m =>
@@ -117,7 +120,7 @@ const AdminCourseMounting: React.FC = () => {
       );
     }
     return result.sort((a, b) => a.courseCode.localeCompare(b.courseCode));
-  }, [mounted, academicYear, semester, viewSearch]);
+  }, [mounted, academicYear, semester, level, viewSearch]);
 
   const mountedCourseIds = useMemo(() => new Set(currentMounted.map(m => m.courseId)), [currentMounted]);
   const sortedCatalog = useMemo(() =>
@@ -202,7 +205,7 @@ const AdminCourseMounting: React.FC = () => {
     setSaving(true);
     try {
       await Promise.all(stagedCourses.map(c =>
-        mountCourseInstance(academicYear, semester, c.courseId, c.type, c.tutorId)
+        mountCourseInstance(academicYear, semester, c.courseId, c.type, c.tutorId, '', parseInt(level))
       ));
       // Update academic config to set active session
       await saveAcademicConfig({ academicYear, semester, isOpen: true });
@@ -249,7 +252,7 @@ const AdminCourseMounting: React.FC = () => {
       setProcessing(true);
       await Promise.all(
         currentMounted.map(m =>
-          import('../services/apiClient').then(api => api.updateCourseOffering(m.id, { 
+          import('../services/api').then(api => api.updateCourseOffering(m.id, { 
             isRegistrationOpen: open,
             registrationDeadline: bulkDeadline ? new Date(bulkDeadline).toISOString() : null
           }))
@@ -293,7 +296,7 @@ const AdminCourseMounting: React.FC = () => {
                 Select Courses to Mount
               </h2>
               <p className="text-sm text-slate-500 mt-1">
-                Choose courses from the catalog for <strong>{academicYear} Semester {semester}</strong>.
+                Choose courses from the catalog for <strong>{academicYear} Semester {semester} — Level {level}</strong>.
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -387,7 +390,7 @@ const AdminCourseMounting: React.FC = () => {
                 Assign Tutors
               </h2>
               <p className="text-sm text-slate-500 mt-1">
-                Assign a tutor to each course for <strong>{academicYear} Semester {semester}</strong>.
+                Assign a tutor to each course for <strong>{academicYear} Semester {semester} — Level {level}</strong>.
                 All courses must have a tutor before saving.
               </p>
             </div>
@@ -530,6 +533,18 @@ const AdminCourseMounting: React.FC = () => {
                 {SEMESTERS.map(s => <option key={s} value={s}>Semester {s}</option>)}
               </select>
             </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Level</label>
+              <select
+                value={level}
+                onChange={e => setLevel(e.target.value)}
+                className="px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
+              >
+                <option value="100">Level 100 (1st Year)</option>
+                <option value="200">Level 200 (2nd Year)</option>
+                <option value="300">Level 300 (3rd Year)</option>
+              </select>
+            </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
 
@@ -548,7 +563,7 @@ const AdminCourseMounting: React.FC = () => {
               <i className="fa-solid fa-folder-open text-3xl text-slate-400" />
             </div>
             <h3 className="text-lg font-semibold text-slate-700 dark:text-slate-300 mb-2">
-              No courses have been mounted for {academicYear} Semester {semester} yet.
+              No courses have been mounted for {academicYear} Semester {semester} Level {level} yet.
             </h3>
             <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mb-6">
               Mount courses from the catalog, assign tutors, and open registration for students.

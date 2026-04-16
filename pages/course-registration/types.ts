@@ -9,6 +9,8 @@ export interface AdminConfigPanelProps {
     setTargetDeadline: (v: string) => void;
     targetIsOpen: boolean;
     setTargetIsOpen: (v: boolean) => void;
+    targetLevel: string;
+    setTargetLevel: (v: string) => void;
     targetProgrammeId: string;
     setTargetProgrammeId: (v: string) => void;
     programmes: Programme[];

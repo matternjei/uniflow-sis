@@ -1,7 +1,22 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { updateUserPassword } from '../services/dataService';
 import { useToast } from './Toast';
+
+const getPasswordStrength = (pw: string): { score: number; label: string; color: string; bg: string } => {
+  if (!pw) return { score: 0, label: '', color: '', bg: 'bg-slate-100 dark:bg-slate-700' };
+  let score = 0;
+  if (pw.length >= 6) score++;
+  if (pw.length >= 10) score++;
+  if (/[A-Z]/.test(pw)) score++;
+  if (/[0-9]/.test(pw)) score++;
+  if (/[^A-Za-z0-9]/.test(pw)) score++;
+  if (score <= 1) return { score, label: 'Very Weak', color: 'text-red-500', bg: 'bg-red-500' };
+  if (score === 2) return { score, label: 'Weak', color: 'text-orange-500', bg: 'bg-orange-500' };
+  if (score === 3) return { score, label: 'Fair', color: 'text-amber-500', bg: 'bg-amber-500' };
+  if (score === 4) return { score, label: 'Good', color: 'text-lime-600', bg: 'bg-lime-500' };
+  return { score, label: 'Strong', color: 'text-emerald-600', bg: 'bg-emerald-500' };
+};
 
 const ForcePasswordChange: React.FC = () => {
   const { user, login } = useAuth();
@@ -10,6 +25,8 @@ const ForcePasswordChange: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const strength = useMemo(() => getPasswordStrength(newPassword), [newPassword]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,6 +92,20 @@ const ForcePasswordChange: React.FC = () => {
               className="w-full px-4 py-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
               placeholder="Enter new password"
             />
+            {/* Strength meter */}
+            {newPassword.length > 0 && (
+              <div className="mt-2">
+                <div className="flex gap-1 mb-1">
+                  {[1,2,3,4,5].map(i => (
+                    <div
+                      key={i}
+                      className={`h-1 flex-1 rounded-full transition-all duration-300 ${i <= strength.score ? strength.bg : 'bg-slate-200 dark:bg-slate-700'}`}
+                    />
+                  ))}
+                </div>
+                <p className={`text-[11px] font-semibold ${strength.color}`}>{strength.label}</p>
+              </div>
+            )}
           </div>
 
           <div>

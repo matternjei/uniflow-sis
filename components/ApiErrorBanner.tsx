@@ -18,7 +18,7 @@
  */
 
 import React from 'react';
-import { ApiError } from '../services/apiClient';
+import { ApiError } from '../services/api';
 
 interface ApiErrorBannerProps {
     /** The caught error.  Accepts ApiError, plain Error, null, or undefined. */

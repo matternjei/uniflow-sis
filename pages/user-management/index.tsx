@@ -29,7 +29,7 @@ import { UserFormModal } from './UserFormModal';
 import { UserTabHeader } from './UserTabHeader';
 
 const UserManagement: React.FC = () => {
-  const { user, login } = useAuth();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const { showToast } = useToast();
@@ -85,7 +85,7 @@ const UserManagement: React.FC = () => {
 
   // Confirmation Dialog State
   const [confirmAction, setConfirmAction] = useState<{
-    type: 'impersonate' | 'delete' | 'promote' | 'scan' | 'purgeGhosts';
+    type: 'delete' | 'promote' | 'scan' | 'purgeGhosts';
     target?: User;
     targetId?: string;
   } | null>(null);
@@ -269,9 +269,6 @@ const UserManagement: React.FC = () => {
     setConfirmAction(null);
 
     switch (type) {
-      case 'impersonate':
-        if (target) { login(target); navigate('/'); }
-        break;
       case 'delete': {
         const delId = targetId || target?.id;
         if (!delId) return;
@@ -343,7 +340,7 @@ const UserManagement: React.FC = () => {
     const csvContent = `data:text/csv;charset=utf-8,${headers}\n${sampleRow}`;
     const link = document.createElement("a");
     link.setAttribute("href", encodeURI(csvContent));
-    link.setAttribute("download", role === 'STUDENT'
+    link.setAttribute("download", role === UserRole.STUDENT
         ? `uniflow_student_template_${selectedProgramForTemplate.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.csv`
         : `uniflow_template_${role.toLowerCase()}.csv`);
     document.body.appendChild(link);
@@ -600,7 +597,6 @@ const UserManagement: React.FC = () => {
         onEdit={openEditModal}
         onResetPassword={openResetPasswordModal}
         onPromote={(u) => setConfirmAction({ type: 'promote', target: u })}
-        onImpersonate={(u) => setConfirmAction({ type: 'impersonate', target: u })}
         onDelete={(id) => setConfirmAction({ type: 'delete', target: users.find(u => u.id === id), targetId: id })}
       />
 
@@ -661,9 +657,6 @@ const UserManagement: React.FC = () => {
       />
 
       {/* Confirmation Dialogs */}
-      <ConfirmDialog isOpen={confirmAction?.type === 'impersonate'} onConfirm={executeConfirmAction} onCancel={() => setConfirmAction(null)}
-        title="Switch User Identity" message={`You are about to log in as ${confirmAction?.target?.name}. Your current session will end.`}
-        confirmLabel="Switch User" variant="warning" />
       <ConfirmDialog isOpen={confirmAction?.type === 'delete'} onConfirm={executeConfirmAction} onCancel={() => setConfirmAction(null)}
         title="Delete User Permanently" message={`This will permanently remove ${confirmAction?.target?.name || 'this user'} and ALL their records. This cannot be undone.`}
         confirmLabel="Delete User" variant="danger" />

@@ -18,4 +18,5 @@ export { default as PageTransition } from './PageTransition';
 export { default as PageLoader } from './PageLoader';
 export { default as Timeline } from './Timeline';
 export { default as ProgressBar } from './ProgressBar';
+export { default as ProgressRing } from './ProgressRing';
 export { default as Calendar } from './Calendar';

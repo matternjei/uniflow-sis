@@ -6,7 +6,7 @@ import {
   getHostels, createHostel, updateHostel,
   getRooms, createRoom,
   getRoomAllocations, allocateRoom, checkoutRoom, transferRoom,
-} from '../services/apiClient';
+} from '../services/api';
 
 type Tab = 'hostels' | 'rooms' | 'allocations';
 

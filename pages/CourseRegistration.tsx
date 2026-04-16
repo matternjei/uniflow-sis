@@ -1,15 +1,13 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { UserRole, CourseOffering, AcademicResult, RegistrationType, Programme, User, SessionConfig, ResitMountRecord } from '../types';
+import { UserRole, CourseOffering, AcademicResult, RegistrationType, SessionConfig, ResitMountRecord } from '../types';
 import { useAuth } from '../context/AuthContext';
 import ApiErrorBanner from '../components/ApiErrorBanner';
-import { ApiError } from '../services/apiClient';
+import { ApiError } from '../services/api';
 import {
     fetchAcademicConfig,
     saveAcademicConfig,
     fetchStudentRegisteredCourseIds,
-    fetchProgrammes,
-    fetchStaffUsers,
     checkHoldsForAction,
     fetchDepartments,
     fetchAllRegistrationCounts,
@@ -24,18 +22,13 @@ import {
     fetchCourses,
     getResults,
 } from '../services/dataService';
-import { 
-    mountCourseInstance, 
-    fetchMountedMetadata, 
-    getMountId,
-    assignTutorToMountedCourse,
-    unmountCourseInstance
+import {
+    fetchMountedMetadata,
 } from '../services/courseService';
 import { getCurrentAcademicYear } from '../utils/dateUtils';
 import RegistrationStatus from '../components/dashboard/RegistrationStatus';
-import CourseMounting from '../components/admin/CourseMounting';
 import { useToast } from '../components/Toast';
-import { PageHeader, Badge, Button, Card, EmptyState, Select, ConfirmDialog } from '../components/ui';
+import { PageHeader, Badge, Button, Card, EmptyState, Select } from '../components/ui';
 
 /**
  * Live countdown to the earliest active registration deadline.
@@ -111,8 +104,6 @@ const CourseRegistration: React.FC = () => {
   const [selectedResitCourses, setSelectedResitCourses] = useState<string[]>([]);
   const [resitRegistered, setResitRegistered] = useState(false);
   const [resitProcessing, setResitProcessing] = useState(false);
-  const [adminFilterType, setAdminFilterType] = useState<'ALL' | 'CORE' | 'ELECTIVE' | 'UNASSIGNED'>('ALL');
-  const [adminSearch, setAdminSearch] = useState('');
 
   // Academic Master Config (Active Session Pointer)
   const [masterConfig, setMasterConfig] = useState({
@@ -131,25 +122,18 @@ const CourseRegistration: React.FC = () => {
   const [targetSemester, setTargetSemester] = useState('1');
   const [targetDeadline, setTargetDeadline] = useState('');
   const [targetIsOpen, setTargetIsOpen] = useState(false);
-  const [targetProgrammeId, setTargetProgrammeId] = useState('');
-  const [programmes, setProgrammes] = useState<Programme[]>([]);
-  const [staffUsers, setStaffUsers] = useState<User[]>([]);
 
   // Course catalog from Firestore
   const [courseCatalog, setCourseCatalog] = useState<CourseOffering[]>([]);
 
   // Mounted Metadata
   const [mountedInstances, setMountedInstances] = useState<any[]>([]);
-  const [adminChecklist, setAdminChecklist] = useState<string[]>([]);
   const [tutorCourses, setTutorCourses] = useState<CourseOffering[]>([]);
   const [regCounts, setRegCounts] = useState<Record<string, number>>({});
 
   // Tutor filter state
   const [tutorFilterSemester, setTutorFilterSemester] = useState<string>('ALL');
 
-  // ConfirmDialog state
-  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
-  const [confirmConfig, setConfirmConfig] = useState<{title: string; message: string; variant: 'danger' | 'warning' | 'info'} | null>(null);
 
   const loadGlobalData = async () => {
       try {
@@ -172,22 +156,6 @@ const CourseRegistration: React.FC = () => {
           setMountedInstances(mountedData.instances);
           setCourseCatalog(catalogData);
 
-          if (isAdminOrHod) {
-              let progs = await fetchProgrammes();
-              // HOD only sees programmes in their department
-              if (user?.role === UserRole.HOD) {
-                const depts = await fetchDepartments();
-                const hodDept = depts.find(d => d.hodId === user.id);
-                if (hodDept) {
-                  progs = progs.filter(p => p.departmentId === hodDept.id);
-                }
-              }
-              setProgrammes(progs);
-
-              const staff = await fetchStaffUsers();
-              setStaffUsers(staff);
-          }
-
           if (user?.role === UserRole.TUTOR) {
               try {
                   const [courses, counts] = await Promise.all([
@@ -209,11 +177,13 @@ const CourseRegistration: React.FC = () => {
               if (isRegistered) {
                   setSelectedCourses(allRegs);
               } else {
+                  const studentLevel = (user as any)?.level || 100;
                   const coreIds = mountedData.instances
-                      .filter(inst => 
-                          inst.academicYear === activeYear && 
-                          inst.semester === activeSem && 
+                      .filter(inst =>
+                          inst.academicYear === activeYear &&
+                          inst.semester === activeSem &&
                           (inst.type === 'CORE' || !inst.type) &&
+                          inst.level === studentLevel &&
                           (inst.is_registration_open === true || inst.isRegistrationOpen === true)
                       )
                       .map(inst => inst.courseId);
@@ -226,7 +196,7 @@ const CourseRegistration: React.FC = () => {
                   fetchStudentReferredCourses(user.id),
                   fetchStudentResitCourseIds(user.id, activeYear, activeSem),
                   getResults({ semester_id: `${activeYear}_${activeSem}` }),
-                  import('../services/apiClient').then(m => m.getActiveResitMounts(semIdForResit)),
+                  import('../services/api').then(m => m.getActiveResitMounts(semIdForResit)),
               ]);
               setActiveResitMounts((resitMounts as any[]).map((rm: any) => ({
                   id: rm.id,
@@ -327,47 +297,6 @@ const CourseRegistration: React.FC = () => {
       }
   };
 
-  const handleBatchMount = async () => {
-      if (adminChecklist.length === 0 || !targetYear) return;
-      setProcessing(true);
-      try {
-          await Promise.all(adminChecklist.map(id => {
-              const course = courseCatalog.find(c => c.id === id);
-              return mountCourseInstance(targetYear, targetSemester, id, course?.type || 'CORE', "", targetProgrammeId);
-          }));
-          showToast(`Successfully mounted ${adminChecklist.length} courses. Assign tutors below.`);
-          setAdminChecklist([]);
-          loadGlobalData();
-      } catch (e) {
-          showToast("Mounting failed.", "error");
-      } finally {
-          setProcessing(false);
-      }
-  };
-
-  const handleTutorAssignment = async (mountId: string, tutorId: string) => {
-      try {
-          await assignTutorToMountedCourse(mountId, tutorId);
-          showToast("Tutor assigned successfully.");
-          loadGlobalData();
-      } catch (e) {
-          showToast("Assignment failed.", "error");
-      }
-  };
-
-  const handleUnmount = async (mountId: string) => {
-      setPendingAction(() => async () => {
-          try {
-              await unmountCourseInstance(mountId);
-              showToast("Course unmounted.");
-              loadGlobalData();
-          } catch (e) {
-              showToast("Failed to unmount.", "error");
-          }
-      });
-      setConfirmConfig({ title: 'Unmount Course', message: 'Are you sure you want to unmount this course? Students will lose access.', variant: 'danger' });
-  };
-
   const handleRegister = async () => {
       if (selectedCourses.length === 0 || !user) return;
       setProcessing(true);
@@ -394,7 +323,7 @@ const CourseRegistration: React.FC = () => {
           }
 
           // Resolve student Django integer PK
-          const studentProfile = await import('../services/apiClient').then(m => m.getStudentById(user.id));
+          const studentProfile = await import('../services/api').then(m => m.getStudentById(user.id));
           const studentDjangoPk = (studentProfile as any).djangoPk || Number((studentProfile as any).pkId) || 0;
           if (!studentDjangoPk) {
               showToast('Could not resolve your student profile. Please log out and try again.', 'error');
@@ -455,7 +384,7 @@ const CourseRegistration: React.FC = () => {
       if (selectedResitCourses.length === 0 || !user) return;
       setResitProcessing(true);
       try {
-          const { registerForResit } = await import('../services/apiClient');
+          const { registerForResit } = await import('../services/api');
           await Promise.all(
               selectedResitCourses.map(courseId => {
                   const courseCode = courseCatalog.find(c => c.id === courseId)?.course.code;
@@ -483,42 +412,18 @@ const CourseRegistration: React.FC = () => {
     const deadline = new Date(currentSessionConfig.registrationCloseDate).getTime();
     if (currentSessionConfig.registrationCloseDate && Date.now() > deadline) return;
 
-    const course = courseCatalog.find(c => c.id === id);
-    if (course?.type === 'CORE') return;
+    // Check mount type (set by admin when mounting), not catalog type
+    const mount = mountedInstances.find(inst =>
+        inst.courseId === id &&
+        inst.academicYear === masterConfig.academicYear &&
+        inst.semester === masterConfig.semester
+    );
+    if (mount?.type === 'CORE' || !mount?.type) return;
 
     setSelectedCourses(prev => prev.includes(id) ? prev.filter(c => c !== id) : [...prev, id]);
   };
 
   const visibleCourses = useMemo(() => {
-    if (configMode) {
-        let list = [...courseCatalog];
-
-        // Text search filter
-        if (adminSearch.trim()) {
-            const q = adminSearch.trim().toLowerCase();
-            list = list.filter(c =>
-                c.course.code.toLowerCase().includes(q) ||
-                c.course.title.toLowerCase().includes(q)
-            );
-        }
-
-        if (adminFilterType === 'UNASSIGNED') {
-            return list.filter(c => {
-                const mount = mountedInstances.find(inst =>
-                    inst.courseId === c.id &&
-                    inst.academicYear === targetYear &&
-                    inst.semester === targetSemester
-                );
-                return mount && !mount.tutorId;
-            });
-        }
-
-        if (adminFilterType !== 'ALL') {
-            list = list.filter(c => c.type === adminFilterType);
-        }
-        return list;
-    }
-    
     const studentProgId = user?.role === UserRole.STUDENT ? user.program || '' : '';
     return courseCatalog.filter(c =>
         mountedInstances.some(inst =>
@@ -528,15 +433,16 @@ const CourseRegistration: React.FC = () => {
             // For tutors: only show courses assigned to them
             (user?.role !== UserRole.TUTOR || inst.tutorId === user?.id) &&
             // For students: filter to their programme and enforce isRegistrationOpen unless they've already registered
-            (user?.role !== UserRole.STUDENT || 
+            (user?.role !== UserRole.STUDENT ||
                 (
                     (!inst.programmeId || !studentProgId || inst.programmeId === studentProgId) &&
+                    (inst.level === ((user as any)?.level || 100)) &&
                     (inst.isRegistrationOpen || inst.is_registration_open || isRegisteredInSession)
                 )
             )
         )
     );
-  }, [configMode, mountedInstances, targetSemester, targetYear, masterConfig, adminFilterType, adminSearch, user, courseCatalog]);
+  }, [mountedInstances, masterConfig, user, courseCatalog]);
 
   // Referred courses that have an active ResitMount created by an Admin/HOD
   const resitOfferings = useMemo(() => {
@@ -559,19 +465,11 @@ const CourseRegistration: React.FC = () => {
         .reduce((sum, c) => sum + c.course.credits, 0);
   }, [selectedCourses, courseCatalog]);
 
-  const staffingSummary = useMemo(() => {
-      const activeMounted = mountedInstances.filter(m => m.academicYear === targetYear && m.semester === targetSemester);
-      const unassigned = activeMounted.filter(m => !m.tutorId).length;
-      return { total: activeMounted.length, unassigned };
-  }, [mountedInstances, targetYear, targetSemester]);
-
   if (!hasLoaded) return <div className="p-20 text-center animate-pulse font-bold text-slate-400">Initializing Portal...</div>;
 
   const nowTime = Date.now();
   const deadlineTime = currentSessionConfig.registrationCloseDate ? new Date(currentSessionConfig.registrationCloseDate).getTime() : Infinity;
   const isExpired = !isRegisteredInSession && nowTime > deadlineTime;
-
-  const tutors = staffUsers;
 
   return (
     <div className="space-y-8 pb-32">
@@ -602,26 +500,40 @@ const CourseRegistration: React.FC = () => {
         {configMode && (
             <div className="bg-slate-100 dark:bg-slate-900/50 p-6 md:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-8 animate-slide-up shadow-inner">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
-                    <CourseMounting
-                        targetYear={targetYear}
-                        setTargetYear={setTargetYear}
-                        targetSemester={targetSemester}
-                        setTargetSemester={setTargetSemester}
-                        targetProgrammeId={targetProgrammeId}
-                        setTargetProgrammeId={setTargetProgrammeId}
-                        programmes={programmes}
-                        onMount={handleBatchMount}
-                        processing={processing}
-                        checklistCount={adminChecklist.length}
-                    />
-                    
+                    <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-50 dark:border-slate-700">
+                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">1. Active Session</label>
+                        <div className="space-y-3 mt-2">
+                            <div>
+                                <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Academic Year</label>
+                                <input
+                                    type="text"
+                                    value={targetYear}
+                                    onChange={(e) => setTargetYear(e.target.value)}
+                                    placeholder="e.g. 2025/2026"
+                                    className="w-full p-3 rounded-xl border-none bg-slate-50 dark:bg-slate-900 text-sm focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
+                                />
+                            </div>
+                            <div>
+                                <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Semester</label>
+                                <select
+                                    value={targetSemester}
+                                    onChange={(e) => setTargetSemester(e.target.value)}
+                                    className="w-full p-3 rounded-xl border-none bg-slate-50 dark:bg-slate-900 text-sm focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
+                                >
+                                    <option value="1">Semester 1</option>
+                                    <option value="2">Semester 2</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
                     <div className="space-y-6">
                         <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-50 dark:border-slate-700">
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">2. Target Session Deadline</label>
+                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">2. Registration Deadline</label>
                             <div className="flex flex-col gap-3 mt-2">
-                                <input 
-                                    type="datetime-local" 
-                                    value={targetDeadline} 
+                                <input
+                                    type="datetime-local"
+                                    value={targetDeadline}
                                     onChange={(e) => setTargetDeadline(e.target.value)}
                                     className="w-full p-3 rounded-xl border-none bg-slate-50 dark:bg-slate-900 text-sm focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
                                 />
@@ -633,7 +545,7 @@ const CourseRegistration: React.FC = () => {
                                 <span className={`text-xs font-black uppercase ${targetIsOpen ? 'text-emerald-500' : 'text-slate-400'}`}>
                                     {targetIsOpen ? 'Public / Open' : 'Private / Closed'}
                                 </span>
-                                <button 
+                                <button
                                     onClick={() => setTargetIsOpen(!targetIsOpen)}
                                     className={`relative inline-flex h-7 w-12 items-center rounded-full transition-all focus:outline-none ${targetIsOpen ? 'bg-emerald-500' : 'bg-slate-300'}`}
                                 >
@@ -643,60 +555,26 @@ const CourseRegistration: React.FC = () => {
                         </div>
                     </div>
 
-                    <div className="space-y-2 bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-sm border border-slate-50 dark:border-slate-700">
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">4. Assignment Summary</label>
-                        <div className="mt-2 space-y-2">
-                            <div className="flex justify-between items-center p-2 bg-slate-50 dark:bg-slate-900 rounded-lg">
-                                <span className="text-xs font-bold text-slate-500 uppercase">Mounted</span>
-                                <span className="text-sm font-black text-slate-900 dark:text-white">{staffingSummary.total}</span>
-                            </div>
-                            <div className={`flex justify-between items-center p-2 rounded-lg border transition-colors ${staffingSummary.unassigned > 0 ? 'bg-amber-50 border-amber-100 text-amber-700' : 'bg-emerald-50 border-emerald-100 text-emerald-700'}`}>
-                                <span className="text-xs font-bold uppercase">Gaps</span>
-                                <span className="text-sm font-black">{staffingSummary.unassigned}</span>
-                            </div>
-                            {staffingSummary.unassigned > 0 && (
-                                <Button
-                                    variant="danger"
-                                    size="sm"
-                                    fullWidth
-                                    icon="fa-solid fa-exclamation-triangle"
-                                    onClick={() => setAdminFilterType('UNASSIGNED')}
-                                    className="text-[10px] font-black uppercase tracking-widest !bg-amber-600 hover:!bg-amber-700"
-                                >
-                                    View Staffing Gaps
-                                </Button>
-                            )}
+                    <div className="space-y-4 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-50 dark:border-slate-700 flex flex-col justify-between">
+                        <div>
+                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">4. Course Mounting</label>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
+                                Mount courses, assign tutors, and manage semester offerings in the Course Manager.
+                            </p>
                         </div>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            fullWidth
+                            icon="fa-solid fa-chalkboard-user"
+                            onClick={() => navigate('/course-manager')}
+                        >
+                            Open Course Manager
+                        </Button>
                     </div>
                 </div>
 
-                <div className="pt-8 border-t border-slate-200 dark:border-slate-800 flex flex-col md:flex-row justify-between items-center gap-4">
-                    <div className="flex items-center gap-3 flex-wrap">
-                        <div className="flex gap-2 bg-white dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
-                            <button
-                                onClick={() => setAdminFilterType('ALL')}
-                                className={`px-4 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${adminFilterType === 'ALL' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-400 hover:text-slate-600'}`}
-                            >
-                                All Courses
-                            </button>
-                            <button
-                                onClick={() => setAdminFilterType('UNASSIGNED')}
-                                className={`px-4 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${adminFilterType === 'UNASSIGNED' ? 'bg-amber-600 text-white' : 'text-slate-400 hover:text-amber-600'}`}
-                            >
-                                Unassigned Only
-                            </button>
-                        </div>
-                        <div className="relative">
-                            <i className="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
-                            <input
-                                type="text"
-                                placeholder="Search courses..."
-                                value={adminSearch}
-                                onChange={(e) => setAdminSearch(e.target.value)}
-                                className="pl-8 pr-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none w-56"
-                            />
-                        </div>
-                    </div>
+                <div className="pt-8 border-t border-slate-200 dark:border-slate-800 flex justify-end">
                     <Button
                         variant="primary"
                         size="sm"
@@ -1035,87 +913,17 @@ const CourseRegistration: React.FC = () => {
             );
         })()}
 
-        {/* STUDENT / ADMIN COURSE GRID — hidden from tutors */}
-        {user?.role !== UserRole.TUTOR && (
-        <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 ${!configMode && (isExpired || isRegisteredInSession) ? 'opacity-75' : ''}`}>
+        {/* STUDENT / ADMIN COURSE GRID — hidden from tutors and config mode */}
+        {!configMode && user?.role !== UserRole.TUTOR && (
+        <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 ${(isExpired || isRegisteredInSession) ? 'opacity-75' : ''}`}>
             {visibleCourses.map(offering => {
                 const isSelected = selectedCourses.includes(offering.id);
-                const currentChecklistYear = configMode ? targetYear : masterConfig.academicYear;
-                const currentChecklistSemester = configMode ? targetSemester : masterConfig.semester;
-                
-                const mount = mountedInstances.find(inst => 
-                    inst.courseId === offering.id && 
-                    inst.academicYear === currentChecklistYear && 
-                    inst.semester === currentChecklistSemester
-                );
-                
-                const isMounted = !!mount;
-                const needsAssignment = isMounted && !mount.tutorId;
-                
-                if (configMode) {
-                    const isChecked = adminChecklist.includes(offering.id);
-                    return (
-                        <div key={offering.id} className={`p-4 rounded-xl border-2 transition-all flex flex-col gap-3 ${
-                            isMounted
-                            ? needsAssignment
-                                ? 'border-amber-400 bg-amber-50 dark:bg-amber-900/30 shadow-md ring-2 ring-amber-500/20 animate-pulse-subtle'
-                                : 'border-emerald-300 bg-emerald-50 dark:bg-emerald-900/20 shadow-sm'
-                            : 'border-slate-200 bg-white dark:bg-slate-800'
-                        }`}>
-                            <div className="flex items-start gap-3">
-                                {!isMounted && (
-                                    <input 
-                                      type="checkbox" 
-                                      checked={isChecked} 
-                                      onChange={() => setAdminChecklist(prev => prev.includes(offering.id) ? prev.filter(i => i !== offering.id) : [...prev, offering.id])}
-                                      className="mt-1 w-5 h-5 rounded border-slate-300 text-brand-600 focus:ring-brand-500" 
-                                    />
-                                )}
-                                <div className="flex-1 min-w-0">
-                                    <span className="text-[10px] font-mono font-bold text-slate-400">{offering.course.code}</span>
-                                    <h4 className="font-bold text-slate-900 dark:text-white leading-tight truncate">{offering.course.title}</h4>
-                                </div>
-                            </div>
 
-                            {isMounted ? (
-                                <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-700">
-                                    <div className="flex justify-between items-center">
-                                        <div className="flex items-center gap-2">
-                                            <Badge variant={needsAssignment ? 'warning' : 'success'} size="sm" dot className="text-[9px] font-black uppercase">
-                                                {needsAssignment ? 'Assignment Pending' : 'Mounted'}
-                                            </Badge>
-                                        </div>
-                                        <Button variant="ghost" size="sm" icon="fa-solid fa-trash-can" onClick={() => handleUnmount(mount.id)} title="Unmount" className="!text-red-500 hover:!text-red-700 !p-1" />
-                                    </div>
-                                    <div>
-                                        <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-1">Assign Lecturer</label>
-                                        <select 
-                                            value={mount.tutorId || ""} 
-                                            onChange={(e) => handleTutorAssignment(mount.id, e.target.value)}
-                                            className={`w-full p-2 text-[11px] font-bold rounded-lg border-2 transition-all outline-none ${
-                                                mount.tutorId 
-                                                ? 'bg-white border-emerald-200 text-slate-900 focus:border-emerald-500' 
-                                                : 'bg-amber-50 border-amber-400 text-amber-700 focus:border-amber-600 shadow-lg'
-                                            }`}
-                                        >
-                                            <option value="">-- Click to Assign Staff --</option>
-                                            {tutors.map(t => (
-                                                <option key={t.id} value={t.id}>{t.name}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                </div>
-                            ) : (
-                                <div className="flex justify-between items-center mt-2">
-                                    <Badge variant={offering.type === 'CORE' ? 'warning' : 'info'} size="sm" className="text-[9px] font-black uppercase tracking-widest">
-                                        {offering.type}
-                                    </Badge>
-                                    <Badge variant="neutral" size="sm" className="text-[10px] italic">Not Mounted</Badge>
-                                </div>
-                            )}
-                        </div>
-                    );
-                }
+                const mount = mountedInstances.find(inst =>
+                    inst.courseId === offering.id &&
+                    inst.academicYear === masterConfig.academicYear &&
+                    inst.semester === masterConfig.semester
+                );
 
                 return (
                     <div 
@@ -1203,24 +1011,6 @@ const CourseRegistration: React.FC = () => {
         </div>
         )}
 
-        <style dangerouslySetInnerHTML={{ __html: `
-            @keyframes pulse-subtle {
-                0%, 100% { transform: scale(1); box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); }
-                50% { transform: scale(1.01); box-shadow: 0 10px 15px -3px rgb(245 158 11 / 0.2); }
-            }
-            .animate-pulse-subtle {
-                animation: pulse-subtle 3s infinite ease-in-out;
-            }
-        `}} />
-      <ConfirmDialog
-        isOpen={!!confirmConfig}
-        onConfirm={() => { pendingAction?.(); setPendingAction(null); setConfirmConfig(null); }}
-        onCancel={() => { setPendingAction(null); setConfirmConfig(null); }}
-        title={confirmConfig?.title || ''}
-        message={confirmConfig?.message || ''}
-        variant={confirmConfig?.variant || 'danger'}
-        confirmLabel="Confirm"
-      />
     </div>
   );
 };

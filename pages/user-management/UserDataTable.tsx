@@ -18,7 +18,6 @@ export interface UserDataTableProps {
   onEdit: (user: User) => void;
   onResetPassword: (user: User) => void;
   onPromote: (user: User) => void;
-  onImpersonate: (user: User) => void;
   onDelete: (userId: string) => void;
 }
 
@@ -42,7 +41,6 @@ export const UserDataTable: React.FC<UserDataTableProps> = ({
   onEdit,
   onResetPassword,
   onPromote,
-  onImpersonate,
   onDelete,
 }) => {
   return (
@@ -143,9 +141,6 @@ export const UserDataTable: React.FC<UserDataTableProps> = ({
                       </GuardedUI>
                       {u.role === UserRole.TUTOR && currentUser?.role === UserRole.ADMIN && (
                         <Button variant="ghost" size="sm" onClick={() => onPromote(u)} title="Promote to HOD" icon="fa-solid fa-arrow-up-right-dots" className="hover:text-emerald-600" />
-                      )}
-                      {u.id !== currentUser?.id && (
-                        <Button variant="ghost" size="sm" onClick={() => onImpersonate(u)} title="Impersonate" icon="fa-solid fa-mask" className="hover:text-purple-600" />
                       )}
                       {u.id !== currentUser?.id && currentUser?.role === UserRole.ADMIN && (
                         <Button variant="ghost" size="sm" onClick={() => onDelete(u.id)} title="Delete" icon="fa-solid fa-trash" className="hover:text-red-600" />

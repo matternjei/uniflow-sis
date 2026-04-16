@@ -12,6 +12,8 @@ export const AdminConfigPanel: React.FC<AdminConfigPanelProps> = ({
     setTargetDeadline,
     targetIsOpen,
     setTargetIsOpen,
+    targetLevel,
+    setTargetLevel,
     targetProgrammeId,
     setTargetProgrammeId,
     programmes,
@@ -33,6 +35,8 @@ export const AdminConfigPanel: React.FC<AdminConfigPanelProps> = ({
                     setTargetYear={setTargetYear}
                     targetSemester={targetSemester}
                     setTargetSemester={setTargetSemester}
+                    targetLevel={targetLevel}
+                    setTargetLevel={setTargetLevel}
                     targetProgrammeId={targetProgrammeId}
                     setTargetProgrammeId={setTargetProgrammeId}
                     programmes={programmes}

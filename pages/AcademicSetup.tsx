@@ -5,7 +5,7 @@ import { Navigate } from 'react-router-dom';
 import AdminAssessmentConfig from '../components/AdminAssessmentConfig';
 import AdminSystemMaintenance from '../components/AdminSystemMaintenance';
 import { fetchDebarmentThreshold, saveDebarmentThreshold } from '../services/dataService';
-import { fetchSemesters, createSemester } from '../services/apiClient';
+import { fetchSemesters, createSemester } from '../services/api';
 import { PageHeader, Card, Badge, Button, Input } from '../components/ui';
 
 const AcademicSetup: React.FC = () => {

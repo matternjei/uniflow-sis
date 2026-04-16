@@ -10,6 +10,7 @@ import { ToastProvider } from './components/Toast';
 import { Breadcrumbs, PageTransition } from './components/ui';
 import MobileBottomNav from './components/MobileBottomNav';
 import CommandPalette from './components/CommandPalette';
+import FloatingActionButton from './components/FloatingActionButton';
 
 interface ThemeContextType {
   isDark: boolean;
@@ -44,7 +45,7 @@ const Layout: React.FC = () => {
 
   return (
     <ToastProvider>
-      <div className="min-h-screen bg-[#f8fafc] dark:bg-slate-950 flex print:bg-white print:block">
+      <div className="min-h-screen bg-[#f8f7fc] dark:bg-slate-950 flex print:bg-white print:block">
         <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
         <div className="flex-1 lg:ml-64 flex flex-col min-h-screen transition-all duration-300 print:ml-0 print:h-auto">
@@ -69,6 +70,7 @@ const Layout: React.FC = () => {
 
         <OfflineBanner />
         <MobileBottomNav />
+        <FloatingActionButton />
         <CommandPalette />
       </div>
     </ToastProvider>

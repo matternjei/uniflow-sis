@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { getOnboardingStatus, completeOnboardingStep } from '../services/apiClient';
+import { getOnboardingStatus, completeOnboardingStep } from '../services/api';
 
 const STEPS = [
   { key: 'password_changed', label: 'Change Password', icon: 'fa-solid fa-key', description: 'Set a secure password for your account.' },

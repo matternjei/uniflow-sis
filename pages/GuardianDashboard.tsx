@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { getGuardianDashboard } from '../services/apiClient';
+import { getGuardianDashboard } from '../services/api';
 import type { GuardianDashboard as GDashboard, GuardianDashboardWard } from '../types';
 
 const GuardianDashboardPage: React.FC = () => {

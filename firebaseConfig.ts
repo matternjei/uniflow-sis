@@ -1,8 +1,7 @@
 import { initializeApp, getApps } from "firebase/app";
 import {
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager
+  memoryLocalCache
 } from "firebase/firestore";
 import { getAuth, onAuthStateChanged } from "firebase/auth";
 import { getStorage } from "firebase/storage";
@@ -36,13 +35,11 @@ const firebaseConfig = {
 // Primary Firebase App
 const app = initializeApp(firebaseConfig);
 
-// Firestore with persistent multi-tab cache.
-// ignoreUndefinedProperties prevents write failures when optional fields
-// are set to undefined (e.g. `description: form.value || undefined`).
+// Firestore with in-memory cache (no persistent IndexedDB channel).
+// Data operations now go through Django REST API. Firestore is only used
+// for auth-related queries (loginUser user_auth_map lookup).
 export const db = initializeFirestore(app, {
-  localCache: persistentLocalCache({
-    tabManager: persistentMultipleTabManager()
-  }),
+  localCache: memoryLocalCache(),
   ignoreUndefinedProperties: true,
 });
 
@@ -51,8 +48,16 @@ export const auth = getAuth(app);
 export const storage = getStorage(app);
 
 // App Check — reCAPTCHA Enterprise (validates requests originate from the real web app)
+// E2E tests inject FIREBASE_APPCHECK_DEBUG_TOKEN via addInitScript before page load.
+// When detected, skip App Check entirely: reCAPTCHA Enterprise hangs in headless Chromium
+// and the 24h client-side throttle blocks all getDocs queries. Firestore enforcement is
+// UNENFORCED server-side so queries work without a token; Cloud Function callables will
+// fail but loginUser() catches this and falls back to getDoc(user_auth_map).
+const debugAppCheckToken = typeof self !== 'undefined'
+  ? (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN
+  : undefined;
 const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY as string | undefined;
-if (recaptchaSiteKey) {
+if (recaptchaSiteKey && !debugAppCheckToken) {
   initializeAppCheck(app, {
     provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
     isTokenAutoRefreshEnabled: true,
@@ -84,6 +89,7 @@ export const functionUrls = {
   webauthnRemoveCredential:            import.meta.env.VITE_FN_WEBAUTHN_REMOVE_CREDENTIAL as string || '',
   resolveUserEmail:                    import.meta.env.VITE_FN_RESOLVE_USER_EMAIL as string || '',
   adminResetPassword:                  import.meta.env.VITE_FN_ADMIN_RESET_PASSWORD as string || '',
+  sendPasswordReset:                   import.meta.env.VITE_FN_SEND_PASSWORD_RESET as string || '',
 };
 
 /**

@@ -31,8 +31,8 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon, label, isActive, onClose, o
     aria-current={isActive ? 'page' : undefined}
     className={`flex items-center space-x-3 px-4 py-2 rounded-xl transition-all duration-200 text-sm font-medium ${
       isActive
-        ? 'bg-brand-500/10 text-brand-600 dark:bg-brand-400/10 dark:text-brand-400 font-semibold border-l-[3px] border-brand-500 ml-0 pl-[13px]'
-        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:translate-x-0.5'
+        ? 'bg-brand-50 text-brand-700 dark:bg-brand-400/10 dark:text-brand-300 font-semibold border-l-[3px] border-brand-500 ml-0 pl-[13px]'
+        : 'text-slate-600 dark:text-slate-400 hover:bg-brand-50/60 dark:hover:bg-slate-800 hover:text-brand-700 dark:hover:text-brand-300 hover:translate-x-0.5'
     }`}
   >
     <i className={`${icon} w-5 text-center`}></i>
@@ -61,8 +61,8 @@ const NavGroup: React.FC<NavGroupProps> = ({ title, icon, isExpanded, onToggle, 
         aria-expanded={isExpanded}
         className={`w-full flex items-center justify-between px-4 py-2 rounded-xl transition-all duration-200 text-sm font-medium ${
           isExpanded
-            ? 'text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800'
-            : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+            ? 'text-brand-700 dark:text-white bg-brand-50/70 dark:bg-slate-800'
+            : 'text-slate-600 dark:text-slate-400 hover:bg-brand-50/50 dark:hover:bg-slate-800 hover:text-brand-700 dark:hover:text-brand-300'
         }`}
       >
         <div className="flex items-center space-x-3">
@@ -77,7 +77,7 @@ const NavGroup: React.FC<NavGroupProps> = ({ title, icon, isExpanded, onToggle, 
           isExpanded ? 'max-h-[800px] opacity-100 mt-1' : 'max-h-0 opacity-0'
         }`}
       >
-         <div className="pl-4 border-l border-slate-200 dark:border-slate-800 ml-4 space-y-1 py-1">
+         <div className="pl-4 border-l border-brand-200/50 dark:border-slate-700 ml-4 space-y-1 py-1">
            {children}
          </div>
       </div>
@@ -166,13 +166,13 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       <aside
         role="navigation"
         aria-label="Main navigation"
-        className={`fixed top-0 left-0 z-50 h-screen w-64 bg-gradient-to-b from-white to-slate-50/80 dark:from-slate-900 dark:to-slate-950 border-r border-slate-200 dark:border-slate-800 transform transition-transform duration-300 ease-in-out lg:translate-x-0 print:hidden ${
+        className={`fixed top-0 left-0 z-50 h-screen w-64 bg-gradient-to-b from-white via-white to-brand-50/40 dark:from-slate-900 dark:to-slate-950 border-r border-brand-100/60 dark:border-slate-800 transform transition-transform duration-300 ease-in-out lg:translate-x-0 print:hidden ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <div className="flex flex-col h-full">
           {/* Logo Area */}
-          <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex items-center space-x-3">
+          <div className="p-6 border-b border-brand-100/60 dark:border-slate-800 flex items-center space-x-3 bg-gradient-to-r from-brand-50/50 to-transparent dark:from-transparent">
              <img 
                src={SCHOOL_ASSETS.logoUrl} 
                onError={(e) => { e.currentTarget.src = SCHOOL_ASSETS.logoFallback }}
@@ -192,7 +192,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             {/* STUDENT MENU */}
             {isStudent && !isAlumni && (
               <>
-                <div className="px-4 py-2 mt-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                <div className="px-4 py-2 mt-4 text-[10px] font-bold text-brand-400/70 uppercase tracking-widest">
                   Student Portal
                 </div>
                 <FeatureGuard feature="student_course_registration">
@@ -217,7 +217,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             {/* ALUMNI MENU */}
             {isAlumni && (
               <>
-                <div className="px-4 py-2 mt-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                <div className="px-4 py-2 mt-4 text-[10px] font-bold text-brand-400/70 uppercase tracking-widest">
                   Alumni Portal
                 </div>
                 <NavItem to="/alumni" icon="fa-solid fa-user-graduate" label="My Alumni Portal" isActive={isActive('/alumni')} onClose={onClose} />
@@ -228,7 +228,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             {/* GUARDIAN MENU */}
             {isGuardian && (
               <>
-                <div className="px-4 py-2 mt-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                <div className="px-4 py-2 mt-4 text-[10px] font-bold text-brand-400/70 uppercase tracking-widest">
                   Guardian Portal
                 </div>
                 <NavItem to="/guardian" icon="fa-solid fa-user-shield" label="My Wards" isActive={isActive('/guardian')} onClose={onClose} />
@@ -239,7 +239,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             {/* TUTOR MENU */}
             {isTutor && (
               <>
-                 <div className="px-4 py-2 mt-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                 <div className="px-4 py-2 mt-4 text-[10px] font-bold text-brand-400/70 uppercase tracking-widest">
                   Tutor Portal
                 </div>
                 <NavItem to="/courses" icon="fa-solid fa-chalkboard-user" label="My Courses" isActive={isActive('/courses')} onClose={onClose} />
@@ -260,7 +260,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             {/* MANAGEMENT MENU */}
             {(isHOD || isAdmin) && (
               <>
-                <div className="my-4 border-t border-slate-100 dark:border-slate-800 mx-4"></div>
+                <div className="my-4 border-t border-brand-100/50 dark:border-slate-800 mx-4"></div>
                 
                 <NavGroup title="Academics" icon="fa-solid fa-school" isExpanded={openGroup === 'academics'} onToggle={() => toggleGroup('academics')}>
                     <NavItem to="/academic-setup" icon="fa-solid fa-screwdriver-wrench" label="Academic Setup" isActive={isActive('/academic-setup')} onClose={onClose} />
@@ -338,14 +338,14 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           </nav>
 
           {/* Pinned bottom section — Profile & User Footer */}
-          <div className="border-t border-slate-200 dark:border-slate-800">
+          <div className="border-t border-brand-100/50 dark:border-slate-800">
             <div className="px-3 py-2">
               <NavItem to="/profile" icon="fa-solid fa-user-gear" label="Profile & Settings" isActive={isActive('/profile')} onClose={onClose} />
               <NavItem to="/privacy" icon="fa-solid fa-shield-halved" label="Privacy & Data" isActive={isActive('/privacy')} onClose={onClose} />
             </div>
           </div>
-          <div className="p-4 border-t border-slate-200 dark:border-slate-800">
-            <div className="flex items-center p-3 space-x-3 rounded-xl bg-slate-50 dark:bg-slate-800 mb-3">
+          <div className="p-4 border-t border-brand-100/50 dark:border-slate-800">
+            <div className="flex items-center p-3 space-x-3 rounded-xl bg-gradient-to-r from-brand-50 to-brand-50/30 dark:bg-slate-800 mb-3 border border-brand-100/40 dark:border-slate-700">
               <img 
                 src={user?.avatarUrl || `https://ui-avatars.com/api/?name=${user?.name}`} 
                 alt="User" 

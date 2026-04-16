@@ -6,7 +6,7 @@ type HydratedCourseOffering = CourseOffering & { academicYear?: string; registra
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import ApiErrorBanner from '../components/ApiErrorBanner';
-import { ApiError } from '../services/apiClient';
+import { ApiError } from '../services/api';
 import { PageHeader, Badge, Button, EmptyState, Modal, Card } from '../components/ui';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts';
 import { downloadPDF } from '../services/pdfService';

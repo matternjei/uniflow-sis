@@ -3,6 +3,7 @@ import { Student, AcademicStanding, UserRole, getGraduatingLevel } from '../type
 import { useAuth } from '../context/AuthContext';
 import { Navigate } from 'react-router-dom';
 import { PageHeader, Badge, Button, Card, Modal, EmptyState, ConfirmDialog } from '../components/ui';
+import BatchPromotionPanel from '../components/admin/BatchPromotionPanel';
 import {
     fetchStudents,
     updateStudentAcademicStanding,
@@ -330,6 +331,8 @@ const StudentPromotions: React.FC = () => {
           </Button>
         }
       />
+
+      <BatchPromotionPanel />
 
       {/* SMART FILTER DASHBOARD */}
       <div className="space-y-2">
