@@ -189,7 +189,7 @@ export enum ResultStatus {
   DEPT_APPROVED = 'DEPT_APPROVED',   // Approved at department level (HOD)
   DEPT_RETURNED = 'DEPT_RETURNED',   // Returned by HOD to tutor for correction
   PRINCIPAL_APPROVED = 'PRINCIPAL_APPROVED', // Approved by Principal/Admin — ready to publish
-  APPROVED = 'APPROVED',        // Legacy: single-tier HOD approval (backward compat → treated as DEPT_APPROVED)
+  APPROVED = 'APPROVED',        // Legacy: single-tier final approval. Treated as PUBLISHED-equivalent for viewing; publish endpoint accepts it. No new code writes this value.
   PUBLISHED = 'PUBLISHED',      // Released by Principal/Admin (Final)
   ARCHIVED = 'ARCHIVED'         // Historical
 }
