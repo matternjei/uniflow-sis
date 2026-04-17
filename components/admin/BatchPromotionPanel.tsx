@@ -45,7 +45,7 @@ export default function BatchPromotionPanel() {
     const onPreview = () => {
         setCommitResult(null);
         previewMut.mutate(
-            { academic_session_id: Number(sessionId) },
+            { academicSessionId: Number(sessionId) },
             { onSuccess: setPreview },
         );
     };
@@ -53,7 +53,7 @@ export default function BatchPromotionPanel() {
     const onConfirm = () => {
         if (!preview) return;
         promoteMut.mutate(
-            { academic_session_id: Number(sessionId) },
+            { academicSessionId: Number(sessionId) },
             {
                 onSuccess: (r) => {
                     setCommitResult(r);
@@ -90,11 +90,11 @@ export default function BatchPromotionPanel() {
                 </Button>
                 <Button
                     onClick={onConfirm}
-                    disabled={!preview || preview.eligible_count === 0 || promoteMut.isPending}
+                    disabled={!preview || preview.eligibleCount === 0 || promoteMut.isPending}
                 >
                     {promoteMut.isPending
                         ? 'Promoting…'
-                        : `Confirm Promote (${preview?.eligible_count ?? 0})`}
+                        : `Confirm Promote (${preview?.eligibleCount ?? 0})`}
                 </Button>
             </div>
 
@@ -107,8 +107,8 @@ export default function BatchPromotionPanel() {
             {preview && (
                 <div className="border rounded-md p-3 space-y-2">
                     <div className="flex items-center justify-between">
-                        <span className="font-semibold">{preview.academic_session}</span>
-                        <Badge variant="info">Eligible: {preview.eligible_count}</Badge>
+                        <span className="font-semibold">{preview.academicSession}</span>
+                        <Badge variant="info">Eligible: {preview.eligibleCount}</Badge>
                     </div>
                     {preview.students.length === 0 ? (
                         <EmptyState
@@ -119,17 +119,17 @@ export default function BatchPromotionPanel() {
                         <DataTable
                             data={preview.students}
                             columns={[
-                                { key: 'student_id', header: 'Student ID' },
+                                { key: 'studentId', header: 'Student ID' },
                                 { key: 'name', header: 'Name' },
                                 {
-                                    key: 'current_year',
+                                    key: 'currentYear',
                                     header: 'Current → New',
-                                    render: (row) => `${row.current_year} → ${row.new_year}`,
+                                    render: (row) => `${row.currentYear} → ${row.newYear}`,
                                 },
                                 {
-                                    key: 'new_level',
+                                    key: 'newLevel',
                                     header: 'New level',
-                                    render: (row) => (row.new_level ? `Level ${row.new_level}` : '—'),
+                                    render: (row) => (row.newLevel ? `Level ${row.newLevel}` : '—'),
                                 },
                             ]}
                         />

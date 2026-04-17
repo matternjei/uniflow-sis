@@ -4,25 +4,29 @@
  * Two-step preview → confirm flow for admin bulk ops. Backend endpoints are
  * idempotent per Architecture Rule 8; a second confirm call creates zero
  * additional records.
+ *
+ * NOTE: apiFetch() auto-converts response keys from snake_case → camelCase
+ * and request body keys from camelCase → snake_case. All interfaces here
+ * use camelCase to match the post-conversion JS objects.
  */
 
 import { apiFetch } from './_shared';
 
 export interface MountPreviewEntry {
-    course_code: string;
-    course_name: string;
-    credit_hours: number;
+    courseCode: string;
+    courseName: string;
+    creditHours: number;
     level: number;
 }
 
 export interface MountPreviewResponse {
-    programme_id: number;
-    semester_id: number;
-    semester_label: string;
+    programmeId: number;
+    semesterId: number;
+    semesterLabel: string;
     level: number;
-    to_mount: MountPreviewEntry[];
-    already_mounted: MountPreviewEntry[];
-    total_to_mount: number;
+    toMount: MountPreviewEntry[];
+    alreadyMounted: MountPreviewEntry[];
+    totalToMount: number;
 }
 
 export interface MountResult {
@@ -31,7 +35,7 @@ export interface MountResult {
 }
 
 export async function previewBulkMount(
-    body: { programme_id: number; semester_id: number; level: number }
+    body: { programmeId: number; semesterId: number; level: number }
 ): Promise<MountPreviewResponse> {
     return apiFetch<MountPreviewResponse>('/mounting/preview/', {
         method: 'POST',
@@ -40,7 +44,7 @@ export async function previewBulkMount(
 }
 
 export async function bulkMountCourses(
-    body: { programme_id: number; semester_id: number; level: number }
+    body: { programmeId: number; semesterId: number; level: number }
 ): Promise<MountResult> {
     return apiFetch<MountResult>('/mounting/bulk-mount/', {
         method: 'POST',
@@ -49,7 +53,7 @@ export async function bulkMountCourses(
 }
 
 export async function cloneResitOfferings(
-    body: { regular_semester_id: number; resit_semester_id: number }
+    body: { regularSemesterId: number; resitSemesterId: number }
 ): Promise<MountResult> {
     return apiFetch<MountResult>('/mounting/clone-resit/', {
         method: 'POST',
@@ -58,16 +62,16 @@ export async function cloneResitOfferings(
 }
 
 export interface PromotionPreviewStudent {
-    student_id: string;
+    studentId: string;
     name: string;
-    current_year: number;
-    new_year: number;
-    new_level: number | null;
+    currentYear: number;
+    newYear: number;
+    newLevel: number | null;
 }
 
 export interface PromotionPreviewResponse {
-    academic_session: string;
-    eligible_count: number;
+    academicSession: string;
+    eligibleCount: number;
     students: PromotionPreviewStudent[];
 }
 
@@ -77,7 +81,7 @@ export interface PromotionResult {
 }
 
 export async function previewPromotion(
-    body: { academic_session_id: number }
+    body: { academicSessionId: number }
 ): Promise<PromotionPreviewResponse> {
     return apiFetch<PromotionPreviewResponse>('/promotion/preview/', {
         method: 'POST',
@@ -86,7 +90,7 @@ export async function previewPromotion(
 }
 
 export async function promoteStudentsBatch(
-    body: { academic_session_id: number }
+    body: { academicSessionId: number }
 ): Promise<PromotionResult> {
     return apiFetch<PromotionResult>('/promotion/promote/', {
         method: 'POST',

@@ -81,8 +81,8 @@ function BulkMountCard({
         setCommitResult(null);
         previewMut.mutate(
             {
-                programme_id: Number(programmeId),
-                semester_id: Number(semesterId),
+                programmeId: Number(programmeId),
+                semesterId: Number(semesterId),
                 level: Number(level),
             },
             { onSuccess: setPreview },
@@ -93,8 +93,8 @@ function BulkMountCard({
         if (!preview) return;
         mountMut.mutate(
             {
-                programme_id: preview.programme_id,
-                semester_id: preview.semester_id,
+                programmeId: preview.programmeId,
+                semesterId: preview.semesterId,
                 level: preview.level,
             },
             {
@@ -149,9 +149,9 @@ function BulkMountCard({
                 </Button>
                 <Button
                     onClick={onConfirm}
-                    disabled={!preview || preview.total_to_mount === 0 || mountMut.isPending}
+                    disabled={!preview || preview.totalToMount === 0 || mountMut.isPending}
                 >
-                    {mountMut.isPending ? 'Mounting…' : `Confirm Mount (${preview?.total_to_mount ?? 0})`}
+                    {mountMut.isPending ? 'Mounting…' : `Confirm Mount (${preview?.totalToMount ?? 0})`}
                 </Button>
             </div>
 
@@ -165,26 +165,26 @@ function BulkMountCard({
                 <div className="border rounded-md p-3 space-y-2">
                     <div className="flex items-center justify-between">
                         <span className="font-semibold">
-                            {preview.semester_label} — Level {preview.level}
+                            {preview.semesterLabel} — Level {preview.level}
                         </span>
                         <div className="flex gap-2">
-                            <Badge variant="success">To mount: {preview.to_mount.length}</Badge>
+                            <Badge variant="success">To mount: {preview.toMount.length}</Badge>
                             <Badge variant="neutral">
-                                Already mounted: {preview.already_mounted.length}
+                                Already mounted: {preview.alreadyMounted.length}
                             </Badge>
                         </div>
                     </div>
-                    {preview.to_mount.length === 0 ? (
+                    {preview.toMount.length === 0 ? (
                         <EmptyState
                             title="Nothing to mount"
                             description="Every ProgrammeCourse at this level is already mounted for the semester."
                         />
                     ) : (
                         <ul className="text-sm divide-y">
-                            {preview.to_mount.map((e) => (
-                                <li key={e.course_code} className="py-1 flex justify-between">
-                                    <span>{e.course_code} — {e.course_name}</span>
-                                    <span className="text-slate-500">{e.credit_hours} cr</span>
+                            {preview.toMount.map((e) => (
+                                <li key={e.courseCode} className="py-1 flex justify-between">
+                                    <span>{e.courseCode} — {e.courseName}</span>
+                                    <span className="text-slate-500">{e.creditHours} cr</span>
                                 </li>
                             ))}
                         </ul>
@@ -219,8 +219,8 @@ function CloneResitCard({
         setCommitResult(null);
         cloneMut.mutate(
             {
-                regular_semester_id: Number(regularId),
-                resit_semester_id: Number(resitId),
+                regularSemesterId: Number(regularId),
+                resitSemesterId: Number(resitId),
             },
             { onSuccess: setCommitResult },
         );
