@@ -288,19 +288,38 @@ const Approvals: React.FC = () => {
         }));
     };
 
+    // Build an edits[] entry containing only defined numeric fields. Returns
+    // null when the row has nothing worth sending so the caller can skip it
+    // and let the backend flip status without touching scores.
+    const buildEditEntry = (r: AcademicResult) => {
+        const entry: Record<string, string | number> = { id: r.id };
+        if (typeof r.quizScore === 'number')   entry.quiz_score   = r.quizScore;
+        if (typeof r.midsemScore === 'number') entry.midsem_score = r.midsemScore;
+        if (typeof r.examScore === 'number')   entry.exam_score   = r.examScore;
+        return Object.keys(entry).length > 1 ? entry : null;
+    };
+
+    // Reject approval when a required component is missing. Approving an
+    // incomplete result would lock a partial grade — it must be returned or
+    // filled first.
+    const isIncomplete = (r: AcademicResult) =>
+        typeof r.quizScore !== 'number' ||
+        typeof r.midsemScore !== 'number' ||
+        typeof r.examScore !== 'number';
+
     // --- Dept: approve (single atomic call — edits + status flip in one tx) ---
     const handleDeptApprove = async (id: string) => {
         if (!user) return;
         const result = deptResults.find(r => r.id === id);
         if (!result) return;
+        if (isIncomplete(result)) {
+            showToast('Cannot approve: missing quiz, midsem, or exam score. Return to tutor or fill the missing component first.', 'error');
+            return;
+        }
         showToast("Approving result...", 'loading');
         try {
-            await deptApproveResults([id], [{
-                id,
-                quiz_score: result.quizScore ?? 0,
-                midsem_score: result.midsemScore ?? 0,
-                exam_score: result.examScore ?? 0,
-            }]);
+            const edit = buildEditEntry(result);
+            await deptApproveResults([id], edit ? [edit] : undefined);
             setDeptResults(prev => prev.filter(r => r.id !== id));
             showToast("Result approved successfully.", 'success');
         } catch (e) {
@@ -314,16 +333,17 @@ const Approvals: React.FC = () => {
         if (!user) return;
         const submitted = deptResults.filter(r => r.status === ResultStatus.SUBMITTED);
         if (submitted.length === 0) return;
+        const incomplete = submitted.filter(isIncomplete);
+        if (incomplete.length > 0) {
+            showToast(`Cannot approve all: ${incomplete.length} result(s) are missing one or more component scores. Approve those rows individually after completing them.`, 'error');
+            return;
+        }
         showToast("Approving all submitted results...", 'loading');
         try {
+            const edits = submitted.map(buildEditEntry).filter((e): e is NonNullable<typeof e> => e !== null);
             await deptApproveResults(
                 submitted.map(r => r.id),
-                submitted.map(r => ({
-                    id: r.id,
-                    quiz_score: r.quizScore ?? 0,
-                    midsem_score: r.midsemScore ?? 0,
-                    exam_score: r.examScore ?? 0,
-                })),
+                edits.length ? edits : undefined,
             );
             setDeptResults(prev => prev.filter(r => r.status !== ResultStatus.SUBMITTED));
             showToast(`${submitted.length} result(s) approved successfully.`, 'success');

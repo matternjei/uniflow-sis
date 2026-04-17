@@ -657,18 +657,34 @@ export async function seedCoursesCatalog(): Promise<void> {
 }
 
 export async function adminClearCollection(collectionName: string): Promise<number> {
+    // Scoped deletes only. `results` is deliberately excluded because the
+    // backend has no results-only action — results are bundled into
+    // `full_reset` alongside registrations, assessments, and GPA snapshots.
+    // Callers that want a full reset must use `adminFullReset()`.
     const actionMap: Record<string, { action: string; key: string }> = {
-        registrations:      { action: 'clear_registrations', key: 'registrations' },
-        tutor_assessments:  { action: 'reset_assessments',   key: 'assessments'   },
-        results:            { action: 'full_reset',          key: 'results'       },
+        registrations:     { action: 'clear_registrations', key: 'registrations' },
+        tutor_assessments: { action: 'reset_assessments',   key: 'assessments'   },
     };
     const mapping = actionMap[collectionName];
-    if (!mapping) throw new Error(`Unknown collection: ${collectionName}`);
+    if (!mapping) throw new Error(`Unsupported collection for scoped clear: ${collectionName}. Use adminFullReset() for full resets.`);
     const res = await apiFetch<{ deleted: Record<string, number> }>('/system/reset/', {
         method: 'POST',
         body: JSON.stringify({ action: mapping.action }),
     });
     return res.deleted?.[mapping.key] ?? 0;
+}
+
+export async function adminFullReset(): Promise<{ registrations: number; assessments: number; results: number }> {
+    const res = await apiFetch<{ deleted: Record<string, number> }>('/system/reset/', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'full_reset' }),
+    });
+    const d = res.deleted ?? {};
+    return {
+        registrations: d.registrations ?? 0,
+        assessments:   d.assessments   ?? 0,
+        results:       d.results       ?? 0,
+    };
 }
 
 export async function purgeAllStudents(): Promise<{ deletedCount: number }> {

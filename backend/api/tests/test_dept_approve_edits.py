@@ -153,3 +153,36 @@ class TestDeptApproveWithEdits(TestCase):
         other.refresh_from_db()
         self.assertEqual(other.quiz_score, 1.0)  # untouched
         self.assertEqual(other.status, 'SUBMITTED')
+
+    def test_partial_edit_does_not_overwrite_unmentioned_fields(self):
+        """Regression for Codex-flagged bug: the frontend used to send
+        `exam_score: 0` for rows where the HOD hadn't filled the exam yet,
+        silently flipping null → 0 on approval. Backend contract: an edit
+        payload must only touch fields it explicitly names.
+        """
+        row = AcademicResult.objects.create(
+            student=self.student, course_code='NUR_PARTIAL',
+            semester_id='2025_2026_1',
+            quiz_score=15.0, midsem_score=20.0, exam_score=None,
+            quiz_max=100.0, midsem_max=100.0, exam_max=100.0,
+            status='SUBMITTED',
+        )
+        original_score = row.score
+
+        response = self.client.post(
+            '/api/v1/results/dept-approve/',
+            data=json.dumps({
+                'ids': [row.id],
+                # HOD only touched quiz_score; exam_score must stay None.
+                'edits': [{'id': row.id, 'quiz_score': 17}],
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 200)
+
+        row.refresh_from_db()
+        self.assertEqual(row.status, 'DEPT_APPROVED')
+        self.assertEqual(row.quiz_score, 17)
+        self.assertIsNone(row.exam_score)  # preserved — not coerced to 0
+        # score unchanged because exam_score was None (no recompute triggered)
+        self.assertEqual(row.score, original_score)

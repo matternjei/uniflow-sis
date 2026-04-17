@@ -535,6 +535,7 @@ export const performDatabaseWriteTest = django.performDatabaseWriteTest;
 export const seedDepartmentsToFirestore = django.seedDepartmentsToFirestore;
 export const seedCoursesCatalog = django.seedCoursesCatalog;
 export const adminClearCollection = django.adminClearCollection;
+export const adminFullReset = django.adminFullReset;
 export const purgeAllStudents = django.purgeAllStudents;
 
 

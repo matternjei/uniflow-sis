@@ -1,6 +1,6 @@
 
 import React, { useState } from 'react';
-import { adminClearCollection } from '../services/dataService';
+import { adminClearCollection, adminFullReset } from '../services/dataService';
 import { useToast } from './Toast';
 
 type ActionType = 'CLEAR_REGISTRATIONS' | 'RESET_ASSESSMENTS' | 'FULL_RESET' | null;
@@ -37,12 +37,10 @@ const AdminSystemMaintenance: React.FC = () => {
           } 
           else if (pendingAction === 'FULL_RESET') {
               showToast("Executing full system reset...", 'loading');
-              const [rCount, aCount, gCount] = await Promise.all([
-                  adminClearCollection('registrations'),
-                  adminClearCollection('tutor_assessments'),
-                  adminClearCollection('results')
-              ]);
-              showToast(`System Reset Complete!\n• Registrations: -${rCount}\n• Assessments: -${aCount}\n• Grades: -${gCount}`, 'success');
+              // Single atomic backend call — the three prior parallel requests
+              // could leave the DB partially wiped if any one failed mid-flight.
+              const { registrations, assessments, results } = await adminFullReset();
+              showToast(`System Reset Complete!\n• Registrations: -${registrations}\n• Assessments: -${assessments}\n• Grades: -${results}`, 'success');
           }
       } catch (e: unknown) {
           console.error("Maintenance Error:", e);
