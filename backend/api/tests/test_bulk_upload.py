@@ -177,3 +177,109 @@ class TestBulkUpload(TestCase):
         self.assertEqual(result['quiz_score'], 7.5)
         self.assertEqual(result['midsem_score'], 12.5)
         self.assertTrue(result['is_ca_published'])
+
+
+@override_settings(
+    DATABASES={
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': ':memory:',
+        }
+    },
+)
+class TestBulkUploadStatusAllowList(TestCase):
+    """bulk_upload must not be usable to bypass the approval workflow.
+
+    PUBLISHED / BOARD_APPROVED / ARCHIVED are terminal and reachable only via
+    their dedicated endpoints (which trigger GPA recompute + notifications).
+    Intermediate states are restricted by role.
+    """
+
+    def setUp(self):
+        self.student_user = User.objects.create_user(
+            username='student_allow', password='testpass',
+            first_name='Jane', last_name='Doe',
+        )
+        self.student_profile = StudentProfile.objects.create(
+            user=self.student_user, firebase_uid='student_allow',
+            student_id='NTC777', level=100, status='Active',
+        )
+
+        self.tutor = User.objects.create_user(username='t_allow', password='x', is_staff=True)
+        self.tutor.groups.add(Group.objects.get_or_create(name='Tutor')[0])
+
+        self.hod = User.objects.create_user(username='h_allow', password='x', is_staff=True)
+        self.hod.groups.add(Group.objects.get_or_create(name='HOD')[0])
+
+        self.admin = User.objects.create_user(username='a_allow', password='x', is_staff=True)
+        self.admin.groups.add(Group.objects.get_or_create(name='Admin')[0])
+
+    def _post_as(self, user, requested_status):
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client.post(
+            '/api/v1/results/bulk-upload/',
+            data=json.dumps({
+                'records': [{
+                    'student_id': 'NTC777',
+                    'course_code': 'NUR_ALLOW',
+                    'semester_id': '2025_2026_1',
+                    'quiz_score': 10, 'midsem_score': 20, 'exam_score': 40,
+                    'status': requested_status,
+                }]
+            }),
+            content_type='application/json',
+        )
+
+    def _assert_rejected(self, response, requested_status):
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        # Row rejected -> 0 created/updated and an error reported
+        self.assertEqual(data['created'], 0)
+        self.assertEqual(data['updated'], 0)
+        self.assertEqual(len(data['errors']), 1)
+        self.assertIn(repr(requested_status), data['errors'][0])
+        # DB must not have been written
+        self.assertFalse(
+            AcademicResult.objects.filter(
+                student=self.student_profile, course_code='NUR_ALLOW'
+            ).exists()
+        )
+
+    def _assert_accepted(self, response, expected_status):
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data['created'] + data['updated'], 1)
+        self.assertEqual(data['errors'], [])
+        row = AcademicResult.objects.get(
+            student=self.student_profile, course_code='NUR_ALLOW'
+        )
+        self.assertEqual(row.status, expected_status)
+
+    def test_tutor_cannot_set_published(self):
+        self._assert_rejected(self._post_as(self.tutor, 'PUBLISHED'), 'PUBLISHED')
+
+    def test_tutor_cannot_set_dept_approved(self):
+        self._assert_rejected(self._post_as(self.tutor, 'DEPT_APPROVED'), 'DEPT_APPROVED')
+
+    def test_tutor_can_set_submitted(self):
+        self._assert_accepted(self._post_as(self.tutor, 'SUBMITTED'), 'SUBMITTED')
+
+    def test_hod_cannot_set_published(self):
+        """HOD bypass guard — must route through publish endpoint for GPA+email."""
+        self._assert_rejected(self._post_as(self.hod, 'PUBLISHED'), 'PUBLISHED')
+
+    def test_hod_can_set_dept_approved(self):
+        self._assert_accepted(self._post_as(self.hod, 'DEPT_APPROVED'), 'DEPT_APPROVED')
+
+    def test_admin_cannot_set_published(self):
+        """Even Admin must route through publish endpoint — the grading sheet
+        upload must never trigger a PUBLISHED flip because that skips
+        ResultService (GPA recompute + student-notification email)."""
+        self._assert_rejected(self._post_as(self.admin, 'PUBLISHED'), 'PUBLISHED')
+
+    def test_admin_cannot_set_board_approved(self):
+        self._assert_rejected(self._post_as(self.admin, 'BOARD_APPROVED'), 'BOARD_APPROVED')
+
+    def test_admin_can_set_principal_approved(self):
+        self._assert_accepted(self._post_as(self.admin, 'PRINCIPAL_APPROVED'), 'PRINCIPAL_APPROVED')

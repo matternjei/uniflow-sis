@@ -7,7 +7,6 @@ import {
     deptApproveResults,
     deptReturnResult,
     principalApproveResults,
-    updateResult,
     updateRequestStatus,
     getAuditLogsForDocument,
     publishResultsWithGPAUpdate,
@@ -289,20 +288,19 @@ const Approvals: React.FC = () => {
         }));
     };
 
-    // --- Dept: approve (save edited scores, then set DEPT_APPROVED) ---
+    // --- Dept: approve (single atomic call — edits + status flip in one tx) ---
     const handleDeptApprove = async (id: string) => {
         if (!user) return;
         const result = deptResults.find(r => r.id === id);
         if (!result) return;
         showToast("Approving result...", 'loading');
         try {
-            // Save any score edits first
-            await updateResult(result.id, {
-                quizScore: result.quizScore,
-                midsemScore: result.midsemScore,
-                examScore: result.examScore,
-            });
-            await deptApproveResults([id]);
+            await deptApproveResults([id], [{
+                id,
+                quiz_score: result.quizScore ?? 0,
+                midsem_score: result.midsemScore ?? 0,
+                exam_score: result.examScore ?? 0,
+            }]);
             setDeptResults(prev => prev.filter(r => r.id !== id));
             showToast("Result approved successfully.", 'success');
         } catch (e) {
@@ -311,20 +309,22 @@ const Approvals: React.FC = () => {
         }
     };
 
-    // --- Dept: approve all submitted ---
+    // --- Dept: approve all submitted (single atomic call) ---
     const handleDeptApproveAll = async () => {
         if (!user) return;
         const submitted = deptResults.filter(r => r.status === ResultStatus.SUBMITTED);
         if (submitted.length === 0) return;
         showToast("Approving all submitted results...", 'loading');
         try {
-            // Save edits for each
-            await Promise.all(submitted.map(r => updateResult(r.id, {
-                quizScore: r.quizScore,
-                midsemScore: r.midsemScore,
-                examScore: r.examScore,
-            })));
-            await deptApproveResults(submitted.map(r => r.id));
+            await deptApproveResults(
+                submitted.map(r => r.id),
+                submitted.map(r => ({
+                    id: r.id,
+                    quiz_score: r.quizScore ?? 0,
+                    midsem_score: r.midsemScore ?? 0,
+                    exam_score: r.examScore ?? 0,
+                })),
+            );
             setDeptResults(prev => prev.filter(r => r.status !== ResultStatus.SUBMITTED));
             showToast(`${submitted.length} result(s) approved successfully.`, 'success');
         } catch (e) {

@@ -27,6 +27,18 @@ WEIGHT_MIDSEM = 25
 WEIGHT_EXAM   = 60
 
 
+# ── bulk_upload status allow-list ────────────────────────────────────────────
+# Terminal statuses (PUBLISHED, BOARD_APPROVED, ARCHIVED) must only be reached
+# through their dedicated endpoints, which trigger GPA recompute and student
+# notifications. The grading-sheet upload must never write them directly.
+BULK_UPLOAD_STATUS_ALLOWLIST = {
+    'Tutor':     {'DRAFT', 'SUBMITTED'},
+    'HOD':       {'DRAFT', 'SUBMITTED', 'DEPT_APPROVED', 'DEPT_RETURNED'},
+    'Admin':     {'DRAFT', 'SUBMITTED', 'DEPT_APPROVED', 'DEPT_RETURNED', 'PRINCIPAL_APPROVED'},
+    'Registrar': {'DRAFT', 'SUBMITTED', 'DEPT_APPROVED', 'DEPT_RETURNED', 'PRINCIPAL_APPROVED'},
+}
+
+
 def _calc_grade(score: float) -> str:
     """Convert a 0-100 weighted total to a letter grade (Nursing standard)."""
     if score >= 80: return 'A'
@@ -122,19 +134,82 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'], url_path='dept-approve', permission_classes=[IsAdminOrHOD])
     @transaction.atomic
     def dept_approve(self, request):
-        """HOD approves results at department level."""
+        """HOD approves results at department level.
+
+        Optional body field ``edits`` allows score corrections to be persisted
+        in the same transaction as the status flip — preventing the
+        save-then-approve split on the frontend from leaving orphaned edits if
+        the second call never fires.
+
+        Body:
+            {
+              "ids": [17, 18, 19],
+              "edits": [  # optional
+                {"id": 17, "quiz_score": 12, "midsem_score": 18, "exam_score": 48},
+                ...
+              ]
+            }
+        """
         ids = request.data.get('ids', [])
+        edits = request.data.get('edits', []) or []
         if not ids:
             return Response({'detail': 'No result IDs provided.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Apply inline score edits first, scoped to rows still in SUBMITTED and
+        # present in ``ids``. Score/grade recomputation mirrors bulk_upload.
+        id_strings = {str(i) for i in ids}
+        allowed_score_fields = {
+            'quiz_score', 'midsem_score', 'exam_score',
+            'quiz_max', 'midsem_max', 'exam_max',
+        }
+        edited = 0
+        for edit in edits:
+            rid = edit.get('id')
+            if rid is None or str(rid) not in id_strings:
+                continue
+            try:
+                rid_int = int(rid)
+            except (TypeError, ValueError):
+                continue
+            patch = {k: v for k, v in edit.items() if k in allowed_score_fields}
+            if not patch:
+                continue
+            row = (
+                AcademicResult.objects.select_for_update()
+                .filter(id=rid_int, status='SUBMITTED')
+                .first()
+            )
+            if not row:
+                continue
+            for field, value in patch.items():
+                setattr(row, field, value)
+            if row.exam_score is not None:
+                q = float(row.quiz_score or 0.0)
+                m = float(row.midsem_score or 0.0)
+                e = float(row.exam_score)
+                qmax = float(row.quiz_max or 100.0)
+                mmax = float(row.midsem_max or 100.0)
+                emax = float(row.exam_max or 100.0)
+                weighted = _calc_weighted_score(q, m, e, qmax, mmax, emax)
+                if row.registration_type == 'TRAIL':
+                    weighted = min(weighted, 50.0)
+                row.score = min(weighted, 100.0)
+                row.grade = _calc_grade(row.score)
+            row.save()
+            edited += 1
+
         count = AcademicResult.objects.filter(
             id__in=ids, status='SUBMITTED'
         ).update(status='DEPT_APPROVED')
         AuditLog.objects.create(
             user_id=request.user.username, action='RESULT_DEPT_APPROVED',
             entity_name='academic_results', entity_id=','.join(str(i) for i in ids),
-            details=f'Dept approved {count} results',
+            details=(
+                f'Dept approved {count} results'
+                + (f'; edited {edited} scores' if edited else '')
+            ),
         )
-        return Response({'approved': count})
+        return Response({'approved': count, 'edited': edited})
 
     @action(detail=False, methods=['post'], url_path='dept-return', permission_classes=[IsAdminOrHOD])
     @transaction.atomic
@@ -270,17 +345,23 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 if 'quiz_max' not in update_fields: update_fields['quiz_max'] = 100.0
                 if 'midsem_max' not in update_fields: update_fields['midsem_max'] = 100.0
 
-            # Status validation: only privileged roles can set advanced statuses (HOD / Admin)
+            # Status allow-list: bulk_upload must not bypass the approval workflow.
+            # PUBLISHED / BOARD_APPROVED / ARCHIVED are reachable only via their
+            # dedicated endpoints (publish, board approval) so GPA recompute and
+            # student notifications fire reliably.
             if 'status' in update_fields:
                 requested_status = update_fields['status']
-                if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
-                    if requested_status not in ('DRAFT', 'SUBMITTED'):
-                        # Rejection is safer for security — tutors must not bypass the workflow
-                        errors.append(
-                            f'Row {i+1}: {profile.student_id} — Tutors are not permitted to '
-                            f'manually set status to {requested_status}.'
-                        )
-                        continue
+                allowed_statuses: set = set()
+                for role, role_set in BULK_UPLOAD_STATUS_ALLOWLIST.items():
+                    if _in_group(request.user, role):
+                        allowed_statuses |= role_set
+                if requested_status not in allowed_statuses:
+                    errors.append(
+                        f'Row {i+1}: {profile.student_id} — status={requested_status!r} '
+                        f'is not writable via bulk_upload for your role. '
+                        f'Use the dedicated approval/publish endpoint.'
+                    )
+                    continue
 
             # Server-side score recalculation — only runs when all three component
             # scores are explicitly non-None.  A null exam_score means the exam

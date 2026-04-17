@@ -102,8 +102,26 @@ export async function getPrincipalPendingResults(semesterId?: string): Promise<A
     return raw.map(mapResult);
 }
 
-export async function deptApproveResults(resultIds: string[]): Promise<{ updated: number }> {
-    return apiFetch('/results/dept-approve/', { method: 'POST', body: JSON.stringify({ ids: resultIds }) });
+export interface DeptApproveEdit {
+    id: string | number;
+    quiz_score?: number;
+    midsem_score?: number;
+    exam_score?: number;
+    quiz_max?: number;
+    midsem_max?: number;
+    exam_max?: number;
+}
+
+export async function deptApproveResults(
+    resultIds: string[],
+    edits?: DeptApproveEdit[],
+): Promise<{ approved: number; edited?: number }> {
+    const body: Record<string, unknown> = { ids: resultIds };
+    if (edits && edits.length) body.edits = edits;
+    return apiFetch('/results/dept-approve/', {
+        method: 'POST',
+        body: JSON.stringify(body),
+    });
 }
 
 export async function deptReturnResult(resultId: string, reason: string): Promise<{ updated: number }> {
