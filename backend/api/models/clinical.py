@@ -238,6 +238,11 @@ class OsceScore(models.Model):
     legacy_firestore_id = models.CharField(max_length=255, null=True, blank=True, db_index=True)
 
     class Meta:
+        # One row per (student, station). Corrections are done via
+        # delete+recreate — preserves an audit trail and prevents
+        # silent inflation via duplicate rows.
+        # (Codex adversarial finding: critical — fixed.)
+        unique_together = [['student', 'station']]
         ordering = ['-created_at']
 
     def __str__(self):

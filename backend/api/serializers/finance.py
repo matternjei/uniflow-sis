@@ -30,7 +30,15 @@ class StudentBillSerializer(serializers.ModelSerializer):
             'total_amount', 'paid_amount', 'outstanding_amount',
             'status', 'due_date', 'created_at', 'updated_at',
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        # paid_amount / outstanding_amount / status are derived from
+        # aggregated PaymentRecord rows via the post_save signal on
+        # PaymentRecord. Allowing direct writes here would let an
+        # Admin/HOD/Registrar mark any bill PAID with no payment record,
+        # bypassing the fee gate. (Codex adversarial finding: high — fixed.)
+        read_only_fields = [
+            'id', 'created_at', 'updated_at',
+            'paid_amount', 'outstanding_amount', 'status',
+        ]
 
 
 
@@ -45,6 +53,36 @@ class PaymentRecordSerializer(serializers.ModelSerializer):
             'semester_id', 'timestamp', 'recorded_by',
         ]
         read_only_fields = ['id', 'timestamp']
+
+    def validate_channel(self, value):
+        """
+        PAYSTACK settlements must originate from a signature-verified webhook,
+        not manual entry. Until a dedicated webhook endpoint exists, this
+        serializer refuses to record PAYSTACK rows directly.
+        (Codex adversarial finding: medium — fixed pending webhook.)
+        """
+        if value == 'PAYSTACK':
+            raise serializers.ValidationError(
+                "PAYSTACK channel is reserved for gateway-verified webhook "
+                "settlements. Use a different channel for manual entry."
+            )
+        return value
+
+    def update(self, instance, validated_data):
+        """
+        Applied payments are immutable accounting records. Reassigning
+        student_bill or amount through generic PATCH leaves the original
+        bill stale while the new bill is credited — a double-credit path.
+        To correct a mistake: delete the row and create a new one.
+        (Codex adversarial finding: high — fixed.)
+        """
+        immutable = {'student', 'student_bill', 'amount', 'reference', 'channel', 'semester_id'}
+        changed = [f for f in immutable if f in validated_data and getattr(instance, f) != validated_data[f]]
+        if changed:
+            raise serializers.ValidationError(
+                {f: "This field is immutable once the payment is recorded." for f in changed}
+            )
+        return super().update(instance, validated_data)
 
 
 # ─── Academic Results ─────────────────────────────────────────────────────────

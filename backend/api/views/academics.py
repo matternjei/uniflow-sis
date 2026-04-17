@@ -145,8 +145,13 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        # Pop the helper field — it is not a model field
-        semester_id_override: str = serializer.validated_data.pop('semester_id', '')
+        # Pop the helper field — it is not a model field. It is accepted for
+        # backwards compatibility with older clients but its value is IGNORED:
+        # the fee gate always runs against the offering's semester so a
+        # caller cannot point the gate at a different (already-paid) semester
+        # than the one they are registering for.
+        # (Codex adversarial finding: critical — fixed.)
+        serializer.validated_data.pop('semester_id', None)
 
         student: StudentProfile = serializer.validated_data['student']
         offering: CourseOffering = serializer.validated_data['offering']
@@ -159,8 +164,8 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_403_FORBIDDEN,
                 )
 
-        # Resolve semester_id: caller-supplied > derived from offering
-        semester_id = semester_id_override.strip() or offering.standard_semester_id
+        # Semester is ALWAYS derived from the offering. No caller override.
+        semester_id = offering.standard_semester_id
 
         # ── Eligibility (AcademicConfig + fee gate + bill) ───────────────────
         # Fail-closed per Phase 2: the service checks the SPECIFIC semester's

@@ -22,11 +22,26 @@ class ClinicalPostingViewSet(viewsets.ModelViewSet):
     Clinical rotation posting management.
     """
 
-    queryset = ClinicalPosting.objects.select_related('supervisor', 'created_by').all()
     serializer_class = ClinicalPostingSerializer
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['cohort_label', 'hospital_name', 'ward_name']
     ordering_fields = ['start_date', 'status']
+
+    def get_queryset(self):
+        """
+        Staff see all postings; students only see postings they are
+        allocated to. Previously `queryset = ...all()` leaked every
+        cohort's hospital/ward assignment to any authenticated student.
+        (Codex adversarial finding: high — fixed.)
+        """
+        qs = ClinicalPosting.objects.select_related('supervisor', 'created_by')
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            return qs.all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return qs.none()
+        return qs.filter(allocations__student=profile).distinct()
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):

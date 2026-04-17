@@ -95,16 +95,14 @@ class PaymentRecord(models.Model):
         return f'{self.reference} — GHS {self.amount}'
 
 
-from django.db.models.signals import post_save
+from django.db.models.signals import post_save, post_delete
 from django.dispatch import receiver
 
-@receiver(post_save, sender='api.PaymentRecord')
-def update_bill_on_payment(sender, instance, **kwargs):
-    """Auto-update the linked StudentBill when a payment is recorded."""
-    bill = instance.student_bill
+
+def _recompute_bill(bill):
+    """Recalculate paid/outstanding/status on a StudentBill from its payments."""
     if not bill:
         return
-    # Sum all payments linked to this bill
     from django.db.models import Sum
     total_paid = bill.payments.aggregate(s=Sum('amount'))['s'] or 0
     bill.paid_amount = total_paid
@@ -117,6 +115,21 @@ def update_bill_on_payment(sender, instance, **kwargs):
     else:
         bill.status = 'UNPAID'
     bill.save(update_fields=['paid_amount', 'outstanding_amount', 'status'])
+
+
+@receiver(post_save, sender='api.PaymentRecord')
+def update_bill_on_payment(sender, instance, **kwargs):
+    _recompute_bill(instance.student_bill)
+
+
+@receiver(post_delete, sender='api.PaymentRecord')
+def update_bill_on_payment_delete(sender, instance, **kwargs):
+    """
+    Without this, deleting a payment leaves the bill's cached
+    paid_amount/status stale, and the fee gate keeps trusting it.
+    (Codex adversarial finding: high — fixed.)
+    """
+    _recompute_bill(instance.student_bill)
 
 
 # ─── Academic Results ─────────────────────────────────────────────────────────
