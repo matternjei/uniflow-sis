@@ -12,7 +12,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
-from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
+from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsAdminOrReadOnly, IsOwnerOrStaff, _in_group, _student_profile_for_user
 
 
 
@@ -82,6 +82,7 @@ class SmsLogViewSet(viewsets.ReadOnlyModelViewSet):
     """Read-only SMS delivery log."""
     serializer_class = SmsLogSerializer
     queryset = SmsLog.objects.all()
+    permission_classes = [IsStaffRole]
 
 
 # ─── Calendar Events ─────────────────────────────────────────────────────────
@@ -93,6 +94,7 @@ class CalendarEventViewSet(viewsets.ModelViewSet):
     """Academic calendar events with optional auto-actions."""
     serializer_class = CalendarEventSerializer
     queryset = CalendarEvent.objects.select_related('academic_config').all()
+    permission_classes = [IsAdminOrReadOnly]
     filter_backends = [filters.OrderingFilter]
     ordering_fields = ['date']
 

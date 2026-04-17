@@ -16,13 +16,21 @@ from django.contrib.contenttypes.models import ContentType
 
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
-from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff
+from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
 
 
 
 class HoldViewSet(viewsets.ModelViewSet):
-    queryset = Hold.objects.select_related('student', 'placed_by', 'lifted_by').all()
     serializer_class = HoldSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            return Hold.objects.select_related('student', 'placed_by', 'lifted_by').all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return Hold.objects.none()
+        return Hold.objects.filter(student=profile).select_related('student', 'placed_by', 'lifted_by')
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve', 'check_actions'):
@@ -67,8 +75,16 @@ class HoldViewSet(viewsets.ModelViewSet):
 
 
 class ClearanceRecordViewSet(viewsets.ModelViewSet):
-    queryset = ClearanceRecord.objects.select_related('student').all()
     serializer_class = ClearanceRecordSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            return ClearanceRecord.objects.select_related('student').all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return ClearanceRecord.objects.none()
+        return ClearanceRecord.objects.filter(student=profile).select_related('student')
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
@@ -101,8 +117,16 @@ class ClearanceRecordViewSet(viewsets.ModelViewSet):
 
 
 class ClearanceItemViewSet(viewsets.ModelViewSet):
-    queryset = ClearanceItem.objects.select_related('clearance', 'clearance__student').all()
     serializer_class = ClearanceItemSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            return ClearanceItem.objects.select_related('clearance', 'clearance__student').all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return ClearanceItem.objects.none()
+        return ClearanceItem.objects.filter(clearance__student=profile).select_related('clearance')
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
@@ -112,8 +136,16 @@ class ClearanceItemViewSet(viewsets.ModelViewSet):
 
 
 class GraduationRecordViewSet(viewsets.ModelViewSet):
-    queryset = GraduationRecord.objects.select_related('student').all()
     serializer_class = GraduationRecordSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            return GraduationRecord.objects.select_related('student').all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return GraduationRecord.objects.none()
+        return GraduationRecord.objects.filter(student=profile).select_related('student')
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
@@ -209,8 +241,16 @@ class GraduationRecordViewSet(viewsets.ModelViewSet):
 
 
 class NmcRecordViewSet(viewsets.ModelViewSet):
-    queryset = NmcRecord.objects.select_related('student').all()
     serializer_class = NmcRecordSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            return NmcRecord.objects.select_related('student').all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return NmcRecord.objects.none()
+        return NmcRecord.objects.filter(student=profile).select_related('student')
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
@@ -307,12 +347,14 @@ class PrivacyConsentViewSet(viewsets.ModelViewSet):
         user = self.request.user
         # Admin sees all, others see only their own
         from .permissions import _in_group
-        if _in_group(user, 'admin'):
+        if _in_group(user, 'Admin'):
             return PrivacyConsent.objects.all()
         return PrivacyConsent.objects.filter(user=user)
 
     def get_permissions(self):
-        return [IsAuthenticated()]
+        if self.action in ('list', 'retrieve', 'create', 'revoke'):
+            return [IsAuthenticated()]
+        return [IsAdminGroup()]
 
     def perform_create(self, serializer):
         ip = self.request.META.get('HTTP_X_FORWARDED_FOR', self.request.META.get('REMOTE_ADDR', ''))
@@ -343,12 +385,17 @@ class DataExportRequestViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         from .permissions import _in_group
-        if _in_group(user, 'admin'):
+        if _in_group(user, 'Admin'):
             return DataExportRequest.objects.all()
         return DataExportRequest.objects.filter(user=user)
 
     def get_permissions(self):
-        return [IsAuthenticated()]
+        if self.action in ('list', 'retrieve', 'create'):
+            return [IsAuthenticated()]
+        if self.action in ('process_export', 'download'):
+            # Users can process/download their own; queryset scoping enforces ownership
+            return [IsAuthenticated()]
+        return [IsAdminGroup()]
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
@@ -358,6 +405,10 @@ class DataExportRequestViewSet(viewsets.ModelViewSet):
     def process_export(self, request, pk=None):
         """Process a pending export request — collects data and marks ready."""
         export_req = self.get_object()
+        # Ownership check: non-admin users may only process their own exports
+        from .permissions import _in_group
+        if not _in_group(request.user, 'Admin') and export_req.user != request.user:
+            return Response({'detail': 'You may only process your own export requests.'}, status=status.HTTP_403_FORBIDDEN)
         if export_req.status not in ('PENDING', 'PROCESSING'):
             return Response({'detail': f'Cannot process request in {export_req.status} state.'}, status=status.HTTP_400_BAD_REQUEST)
         export_req.status = 'PROCESSING'
@@ -390,6 +441,10 @@ class DataExportRequestViewSet(viewsets.ModelViewSet):
     def download(self, request, pk=None):
         """Download the exported data as JSON."""
         export_req = self.get_object()
+        # Ownership check: non-admin users may only download their own exports
+        from .permissions import _in_group
+        if not _in_group(request.user, 'Admin') and export_req.user != request.user:
+            return Response({'detail': 'You may only download your own export data.'}, status=status.HTTP_403_FORBIDDEN)
         if export_req.status != 'READY':
             return Response({'detail': 'Export not ready.'}, status=status.HTTP_400_BAD_REQUEST)
         if export_req.expires_at and timezone.now() > export_req.expires_at:

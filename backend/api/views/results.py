@@ -119,7 +119,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
 
     # ── Custom business-logic actions ────────────────────────────────────────
 
-    @action(detail=False, methods=['post'], url_path='dept-approve')
+    @action(detail=False, methods=['post'], url_path='dept-approve', permission_classes=[IsAdminOrHOD])
     @transaction.atomic
     def dept_approve(self, request):
         """HOD approves results at department level."""
@@ -136,7 +136,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         )
         return Response({'approved': count})
 
-    @action(detail=False, methods=['post'], url_path='dept-return')
+    @action(detail=False, methods=['post'], url_path='dept-return', permission_classes=[IsAdminOrHOD])
     @transaction.atomic
     def dept_return(self, request):
         """HOD returns results to tutor for correction."""
@@ -492,12 +492,17 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         student_id = request.data.get('student_id')
         if not student_id:
             return Response({'detail': 'student_id required.'}, status=status.HTTP_400_BAD_REQUEST)
+        # Non-staff users may only mark their own results as viewed
+        if not _in_group(request.user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            profile = _student_profile_for_user(request.user)
+            if not profile or profile.student_id != student_id:
+                return Response({'detail': 'You may only mark your own results as viewed.'}, status=status.HTTP_403_FORBIDDEN)
         count = AcademicResult.objects.filter(
             student__student_id=student_id, is_viewed=False, status='PUBLISHED'
         ).update(is_viewed=True)
         return Response({'marked': count})
 
-    @action(detail=False, methods=['get'], url_path='board-report')
+    @action(detail=False, methods=['get'], url_path='board-report', permission_classes=[IsStaffRole])
     def board_report(self, request):
         """Academic board report — summary by course and semester."""
         semester_id = request.query_params.get('semester_id', '')
@@ -658,8 +663,16 @@ class ResitRegistrationViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class GpaSnapshotViewSet(viewsets.ModelViewSet):
-    queryset = GpaSnapshot.objects.select_related('student').all()
     serializer_class = GpaSnapshotSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            return GpaSnapshot.objects.select_related('student').all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return GpaSnapshot.objects.none()
+        return GpaSnapshot.objects.filter(student=profile).select_related('student')
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):

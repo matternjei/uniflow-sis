@@ -2,6 +2,8 @@
 UniFlow SIS — System domain views.
 """
 
+from collections import defaultdict
+
 from rest_framework import viewsets, status, filters
 from django.http import JsonResponse
 from rest_framework.decorators import action, api_view, permission_classes
@@ -15,7 +17,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
-from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
+from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsAdminOrReadOnly, IsOwnerOrStaff, _in_group, _student_profile_for_user
 
 
 
@@ -98,6 +100,8 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
         records = request.data.get('records', {})  # {studentId: 'PRESENT'|'ABSENT'|'LATE'}
         if not course_id or not date or not records:
             return Response({'detail': 'course_id, date, and records required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if len(records) > 500:
+            return Response({'detail': 'Maximum 500 records allowed per batch.'}, status=status.HTTP_400_BAD_REQUEST)
         try:
             offering = CourseOffering.objects.get(pk=course_id)
         except CourseOffering.DoesNotExist:
@@ -487,6 +491,7 @@ def _inject_permissions(data: dict, user) -> dict:
 class EarlyWarningConfigViewSet(viewsets.ModelViewSet):
     """Singleton early-warning threshold config."""
     serializer_class = EarlyWarningConfigSerializer
+    permission_classes = [IsAdminGroup]
 
     def get_queryset(self):
         return EarlyWarningConfig.objects.all()
@@ -509,6 +514,7 @@ class EarlyWarningConfigViewSet(viewsets.ModelViewSet):
 class EarlyWarningInterventionViewSet(viewsets.ModelViewSet):
     """CRUD for student interventions."""
     serializer_class = EarlyWarningInterventionSerializer
+    permission_classes = [IsStaffRole]
 
     def get_queryset(self):
         qs = EarlyWarningIntervention.objects.select_related('student').all()
@@ -527,6 +533,7 @@ class HostelViewSet(viewsets.ModelViewSet):
     """CRUD for hostels."""
     serializer_class = HostelSerializer
     queryset = Hostel.objects.all()
+    permission_classes = [IsAdminOrReadOnly]
     filter_backends = [filters.SearchFilter]
     search_fields = ['name', 'code']
 
@@ -535,6 +542,7 @@ class HostelViewSet(viewsets.ModelViewSet):
 class RoomViewSet(viewsets.ModelViewSet):
     """CRUD for rooms within hostels."""
     serializer_class = RoomSerializer
+    permission_classes = [IsAdminOrReadOnly]
 
     def get_queryset(self):
         qs = Room.objects.select_related('hostel').all()
@@ -551,6 +559,7 @@ class RoomViewSet(viewsets.ModelViewSet):
 class RoomAllocationViewSet(viewsets.ModelViewSet):
     """Room allocations — assign students to rooms."""
     serializer_class = RoomAllocationSerializer
+    permission_classes = [IsAdminOrReadOnly]
 
     def get_queryset(self):
         qs = RoomAllocation.objects.select_related('student__user', 'room__hostel').all()
@@ -609,6 +618,7 @@ class JobRunLogViewSet(viewsets.ReadOnlyModelViewSet):
     """Read-only log of background job runs."""
     serializer_class = JobRunLogSerializer
     queryset = JobRunLog.objects.all()
+    permission_classes = [IsAdminGroup]
 
 
 # ─── Admin System Reset ──────────────────────────────────────────────────────
@@ -730,6 +740,7 @@ def health_check(request):
 
 
 @api_view(['GET'])
+@permission_classes([IsAuthenticated])
 def get_staff_profile(request, staff_id):
     """Staff profile endpoint (legacy stub — replace with full UserViewSet later)."""
     return JsonResponse({
@@ -844,182 +855,5 @@ def resolve_user_email(request):
     return Response({'detail': f'User [{identifier}] not found.'}, status=status.HTTP_404_NOT_FOUND)
 
 
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def permission_tree(request):
-    """
-    GET /api/v1/permissions/tree/
-    Returns all UniFlow permissions grouped by module.
-    Only accessible by Admin.
-    """
-    if not _in_group(request.user, 'Admin'):
-        return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
-
-    ct = _get_uniflow_ct()
-    perms = Permission.objects.filter(content_type=ct).order_by('codename')
-
-    tree = defaultdict(list)
-    for p in perms:
-        module = p.codename.split('.')[0] if '.' in p.codename else 'other'
-        tree[module].append({
-            'codename': p.codename,
-            'name': p.name,
-        })
-
-    return Response({
-        'modules': [
-            {'module': module, 'permissions': perm_list}
-            for module, perm_list in sorted(tree.items())
-        ]
-    })
-
-
-
-
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def role_templates(request):
-    """
-    GET /api/v1/roles/
-    Returns available base roles (Groups) with their default permission sets.
-    Only accessible by Admin.
-    """
-    if not _in_group(request.user, 'Admin'):
-        return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
-
-    ct = _get_uniflow_ct()
-    groups = Group.objects.prefetch_related('permissions').all()
-
-    roles = []
-    for g in groups:
-        perms = g.permissions.filter(content_type=ct).values_list('codename', flat=True)
-        roles.append({
-            'id': g.id,
-            'name': g.name,
-            'permissions': sorted(perms),
-            'user_count': g.user_set.count(),
-        })
-
-    return Response({'roles': roles})
-
-
-
-
-@api_view(['GET', 'POST'])
-@permission_classes([IsAuthenticated])
-def user_permissions(request, user_id):
-    """
-    GET  /api/v1/users/<user_id>/permissions/ — Get user's effective permissions
-    POST /api/v1/users/<user_id>/permissions/ — Update user's base role + overrides
-
-    POST body:
-    {
-        "base_role": "Tutor",              // optional: change base role
-        "add_permissions": ["results.approve_dept"],    // optional: grant extras
-        "remove_permissions": ["results.enter_ca"]      // optional: revoke from base
-    }
-    """
-    if not _in_group(request.user, 'Admin'):
-        return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
-
-    from django.contrib.auth.models import User as DjangoUser
-
-    # Find the target Django user — user_id can be firebase UID, staff/student doc ID,
-    # or StaffProfile/StudentProfile PK (numeric)
-    target_user = None
-    try:
-        target_user = DjangoUser.objects.get(username=user_id)
-    except DjangoUser.DoesNotExist:
-        # Try via UserAuthMap
-        try:
-            auth_map = UserAuthMap.objects.get(user_doc_id=user_id)
-            target_user = DjangoUser.objects.get(username=auth_map.firebase_uid)
-        except (UserAuthMap.DoesNotExist, DjangoUser.DoesNotExist):
-            pass
-
-    # Fallback: try StaffProfile or StudentProfile PK (frontend sends numeric id)
-    if not target_user:
-        try:
-            pk_int = int(user_id)
-            try:
-                target_user = StaffProfile.objects.get(pk=pk_int).user
-            except StaffProfile.DoesNotExist:
-                target_user = StudentProfile.objects.get(pk=pk_int).user
-        except (ValueError, StudentProfile.DoesNotExist):
-            pass
-
-    if not target_user:
-        return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
-
-    ct = _get_uniflow_ct()
-
-    if request.method == 'GET':
-        # Return effective permissions + base role
-        groups = list(target_user.groups.values_list('name', flat=True))
-        group_perms = sorted(
-            Permission.objects.filter(group__user=target_user, content_type=ct)
-            .values_list('codename', flat=True)
-        )
-        user_overrides = sorted(
-            target_user.user_permissions.filter(content_type=ct)
-            .values_list('codename', flat=True)
-        )
-        effective = sorted(set(group_perms) | set(user_overrides))
-
-        return Response({
-            'user_id': user_id,
-            'base_roles': groups,
-            'group_permissions': group_perms,
-            'user_overrides': user_overrides,
-            'effective_permissions': effective,
-        })
-
-    # POST — update permissions
-    data = request.data
-    base_role = data.get('base_role')
-    add_perms = data.get('add_permissions', [])
-    remove_perms = data.get('remove_permissions', [])
-
-    with transaction.atomic():
-        # Update base role if provided
-        if base_role:
-            try:
-                group = Group.objects.get(name=base_role)
-                target_user.groups.set([group])
-            except Group.DoesNotExist:
-                return Response(
-                    {'detail': f'Role "{base_role}" does not exist.'},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-
-        # Add user-level permission overrides
-        if add_perms:
-            perms_to_add = Permission.objects.filter(codename__in=add_perms, content_type=ct)
-            target_user.user_permissions.add(*perms_to_add)
-
-        # Remove user-level permission overrides
-        if remove_perms:
-            perms_to_remove = Permission.objects.filter(codename__in=remove_perms, content_type=ct)
-            target_user.user_permissions.remove(*perms_to_remove)
-
-    # Return updated state (same shape as GET so frontend can update in-place)
-    groups = list(target_user.groups.values_list('name', flat=True))
-    group_perms = sorted(
-        Permission.objects.filter(group__user=target_user, content_type=ct)
-        .values_list('codename', flat=True)
-    )
-    user_overrides = sorted(
-        target_user.user_permissions.filter(content_type=ct)
-        .values_list('codename', flat=True)
-    )
-    effective = sorted(set(group_perms) | set(user_overrides))
-
-    return Response({
-        'user_id': user_id,
-        'base_roles': groups,
-        'group_permissions': group_perms,
-        'user_overrides': user_overrides,
-        'effective_permissions': effective,
-    })
 
 

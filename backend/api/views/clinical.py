@@ -84,8 +84,16 @@ class ClinicalFacilityViewSet(viewsets.ModelViewSet):
 
 
 class ClinicalAllocationViewSet(viewsets.ModelViewSet):
-    queryset = ClinicalAllocation.objects.select_related('posting', 'student', 'allocated_by').all()
     serializer_class = ClinicalAllocationSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            return ClinicalAllocation.objects.select_related('posting', 'student', 'allocated_by').all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return ClinicalAllocation.objects.none()
+        return ClinicalAllocation.objects.filter(student=profile).select_related('posting', 'allocated_by')
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
@@ -106,8 +114,16 @@ class ClinicalSkillDefinitionViewSet(viewsets.ModelViewSet):
 
 
 class ClinicalSkillLogViewSet(viewsets.ModelViewSet):
-    queryset = ClinicalSkillLog.objects.select_related('student', 'skill', 'posting').all()
     serializer_class = ClinicalSkillLogSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            return ClinicalSkillLog.objects.select_related('student', 'skill', 'posting').all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return ClinicalSkillLog.objects.none()
+        return ClinicalSkillLog.objects.filter(student=profile).select_related('skill', 'posting')
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
@@ -128,8 +144,16 @@ class OsceStationViewSet(viewsets.ModelViewSet):
 
 
 class OsceScoreViewSet(viewsets.ModelViewSet):
-    queryset = OsceScore.objects.select_related('student', 'station').all()
     serializer_class = OsceScoreSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            return OsceScore.objects.select_related('student', 'station').all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return OsceScore.objects.none()
+        return OsceScore.objects.filter(student=profile).select_related('station')
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):

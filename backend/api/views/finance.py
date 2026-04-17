@@ -42,6 +42,8 @@ class FeeItemViewSet(viewsets.ModelViewSet):
     def bulk_adjust(self, request):
         """Adjust amounts for multiple fee items at once."""
         adjustments = request.data.get('adjustments', [])
+        if len(adjustments) > 500:
+            return Response({'detail': 'Maximum 500 adjustments allowed per batch.'}, status=status.HTTP_400_BAD_REQUEST)
         # Each: {id: <fee_item_id>, amount: <new_amount>}
         updated = 0
         for adj in adjustments:
@@ -190,8 +192,16 @@ class PaymentViewSet(viewsets.ModelViewSet):
 
 
 class StudentBillItemViewSet(viewsets.ModelViewSet):
-    queryset = StudentBillItem.objects.select_related('bill', 'student', 'fee_item').all()
     serializer_class = StudentBillItemSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar'):
+            return StudentBillItem.objects.select_related('bill', 'student', 'fee_item').all()
+        profile = _student_profile_for_user(user)
+        if not profile:
+            return StudentBillItem.objects.none()
+        return StudentBillItem.objects.filter(student=profile).select_related('bill', 'fee_item')
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):

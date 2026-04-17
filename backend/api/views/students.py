@@ -185,6 +185,7 @@ class OnboardingChecklistViewSet(viewsets.ModelViewSet):
     """Student onboarding progress tracking."""
     serializer_class = OnboardingChecklistSerializer
     queryset = OnboardingChecklist.objects.select_related('student__user').all()
+    permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -201,6 +202,11 @@ class OnboardingChecklistViewSet(viewsets.ModelViewSet):
     def complete_step(self, request, pk=None):
         """Mark a single onboarding step as complete."""
         checklist = self.get_object()
+        # Non-staff users may only complete their own onboarding steps
+        if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
+            profile = _student_profile_for_user(request.user)
+            if not profile or checklist.student != profile:
+                return Response({'detail': 'You may only update your own onboarding checklist.'}, status=status.HTTP_403_FORBIDDEN)
         step = request.data.get('step')
         valid_steps = ['password_changed', 'profile_verified', 'documents_uploaded', 'enrollment_confirmed']
         if step not in valid_steps:
@@ -214,7 +220,7 @@ class OnboardingChecklistViewSet(viewsets.ModelViewSet):
         checklist.save()
         return Response(OnboardingChecklistSerializer(checklist).data)
 
-    @action(detail=False, methods=['get'], url_path='summary')
+    @action(detail=False, methods=['get'], url_path='summary', permission_classes=[IsStaffRole])
     def summary(self, request):
         """Admin summary: count of students at each onboarding stage."""
         total = OnboardingChecklist.objects.count()
@@ -237,7 +243,21 @@ class OnboardingChecklistViewSet(viewsets.ModelViewSet):
 class GuardianViewSet(viewsets.ModelViewSet):
     """Guardian profiles and ward data access."""
     serializer_class = GuardianProfileSerializer
-    queryset = GuardianProfile.objects.select_related('user').prefetch_related('wards').all()
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar'):
+            return GuardianProfile.objects.select_related('user').prefetch_related('wards').all()
+        # Guardians see only their own profile
+        return GuardianProfile.objects.filter(
+            firebase_uid=user.username
+        ).select_related('user').prefetch_related('wards')
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve', 'dashboard'):
+            return [IsAuthenticated()]
+        return [IsAdminGroup()]
 
     @action(detail=False, methods=['get'], url_path='dashboard')
     def dashboard(self, request):

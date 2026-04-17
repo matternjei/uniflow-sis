@@ -2,7 +2,7 @@
 UniFlow SIS — Views package.
 """
 
-from .permissions import _in_group, _student_profile_for_user, IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff  # noqa: F401
+from .permissions import _in_group, _student_profile_for_user, IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsAdminOrReadOnly, IsOwnerOrStaff  # noqa: F401
 from .students import StudentViewSet, OnboardingChecklistViewSet, GuardianViewSet  # noqa: F401
 from .academics import SemesterViewSet, CourseViewSet, CourseOfferingViewSet, CourseRegistrationViewSet, DepartmentViewSet, ProgrammeViewSet, ProgrammeCourseViewSet, CoursePrerequisiteViewSet, AcademicConfigViewSet  # noqa: F401
 from .results import AcademicResultViewSet, ResitMountViewSet, ResitRegistrationViewSet, GpaSnapshotViewSet, AssessmentConfigViewSet, TutorAssessmentViewSet, AssessmentComponentViewSet  # noqa: F401
