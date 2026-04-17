@@ -295,36 +295,36 @@ def _collect_student_data(student):
         },
         'registrations': list(
             CourseRegistration.objects.filter(student=student)
-            .values('id', 'academic_year', 'semester', 'status', 'registered_at')
+            .values('id', 'registration_type', 'registered_at')
         ),
         'results': list(
             AcademicResult.objects.filter(student=student)
-            .values('id', 'course_code', 'course_name', 'academic_year', 'semester',
-                    'ca_score', 'exam_score', 'total_score', 'grade', 'status')
+            .values('id', 'course_code', 'semester_id',
+                    'quiz_score', 'midsem_score', 'exam_score', 'score', 'grade', 'status')
         ),
         'gpa_history': list(
             GpaSnapshot.objects.filter(student=student)
-            .values('academic_year', 'semester', 'gpa', 'cgpa', 'credits_earned')
+            .values('academic_year', 'semester', 'semester_gpa', 'cgpa', 'credits_attempted')
         ),
         'payments': list(
             PaymentRecord.objects.filter(student=student)
-            .values('id', 'amount', 'reference', 'method', 'status', 'paid_at')
+            .values('id', 'amount', 'reference', 'channel', 'timestamp')
         ),
         'bills': list(
             StudentBill.objects.filter(student=student)
-            .values('id', 'academic_year', 'semester', 'total_amount', 'amount_paid', 'status')
+            .values('id', 'semester_id', 'total_amount', 'paid_amount', 'outstanding_amount', 'status')
         ),
         'clinical': list(
             ClinicalAttendance.objects.filter(student=student)
-            .values('id', 'date', 'status', 'hours')
+            .values('id', 'date', 'status')
         ),
         'holds': list(
             Hold.objects.filter(student=student)
-            .values('id', 'type', 'reason', 'is_active', 'placed_at', 'lifted_at')
+            .values('id', 'type', 'reason', 'is_active')
         ),
         'service_requests': list(
             ServiceRequest.objects.filter(student=student)
-            .values('id', 'request_type', 'status', 'created_at')
+            .values('id', 'type', 'status', 'date_requested')
         ),
         'consents': list(
             PrivacyConsent.objects.filter(user=user)

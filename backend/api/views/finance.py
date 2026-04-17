@@ -85,7 +85,10 @@ class StudentBillViewSet(viewsets.ModelViewSet):
     def bulk_generate(self, request):
         """Generate bills for all active students in a semester."""
         semester_id = request.data.get('semester_id')
-        total_amount = float(request.data.get('total_amount', 0))
+        try:
+            total_amount = float(request.data.get('total_amount', 0))
+        except (ValueError, TypeError):
+            return Response({'detail': 'total_amount must be a number.'}, status=status.HTTP_400_BAD_REQUEST)
         if not semester_id:
             return Response({'detail': 'semester_id required.'}, status=status.HTTP_400_BAD_REQUEST)
 

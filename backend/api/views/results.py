@@ -690,14 +690,20 @@ class GpaSnapshotViewSet(viewsets.ModelViewSet):
             student = StudentProfile.objects.get(pk=student_pk)
         except StudentProfile.DoesNotExist:
             return Response({'detail': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            semester_gpa = float(data.get('semester_gpa', 0))
+            cgpa_val = float(data.get('cgpa', 0))
+            credits_attempted = int(data.get('credits_attempted', 0))
+        except (ValueError, TypeError):
+            return Response({'detail': 'semester_gpa, cgpa, and credits_attempted must be numeric.'}, status=status.HTTP_400_BAD_REQUEST)
         snapshot, created = GpaSnapshot.objects.update_or_create(
             student=student, semester_id=semester_id,
             defaults={
                 'academic_year': data.get('academic_year', ''),
                 'semester': data.get('semester', ''),
-                'semester_gpa': float(data.get('semester_gpa', 0)),
-                'cgpa': float(data.get('cgpa', 0)),
-                'credits_attempted': int(data.get('credits_attempted', 0)),
+                'semester_gpa': semester_gpa,
+                'cgpa': cgpa_val,
+                'credits_attempted': credits_attempted,
             },
         )
         # Update student's GPA fields

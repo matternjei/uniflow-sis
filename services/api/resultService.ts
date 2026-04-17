@@ -122,8 +122,8 @@ export async function bulkUploadResults(results: Partial<AcademicResult>[]): Pro
     return apiFetch('/results/bulk-upload/', { method: 'POST', body: JSON.stringify({ records: results }) });
 }
 
-export async function markResultsAsViewed(resultIds: string[]): Promise<void> {
-    await apiFetch('/results/mark-viewed/', { method: 'POST', body: JSON.stringify({ result_ids: resultIds }) });
+export async function markResultsAsViewed(studentId: string): Promise<void> {
+    await apiFetch('/results/mark-viewed/', { method: 'POST', body: JSON.stringify({ student_id: studentId }) });
 }
 
 export async function getBoardReport(): Promise<Record<string, unknown>> {
@@ -180,7 +180,7 @@ export interface SemesterResultSummary {
 }
 
 export async function getCourseResultReport(mountId: string): Promise<CourseResultReport> {
-    return apiFetch<CourseResultReport>(`/results/board-report/${qs({ mount_id: mountId })}`);
+    return apiFetch<CourseResultReport>(`/results/board-report/${qs({ semester_id: mountId })}`);
 }
 
 export async function getSemesterResultSummary(semesterId: string): Promise<SemesterResultSummary> {

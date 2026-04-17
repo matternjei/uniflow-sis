@@ -587,6 +587,7 @@ class RoomAllocationViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['patch'], url_path='transfer')
     def transfer(self, request, pk=None):
         """Transfer a student to a different room."""
+        from django.utils import timezone
         allocation = self.get_object()
         new_room_id = request.data.get('room')
         if not new_room_id:

@@ -96,7 +96,7 @@ export async function deleteRequestType(id: string): Promise<void> {
 }
 
 export async function checkGraduationEligibility(studentId: string, _student?: Partial<Student>): Promise<EligibilityResult> {
-    return apiFetch<EligibilityResult>(`/graduation-records/check-eligibility/${qs({ student: studentId })}`);
+    return apiFetch<EligibilityResult>(`/graduation-records/check-eligibility/${qs({ student_id: studentId })}`);
 }
 
 export async function graduateStudent(studentId: string, data?: Partial<GraduationRecord>): Promise<GraduationRecord> {
@@ -132,7 +132,7 @@ export async function liftHold(holdId: string, _liftedBy?: string, _liftedByName
 }
 
 export async function checkHoldsForAction(studentId: string, action: string): Promise<{ blocked: boolean; holds: Hold[] }> {
-    return apiFetch(`/holds/check-actions/${qs({ student: studentId, action })}`);
+    return apiFetch(`/holds/check-actions/${qs({ student_id: studentId, action })}`);
 }
 
 // ─── Clearance ───────────────────────────────────────────────────────────────
