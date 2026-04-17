@@ -656,8 +656,19 @@ export async function seedCoursesCatalog(): Promise<void> {
     console.warn('[apiClient] seedCoursesCatalog: use Django management command instead.');
 }
 
-export async function adminClearCollection(_collectionName: string): Promise<void> {
-    console.warn('[apiClient] adminClearCollection: use Django admin or management commands.');
+export async function adminClearCollection(collectionName: string): Promise<number> {
+    const actionMap: Record<string, { action: string; key: string }> = {
+        registrations:      { action: 'clear_registrations', key: 'registrations' },
+        tutor_assessments:  { action: 'reset_assessments',   key: 'assessments'   },
+        results:            { action: 'full_reset',          key: 'results'       },
+    };
+    const mapping = actionMap[collectionName];
+    if (!mapping) throw new Error(`Unknown collection: ${collectionName}`);
+    const res = await apiFetch<{ deleted: Record<string, number> }>('/system/reset/', {
+        method: 'POST',
+        body: JSON.stringify({ action: mapping.action }),
+    });
+    return res.deleted?.[mapping.key] ?? 0;
 }
 
 export async function purgeAllStudents(): Promise<{ deletedCount: number }> {

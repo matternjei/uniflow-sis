@@ -62,7 +62,17 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const showToast = useCallback((message: string, type: ToastType = 'success') => {
     const id = ++nextId.current;
     setToasts(prev => {
-      const next = [...prev, { id, message, type }];
+      // A non-loading toast represents the outcome of whatever was loading.
+      // Drop any stale loading toasts so their spinners don't hang forever.
+      const base = type === 'loading'
+        ? prev
+        : prev.filter(t => {
+            if (t.type !== 'loading') return true;
+            const timer = timers.current.get(t.id);
+            if (timer) { clearTimeout(timer); timers.current.delete(t.id); }
+            return false;
+          });
+      const next = [...base, { id, message, type }];
       return next.length > MAX_VISIBLE ? next.slice(next.length - MAX_VISIBLE) : next;
     });
     if (type !== 'loading') {
