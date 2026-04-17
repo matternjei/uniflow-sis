@@ -134,13 +134,20 @@ service cloud.firestore {
 
     // 7. Academic results
     //    Staff (Admin, HOD, Tutor) can read all results — needed for list queries on Result Entry.
-    //    Students can read all their own results — app-level code controls score visibility
-    //    (CA scores shown when isCAPublished, exam scores shown when PUBLISHED).
+    //    Students can only read their own results when the row is released —
+    //    either PUBLISHED (full result + grade) or explicitly marked
+    //    isCAPublished=true (CA preview). Pre-publication statuses (DRAFT,
+    //    SUBMITTED, DEPT_RETURNED, DEPT_APPROVED, PRINCIPAL_APPROVED) are not
+    //    readable by the student directly — the frontend's visibility rules
+    //    are defense-in-depth; this is the authorization boundary.
+    //    (Codex adversarial finding: high — previous rule leaked pre-publication rows.)
     match /results/{resultId} {
       allow read: if isAuth() && (
                     isStaff() ||
                     (getUserRole() == 'STUDENT'
-                      && resource.data.studentId == getUserId())
+                      && resource.data.studentId == getUserId()
+                      && (resource.data.status == 'PUBLISHED'
+                          || resource.data.isCAPublished == true))
                   );
       allow create: if isAuth() && getUserRole() in ['ADMIN', 'HOD', 'TUTOR'];
       allow update: if isAuth() && getUserRole() in ['ADMIN', 'HOD', 'TUTOR'];

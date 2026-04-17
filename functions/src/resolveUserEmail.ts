@@ -11,74 +11,18 @@ const PLACEHOLDER_EMAILS = new Set([
 ]);
 
 /**
- * Generate a unique, deterministic email for a student based on their index number.
- * e.g. NTCBGRGN250001 → ntcbgrgn250001@student.ntcbolga.edu
- */
-function generateUniqueEmail(indexNumber: string): string {
-    return `${indexNumber.toLowerCase()}@student.ntcbolga.edu`;
-}
-
-/**
- * Provision a Firebase Auth account + update Firestore for a student whose
- * record has a shared placeholder email. Returns the new unique email.
- */
-async function provisionStudentAuth(
-    db: admin.firestore.Firestore,
-    userDocId: string,
-    userData: admin.firestore.DocumentData,
-    indexNumber: string
-): Promise<string> {
-    const uniqueEmail = generateUniqueEmail(indexNumber);
-    const defaultPassword = "123456";
-
-    // Check if an Auth account with this email already exists
-    let uid: string;
-    try {
-        const existing = await admin.auth().getUserByEmail(uniqueEmail);
-        uid = existing.uid;
-    } catch {
-        // Create new Firebase Auth account
-        const newUser = await admin.auth().createUser({
-            email: uniqueEmail,
-            password: defaultPassword,
-            displayName: userData.name || indexNumber,
-        });
-        uid = newUser.uid;
-    }
-
-    // Update Firestore user doc with unique email + mustChangePassword flag
-    const batch = db.batch();
-
-    batch.update(db.collection("users").doc(userDocId), {
-        email: uniqueEmail,
-        originalEmail: userData.email, // preserve the old placeholder
-        mustChangePassword: true,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-
-    // Create / update user_auth_map so login flow can find this user
-    batch.set(db.collection("user_auth_map").doc(uid), {
-        userId: userDocId,
-        role: userData.role || "student",
-    }, { merge: true });
-
-    await batch.commit();
-
-    return uniqueEmail;
-}
-
-/**
  * resolveUserEmail — callable Cloud Function that resolves a user ID / index number
- * to their email address for login purposes.
+ * to their real login email.
  *
- * When a student has a shared placeholder email (e.g. student@ntc.com), this
- * function auto-provisions a unique email ({indexnumber}@student.ntcbolga.edu),
- * creates their Firebase Auth account, and updates Firestore — so the client
- * can then sign in with the unique email.
- *
- * - Does NOT require authentication (used pre-login)
- * - Rate limited to prevent abuse
- * - Returns only the email (minimal data exposure)
+ * Security notes:
+ * - Unauthenticated (used pre-login), so it MUST NOT create credentials or
+ *   side-effect-provision accounts. Any auto-provisioning here is an
+ *   unauthenticated account-creation path and was removed (Codex review
+ *   adversarial finding: critical — fixed URL below).
+ * - Rate limited by IP to blunt enumeration.
+ * - If the stored email is a shared placeholder, returns {email: null} so the
+ *   client shows a generic "User not found". Admins must provision a real
+ *   individual login via the user-management flow before the student can log in.
  */
 export const resolveUserEmail = onCall({ enforceAppCheck: false }, async (request) => {
     const identifier = request.data?.identifier;
@@ -91,64 +35,40 @@ export const resolveUserEmail = onCall({ enforceAppCheck: false }, async (reques
         throw new HttpsError("invalid-argument", "Invalid identifier length");
     }
 
-    // Rate limit by IP to prevent enumeration
     const rateLimitKey = request.rawRequest?.ip || "unknown";
     await checkRateLimit(rateLimitKey, "resolveUserEmail", { maxCalls: 20, windowSeconds: 60 });
 
     const db = admin.firestore();
 
-    // Helper: check if email is a shared placeholder and provision if needed
-    const resolveOrProvision = async (
-        docId: string,
-        data: admin.firestore.DocumentData
-    ): Promise<{ email: string } | null> => {
-        if (!data?.email) return null;
-
-        if (PLACEHOLDER_EMAILS.has(data.email.toLowerCase())) {
-            // Shared placeholder — provision unique email + auth account
-            const uniqueEmail = await provisionStudentAuth(db, docId, data, cleanId);
-            return { email: uniqueEmail };
+    const resolveEmail = (data: admin.firestore.DocumentData | undefined): { email: string | null } => {
+        if (!data?.email) return { email: null };
+        if (PLACEHOLDER_EMAILS.has(String(data.email).toLowerCase())) {
+            // Shared placeholder — refuse to disclose and refuse to provision.
+            return { email: null };
         }
-
         return { email: data.email };
     };
 
-    // 1. Try direct document lookup by ID (most common case)
+    // 1. Direct document lookup by ID
     const userDoc = await db.collection("users").doc(cleanId).get();
-    if (userDoc.exists) {
-        const result = await resolveOrProvision(cleanId, userDoc.data()!);
-        if (result) return result;
-    }
+    if (userDoc.exists) return resolveEmail(userDoc.data());
 
-    // 2. Try case-insensitive: lowercase ID
+    // 2. Case-insensitive variants
     if (cleanId !== cleanId.toLowerCase()) {
         const lowerDoc = await db.collection("users").doc(cleanId.toLowerCase()).get();
-        if (lowerDoc.exists) {
-            const result = await resolveOrProvision(cleanId.toLowerCase(), lowerDoc.data()!);
-            if (result) return result;
-        }
+        if (lowerDoc.exists) return resolveEmail(lowerDoc.data());
     }
-
-    // 3. Try uppercase (index numbers are often uppercase)
     if (cleanId !== cleanId.toUpperCase()) {
         const upperDoc = await db.collection("users").doc(cleanId.toUpperCase()).get();
-        if (upperDoc.exists) {
-            const result = await resolveOrProvision(cleanId.toUpperCase(), upperDoc.data()!);
-            if (result) return result;
-        }
+        if (upperDoc.exists) return resolveEmail(upperDoc.data());
     }
 
-    // 4. Query by studentId field (in case doc ID differs from studentId)
+    // 3. Query by studentId field
     const studentQuery = await db.collection("users")
         .where("studentId", "==", cleanId)
         .limit(1)
         .get();
-    if (!studentQuery.empty) {
-        const doc = studentQuery.docs[0];
-        const result = await resolveOrProvision(doc.id, doc.data());
-        if (result) return result;
-    }
+    if (!studentQuery.empty) return resolveEmail(studentQuery.docs[0].data());
 
-    // Not found
     return { email: null };
 });

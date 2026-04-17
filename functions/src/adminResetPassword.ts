@@ -19,14 +19,17 @@ export const adminResetPassword = onCall({ enforceAppCheck: true }, async (reque
 
     const db = admin.firestore();
 
-    // Verify caller is ADMIN or HOD
+    // Verify caller is ADMIN. HOD was previously accepted here, which let any
+    // HOD take over arbitrary Registrar/Tutor/Student accounts across the
+    // institution (Codex adversarial finding: high). Password resets are now
+    // admin-only; HODs route through admin.
     const callerMapSnap = await db.collection("user_auth_map").doc(callerUid).get();
     if (!callerMapSnap.exists) {
         throw new HttpsError("permission-denied", "No role mapping found for caller.");
     }
     const callerRole = callerMapSnap.data()!.role;
-    if (callerRole !== "ADMIN" && callerRole !== "HOD") {
-        throw new HttpsError("permission-denied", "Only ADMIN or HOD can reset passwords.");
+    if (callerRole !== "ADMIN") {
+        throw new HttpsError("permission-denied", "Only ADMIN can reset passwords.");
     }
 
     const { targetUserId, newPassword } = request.data as {
@@ -56,11 +59,6 @@ export const adminResetPassword = onCall({ enforceAppCheck: true }, async (reque
             "failed-precondition",
             "Target user has no Firebase Auth account linked. They must log in at least once first."
         );
-    }
-
-    // Prevent HOD from resetting ADMIN passwords
-    if (callerRole === "HOD" && userData.role === "ADMIN") {
-        throw new HttpsError("permission-denied", "HOD cannot reset an ADMIN password.");
     }
 
     // Reset the password via Admin SDK
