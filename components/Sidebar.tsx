@@ -128,10 +128,6 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       if (['/admin/fees', '/admin/holds', '/admin/payments', '/finance/report'].some(p => path.startsWith(p))) return 'finance';
       if (['/staff-analytics', '/admin/users', '/admin/departments', '/admin/features', '/admin/privileges', '/admin/settings', '/admin/audit', '/curriculum-map', '/admin/course-catalog', '/admin/notifications', '/early-warning', '/exports', '/reports/', '/cohort-analytics'].some(p => path.startsWith(p))) return 'admin';
       
-      // Auto-expand relevant groups for staff on dashboard
-      if (isAdmin && (path === '/' || path === '/dashboard')) return 'admin';
-      if (isHOD && (path === '/' || path === '/dashboard')) return 'academics';
-      
       return null;
     };
     const group = getRouteGroup();
@@ -290,7 +286,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                     <NavItem to="/hostels" icon="fa-solid fa-building" label="Hostels" isActive={isActive('/hostels')} onClose={onClose} />
                 </NavGroup>
 
-                <NavGroup title="Records & Documents" icon="fa-solid fa-file-certificate" isExpanded={openGroup === 'records'} onToggle={() => toggleGroup('records')}>
+                <NavGroup title="Records & Documents" icon="fa-solid fa-folder-open" isExpanded={openGroup === 'records'} onToggle={() => toggleGroup('records')}>
                     <NavItem to="/admin/transcript/generate" icon="fa-solid fa-file-invoice" label="Transcript Lookup" isActive={isActive('/admin/transcript/generate')} onClose={onClose} />
                     <NavItem to="/admin/requests" icon="fa-solid fa-inbox" label="Service Requests" isActive={isActive('/admin/requests')} onClose={onClose} />
                     {isAdmin && (
