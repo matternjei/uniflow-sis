@@ -6,15 +6,28 @@ from collections import defaultdict
 
 from rest_framework import viewsets, status, filters
 from django.http import JsonResponse
-from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.decorators import action, api_view, permission_classes, throttle_classes
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.throttling import AnonRateThrottle
 from django.db.models import Q
 from django.db import transaction
 from django.contrib.auth.models import User, Group, Permission
 from django.contrib.contenttypes.models import ContentType
+
+
+class ResolveEmailThrottle(AnonRateThrottle):
+    """Per-IP throttle dedicated to /auth/resolve-email/.
+
+    The endpoint is AllowAny by necessity (used before login), but a distinct
+    200 vs 404 response makes it a natural enumeration oracle. Rate-limiting
+    per IP to the 'resolve-email' scope defined in settings keeps it usable
+    for humans and expensive for bots.
+    """
+
+    scope = 'resolve-email'
 
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
@@ -284,26 +297,52 @@ class StaffProfileViewSet(viewsets.ModelViewSet):
         """Bulk create staff users (tutors, HODs) from a list.
 
         Accepts { users: [...] } where each record has:
-        id, name, email, role (TUTOR/HOD/ADMIN), department, firebase_uid (optional).
+          id, name, email, role (TUTOR/HOD/ADMIN), department,
+          firebase_uid (REQUIRED).
+
+        `firebase_uid` must be the actual Firebase UID assigned by the Firebase
+        console when the staff account is provisioned — NOT the staff's
+        institutional index number. When real authentication happens,
+        FirebaseAuthentication looks up the Django User by the Firebase UID;
+        if bulk_create used the staff index as a placeholder, first login
+        creates a second Django User with no StaffProfile and the user is
+        silently degraded to STUDENT.
+
+        A matching UserAuthMap row is created alongside each StaffProfile so
+        that the cache-hit path in authentication.py yields the correct role
+        on first login (no _resolve_role_from_db fallback needed).
         """
         records = request.data.get('users', request.data.get('staff', []))
         created = 0
+        skipped = []
         role_to_group = {'TUTOR': 'Tutor', 'HOD': 'HOD', 'ADMIN': 'Admin'}
-        for rec in records:
+        for i, rec in enumerate(records):
             staff_id = rec.get('id', '')
             if not staff_id:
+                skipped.append({'row': i + 1, 'reason': 'missing id'})
+                continue
+            firebase_uid = (
+                rec.get('firebase_uid', '') or rec.get('firebaseUid', '')
+            ).strip()
+            if not firebase_uid:
+                skipped.append({
+                    'row': i + 1,
+                    'id': staff_id,
+                    'reason': 'firebase_uid is required — use the UID from Firebase console, not the staff id',
+                })
+                continue
+            role = rec.get('role', 'TUTOR').upper()
+            if role == 'STUDENT':
+                skipped.append({'row': i + 1, 'id': staff_id, 'reason': 'role=STUDENT belongs on the student endpoint'})
+                continue
+            if StaffProfile.objects.filter(firebase_uid=firebase_uid).exists():
+                skipped.append({'row': i + 1, 'id': staff_id, 'reason': 'already exists'})
                 continue
             email = rec.get('email', f'{staff_id}@ntcbolga.edu')
             name = rec.get('name', staff_id)
             parts = name.split(' ', 1)
             first_name = parts[0]
             last_name = parts[1] if len(parts) > 1 else ''
-            firebase_uid = rec.get('firebase_uid', '') or rec.get('firebaseUid', '') or staff_id
-            role = rec.get('role', 'TUTOR').upper()
-            if role == 'STUDENT':
-                continue  # Students should use the student endpoint
-            if StaffProfile.objects.filter(firebase_uid=firebase_uid).exists():
-                continue
             dj_user, _ = User.objects.get_or_create(
                 username=firebase_uid,
                 defaults={'email': email, 'first_name': first_name, 'last_name': last_name},
@@ -319,8 +358,19 @@ class StaffProfileViewSet(viewsets.ModelViewSet):
                 department=rec.get('department', ''),
                 program=rec.get('program', ''),
             )
+            # Seed the auth cache so the first real login hits cache with the
+            # correct role, skipping the STUDENT-fallback chain entirely.
+            UserAuthMap.objects.update_or_create(
+                firebase_uid=firebase_uid,
+                defaults={
+                    'user': dj_user,
+                    'role': role,
+                    'email': email,
+                    'user_doc_id': staff_id,
+                },
+            )
             created += 1
-        return Response({'created': created})
+        return Response({'created': created, 'skipped': skipped})
 
 
 # ─── RBAC: Permission tree, roles, and user permission management ────────────
@@ -1006,19 +1056,33 @@ def get_current_user(request):
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
+@throttle_classes([ResolveEmailThrottle])
 def resolve_user_email(request):
     """
     GET /api/v1/auth/resolve-email/?identifier=<id>
     Unauthenticated endpoint used during login to map a short identifier
     (student_id, staff user_doc_id) to an email address.
     Returns {"email": "..."} on success or 404.
+
+    Only student_id / user_doc_id are accepted. The prior email-lookup branch
+    was removed because it let any caller confirm whether an arbitrary email
+    was registered, which is an enumeration oracle. A caller who already has
+    the email can use Firebase sign-in directly.
     """
     identifier = request.query_params.get('identifier', '').strip()
     if not identifier:
         return Response({'detail': 'identifier is required.'}, status=status.HTTP_400_BAD_REQUEST)
 
+    # Reject identifiers that look like emails — the intent is explicitly to
+    # accept only short institution-issued identifiers, and the email-lookup
+    # branch is gone. Returning 400 here matches other input-validation paths.
+    if '@' in identifier:
+        return Response(
+            {'detail': 'Pass a student_id or staff identifier, not an email.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     from django.contrib.auth.models import User as DjangoUser
-    from django.db.models import Q
 
     # 1. Match by UserAuthMap.user_doc_id
     try:
@@ -1042,14 +1106,6 @@ def resolve_user_email(request):
         if profile.user.email:
             return Response({'email': profile.user.email})
     except StudentProfile.DoesNotExist:
-        pass
-
-    # 3. Match by Django user email directly
-    try:
-        django_user = DjangoUser.objects.get(Q(email__iexact=identifier) | Q(username__iexact=identifier))
-        if django_user.email:
-            return Response({'email': django_user.email})
-    except DjangoUser.DoesNotExist:
         pass
 
     return Response({'detail': f'User [{identifier}] not found.'}, status=status.HTTP_404_NOT_FOUND)

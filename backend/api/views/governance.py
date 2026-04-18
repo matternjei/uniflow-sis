@@ -25,12 +25,23 @@ class HoldViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        if _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
-            return Hold.objects.select_related('student', 'placed_by', 'lifted_by').all()
+        base = Hold.objects.select_related('student', 'placed_by', 'lifted_by')
+        # Admin / HOD / Registrar: institutional oversight — full visibility.
+        if _in_group(user, 'Admin', 'HOD', 'Registrar'):
+            return base.all()
+        # Tutor: only holds for students enrolled in offerings they teach.
+        # Previously tutors got the same blanket view as admins, which leaked
+        # disciplinary/financial reason text across departments.
+        if _in_group(user, 'Tutor'):
+            student_ids = CourseRegistration.objects.filter(
+                offering__tutor=user
+            ).values_list('student_id', flat=True)
+            return base.filter(student_id__in=student_ids)
+        # Students: only their own holds.
         profile = _student_profile_for_user(user)
         if not profile:
             return Hold.objects.none()
-        return Hold.objects.filter(student=profile).select_related('student', 'placed_by', 'lifted_by')
+        return base.filter(student=profile)
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve', 'check_actions'):

@@ -5,7 +5,7 @@ UniFlow SIS — Results domain views.
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from django.db.models import Q
@@ -38,6 +38,72 @@ BULK_UPLOAD_STATUS_ALLOWLIST = {
     'Admin':     {'DRAFT', 'SUBMITTED', 'DEPT_APPROVED', 'DEPT_RETURNED', 'PRINCIPAL_APPROVED'},
     'Registrar': {'DRAFT', 'SUBMITTED', 'DEPT_APPROVED', 'DEPT_RETURNED', 'PRINCIPAL_APPROVED'},
 }
+
+
+def _assessment_gate_context(student_profile):
+    """
+    Returns a dict describing pending tutor evaluations for the active
+    assessment window, or None when no gate should apply.
+
+    Shape when gate active:
+        {
+            'pending_course_ids': set[str],   # offering PKs as strings
+            'pending_count': int,
+            'active_semester_id': str,        # AcademicResult.semester_id form
+            'active_semester_code': str,      # '1' | '2' (AssessmentConfig.semester)
+        }
+
+    Gate is inactive when:
+      - no AssessmentConfig row is_active=True
+      - no AcademicConfig aligns with the active semester code
+      - the student has zero registered offerings in that semester
+      - every registered offering already has a submitted TutorAssessment
+    """
+    if student_profile is None:
+        return None
+    cfg = AssessmentConfig.objects.filter(is_active=True).order_by('-updated_at').first()
+    if not cfg:
+        return None
+    ac = (
+        AcademicConfig.objects
+        .filter(semester=cfg.semester, is_open=True)
+        .order_by('-academic_year')
+        .first()
+        or AcademicConfig.objects
+        .filter(semester=cfg.semester)
+        .order_by('-academic_year')
+        .first()
+    )
+    if not ac:
+        return None
+    try:
+        start_year = int(str(ac.academic_year).split('/')[0])
+    except (ValueError, AttributeError):
+        return None
+    active_semester_id = f'{start_year}_{start_year + 1}_{cfg.semester}'
+    registered_ids = set(
+        str(i) for i in CourseRegistration.objects.filter(
+            student=student_profile,
+            offering__semester=cfg.semester,
+            offering__year=start_year,
+        ).values_list('offering_id', flat=True)
+    )
+    if not registered_ids:
+        return None
+    submitted = set(
+        TutorAssessment.objects.filter(
+            student=student_profile, semester=cfg.semester
+        ).values_list('course_id', flat=True)
+    )
+    pending = registered_ids - submitted
+    if not pending:
+        return None
+    return {
+        'pending_course_ids': pending,
+        'pending_count': len(pending),
+        'active_semester_id': active_semester_id,
+        'active_semester_code': cfg.semester,
+    }
 
 
 def _calc_grade(score: float) -> str:
@@ -105,7 +171,16 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     return AcademicResult.objects.none()
             else:
                 qs = qs.filter(status__in=allowed_statuses)
-            
+
+            # Tutor-evaluation gate: hide PUBLISHED rows for the active
+            # assessment semester until the student has evaluated every
+            # registered course for that semester. In-flight statuses
+            # (SUBMITTED / DEPT_APPROVED / PRINCIPAL_APPROVED) remain visible
+            # so the pre-publish CA UX is unaffected.
+            gate = _assessment_gate_context(profile)
+            if gate:
+                qs = qs.exclude(status='PUBLISHED', semester_id=gate['active_semester_id'])
+
             return qs
 
         # Optional staff filters
@@ -873,21 +948,61 @@ class TutorAssessmentViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         """
         Stamp student from the authenticated caller so one student cannot
-        submit an evaluation under another student's profile — which would
-        pollute the tutor-evaluation gate that unlocks published results.
-        Admin/HOD may seed assessments on a student's behalf by passing
-        `student` in the body. (Codex round-5 finding F17 — fixed.)
+        submit an evaluation under another student's profile (Codex F17).
+
+        Also enforces the server-side gate contract:
+          * AssessmentConfig.is_active must be True.
+          * Submitted semester must match the active config semester.
+          * course_id must resolve to a real CourseOffering (numeric PK or
+            legacy_firestore_id) and the student must be registered for it.
+          * On success, course_id is normalized to str(offering.id) so the
+            frontend gate matcher and the backend stay in sync.
         """
         user = self.request.user
-        if _in_group(user, 'Admin', 'HOD'):
-            serializer.save()
-            return
-        profile = _student_profile_for_user(user)
-        if not profile:
-            raise PermissionDenied(
-                'Only students with a profile may submit tutor evaluations.'
-            )
-        serializer.save(student=profile)
+        is_staff_seed = _in_group(user, 'Admin', 'HOD')
+
+        # 1. Window open?
+        cfg = AssessmentConfig.objects.filter(is_active=True).order_by('-updated_at').first()
+        if not cfg:
+            raise ValidationError('Evaluation window is closed.')
+
+        # 2. Semester aligned?
+        submitted_semester = serializer.validated_data.get('semester')
+        if submitted_semester != cfg.semester:
+            raise ValidationError('Semester does not match the active assessment window.')
+
+        # 3. Resolve student profile
+        if is_staff_seed:
+            profile = serializer.validated_data.get('student')
+            if profile is None:
+                raise ValidationError('student is required when seeding on behalf of a user.')
+        else:
+            profile = _student_profile_for_user(user)
+            if not profile:
+                raise PermissionDenied(
+                    'Only students with a profile may submit tutor evaluations.'
+                )
+
+        # 4. Resolve course_id → CourseOffering (accept numeric PK or legacy id)
+        raw_course_id = serializer.validated_data.get('course_id') or ''
+        offering = None
+        if str(raw_course_id).isdigit():
+            offering = CourseOffering.objects.filter(pk=int(raw_course_id)).first()
+        if offering is None:
+            offering = CourseOffering.objects.filter(legacy_firestore_id=str(raw_course_id)).first()
+        if offering is None:
+            raise ValidationError('course_id does not match any course offering.')
+
+        # 5. Registration required for student submissions. Admin/HOD seeds bypass.
+        if not is_staff_seed:
+            if not CourseRegistration.objects.filter(student=profile, offering=offering).exists():
+                raise ValidationError('You are not registered for this course.')
+
+        # 6. Persist with normalized course_id + stamped student.
+        save_kwargs = {'course_id': str(offering.id)}
+        if not is_staff_seed:
+            save_kwargs['student'] = profile
+        serializer.save(**save_kwargs)
 
 
 
@@ -1033,10 +1148,29 @@ class StudentTranscriptView(APIView):
 
         # Access check (Consolidated to avoid extra queries)
         is_staff = user.is_staff or user.is_superuser
+        is_staff_role = is_staff or _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor')
         if not is_staff:
             # Identity: studentId passed must belong to the authenticated user's profile
             if student.firebase_uid != user.username:
                 return Response({'detail': 'Access denied.'}, status=status.HTTP_403_FORBIDDEN)
+
+        # Tutor-evaluation gate: student owners must complete evaluations
+        # before the transcript renders published rows for the active
+        # assessment semester. Staff roles always bypass.
+        if not is_staff_role:
+            gate = _assessment_gate_context(student)
+            if gate:
+                return Response(
+                    {
+                        'detail': (
+                            'Please complete tutor evaluations for the current '
+                            'semester to unlock your transcript.'
+                        ),
+                        'pending_semester': gate['active_semester_code'],
+                        'pending_count': gate['pending_count'],
+                    },
+                    status=423,
+                )
 
         # --- 2. Supporting Data (2 Queries) ---
         

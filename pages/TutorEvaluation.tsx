@@ -65,25 +65,29 @@ const TutorEvaluation: React.FC = () => {
 
       setConfig(cfg);
 
-      // Build the set of already-submitted mountIds
-      const submitted = new Set(assessments.map(a => a.courseId));
+      // Build the set of already-submitted mountIds (normalize to string for comparison)
+      const submitted = new Set(assessments.map(a => String(a.courseId)));
       setSubmittedIds(submitted);
 
-      // Find registered course mount IDs
+      // Find registered course mount IDs (normalize to string — offering PK shape)
       const registeredMountIds = new Set(
         registrations
           .filter(r => r.status === 'REGISTERED')
-          .map(r => r.mountId || r.courseId)
+          .map(r => String(r.mountId || r.courseId))
       );
 
       const courseMap = new Map(courses.map(c => [c.id, c]));
       const staffMap = new Map(staffList.map(s => [s.id, s.name]));
 
-      // Build course rows from mounted courses filtered to student's registrations
+      // Build course rows from mounted courses filtered to student's registrations.
+      // mountId is always the CourseOffering PK (set by fetchMountedCourses in
+      // services/dataService.ts). We never fall back to course code here because
+      // the backend gate matcher uses str(offering.id) and mixing shapes leaves
+      // students locked out after submitting.
       const rows: CourseRow[] = [];
       for (const mount of mounted.raw) {
-        const mountId = mount.mountId || mount.courseId;
-        if (!registeredMountIds.has(mountId)) continue;
+        const mountId = String(mount.mountId || '');
+        if (!mountId || !registeredMountIds.has(mountId)) continue;
         const offering = courseMap.get(mount.courseId);
         if (!offering) continue;
         rows.push({
@@ -118,7 +122,7 @@ const TutorEvaluation: React.FC = () => {
       const assessment: TutorAssessment = {
         id: `${user.id}_${selectedRow.mountId}`,
         studentId: user.id,
-        courseId: selectedRow.mountId,
+        courseId: String(selectedRow.mountId),
         tutorId: selectedRow.tutorId,
         semester: config?.semester || '1',
         year: new Date().getFullYear(),

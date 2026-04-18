@@ -18,6 +18,15 @@ class FeeItemSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'created_at']
 
+    def validate_amount(self, value):
+        """Reject zero or negative fee amounts — they bypass the fee gate via
+        StudentBill.outstanding_amount <= 0 ⇒ status='PAID'."""
+        if value is None or value <= 0:
+            raise serializers.ValidationError(
+                "Fee amount must be greater than 0."
+            )
+        return value
+
 
 
 class StudentBillSerializer(serializers.ModelSerializer):
@@ -39,6 +48,16 @@ class StudentBillSerializer(serializers.ModelSerializer):
             'id', 'created_at', 'updated_at',
             'paid_amount', 'outstanding_amount', 'status',
         ]
+
+    def validate_total_amount(self, value):
+        """Reject negative totals. A negative total_amount makes
+        outstanding_amount negative, which `_recompute_bill` treats as
+        fully-paid and opens the fee gate without any payment."""
+        if value is None or value < 0:
+            raise serializers.ValidationError(
+                "total_amount must be zero or positive."
+            )
+        return value
 
 
 
@@ -121,5 +140,14 @@ class StudentBillItemSerializer(serializers.ModelSerializer):
         model = StudentBillItem
         fields = '__all__'
         read_only_fields = ['id', 'created_at']
+
+    def validate_amount(self, value):
+        """Reject zero or negative line items — same fee-gate reasoning as
+        FeeItemSerializer.validate_amount."""
+        if value is None or value <= 0:
+            raise serializers.ValidationError(
+                "Bill item amount must be greater than 0."
+            )
+        return value
 
 

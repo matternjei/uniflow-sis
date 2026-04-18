@@ -31,3 +31,22 @@ def sync_staff_role_to_group(sender, instance, **kwargs):
         return
     group, _ = Group.objects.get_or_create(name=group_name)
     instance.user.groups.set([group])
+
+
+@receiver(post_save, sender='api.StaffProfile')
+def sync_staff_role_to_user_auth_map(sender, instance, **kwargs):
+    """Mirror StaffProfile.role into UserAuthMap.role on every save.
+
+    UserAuthMap is the cache consulted by FirebaseAuthentication on every
+    request. If an admin promotes/demotes a staff member via StaffProfile
+    (or via the default DRF PATCH on /staff-profiles/<pk>/) without also
+    touching UserAuthMap, the cached role stays stale and the two sources
+    drift. This receiver keeps them aligned — same pattern as
+    sync_staff_role_to_group above, just targeting a different cache.
+    """
+    from api.models import UserAuthMap
+
+    new_role = (instance.role or '').upper()
+    if not new_role:
+        return
+    UserAuthMap.objects.filter(user=instance.user).update(role=new_role)

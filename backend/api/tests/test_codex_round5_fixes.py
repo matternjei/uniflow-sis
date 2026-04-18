@@ -33,11 +33,11 @@ from rest_framework.test import APIClient
 
 from api.models import (
     StudentProfile,
-    CourseOffering, Course,
+    CourseOffering, Course, CourseRegistration,
     AttendanceRecord,
     Hostel, Room, RoomAllocation,
     StudentBill, PaymentRecord, FeeItem,
-    TutorAssessment,
+    TutorAssessment, AssessmentConfig,
     UserAuthMap,
     AuditLog,
     ClinicalPosting, ClinicalAllocation,
@@ -147,13 +147,23 @@ class TutorAssessmentImpersonationTests(TestCase):
     def setUp(self):
         self.alice_u, self.alice = _student('uid_ta_alice', 'TA_A')
         self.bob_u, self.bob = _student('uid_ta_bob', 'TA_B')
+        # Gate preconditions — active config + both students registered for
+        # the same offering (impersonation attempt must fail closed, not on
+        # an unrelated precondition).
+        AssessmentConfig.objects.create(is_active=True, semester='1', questions=[])
+        course = Course.objects.create(code='NUR101', title='Nursing', credits=3)
+        self.offering = CourseOffering.objects.create(
+            course=course, semester='1', year=2025, level=100,
+        )
+        CourseRegistration.objects.create(student=self.alice, offering=self.offering)
+        CourseRegistration.objects.create(student=self.bob, offering=self.offering)
         self.client = APIClient()
         self.client.force_authenticate(user=self.alice_u)
 
     def test_student_cannot_impersonate_other(self):
         resp = self.client.post('/api/v1/tutor-assessments/', data={
             'student': self.bob.pk,
-            'course_id': 'NUR101',
+            'course_id': str(self.offering.id),
             'tutor_id': 'uid_tutor',
             'semester': '1',
             'year': 2025,
@@ -161,7 +171,7 @@ class TutorAssessmentImpersonationTests(TestCase):
             'comments': 'hi',
         }, format='json')
         self.assertEqual(resp.status_code, 201, resp.content)
-        row = TutorAssessment.objects.get(course_id='NUR101')
+        row = TutorAssessment.objects.get(course_id=str(self.offering.id))
         # The server should have overwritten student to Alice's profile.
         self.assertEqual(row.student_id, self.alice.id)
         self.assertNotEqual(row.student_id, self.bob.id)

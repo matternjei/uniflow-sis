@@ -99,7 +99,16 @@ class AuditMiddleware:
         if request.method not in AUDITED_METHODS:
             return response
 
-        if any(p in request.path for p in self.exempt_paths):
+        # Exact / prefix / suffix match only. Prior substring match meant that
+        # any future URL containing '/promote/' or '/standing/' as a substring
+        # would silently bypass audit — too permissive. Each entry in
+        # AUDIT_EXEMPT_PATHS is either a full path, a prefix (ends with '/'),
+        # or an action-suffix (also ends with '/'); checking all three is safe.
+        path = request.path
+        if any(
+            path == p or path.startswith(p) or path.endswith(p)
+            for p in self.exempt_paths
+        ):
             return response
 
         user = getattr(request, 'user', None)

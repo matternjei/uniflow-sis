@@ -1,0 +1,216 @@
+"""
+Tests for the server-side tutor-evaluation gate:
+
+  1. Student with pending evaluations cannot see PUBLISHED rows for the
+     active semester via /api/v1/results/.
+  2. Same student gets HTTP 423 on /api/v1/students/<id>/transcript/.
+  3. After all evaluations are submitted, both endpoints return the
+     published payload.
+  4. Staff (Admin/HOD/Tutor) always see the full set.
+  5. TutorAssessment POST rejected when AssessmentConfig.is_active=False.
+  6. TutorAssessment POST rejected when student is not registered.
+  7. TutorAssessment POST normalizes course_id to str(offering.id) when
+     a legacy Firestore id or course code is submitted.
+"""
+from decimal import Decimal
+
+from django.contrib.auth.models import User, Group
+from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
+
+from api.models import (
+    StudentProfile,
+    Course, CourseOffering, CourseRegistration,
+    AcademicResult, AcademicConfig,
+    AssessmentConfig, TutorAssessment,
+)
+
+
+def _group(name):
+    return Group.objects.get_or_create(name=name)[0]
+
+
+def _student(uid, student_id, level=100):
+    u = User.objects.create_user(username=uid, password='x')
+    u.groups.add(_group('Student'))
+    profile = StudentProfile.objects.create(
+        user=u, firebase_uid=uid, student_id=student_id,
+        level=level, status='Active',
+    )
+    return u, profile
+
+
+def _staff(uid, group_name):
+    u = User.objects.create_user(username=uid, password='x', is_staff=True)
+    u.groups.add(_group(group_name))
+    return u
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class TutorEvalGateBaseTests(TestCase):
+    """Gate enforcement on the student list + transcript endpoints."""
+
+    def setUp(self):
+        self.student_u, self.student = _student('uid_gate_s', 'GATE1')
+        self.tutor_u = _staff('uid_gate_tutor', 'Tutor')
+        self.admin_u = _staff('uid_gate_admin', 'Admin')
+
+        self.course_a = Course.objects.create(code='NUR101', title='Intro', credits=3)
+        self.course_b = Course.objects.create(code='NUR102', title='Skills', credits=3)
+
+        self.offering_a = CourseOffering.objects.create(
+            course=self.course_a, semester='1', year=2025, level=100,
+        )
+        self.offering_b = CourseOffering.objects.create(
+            course=self.course_b, semester='1', year=2025, level=100,
+        )
+
+        CourseRegistration.objects.create(student=self.student, offering=self.offering_a)
+        CourseRegistration.objects.create(student=self.student, offering=self.offering_b)
+
+        # Active assessment window — semester '1' matches AcademicConfig below.
+        AssessmentConfig.objects.create(is_active=True, semester='1', questions=[])
+        AcademicConfig.objects.create(
+            academic_year='2025/2026', semester='1', is_open=True, fee_gate_open=True,
+        )
+
+        # Two published results for the active semester, one for a prior semester.
+        AcademicResult.objects.create(
+            student=self.student, course_code='NUR101',
+            quiz_score=80, midsem_score=80, exam_score=80,
+            status='PUBLISHED', semester_id='2025_2026_1',
+        )
+        AcademicResult.objects.create(
+            student=self.student, course_code='NUR102',
+            quiz_score=70, midsem_score=70, exam_score=70,
+            status='PUBLISHED', semester_id='2025_2026_1',
+        )
+        AcademicResult.objects.create(
+            student=self.student, course_code='OLD100',
+            quiz_score=60, midsem_score=60, exam_score=60,
+            status='PUBLISHED', semester_id='2024_2025_2',
+        )
+
+        self.client = APIClient()
+
+    # ─── 1. Results list hides PUBLISHED for active semester ──────────────────
+    def test_student_pending_hides_published_active_semester(self):
+        self.client.force_authenticate(user=self.student_u)
+        resp = self.client.get('/api/v1/results/')
+        self.assertEqual(resp.status_code, 200)
+        rows = resp.json().get('results', resp.json())
+        semester_ids = {r['semester_id'] for r in rows}
+        self.assertNotIn('2025_2026_1', semester_ids)
+        self.assertIn('2024_2025_2', semester_ids)
+
+    # ─── 2. Transcript returns 423 ────────────────────────────────────────────
+    def test_student_pending_transcript_423(self):
+        self.client.force_authenticate(user=self.student_u)
+        resp = self.client.get(f'/api/v1/students/{self.student.student_id}/transcript/')
+        self.assertEqual(resp.status_code, 423, resp.content)
+        body = resp.json()
+        self.assertEqual(body.get('pending_semester'), '1')
+        self.assertEqual(body.get('pending_count'), 2)
+
+    # ─── 3. After evaluations, both endpoints return full set ─────────────────
+    def test_after_submission_gate_lifts(self):
+        TutorAssessment.objects.create(
+            student=self.student, course_id=str(self.offering_a.id),
+            tutor_id='t', semester='1', year=2025, responses={},
+        )
+        TutorAssessment.objects.create(
+            student=self.student, course_id=str(self.offering_b.id),
+            tutor_id='t', semester='1', year=2025, responses={},
+        )
+        self.client.force_authenticate(user=self.student_u)
+        resp = self.client.get('/api/v1/results/')
+        rows = resp.json().get('results', resp.json())
+        semester_ids = {r['semester_id'] for r in rows}
+        self.assertIn('2025_2026_1', semester_ids)
+
+        transcript = self.client.get(
+            f'/api/v1/students/{self.student.student_id}/transcript/'
+        )
+        self.assertEqual(transcript.status_code, 200, transcript.content)
+
+    # ─── 4. Staff always bypass the gate ──────────────────────────────────────
+    def test_staff_bypass_gate(self):
+        self.client.force_authenticate(user=self.admin_u)
+        resp = self.client.get('/api/v1/results/')
+        rows = resp.json().get('results', resp.json())
+        self.assertTrue(any(r['semester_id'] == '2025_2026_1' for r in rows))
+
+        transcript = self.client.get(
+            f'/api/v1/students/{self.student.student_id}/transcript/'
+        )
+        self.assertEqual(transcript.status_code, 200, transcript.content)
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class TutorAssessmentCreateGuardsTests(TestCase):
+    """Harden perform_create: window, registration, and id normalization."""
+
+    def setUp(self):
+        self.student_u, self.student = _student('uid_pc_s', 'PC1')
+        self.other_u, self.other = _student('uid_pc_o', 'PC2')
+
+        course = Course.objects.create(code='NUR200', title='Adv', credits=3)
+        self.offering = CourseOffering.objects.create(
+            course=course, semester='1', year=2025, level=100,
+            legacy_firestore_id='legacy_offering_abc',
+        )
+        CourseRegistration.objects.create(student=self.student, offering=self.offering)
+        # self.other is NOT registered — used to drive the rejection case.
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.student_u)
+
+    def _base_payload(self, **overrides):
+        # Mirror the real client payload — student PK is included but the
+        # server stamps it from the auth token regardless.
+        data = {
+            'student': self.student.pk,
+            'course_id': str(self.offering.id),
+            'tutor_id': 'uid_tutor',
+            'semester': '1',
+            'year': 2025,
+            'responses': {'q1': 4},
+            'comments': '',
+        }
+        data.update(overrides)
+        return data
+
+    def test_rejects_when_window_closed(self):
+        # No AssessmentConfig row at all → closed.
+        resp = self.client.post(
+            '/api/v1/tutor-assessments/', data=self._base_payload(), format='json'
+        )
+        self.assertEqual(resp.status_code, 400, resp.content)
+
+    def test_rejects_when_not_registered(self):
+        AssessmentConfig.objects.create(is_active=True, semester='1', questions=[])
+        self.client.force_authenticate(user=self.other_u)
+        resp = self.client.post(
+            '/api/v1/tutor-assessments/', data=self._base_payload(), format='json'
+        )
+        self.assertEqual(resp.status_code, 400, resp.content)
+
+    def test_normalizes_legacy_id_to_pk(self):
+        AssessmentConfig.objects.create(is_active=True, semester='1', questions=[])
+        resp = self.client.post(
+            '/api/v1/tutor-assessments/',
+            data=self._base_payload(course_id='legacy_offering_abc'),
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 201, resp.content)
+        row = TutorAssessment.objects.get(student=self.student)
+        self.assertEqual(row.course_id, str(self.offering.id))
+
+    def test_rejects_semester_mismatch(self):
+        AssessmentConfig.objects.create(is_active=True, semester='2', questions=[])
+        resp = self.client.post(
+            '/api/v1/tutor-assessments/',
+            data=self._base_payload(semester='1'),
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 400, resp.content)

@@ -40,18 +40,39 @@ class FeeItemViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'], url_path='bulk-adjust', permission_classes=[IsAdminGroup])
     @transaction.atomic
     def bulk_adjust(self, request):
-        """Adjust amounts for multiple fee items at once."""
+        """Adjust amounts for multiple fee items at once.
+
+        Each adjustment is validated up-front; a single bad row aborts the
+        entire batch via the atomic wrapper so partial application cannot
+        leave the fee catalogue inconsistent.
+        """
+        from decimal import Decimal, InvalidOperation
         adjustments = request.data.get('adjustments', [])
         if len(adjustments) > 500:
             return Response({'detail': 'Maximum 500 adjustments allowed per batch.'}, status=status.HTTP_400_BAD_REQUEST)
         # Each: {id: <fee_item_id>, amount: <new_amount>}
         updated = 0
-        for adj in adjustments:
+        for i, adj in enumerate(adjustments):
             fee_id = adj.get('id')
             new_amount = adj.get('amount')
-            if fee_id and new_amount is not None:
-                FeeItem.objects.filter(pk=fee_id).update(amount=new_amount)
-                updated += 1
+            if not fee_id or new_amount is None:
+                continue
+            try:
+                amt = Decimal(str(new_amount))
+            except (InvalidOperation, TypeError):
+                return Response(
+                    {'detail': f'Row {i + 1}: amount must be a number.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if amt <= 0:
+                return Response(
+                    {'detail': f'Row {i + 1}: amount must be greater than 0 '
+                               f'(got {amt}). Negative or zero fees open the '
+                               f'fee gate without payment.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            FeeItem.objects.filter(pk=fee_id).update(amount=amt)
+            updated += 1
         return Response({'updated': updated})
 
 
@@ -84,13 +105,22 @@ class StudentBillViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def bulk_generate(self, request):
         """Generate bills for all active students in a semester."""
+        from decimal import Decimal, InvalidOperation
         semester_id = request.data.get('semester_id')
         try:
-            total_amount = float(request.data.get('total_amount', 0))
-        except (ValueError, TypeError):
+            total_amount = Decimal(str(request.data.get('total_amount', 0)))
+        except (InvalidOperation, TypeError):
             return Response({'detail': 'total_amount must be a number.'}, status=status.HTTP_400_BAD_REQUEST)
         if not semester_id:
             return Response({'detail': 'semester_id required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if total_amount < 0:
+            # A negative total_amount flips _recompute_bill to status='PAID'
+            # the moment any payment (even 0.01) posts, opening the fee gate
+            # without the student actually paying.
+            return Response(
+                {'detail': 'total_amount must be zero or positive.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         students = StudentProfile.objects.filter(status='Active').exclude(
             bills__semester_id=semester_id,

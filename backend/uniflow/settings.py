@@ -16,7 +16,13 @@ HUBTEL_SENDER_ID = os.environ.get('HUBTEL_SENDER_ID', 'NTC Bolga')
 
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'INSECURE-DEV-KEY-CHANGE-IN-PRODUCTION')
 DEBUG = os.environ.get('DJANGO_DEBUG', 'False').lower() == 'true'
-ALLOWED_HOSTS = ['*']
+# Host-header validation: explicit allowlist. Production sets DJANGO_ALLOWED_HOSTS
+# (comma-separated). Default covers local dev + Cloud Run internal healthchecks.
+ALLOWED_HOSTS = [
+    h.strip() for h in os.environ.get(
+        'DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,0.0.0.0,testserver'
+    ).split(',') if h.strip()
+]
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -45,7 +51,9 @@ MIDDLEWARE = [
 ]
 
 # Rule 5 — Paths whose views already write to AuditLog manually.
-# AuditMiddleware uses substring match (`p in request.path`) to skip these.
+# AuditMiddleware matches exact / prefix / suffix (not substring), so an entry
+# like '/promote/' only skips paths ENDING with '/promote/', not any path that
+# merely contains the fragment.
 AUDIT_EXEMPT_PATHS = [
     '/api/v1/audit-logs/',
     # StudentViewSet.promote / update_standing
@@ -147,6 +155,10 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'anon': '100/minute',
         'user': '600/minute',
+        # Unauthenticated email lookup during login — tight enough that
+        # enumerating the student_id namespace is impractical, generous
+        # enough for a human typing their index number.
+        'resolve-email': '5/minute',
     },
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
