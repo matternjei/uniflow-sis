@@ -108,10 +108,16 @@ class GpaSnapshotSerializer(serializers.ModelSerializer):
 
 
 class AssessmentConfigSerializer(serializers.ModelSerializer):
+    # Frontend uses camelCase (types.ts `AssessmentConfig`). Map explicitly
+    # so toggles/reads round-trip correctly against the snake_case model.
+    isActive = serializers.BooleanField(source='is_active', required=False)
+    updatedAt = serializers.DateTimeField(source='updated_at', read_only=True)
+    updatedBy = serializers.CharField(source='updated_by', required=False, allow_blank=True)
+
     class Meta:
         model = AssessmentConfig
-        fields = '__all__'
-        read_only_fields = ['id']
+        fields = ['id', 'isActive', 'semester', 'questions', 'updatedAt', 'updatedBy']
+        read_only_fields = ['id', 'updatedAt']
 
 
 

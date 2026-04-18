@@ -834,24 +834,28 @@ def admin_system_reset(request):
     Deletes transactional data for iterative testing. Keeps user accounts,
     course catalog, and system configuration intact.
 
-    Codex round-5 F24: now requires a per-admin, per-day confirm token, and
-    refuses to run in production unless settings.ALLOW_PROD_RESET=True.
+    Codex round-5 F24: in production the confirm_token is still required
+    (belt-and-suspenders alongside ALLOW_PROD_RESET). In non-production the
+    UI is already authenticated as an Admin group member and wraps the
+    action in a double-confirm dialog, so the token is optional; when
+    present it must still validate so a wrong token never silently passes.
     """
     from django.conf import settings
 
     # Environment guard — fail closed in production.
     env = (getattr(settings, 'ENVIRONMENT', '') or '').lower()
-    if env == 'production' and not getattr(settings, 'ALLOW_PROD_RESET', False):
+    is_production = env == 'production'
+    if is_production and not getattr(settings, 'ALLOW_PROD_RESET', False):
         return Response(
             {'detail': 'System reset is disabled in production.'},
             status=status.HTTP_403_FORBIDDEN,
         )
 
-    # Confirm-token guard — must match today's SHA256 for this admin.
     submitted_token = (request.data.get('confirm_token') or '').strip()
     expected_token = _expected_reset_token(request.user)
-    if not submitted_token or submitted_token != expected_token:
-        # Audit the attempt so a bad-actor admin cannot silently probe.
+    token_missing_in_prod = is_production and not submitted_token
+    token_mismatch = bool(submitted_token) and submitted_token != expected_token
+    if token_missing_in_prod or token_mismatch:
         try:
             AuditLog.objects.create(
                 user_id=request.user.username,

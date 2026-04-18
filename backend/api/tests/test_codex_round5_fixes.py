@@ -150,7 +150,9 @@ class TutorAssessmentImpersonationTests(TestCase):
         # Gate preconditions — active config + both students registered for
         # the same offering (impersonation attempt must fail closed, not on
         # an unrelated precondition).
-        AssessmentConfig.objects.create(is_active=True, semester='1', questions=[])
+        AssessmentConfig.objects.update_or_create(
+            semester='1', defaults={'is_active': True, 'questions': []},
+        )
         course = Course.objects.create(code='NUR101', title='Nursing', credits=3)
         self.offering = CourseOffering.objects.create(
             course=course, semester='1', year=2025, level=100,
@@ -362,13 +364,17 @@ class SystemResetGuardrailTests(TestCase):
         ).encode('utf-8')
         return hashlib.sha256(payload).hexdigest()
 
-    def test_missing_token_rejected(self):
+    def test_missing_token_allowed_in_non_prod(self):
+        # UI-authenticated admin in dev/staging must be able to reset
+        # without having to compute a SECRET-derived token on the client.
         resp = self.client.post('/api/v1/system/reset/', data={
             'action': 'clear_registrations',
         }, format='json')
-        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.status_code, 200, resp.content)
 
     def test_wrong_token_rejected(self):
+        # A bad token always fails loud, regardless of environment, so a
+        # typo in a script never silently drops through.
         resp = self.client.post('/api/v1/system/reset/', data={
             'action': 'clear_registrations',
             'confirm_token': 'deadbeef',
@@ -389,6 +395,14 @@ class SystemResetGuardrailTests(TestCase):
             'confirm_token': self._token(),
         }, format='json')
         self.assertEqual(resp.status_code, 403)
+
+    @override_settings(ENVIRONMENT='production', ALLOW_PROD_RESET=True)
+    def test_production_requires_token(self):
+        # Even with ALLOW_PROD_RESET, the token is still mandatory in prod.
+        resp = self.client.post('/api/v1/system/reset/', data={
+            'action': 'clear_registrations',
+        }, format='json')
+        self.assertEqual(resp.status_code, 400)
 
 
 class AuditMiddlewareRedactionTests(TestCase):

@@ -22,9 +22,9 @@ import {
     markResultsAsViewed,
     USE_DJANGO_BACKEND,
     subscribeToStudentResults,
+    subscribeToAssessmentRules,
 } from '../services/dataService';
 import AssessmentGate from '../components/AssessmentGate';
-import { useFeatures } from '../context/FeatureContext';
 import { Link } from 'react-router-dom';
 
 // Typed shape used by the session grouping and GPA calculation in this component.
@@ -115,7 +115,11 @@ const StudentResults: React.FC = () => {
   // Django API error state — shown when VITE_USE_DJANGO_BACKEND=true and a request fails.
   const [apiError, setApiError] = useState<ApiError | null>(null);
 
-  const { flags: featureFlags } = useFeatures();
+  const [assessmentGateOpen, setAssessmentGateOpen] = useState(false);
+  useEffect(() => {
+    const unsub = subscribeToAssessmentRules(setAssessmentGateOpen);
+    return () => unsub();
+  }, []);
   const isManagement = user?.role === UserRole.HOD || user?.role === UserRole.ADMIN;
   const [targetStudent, setTargetStudent] = useState<{id: string, name: string, studentId?: string} | null>(null);
   const [historyResultId, setHistoryResultId] = useState<string | null>(null);
@@ -294,8 +298,8 @@ const StudentResults: React.FC = () => {
 
   return (
     <AssessmentGate studentId={effectiveStudentId || ''} registeredCourses={allRegistrations} isHOD={isManagement}>
-        {/* Tutor Evaluation Prompt — shown to students when feature is active */}
-        {!isManagement && featureFlags.student_lecturer_assessment && (
+        {/* Tutor Evaluation Prompt — shown to students when the HOD has opened the gate */}
+        {!isManagement && assessmentGateOpen && (
             <div className="flex items-center gap-4 p-4 mb-2 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-2xl shadow-sm">
                 <div className="flex-shrink-0 w-10 h-10 bg-amber-100 dark:bg-amber-800/40 rounded-xl flex items-center justify-center text-amber-600 dark:text-amber-400">
                     <i className="fa-solid fa-star text-lg"></i>

@@ -916,14 +916,14 @@ class GpaSnapshotViewSet(viewsets.ModelViewSet):
 
 
 class AssessmentConfigViewSet(viewsets.ModelViewSet):
-    """Tutor assessment configuration per semester. Admin writes, all read."""
+    """Tutor assessment configuration per semester. Admin/HOD write, all read."""
     queryset = AssessmentConfig.objects.all()
     serializer_class = AssessmentConfigSerializer
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminGroup()]
+        return [IsAdminOrHOD()]
 
 
 

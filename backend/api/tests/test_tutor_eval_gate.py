@@ -69,7 +69,9 @@ class TutorEvalGateBaseTests(TestCase):
         CourseRegistration.objects.create(student=self.student, offering=self.offering_b)
 
         # Active assessment window — semester '1' matches AcademicConfig below.
-        AssessmentConfig.objects.create(is_active=True, semester='1', questions=[])
+        AssessmentConfig.objects.update_or_create(
+            semester='1', defaults={'is_active': True, 'questions': []},
+        )
         AcademicConfig.objects.create(
             academic_year='2025/2026', semester='1', is_open=True, fee_gate_open=True,
         )
@@ -188,7 +190,9 @@ class TutorAssessmentCreateGuardsTests(TestCase):
         self.assertEqual(resp.status_code, 400, resp.content)
 
     def test_rejects_when_not_registered(self):
-        AssessmentConfig.objects.create(is_active=True, semester='1', questions=[])
+        AssessmentConfig.objects.update_or_create(
+            semester='1', defaults={'is_active': True, 'questions': []},
+        )
         self.client.force_authenticate(user=self.other_u)
         resp = self.client.post(
             '/api/v1/tutor-assessments/', data=self._base_payload(), format='json'
@@ -196,7 +200,9 @@ class TutorAssessmentCreateGuardsTests(TestCase):
         self.assertEqual(resp.status_code, 400, resp.content)
 
     def test_normalizes_legacy_id_to_pk(self):
-        AssessmentConfig.objects.create(is_active=True, semester='1', questions=[])
+        AssessmentConfig.objects.update_or_create(
+            semester='1', defaults={'is_active': True, 'questions': []},
+        )
         resp = self.client.post(
             '/api/v1/tutor-assessments/',
             data=self._base_payload(course_id='legacy_offering_abc'),
@@ -207,7 +213,9 @@ class TutorAssessmentCreateGuardsTests(TestCase):
         self.assertEqual(row.course_id, str(self.offering.id))
 
     def test_rejects_semester_mismatch(self):
-        AssessmentConfig.objects.create(is_active=True, semester='2', questions=[])
+        AssessmentConfig.objects.update_or_create(
+            semester='2', defaults={'is_active': True, 'questions': []},
+        )
         resp = self.client.post(
             '/api/v1/tutor-assessments/',
             data=self._base_payload(semester='1'),

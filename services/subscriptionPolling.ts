@@ -24,6 +24,7 @@ function createPoller<T>(
     fetcher: () => Promise<T>,
     callback: (data: T) => void,
     interval = POLL_INTERVAL_MS,
+    opts: { refreshOnFocus?: boolean } = {},
 ): Unsubscribe {
     let active = true;
     const poll = async () => {
@@ -35,12 +36,22 @@ function createPoller<T>(
             console.warn('[subscriptionPolling] poll error:', e);
         }
     };
-    // Immediate first fetch
     poll();
     const id = setInterval(poll, interval);
+
+    const onFocus = () => { if (document.visibilityState === 'visible') poll(); };
+    if (opts.refreshOnFocus && typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', onFocus);
+        window.addEventListener('focus', onFocus);
+    }
+
     return () => {
         active = false;
         clearInterval(id);
+        if (opts.refreshOnFocus && typeof document !== 'undefined') {
+            document.removeEventListener('visibilitychange', onFocus);
+            window.removeEventListener('focus', onFocus);
+        }
     };
 }
 
@@ -113,6 +124,8 @@ export const subscribeToAssessmentRules = (
             return !!config?.isActive;
         },
         callback,
+        5_000,
+        { refreshOnFocus: true },
     );
 
 // ─── User Notifications ──────────────────────────────────────────────────────
