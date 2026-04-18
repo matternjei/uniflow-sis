@@ -54,6 +54,34 @@ class PaymentRecordSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'timestamp']
 
+    def validate_amount(self, value):
+        """
+        Reject non-positive amounts. Negative values would reverse a bill's
+        paid_amount via the post_save signal; zero-amount rows inflate
+        collection counts without contributing revenue.
+        (Codex round-5 finding F16 — fixed.)
+        """
+        if value is None or value <= 0:
+            raise serializers.ValidationError(
+                "Payment amount must be greater than 0."
+            )
+        return value
+
+    def validate(self, attrs):
+        """
+        Cross-field: when both student and student_bill are provided, they
+        must point at the same student — otherwise a payment could be
+        credited to bill A but indexed under student B, poisoning reports
+        and the fee-gate lookup. (Codex round-5 finding F15 — fixed.)
+        """
+        student = attrs.get('student') or getattr(self.instance, 'student', None)
+        bill = attrs.get('student_bill') or getattr(self.instance, 'student_bill', None)
+        if student and bill and bill.student_id != student.id:
+            raise serializers.ValidationError(
+                {'student_bill': 'Bill does not belong to the selected student.'}
+            )
+        return attrs
+
     def validate_channel(self, value):
         """
         PAYSTACK settlements must originate from a signature-verified webhook,

@@ -129,12 +129,50 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
         return qs.filter(student=profile)
 
     def get_permissions(self):
-        if self.action in ('list', 'retrieve', 'destroy'):
+        if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
         if self.action == 'create':
             # Authenticated users may create; business-logic gate is in create()
             return [IsAuthenticated()]
+        if self.action == 'destroy':
+            # Authenticated users may attempt destroy; ownership + result
+            # status gate runs in destroy().
+            return [IsAuthenticated()]
         return [IsAdminOrHOD()]
+
+    def destroy(self, request, *args, **kwargs):
+        """Drop a registration. Non-staff students may only drop their own,
+        and may not drop a registration whose course has any AcademicResult
+        that has left DRAFT status (would orphan a submitted/approved/published
+        grade). Admin may override."""
+        registration = self.get_object()
+        user = request.user
+        is_staff = _in_group(user, 'Admin', 'HOD', 'Registrar')
+        if not is_staff:
+            if registration.student.firebase_uid != user.username:
+                return Response(
+                    {'detail': 'You may only drop your own registrations.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        course_code = registration.offering.course.code
+        semester_id = registration.offering.standard_semester_id
+        blocking_result = AcademicResult.objects.filter(
+            student=registration.student,
+            course_code=course_code,
+            semester_id=semester_id,
+        ).exclude(status='DRAFT').exists()
+        if blocking_result and not _in_group(user, 'Admin'):
+            return Response(
+                {
+                    'detail': (
+                        f'Cannot drop {course_code}: a result has already been '
+                        'submitted or approved. Contact the Admin office to '
+                        'reverse this.'
+                    ),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return super().destroy(request, *args, **kwargs)
 
     @transaction.atomic
     def create(self, request, *args, **kwargs):

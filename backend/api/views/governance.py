@@ -59,9 +59,21 @@ class HoldViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='check-actions')
     def check_actions(self, request):
-        """Check if a student has holds blocking a specific action."""
+        """Check if a student has holds blocking a specific action.
+
+        Non-staff callers may only query their own student_id — otherwise any
+        authenticated student could enumerate holds (and their reasons) for
+        other students.
+        """
         student_id = request.query_params.get('student_id', '')
         blocked_action = request.query_params.get('action', '')
+        if not _in_group(request.user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+            profile = _student_profile_for_user(request.user)
+            if not profile or profile.student_id != student_id:
+                return Response(
+                    {'detail': 'You may only check holds on your own student record.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
         holds = Hold.objects.filter(
             student__student_id=student_id, is_active=True,
         )

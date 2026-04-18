@@ -138,6 +138,17 @@ class PaymentViewSet(viewsets.ModelViewSet):
         return [IsAdminOrHODOrRegistrar()]
 
     def perform_create(self, serializer):
+        """
+        Stamp recorded_by from the caller. If student_bill was supplied
+        without student, lock student to the bill owner so the cross-field
+        validator can never be bypassed by omission.
+        (Codex round-5 finding F15 — fixed.)
+        """
+        bill = serializer.validated_data.get('student_bill')
+        student = serializer.validated_data.get('student')
+        if bill and not student:
+            serializer.save(recorded_by=self.request.user, student=bill.student)
+            return
         serializer.save(recorded_by=self.request.user)
 
     @action(detail=False, methods=['get'], url_path='collection-summary', permission_classes=[IsAdminOrHODOrRegistrar])

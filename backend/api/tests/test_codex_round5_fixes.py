@@ -1,0 +1,449 @@
+"""
+Regression tests for the fifth Codex adversarial-review round
+(Claude-driven self-review after Codex quota exhaustion).
+
+Covers no-ship and medium findings F15–F26:
+
+  HIGH:
+  F15 PaymentViewSet rejects bill/student mismatch
+  F16 PaymentRecord refuses non-positive amounts
+  F17 TutorAssessment student stamped from caller
+  F18 Hostel/Room/RoomAllocation not readable by students (cohort),
+      students see only their own allocation
+  F19 user_permissions POST syncs UserAuthMap.role + writes AuditLog
+  F20 _extract_role no longer auto-promotes 'admin-*' / 'hod-*' emails
+
+  MEDIUM:
+  F21 Attendance summary action restricted to staff
+  F22 Tutors can only touch attendance on offerings they teach
+  F23 ClinicalAttendance tutors scoped to postings they supervise
+  F24 admin_system_reset requires a confirm_token and a non-prod env
+  F25 AuditMiddleware redacts sensitive keys + drops auth/webhook bodies
+  F26 GpaSnapshot.save-snapshot rejects out-of-range GPA + writes AuditLog
+"""
+import hashlib
+import json
+from datetime import date, timedelta
+from decimal import Decimal
+
+from django.conf import settings
+from django.contrib.auth.models import User, Group
+from django.test import TestCase, RequestFactory, override_settings
+from rest_framework.test import APIClient
+
+from api.models import (
+    StudentProfile,
+    CourseOffering, Course,
+    AttendanceRecord,
+    Hostel, Room, RoomAllocation,
+    StudentBill, PaymentRecord, FeeItem,
+    TutorAssessment,
+    UserAuthMap,
+    AuditLog,
+    ClinicalPosting, ClinicalAllocation,
+)
+from authentication import _extract_role
+
+
+def _group(name):
+    return Group.objects.get_or_create(name=name)[0]
+
+
+def _student(uid, student_id, level=100):
+    u = User.objects.create_user(username=uid, password='x')
+    u.groups.add(_group('Student'))
+    return u, StudentProfile.objects.create(
+        user=u, firebase_uid=uid, student_id=student_id,
+        level=level, status='Active',
+    )
+
+
+def _staff(uid, group_name):
+    u = User.objects.create_user(username=uid, password='x', is_staff=True)
+    u.groups.add(_group(group_name))
+    return u
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class PaymentCrossStudentGuardTests(TestCase):
+    """F15: bill.student must match the student being credited."""
+
+    def setUp(self):
+        _, self.alice = _student('uid_alice', 'ALICE01')
+        _, self.bob = _student('uid_bob', 'BOB01')
+        self.alice_bill = StudentBill.objects.create(
+            student=self.alice, semester_id='2025_2026_1',
+            total_amount=Decimal('1000'), paid_amount=Decimal('0'),
+            outstanding_amount=Decimal('1000'), status='UNPAID',
+        )
+        self.admin = _staff('uid_admin_pay', 'Admin')
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def test_mismatched_bill_and_student_rejected(self):
+        resp = self.client.post('/api/v1/payments/', data={
+            'student': self.bob.pk,
+            'student_bill': self.alice_bill.pk,
+            'amount': '100.00',
+            'reference': 'PAY_MISMATCH_1',
+            'description': 'attempt',
+            'channel': 'CASH',
+            'semester_id': '2025_2026_1',
+        }, format='json')
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('student_bill', resp.json())
+
+    def test_matching_bill_and_student_accepted(self):
+        resp = self.client.post('/api/v1/payments/', data={
+            'student': self.alice.pk,
+            'student_bill': self.alice_bill.pk,
+            'amount': '50.00',
+            'reference': 'PAY_OK_1',
+            'description': 'ok',
+            'channel': 'CASH',
+            'semester_id': '2025_2026_1',
+        }, format='json')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        pay = PaymentRecord.objects.get(reference='PAY_OK_1')
+        self.assertEqual(pay.student_id, self.alice.id)
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class PaymentAmountValidationTests(TestCase):
+    """F16: amount must be > 0."""
+
+    def setUp(self):
+        _, self.s = _student('uid_amt', 'AMT01')
+        self.bill = StudentBill.objects.create(
+            student=self.s, semester_id='2025_2026_1',
+            total_amount=Decimal('1000'), paid_amount=Decimal('0'),
+            outstanding_amount=Decimal('1000'), status='UNPAID',
+        )
+        self.admin = _staff('uid_admin_amt', 'Admin')
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def test_negative_amount_rejected(self):
+        resp = self.client.post('/api/v1/payments/', data={
+            'student': self.s.pk, 'student_bill': self.bill.pk,
+            'amount': '-10.00', 'reference': 'NEG1', 'description': 'bad',
+            'channel': 'CASH', 'semester_id': '2025_2026_1',
+        }, format='json')
+        self.assertEqual(resp.status_code, 400)
+
+    def test_zero_amount_rejected(self):
+        resp = self.client.post('/api/v1/payments/', data={
+            'student': self.s.pk, 'student_bill': self.bill.pk,
+            'amount': '0', 'reference': 'ZERO1', 'description': 'bad',
+            'channel': 'CASH', 'semester_id': '2025_2026_1',
+        }, format='json')
+        self.assertEqual(resp.status_code, 400)
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class TutorAssessmentImpersonationTests(TestCase):
+    """F17: student POST cannot set another student's PK."""
+
+    def setUp(self):
+        self.alice_u, self.alice = _student('uid_ta_alice', 'TA_A')
+        self.bob_u, self.bob = _student('uid_ta_bob', 'TA_B')
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.alice_u)
+
+    def test_student_cannot_impersonate_other(self):
+        resp = self.client.post('/api/v1/tutor-assessments/', data={
+            'student': self.bob.pk,
+            'course_id': 'NUR101',
+            'tutor_id': 'uid_tutor',
+            'semester': '1',
+            'year': 2025,
+            'responses': {'q1': 4},
+            'comments': 'hi',
+        }, format='json')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        row = TutorAssessment.objects.get(course_id='NUR101')
+        # The server should have overwritten student to Alice's profile.
+        self.assertEqual(row.student_id, self.alice.id)
+        self.assertNotEqual(row.student_id, self.bob.id)
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class HostelExposureTests(TestCase):
+    """F18: students cannot enumerate hostels/rooms; they only see own allocation."""
+
+    def setUp(self):
+        self.student_u, self.student = _student('uid_h_stu', 'H_STU')
+        self.other_u, self.other = _student('uid_h_other', 'H_OTH')
+        self.admin = _staff('uid_h_admin', 'Admin')
+        self.hostel = Hostel.objects.create(name='North', code='NH', capacity=50)
+        self.room1 = Room.objects.create(hostel=self.hostel, room_number='101', capacity=2)
+        self.room2 = Room.objects.create(hostel=self.hostel, room_number='102', capacity=2)
+        RoomAllocation.objects.create(
+            student=self.student, room=self.room1, semester_id='2025_2026_1',
+        )
+        RoomAllocation.objects.create(
+            student=self.other, room=self.room2, semester_id='2025_2026_1',
+        )
+
+    def test_student_cannot_list_hostels(self):
+        c = APIClient(); c.force_authenticate(user=self.student_u)
+        resp = c.get('/api/v1/hostels/')
+        self.assertEqual(resp.status_code, 403)
+
+    def test_student_cannot_list_rooms(self):
+        c = APIClient(); c.force_authenticate(user=self.student_u)
+        resp = c.get('/api/v1/rooms/')
+        self.assertEqual(resp.status_code, 403)
+
+    def test_student_only_sees_own_allocation(self):
+        c = APIClient(); c.force_authenticate(user=self.student_u)
+        resp = c.get('/api/v1/room-allocations/')
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        rows = data.get('results', data)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['student'], self.student.id)
+
+    def test_admin_sees_both(self):
+        c = APIClient(); c.force_authenticate(user=self.admin)
+        resp = c.get('/api/v1/room-allocations/')
+        self.assertEqual(resp.status_code, 200)
+        rows = resp.json().get('results', resp.json())
+        self.assertEqual(len(rows), 2)
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class UserPermissionsSyncTests(TestCase):
+    """F19: POST /users/<uid>/permissions/ must sync UserAuthMap + AuditLog."""
+
+    def setUp(self):
+        self.admin = _staff('uid_perm_admin', 'Admin')
+        self.target = User.objects.create_user(username='uid_perm_target', password='x')
+        self.target.groups.add(_group('Tutor'))
+        UserAuthMap.objects.create(
+            user=self.target, firebase_uid='uid_perm_target', role='TUTOR', email='t@x',
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def test_role_change_updates_userauthmap_and_auditlog(self):
+        resp = self.client.post(
+            f'/api/v1/users/uid_perm_target/permissions/',
+            data={'base_role': 'HOD'}, format='json',
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        uam = UserAuthMap.objects.get(user=self.target)
+        self.assertEqual(uam.role, 'HOD')
+        self.assertTrue(
+            AuditLog.objects.filter(
+                action='ROLE_PERMISSIONS_CHANGED',
+                entity_id=str(self.target.pk),
+            ).exists()
+        )
+
+
+class ExtractRoleEmailSubstringTests(TestCase):
+    """F20: substring match in email must no longer auto-promote."""
+
+    def test_admin_substring_does_not_promote_without_user(self):
+        role = _extract_role({'email': 'admin-student@school.gh'}, user=None)
+        self.assertEqual(role, 'STUDENT')
+
+    def test_hod_substring_does_not_promote_without_user(self):
+        role = _extract_role({'email': 'hod-intern@school.gh'}, user=None)
+        self.assertEqual(role, 'STUDENT')
+
+    def test_explicit_claim_still_wins(self):
+        role = _extract_role({'email': 'whoever@x', 'role': 'ADMIN'}, user=None)
+        self.assertEqual(role, 'ADMIN')
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class AttendanceScopeTests(TestCase):
+    """F21 + F22: summary is staff-only; tutors scoped to their offerings."""
+
+    def setUp(self):
+        self.tutor = _staff('uid_att_tutor', 'Tutor')
+        self.other_tutor = _staff('uid_att_other', 'Tutor')
+        self.student_u, self.student = _student('uid_att_stu', 'ATT_STU')
+        self.course = Course.objects.create(code='NUR210', title='Foo', credits=3)
+        self.my_offering = CourseOffering.objects.create(
+            course=self.course, tutor=self.tutor, semester='1', year=2025,
+        )
+        self.other_offering = CourseOffering.objects.create(
+            course=self.course, tutor=self.other_tutor, semester='2', year=2025,
+        )
+
+    def test_student_cannot_read_attendance_summary(self):
+        c = APIClient(); c.force_authenticate(user=self.student_u)
+        resp = c.get(f'/api/v1/attendance/summary/?course={self.my_offering.id}')
+        self.assertEqual(resp.status_code, 403)
+
+    def test_tutor_cannot_aggregate_foreign_offering(self):
+        c = APIClient(); c.force_authenticate(user=self.tutor)
+        resp = c.post('/api/v1/attendance/aggregate/', data={
+            'course_id': self.other_offering.id,
+            'date': str(date.today()),
+            'records': {str(self.student.id): 'PRESENT'},
+        }, format='json')
+        self.assertEqual(resp.status_code, 403)
+
+    def test_tutor_can_aggregate_own_offering(self):
+        c = APIClient(); c.force_authenticate(user=self.tutor)
+        resp = c.post('/api/v1/attendance/aggregate/', data={
+            'course_id': self.my_offering.id,
+            'date': str(date.today()),
+            'records': {str(self.student.id): 'PRESENT'},
+        }, format='json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class ClinicalAttendanceScopeTests(TestCase):
+    """F23: clinical attendance tutors restricted to postings they supervise."""
+
+    def setUp(self):
+        self.supervisor = _staff('uid_cl_sup', 'Tutor')
+        self.random_tutor = _staff('uid_cl_rand', 'Tutor')
+        self.student_u, self.student = _student('uid_cl_stu', 'CL_STU')
+        self.posting = ClinicalPosting.objects.create(
+            cohort_label='Batch A', hospital_name='Regional', ward_name='Medical',
+            supervisor_name='Sup', supervisor=self.supervisor,
+            start_date=date.today(), end_date=date.today() + timedelta(days=14),
+        )
+        ClinicalAllocation.objects.create(
+            posting=self.posting, student=self.student, status='CONFIRMED',
+        )
+
+    def test_random_tutor_cannot_record_attendance(self):
+        c = APIClient(); c.force_authenticate(user=self.random_tutor)
+        resp = c.post('/api/v1/clinical/attendance/', data={
+            'posting': self.posting.id,
+            'student': self.student.id,
+            'date': str(date.today()),
+            'status': 'PRESENT',
+        }, format='json')
+        self.assertEqual(resp.status_code, 403)
+
+    def test_supervisor_can_record_attendance(self):
+        c = APIClient(); c.force_authenticate(user=self.supervisor)
+        resp = c.post('/api/v1/clinical/attendance/', data={
+            'posting': self.posting.id,
+            'student': self.student.id,
+            'date': str(date.today()),
+            'status': 'PRESENT',
+        }, format='json')
+        self.assertEqual(resp.status_code, 201, resp.content)
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class SystemResetGuardrailTests(TestCase):
+    """F24: require confirm_token; refuse in production."""
+
+    def setUp(self):
+        self.admin = _staff('uid_reset_admin', 'Admin')
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def _token(self):
+        payload = (
+            f'{self.admin.username}|{date.today().isoformat()}|'
+            f'{getattr(settings, "SECRET_KEY", "")}'
+        ).encode('utf-8')
+        return hashlib.sha256(payload).hexdigest()
+
+    def test_missing_token_rejected(self):
+        resp = self.client.post('/api/v1/system/reset/', data={
+            'action': 'clear_registrations',
+        }, format='json')
+        self.assertEqual(resp.status_code, 400)
+
+    def test_wrong_token_rejected(self):
+        resp = self.client.post('/api/v1/system/reset/', data={
+            'action': 'clear_registrations',
+            'confirm_token': 'deadbeef',
+        }, format='json')
+        self.assertEqual(resp.status_code, 400)
+
+    def test_correct_token_allowed(self):
+        resp = self.client.post('/api/v1/system/reset/', data={
+            'action': 'clear_registrations',
+            'confirm_token': self._token(),
+        }, format='json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+
+    @override_settings(ENVIRONMENT='production', ALLOW_PROD_RESET=False)
+    def test_production_refused_without_override(self):
+        resp = self.client.post('/api/v1/system/reset/', data={
+            'action': 'clear_registrations',
+            'confirm_token': self._token(),
+        }, format='json')
+        self.assertEqual(resp.status_code, 403)
+
+
+class AuditMiddlewareRedactionTests(TestCase):
+    """F25: sensitive keys redacted; auth paths suppress body."""
+
+    def test_sensitive_keys_redacted(self):
+        from api.middleware.audit_middleware import _sanitize_body
+        raw = json.dumps({
+            'username': 'alice',
+            'password': 'hunter2',
+            'api_key': 'SECRET',
+            'nested': {'token': 'abc', 'ok': 1},
+        }).encode('utf-8')
+        out = _sanitize_body(raw)
+        parsed = json.loads(out)
+        self.assertEqual(parsed['password'], '[REDACTED]')
+        self.assertEqual(parsed['api_key'], '[REDACTED]')
+        self.assertEqual(parsed['nested']['token'], '[REDACTED]')
+        self.assertEqual(parsed['nested']['ok'], 1)
+        self.assertEqual(parsed['username'], 'alice')
+
+    def test_payload_truncation(self):
+        from api.middleware.audit_middleware import _sanitize_body, MAX_BODY_CHARS
+        raw = json.dumps({'blob': 'x' * (MAX_BODY_CHARS + 500)}).encode('utf-8')
+        out = _sanitize_body(raw)
+        self.assertTrue(out.endswith('...[truncated]'))
+        self.assertLessEqual(len(out), MAX_BODY_CHARS + len('...[truncated]'))
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class GpaSnapshotAuditTests(TestCase):
+    """F26: GPA bounds + AuditLog entry."""
+
+    def setUp(self):
+        self.admin = _staff('uid_gpa_admin', 'Admin')
+        _, self.student = _student('uid_gpa_stu', 'GPA_STU')
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def test_out_of_range_gpa_rejected(self):
+        resp = self.client.post('/api/v1/gpa-snapshots/save-snapshot/', data={
+            'student': self.student.pk,
+            'semester_id': '2025_2026_1',
+            'academic_year': '2025',
+            'semester': '1',
+            'semester_gpa': 4.5,
+            'cgpa': 3.2,
+            'credits_attempted': 15,
+        }, format='json')
+        self.assertEqual(resp.status_code, 400)
+
+    def test_successful_save_writes_auditlog(self):
+        resp = self.client.post('/api/v1/gpa-snapshots/save-snapshot/', data={
+            'student': self.student.pk,
+            'semester_id': '2025_2026_1',
+            'academic_year': '2025',
+            'semester': '1',
+            'semester_gpa': 3.1,
+            'cgpa': 3.0,
+            'credits_attempted': 15,
+        }, format='json')
+        self.assertIn(resp.status_code, (200, 201), resp.content)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                action='GPA_SNAPSHOT_SAVED',
+                entity_id=str(self.student.pk),
+            ).exists()
+        )

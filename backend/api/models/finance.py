@@ -2,7 +2,10 @@
 UniFlow SIS — Finance domain models.
 """
 
+from decimal import Decimal
+
 from django.db import models
+from django.core.validators import MinValueValidator
 from django.contrib.auth.models import User
 
 
@@ -74,7 +77,14 @@ class PaymentRecord(models.Model):
     student_bill = models.ForeignKey(
         StudentBill, on_delete=models.SET_NULL, null=True, blank=True, related_name='payments'
     )
-    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    # Positive-only. A negative or zero amount corrupts bill.paid_amount via
+    # the post_save signal and can revert a PAID bill to UNPAID.
+    # (Codex round-5 finding F16 — fixed.)
+    amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal('0.01'))],
+    )
     reference = models.CharField(max_length=100, unique=True)
     description = models.CharField(max_length=500)
     channel = models.CharField(max_length=30, choices=CHANNEL_CHOICES, default='PAYSTACK')
@@ -103,8 +113,10 @@ def _recompute_bill(bill):
     """Recalculate paid/outstanding/status on a StudentBill from its payments."""
     if not bill:
         return
-    from django.db.models import Sum
-    total_paid = bill.payments.aggregate(s=Sum('amount'))['s'] or 0
+    from django.db.models import Sum, Q
+    # Belt under the model validator: if a non-positive row slipped in via a
+    # raw SQL path, ignore it when recomputing the bill. (F16 defence-in-depth.)
+    total_paid = bill.payments.filter(amount__gt=0).aggregate(s=Sum('amount'))['s'] or 0
     bill.paid_amount = total_paid
     bill.outstanding_amount = bill.total_amount - total_paid
     if bill.outstanding_amount <= 0:

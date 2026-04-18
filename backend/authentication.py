@@ -160,29 +160,23 @@ def _resolve_role_from_db(uid: str, email: str, user: User, fallback: str) -> st
 def _extract_role(decoded: dict, user: User | None = None) -> str:
     """
     Extract the role from the decoded Firebase token.
-    Priority: custom 'role' claim > 'claims' dict > email-domain inference.
+    Priority: custom 'role' claim > nested 'claims' dict > DB provisioning.
+
+    Email-substring inference was removed (Codex round-5 F20) because an
+    attacker-controlled local-part like 'admin-student@…' would auto-promote
+    to ADMIN. Real staff are provisioned via UserAuthMap/StaffProfile and
+    resolved through _resolve_role_from_db; unknown emails default to STUDENT.
     """
-    # Direct claim (set via Firebase Admin SDK custom claims)
     role = decoded.get('role')
     if role:
         return str(role).upper()
 
-    # Nested claims dict (some apps store claims nested)
     claims = decoded.get('claims') or {}
     role = claims.get('role')
     if role:
         return str(role).upper()
 
-    # Fallback: infer from email domain
     email: str = decoded.get('email', '')
-    if 'admin' in email.lower():
-        return 'ADMIN'
-    if 'hod' in email.lower():
-        return 'HOD'
-    if 'registrar' in email.lower():
-        return 'REGISTRAR'
-    if 'staff' in email.lower() or 'tutor' in email.lower():
-        return 'TUTOR'
     if user is not None:
         return _resolve_role_from_db(decoded.get('uid', ''), email, user, 'STUDENT')
     return 'STUDENT'

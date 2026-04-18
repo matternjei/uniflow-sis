@@ -5,6 +5,7 @@ UniFlow SIS — Notifications domain views.
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from django.db.models import Q, Count, Sum, Avg
 from django.contrib.auth.models import User, Group, Permission
@@ -33,6 +34,32 @@ class ServiceRequestViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         return [IsAdminOrHODOrRegistrar()]
 
+    def perform_create(self, serializer):
+        """Student is ALWAYS stamped from the authenticated caller so students
+        cannot file transcript/recommendation requests on another student's
+        behalf. Staff (Admin/HOD/Registrar) may set `student_id` via the URL
+        /staff-create/ action — not via the generic POST endpoint."""
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar'):
+            # Staff route: require client-supplied student PK.
+            student_pk = self.request.data.get('student')
+            if not student_pk:
+                raise PermissionDenied(
+                    'Staff must provide `student` when creating on behalf of a student.'
+                )
+            try:
+                student = StudentProfile.objects.get(pk=student_pk)
+            except StudentProfile.DoesNotExist:
+                raise PermissionDenied('Student not found.')
+            serializer.save(student=student)
+            return
+        profile = _student_profile_for_user(user)
+        if not profile:
+            raise PermissionDenied(
+                'Only students with a profile may file service requests.'
+            )
+        serializer.save(student=profile)
+
 
 
 class AnnouncementViewSet(viewsets.ModelViewSet):
@@ -43,6 +70,37 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
         return [IsStaffRole()]
+
+    def _resolve_author_role(self, user) -> str:
+        for group in ('Admin', 'HOD', 'Registrar', 'Tutor'):
+            if _in_group(user, group):
+                return group.upper()
+        return 'STAFF'
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        role = self._resolve_author_role(user)
+        # Only Admin/HOD may broadcast URGENT or target ALL/STAFF/STUDENTS.
+        # Tutors/Registrars are limited to DEPT audience and non-URGENT priority.
+        audience = serializer.validated_data.get('audience', 'ALL')
+        priority = serializer.validated_data.get('priority', 'NORMAL')
+        if not _in_group(user, 'Admin', 'HOD'):
+            if audience != 'DEPT':
+                raise PermissionDenied(
+                    'Only Admin/HOD may post to audience other than DEPT.'
+                )
+            if priority == 'URGENT':
+                raise PermissionDenied(
+                    'Only Admin/HOD may post URGENT announcements.'
+                )
+        serializer.save(
+            author_name=user.get_full_name() or user.username,
+            author_role=role,
+        )
+
+    def perform_update(self, serializer):
+        # Reuse the same impersonation + audience/priority guard on edits.
+        self.perform_create(serializer)
 
 
 # ─── Phase 1A: Migration — New ViewSets ─────────────────────────────────────
@@ -79,10 +137,12 @@ class AppNotificationViewSet(viewsets.ModelViewSet):
 # ─── SMS Log ─────────────────────────────────────────────────────────────────
 
 class SmsLogViewSet(viewsets.ReadOnlyModelViewSet):
-    """Read-only SMS delivery log."""
+    """Read-only SMS delivery log. Restricted to Admin/HOD because log rows
+    contain recipient phone numbers and may embed PII (grades, fees) in the
+    message body — tutors must not enumerate them."""
     serializer_class = SmsLogSerializer
     queryset = SmsLog.objects.all()
-    permission_classes = [IsStaffRole]
+    permission_classes = [IsAdminOrHOD]
 
 
 # ─── Calendar Events ─────────────────────────────────────────────────────────

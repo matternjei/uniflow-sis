@@ -5,6 +5,7 @@ UniFlow SIS — Results domain views.
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from django.db.models import Q
@@ -763,12 +764,23 @@ class GpaSnapshotViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'], url_path='save-snapshot', permission_classes=[IsAdminOrHOD])
     @transaction.atomic
     def save_snapshot(self, request):
-        """Save a GPA snapshot and update the student's GPA/CGPA."""
+        """
+        Save a GPA snapshot and update the student's GPA/CGPA.
+
+        Codex round-5 finding F26 — hardened:
+        - select_for_update on the StudentProfile row to serialize concurrent
+          snapshot writes (folds F10 for this endpoint).
+        - Sanity bounds: semester_gpa and cgpa clamped to [0, 4]. credits
+          bounded to [0, 999] to catch accidental negatives.
+        - AuditLog entry recording before/after GPA/CGPA + actor.
+        """
+        from api.models.system import AuditLog
+
         data = request.data
         student_pk = data.get('student')
         semester_id = data.get('semester_id', '')
         try:
-            student = StudentProfile.objects.get(pk=student_pk)
+            student = StudentProfile.objects.select_for_update().get(pk=student_pk)
         except StudentProfile.DoesNotExist:
             return Response({'detail': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
         try:
@@ -777,6 +789,20 @@ class GpaSnapshotViewSet(viewsets.ModelViewSet):
             credits_attempted = int(data.get('credits_attempted', 0))
         except (ValueError, TypeError):
             return Response({'detail': 'semester_gpa, cgpa, and credits_attempted must be numeric.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not (0 <= semester_gpa <= 4) or not (0 <= cgpa_val <= 4):
+            return Response(
+                {'detail': 'semester_gpa and cgpa must be within [0.0, 4.0].'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not (0 <= credits_attempted <= 999):
+            return Response(
+                {'detail': 'credits_attempted must be within [0, 999].'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        prev_gpa = float(student.gpa or 0)
+        prev_cgpa = float(student.cgpa or 0)
+
         snapshot, created = GpaSnapshot.objects.update_or_create(
             student=student, semester_id=semester_id,
             defaults={
@@ -787,10 +813,29 @@ class GpaSnapshotViewSet(viewsets.ModelViewSet):
                 'credits_attempted': credits_attempted,
             },
         )
-        # Update student's GPA fields
         student.gpa = snapshot.semester_gpa
         student.cgpa = snapshot.cgpa
         student.save(update_fields=['gpa', 'cgpa'])
+
+        try:
+            AuditLog.objects.create(
+                user_id=request.user.username,
+                action='GPA_SNAPSHOT_SAVED',
+                entity_name='StudentProfile',
+                entity_id=str(student.pk),
+                old_value={'gpa': prev_gpa, 'cgpa': prev_cgpa},
+                new_value={
+                    'gpa': float(snapshot.semester_gpa),
+                    'cgpa': float(snapshot.cgpa),
+                    'semester_id': semester_id,
+                    'created': created,
+                },
+                details=f'GPA snapshot saved for {student.student_id} ({semester_id})',
+            )
+        except Exception:
+            # AuditLog is best-effort: never block a successful GPA write.
+            pass
+
         return Response(GpaSnapshotSerializer(snapshot).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
@@ -824,6 +869,25 @@ class TutorAssessmentViewSet(viewsets.ModelViewSet):
         if self.action in ('list', 'retrieve', 'create'):
             return [IsAuthenticated()]
         return [IsAdminGroup()]
+
+    def perform_create(self, serializer):
+        """
+        Stamp student from the authenticated caller so one student cannot
+        submit an evaluation under another student's profile — which would
+        pollute the tutor-evaluation gate that unlocks published results.
+        Admin/HOD may seed assessments on a student's behalf by passing
+        `student` in the body. (Codex round-5 finding F17 — fixed.)
+        """
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD'):
+            serializer.save()
+            return
+        profile = _student_profile_for_user(user)
+        if not profile:
+            raise PermissionDenied(
+                'Only students with a profile may submit tutor evaluations.'
+            )
+        serializer.save(student=profile)
 
 
 

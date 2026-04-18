@@ -4,6 +4,7 @@ UniFlow SIS — Clinical domain views.
 
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.db.models import Q, Count, Sum, Avg
@@ -81,7 +82,24 @@ class ClinicalAttendanceViewSet(viewsets.ModelViewSet):
         return [IsStaffRole()]
 
     def perform_create(self, serializer):
-        serializer.save(recorded_by=self.request.user)
+        """
+        Codex round-5 F23: a tutor may only record clinical attendance on a
+        posting they actually supervise. Admin/HOD/Registrar may record on
+        any posting. Without this scoping, any staff role could mark any
+        student present/absent in any rotation.
+        """
+        user = self.request.user
+        posting = serializer.validated_data.get('posting')
+        if not posting:
+            raise PermissionDenied(
+                'posting is required to record clinical attendance.'
+            )
+        if not _in_group(user, 'Admin', 'HOD', 'Registrar'):
+            if getattr(posting, 'supervisor_id', None) != user.id:
+                raise PermissionDenied(
+                    'You may only record attendance for clinical postings you supervise.'
+                )
+        serializer.save(recorded_by=user)
 
 
 # ─── Phase 2–7 ViewSets ─────────────────────────────────────────────────────

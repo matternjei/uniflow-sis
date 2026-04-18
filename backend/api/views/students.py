@@ -5,6 +5,7 @@ UniFlow SIS — Students domain views.
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from django.db.models import Q
 from django.db import transaction
@@ -128,8 +129,9 @@ class StudentViewSet(viewsets.ModelViewSet):
         
         if len(records) > 500:
             return Response({'detail': 'Maximum 500 records allowed per creation batch to prevent resource exhaustion.'}, status=status.HTTP_400_BAD_REQUEST)
-            
+
         created = 0
+        skipped = []
         for rec in records:
             student_id = rec.get('student_id', '') or rec.get('studentId', '') or rec.get('id', '')
             if not student_id:
@@ -141,20 +143,45 @@ class StudentViewSet(viewsets.ModelViewSet):
             last_name = parts[1] if len(parts) > 1 else ''
             firebase_uid = rec.get('firebase_uid', '') or rec.get('firebaseUid', '') or student_id
             if StudentProfile.objects.filter(student_id=student_id).exists():
+                skipped.append({'student_id': student_id, 'reason': 'student_id exists'})
                 continue
-            dj_user, _ = DjangoUser.objects.get_or_create(
-                username=firebase_uid,
-                defaults={'email': email, 'first_name': first_name, 'last_name': last_name},
-            )
-            dj_user.set_unusable_password()
-            dj_user.save()
+            # F1 guard: if a Django user already owns this UID, bail out unless
+            # it has no StudentProfile/StaffProfile linkage. Reusing a UID that
+            # belongs to a StaffProfile would cross-link student and staff
+            # identities.
+            existing_user = DjangoUser.objects.filter(username=firebase_uid).first()
+            if existing_user is not None:
+                if StaffProfile.objects.filter(user=existing_user).exists():
+                    skipped.append({
+                        'student_id': student_id,
+                        'reason': f'firebase_uid {firebase_uid} already belongs to a staff user',
+                    })
+                    continue
+                if StudentProfile.objects.filter(user=existing_user).exists():
+                    skipped.append({
+                        'student_id': student_id,
+                        'reason': f'firebase_uid {firebase_uid} already linked to another student profile',
+                    })
+                    continue
+                # User exists but has no profile — safe to reuse (e.g. dangling
+                # account from a previous failed import).
+                dj_user = existing_user
+            else:
+                dj_user = DjangoUser.objects.create(
+                    username=firebase_uid,
+                    email=email,
+                    first_name=first_name,
+                    last_name=last_name,
+                )
+                dj_user.set_unusable_password()
+                dj_user.save()
             StudentProfile.objects.create(
                 user=dj_user, firebase_uid=firebase_uid, student_id=student_id,
                 level=rec.get('level', 100), department=rec.get('department', ''),
                 program=rec.get('program', ''),
             )
             created += 1
-        return Response({'created': created})
+        return Response({'created': created, 'skipped': skipped})
 
     @action(detail=False, methods=['post'], url_path='bulk-promote', permission_classes=[IsAdminGroup])
     @transaction.atomic
@@ -197,6 +224,42 @@ class OnboardingChecklistViewSet(viewsets.ModelViewSet):
                 return qs.filter(student=profile)
             return qs.none()
         return qs
+
+    def perform_create(self, serializer):
+        """Ownership: non-staff callers cannot create a checklist for someone
+        else, and cannot self-mark completion fields True on creation.
+        Only `student` + default-False step flags are accepted."""
+        user = self.request.user
+        step_fields = ['password_changed', 'profile_verified',
+                       'documents_uploaded', 'enrollment_confirmed']
+        safe_defaults = {f: False for f in step_fields}
+        safe_defaults['completed_at'] = None
+        if _in_group(user, 'Admin', 'HOD', 'Registrar'):
+            # Staff may initialize on behalf of any student, but step flags
+            # still start False — they must be flipped via complete_step.
+            serializer.save(**safe_defaults)
+            return
+        profile = _student_profile_for_user(user)
+        if not profile:
+            raise PermissionDenied('No student profile linked to your account.')
+        serializer.save(student=profile, **safe_defaults)
+
+    def perform_update(self, serializer):
+        """Updates (PATCH/PUT on the detail endpoint) must not let a client
+        flip step flags or completed_at — force those back to server-controlled
+        values. Steps flip only through the `complete-step` action."""
+        user = self.request.user
+        step_fields = ['password_changed', 'profile_verified',
+                       'documents_uploaded', 'enrollment_confirmed']
+        for field in step_fields + ['completed_at']:
+            serializer.validated_data.pop(field, None)
+        if _in_group(user, 'Admin', 'HOD', 'Registrar'):
+            serializer.save()
+            return
+        profile = _student_profile_for_user(user)
+        if not profile or serializer.instance.student != profile:
+            raise PermissionDenied('You may only update your own onboarding.')
+        serializer.save(student=profile)
 
     @action(detail=True, methods=['patch'], url_path='complete-step')
     def complete_step(self, request, pk=None):

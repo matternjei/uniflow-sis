@@ -7,6 +7,7 @@ from collections import defaultdict
 from rest_framework import viewsets, status, filters
 from django.http import JsonResponse
 from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
@@ -74,6 +75,24 @@ class RequestTypeConfigViewSet(viewsets.ModelViewSet):
 
 
 
+def _tutor_owns_offering(user, offering_id) -> bool:
+    """
+    Codex round-5 finding F22 — offering-scope helper.
+
+    Admin/HOD/Registrar pass unconditionally. A Tutor must actually be the
+    assigned tutor on the CourseOffering; otherwise they would be able to
+    write attendance (or place debarment holds) against any course in the
+    school.
+    """
+    if _in_group(user, 'Admin', 'HOD', 'Registrar'):
+        return True
+    if not _in_group(user, 'Tutor'):
+        return False
+    if not offering_id:
+        return False
+    return CourseOffering.objects.filter(id=offering_id, tutor=user).exists()
+
+
 class AttendanceRecordViewSet(viewsets.ModelViewSet):
     """Class attendance records. Students read own; tutor+ CRUD."""
     serializer_class = AttendanceRecordSerializer
@@ -88,9 +107,26 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
         return AttendanceRecord.objects.filter(student=profile).select_related('student', 'offering')
 
     def get_permissions(self):
-        if self.action in ('list', 'retrieve', 'summary'):
+        # Codex round-5 F21: summary is staff-only. Individual students can
+        # still see their own attendance via list/retrieve through the
+        # get_queryset scope filter — no need to leave summary at
+        # IsAuthenticated.
+        if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
         return [IsStaffRole()]
+
+    def perform_create(self, serializer):
+        """
+        Codex round-5 F22: a tutor can only write attendance for offerings
+        they actually teach. Admin/HOD/Registrar may write for any offering.
+        """
+        offering = serializer.validated_data.get('offering')
+        offering_id = getattr(offering, 'id', None)
+        if not _tutor_owns_offering(self.request.user, offering_id):
+            raise PermissionDenied(
+                'You may only record attendance for courses you teach.'
+            )
+        serializer.save(recorded_by=self.request.user)
 
     @action(detail=False, methods=['post'], url_path='aggregate', permission_classes=[IsStaffRole])
     def aggregate(self, request):
@@ -102,6 +138,12 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'course_id, date, and records required.'}, status=status.HTTP_400_BAD_REQUEST)
         if len(records) > 500:
             return Response({'detail': 'Maximum 500 records allowed per batch.'}, status=status.HTTP_400_BAD_REQUEST)
+        # Codex round-5 F22: tutors can only aggregate on their own offerings.
+        if not _tutor_owns_offering(request.user, course_id):
+            return Response(
+                {'detail': 'You may only record attendance for courses you teach.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         try:
             offering = CourseOffering.objects.get(pk=course_id)
         except CourseOffering.DoesNotExist:
@@ -123,9 +165,14 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
                 updated += 1
         return Response({'created': created, 'updated': updated})
 
-    @action(detail=False, methods=['get'], url_path='summary', permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['get'], url_path='summary', permission_classes=[IsStaffRole])
     def summary(self, request):
-        """GET /api/attendance/summary/?course=<id> — per-student totals."""
+        """GET /api/attendance/summary/?course=<id> — per-student totals.
+
+        Codex round-5 F21: restricted to staff. Students must not enumerate
+        cohort-wide attendance aggregates; their own attendance is already
+        visible through list/retrieve.
+        """
         from django.db.models import Count, Q
         course_id = request.query_params.get('course')
         if not course_id:
@@ -145,11 +192,19 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['post'], url_path='debarment-check', permission_classes=[IsStaffRole])
     def debarment_check(self, request):
-        """POST /api/attendance/debarment-check/ — check and apply debarments."""
+        """POST /api/attendance/debarment-check/ — check and apply debarments.
+
+        Codex round-5 F22: tutors may only debar on their own offerings.
+        """
         from django.db.models import Count, Q
         course_id = request.data.get('course_id')
         if not course_id:
             return Response({'detail': 'course_id required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not _tutor_owns_offering(request.user, course_id):
+            return Response(
+                {'detail': 'You may only run debarment checks on courses you teach.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         # Get threshold from AcademicConfig
         config = AcademicConfig.objects.first()
         threshold = config.absence_debarment_threshold if config else 21
@@ -432,6 +487,13 @@ def user_permissions(request, user_id):
     add_perms = data.get('add_permissions', [])
     remove_perms = data.get('remove_permissions', [])
 
+    # Snapshot the prior state so the AuditLog row can record the diff.
+    prev_group_names = list(target_user.groups.values_list('name', flat=True))
+    prev_overrides = sorted(
+        target_user.user_permissions.filter(content_type=ct)
+        .values_list('codename', flat=True)
+    )
+
     with transaction.atomic():
         # Update base role if provided
         if base_role:
@@ -443,6 +505,13 @@ def user_permissions(request, user_id):
                     {'detail': f'Role "{base_role}" does not exist.'},
                     status=status.HTTP_400_BAD_REQUEST
                 )
+            # Codex round-5 F19: keep UserAuthMap.role in sync so the
+            # FirebaseAuthentication cache-hit path honours the new role
+            # on the target's next request. Without this, the cached row
+            # keeps serving the previous role until manual intervention.
+            UserAuthMap.objects.filter(user=target_user).update(
+                role=base_role.upper()
+            )
 
         # Add user-level permission overrides
         if add_perms:
@@ -453,6 +522,32 @@ def user_permissions(request, user_id):
         if remove_perms:
             perms_to_remove = Permission.objects.filter(codename__in=remove_perms, content_type=ct)
             target_user.user_permissions.remove(*perms_to_remove)
+
+        # Codex round-5 F19: immutable trail for every role / permission
+        # change. Best-effort — a logging failure must not roll back the
+        # permission update.
+        try:
+            AuditLog.objects.create(
+                user_id=request.user.username,
+                action='ROLE_PERMISSIONS_CHANGED',
+                entity_name='User',
+                entity_id=str(target_user.pk),
+                old_value={
+                    'groups': prev_group_names,
+                    'overrides': prev_overrides,
+                },
+                new_value={
+                    'base_role': base_role or prev_group_names[:1],
+                    'added_permissions': list(add_perms),
+                    'removed_permissions': list(remove_perms),
+                },
+                details=(
+                    f'{request.user.username} updated permissions for '
+                    f'{target_user.username}'
+                ),
+            )
+        except Exception:
+            pass
 
     # Return updated state (same shape as GET so frontend can update in-place)
     groups = list(target_user.groups.values_list('name', flat=True))
@@ -530,19 +625,35 @@ class EarlyWarningInterventionViewSet(viewsets.ModelViewSet):
 # ─── Hostel / Accommodation ──────────────────────────────────────────────────
 
 class HostelViewSet(viewsets.ModelViewSet):
-    """CRUD for hostels."""
+    """CRUD for hostels.
+
+    Codex round-5 F18: restricted from IsAdminOrReadOnly (which leaked the
+    full hostel list to every authenticated user) to staff-only.
+    """
     serializer_class = HostelSerializer
     queryset = Hostel.objects.all()
-    permission_classes = [IsAdminOrReadOnly]
     filter_backends = [filters.SearchFilter]
     search_fields = ['name', 'code']
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsStaffRole()]
+        return [IsAdminOrHOD()]
 
 
 
 class RoomViewSet(viewsets.ModelViewSet):
-    """CRUD for rooms within hostels."""
+    """CRUD for rooms within hostels.
+
+    Codex round-5 F18: restricted so that students can no longer enumerate
+    every occupied room in the school.
+    """
     serializer_class = RoomSerializer
-    permission_classes = [IsAdminOrReadOnly]
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsStaffRole()]
+        return [IsAdminOrHOD()]
 
     def get_queryset(self):
         qs = Room.objects.select_related('hostel').all()
@@ -557,12 +668,29 @@ class RoomViewSet(viewsets.ModelViewSet):
 
 
 class RoomAllocationViewSet(viewsets.ModelViewSet):
-    """Room allocations — assign students to rooms."""
+    """Room allocations — assign students to rooms.
+
+    Codex round-5 F18:
+    - Staff read: Admin/HOD/Registrar see the full roster.
+    - Student read: a student may only see their own allocation.
+    - Writes: Admin/HOD only (plus the existing checkout/transfer actions).
+    """
     serializer_class = RoomAllocationSerializer
-    permission_classes = [IsAdminOrReadOnly]
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve', 'checkout', 'transfer'):
+            return [IsAuthenticated()]
+        return [IsAdminOrHOD()]
 
     def get_queryset(self):
+        user = self.request.user
         qs = RoomAllocation.objects.select_related('student__user', 'room__hostel').all()
+        if not _in_group(user, 'Admin', 'HOD', 'Registrar'):
+            # Students / tutors only see their own allocation.
+            profile = _student_profile_for_user(user)
+            if not profile:
+                return RoomAllocation.objects.none()
+            qs = qs.filter(student=profile)
         semester = self.request.query_params.get('semester_id')
         if semester:
             qs = qs.filter(semester_id=semester)
@@ -624,16 +752,73 @@ class JobRunLogViewSet(viewsets.ReadOnlyModelViewSet):
 
 # ─── Admin System Reset ──────────────────────────────────────────────────────
 
+def _expected_reset_token(user) -> str:
+    """
+    Codex round-5 F24 — bind the confirm token to (admin, day, secret).
+
+    A dry-run GET to /system/reset/ (not implemented) would leak the token.
+    Instead, the token is a deterministic derivation the operator can
+    generate in a Django shell right before running the reset, and which
+    rotates automatically each day.
+    """
+    import hashlib
+    from datetime import date as _date
+    from django.conf import settings
+    payload = (
+        f'{user.username}|{_date.today().isoformat()}|'
+        f'{getattr(settings, "SECRET_KEY", "")}'
+    ).encode('utf-8')
+    return hashlib.sha256(payload).hexdigest()
+
+
 @api_view(['POST'])
 @permission_classes([IsAdminGroup])
 def admin_system_reset(request):
     """
     POST /api/v1/system/reset/
-    Body: { "action": "clear_registrations" | "reset_assessments" | "full_reset" }
+    Body: {
+        "action": "clear_registrations" | "reset_assessments" | "full_reset",
+        "confirm_token": "<sha256(username|YYYY-MM-DD|SECRET_KEY)>"
+    }
 
     Deletes transactional data for iterative testing. Keeps user accounts,
     course catalog, and system configuration intact.
+
+    Codex round-5 F24: now requires a per-admin, per-day confirm token, and
+    refuses to run in production unless settings.ALLOW_PROD_RESET=True.
     """
+    from django.conf import settings
+
+    # Environment guard — fail closed in production.
+    env = (getattr(settings, 'ENVIRONMENT', '') or '').lower()
+    if env == 'production' and not getattr(settings, 'ALLOW_PROD_RESET', False):
+        return Response(
+            {'detail': 'System reset is disabled in production.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    # Confirm-token guard — must match today's SHA256 for this admin.
+    submitted_token = (request.data.get('confirm_token') or '').strip()
+    expected_token = _expected_reset_token(request.user)
+    if not submitted_token or submitted_token != expected_token:
+        # Audit the attempt so a bad-actor admin cannot silently probe.
+        try:
+            AuditLog.objects.create(
+                user_id=request.user.username,
+                action='SYSTEM_RESET_DENIED',
+                entity_name='system',
+                entity_id='',
+                details='Missing or invalid confirm_token',
+                old_value={},
+                new_value={},
+            )
+        except Exception:
+            pass
+        return Response(
+            {'detail': 'Invalid or missing confirm_token.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     action = request.data.get('action', '')
     valid_actions = ('clear_registrations', 'reset_assessments', 'full_reset', 'full_academic_reset')
     if action not in valid_actions:
@@ -796,10 +981,24 @@ def get_current_user(request):
     except UserAuthMap.DoesNotExist:
         pass
 
-    # Minimal fallback from Django User
+    # Minimal fallback from Django User.
+    # Derive role from Django Group membership — never from `is_staff` alone
+    # (Tutors, HODs, and Registrars all carry is_staff=True but are NOT Admins).
+    # If no group is set, degrade to STUDENT.
+    group_names = set(user.groups.values_list('name', flat=True))
+    if 'Admin' in group_names:
+        fallback_role = 'ADMIN'
+    elif 'HOD' in group_names:
+        fallback_role = 'HOD'
+    elif 'Registrar' in group_names:
+        fallback_role = 'REGISTRAR'
+    elif 'Tutor' in group_names:
+        fallback_role = 'TUTOR'
+    else:
+        fallback_role = 'STUDENT'
     return Response(_inject_permissions({
         'id': firebase_uid,
-        'role': 'ADMIN' if user.is_staff else 'STUDENT',
+        'role': fallback_role,
         'email': user.email,
         'name': user.get_full_name() or user.username,
     }, user))
