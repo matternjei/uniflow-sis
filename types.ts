@@ -586,7 +586,9 @@ export function getGraduatingLevel(program?: string): number {
 export const DEFAULT_FEATURE_FLAGS: SystemFeatureFlags = {
   student_course_registration: true,
   student_results_viewing: true,
-  student_lecturer_assessment: true,
+  // Off by default: tutor-evaluation surfaces must stay hidden until admin
+  // explicitly enables the feature in Admin → Feature Control.
+  student_lecturer_assessment: false,
   staff_result_entry: true,
   staff_course_mounting: true,
   maintenance_mode: false,

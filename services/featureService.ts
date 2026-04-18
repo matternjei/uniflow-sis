@@ -4,30 +4,31 @@ import * as django from "./api";
 
 type Unsubscribe = () => void;
 
-const POLL_INTERVAL_MS = 30_000;
+// Tight poll so admin toggles propagate to every client within seconds.
+const POLL_INTERVAL_MS = 5_000;
+
+/** One-shot fetch, merged with defaults. Exported for manual refresh paths. */
+export const fetchFeatureFlagsOnce = async (): Promise<SystemFeatureFlags> => {
+  try {
+    const raw = await django.getFeatureFlags();
+    return { ...DEFAULT_FEATURE_FLAGS, ...raw } as SystemFeatureFlags;
+  } catch (err) {
+    console.warn("UniFlow: Feature flag fetch failed, using defaults.", err);
+    return DEFAULT_FEATURE_FLAGS;
+  }
+};
 
 /**
  * Polls Django /api/v1/feature-flags/ and delivers updates via callback.
- * Replaces the former Firestore onSnapshot listener.
  */
 export const subscribeToFeatureFlags = (callback: (flags: SystemFeatureFlags) => void): Unsubscribe => {
   let active = true;
 
   const poll = async () => {
-    try {
-      const raw = await django.getFeatureFlags();
-      if (active) {
-        callback({ ...DEFAULT_FEATURE_FLAGS, ...raw } as SystemFeatureFlags);
-      }
-    } catch (err) {
-      console.warn("UniFlow: Feature flag poll failed, using defaults.", err);
-      if (active) {
-        callback(DEFAULT_FEATURE_FLAGS);
-      }
-    }
+    const flags = await fetchFeatureFlagsOnce();
+    if (active) callback(flags);
   };
 
-  // Immediate fetch + interval
   poll();
   const timer = setInterval(poll, POLL_INTERVAL_MS);
 

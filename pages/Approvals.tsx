@@ -13,6 +13,7 @@ import {
     subscribeToAllRequests,
 } from '../services/dataService';
 import { logAudit } from '../services/auditService';
+import type { DeptApproveEdit } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { PageHeader, Tabs, Badge, Button, Modal, EmptyState, StatusPipeline, Card } from '../components/ui';
@@ -291,12 +292,13 @@ const Approvals: React.FC = () => {
     // Build an edits[] entry containing only defined numeric fields. Returns
     // null when the row has nothing worth sending so the caller can skip it
     // and let the backend flip status without touching scores.
-    const buildEditEntry = (r: AcademicResult) => {
-        const entry: Record<string, string | number> = { id: r.id };
-        if (typeof r.quizScore === 'number')   entry.quiz_score   = r.quizScore;
-        if (typeof r.midsemScore === 'number') entry.midsem_score = r.midsemScore;
-        if (typeof r.examScore === 'number')   entry.exam_score   = r.examScore;
-        return Object.keys(entry).length > 1 ? entry : null;
+    const buildEditEntry = (r: AcademicResult): DeptApproveEdit | null => {
+        const entry: DeptApproveEdit = { id: r.id };
+        let hasField = false;
+        if (typeof r.quizScore === 'number')   { entry.quiz_score   = r.quizScore;   hasField = true; }
+        if (typeof r.midsemScore === 'number') { entry.midsem_score = r.midsemScore; hasField = true; }
+        if (typeof r.examScore === 'number')   { entry.exam_score   = r.examScore;   hasField = true; }
+        return hasField ? entry : null;
     };
 
     // Reject approval when a required component is missing. Approving an

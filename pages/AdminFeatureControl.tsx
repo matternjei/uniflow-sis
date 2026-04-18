@@ -7,8 +7,17 @@ import { generateAssistantResponse } from '../services/geminiService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Card, Badge, Button } from '../components/ui';
 
+const FLAG_LABELS: Partial<Record<keyof SystemFeatureFlags, string>> = {
+  maintenance_mode: 'Maintenance Mode',
+  student_course_registration: 'Course Registration',
+  student_results_viewing: 'Result Checking',
+  student_lecturer_assessment: 'Lecturer Assessment',
+  staff_result_entry: 'Result Entry',
+  staff_course_mounting: 'Course Mounting',
+};
+
 const AdminFeatureControl: React.FC = () => {
-  const { flags, setFlag } = useFeatures();
+  const { flags, setFlag, lastUpdated, refreshFlags } = useFeatures();
   const { showToast } = useToast();
   const [processingKey, setProcessingKey] = useState<string | null>(null);
 
@@ -28,13 +37,25 @@ const AdminFeatureControl: React.FC = () => {
   });
 
   const handleToggle = async (key: keyof SystemFeatureFlags, currentValue: boolean) => {
+    const nextValue = !currentValue;
+    const label = FLAG_LABELS[key] ?? String(key);
     setProcessingKey(key);
     try {
-      await setFlag(key, !currentValue);
+      await setFlag(key, nextValue);
+      showToast(`${label} ${nextValue ? 'enabled' : 'disabled'}. Changes propagate to users within seconds.`, 'success');
     } catch (error) {
-      showToast("Failed to update feature state.", 'error');
+      showToast(`Failed to update ${label}. Please retry.`, 'error');
     } finally {
       setProcessingKey(null);
+    }
+  };
+
+  const handleManualRefresh = async () => {
+    try {
+      await refreshFlags();
+      showToast('Feature state refreshed from server.', 'info');
+    } catch {
+      showToast('Refresh failed. Check connectivity.', 'error');
     }
   };
 
@@ -93,28 +114,32 @@ const AdminFeatureControl: React.FC = () => {
     const isEnabled = flags[flagKey];
     const isProcessing = processingKey === flagKey;
 
+    const enabledVariant = flagKey === 'maintenance_mode' ? 'danger' : 'success';
+    const enabledLabel = flagKey === 'maintenance_mode' ? 'Active' : 'Enabled';
+
     return (
-      <Card hover padding="sm" className="flex items-center justify-between">
+      <Card hover padding="sm" className={`flex items-center justify-between transition-opacity ${isProcessing ? 'opacity-80' : ''}`}>
         <div className="flex-1 pr-4">
           <div className="flex items-center gap-2 mb-1">
             <h4 className="font-bold text-slate-900 dark:text-white">{label}</h4>
-            {isEnabled ? (
-              <Badge variant={flagKey === 'maintenance_mode' ? 'danger' : 'success'} size="sm">
-                {flagKey === 'maintenance_mode' ? 'Active' : 'Enabled'}
+            {isProcessing ? (
+              <Badge variant="warning" size="sm">
+                <i className="fa-solid fa-circle-notch fa-spin mr-1"></i>
+                Updating…
               </Badge>
+            ) : isEnabled ? (
+              <Badge variant={enabledVariant} size="sm">{enabledLabel}</Badge>
             ) : (
-              <Badge variant="neutral" size="sm">
-                Disabled
-              </Badge>
+              <Badge variant="neutral" size="sm">Disabled</Badge>
             )}
           </div>
           <p className="text-xs text-slate-500 leading-relaxed">{description}</p>
         </div>
-        
-        <label className="relative inline-flex items-center cursor-pointer">
-          <input 
-            type="checkbox" 
-            className="sr-only peer" 
+
+        <label className={`relative inline-flex items-center ${isProcessing ? 'cursor-wait' : 'cursor-pointer'}`}>
+          <input
+            type="checkbox"
+            className="sr-only peer"
             checked={isEnabled}
             disabled={isProcessing}
             onChange={() => handleToggle(flagKey, isEnabled)}
@@ -146,9 +171,25 @@ const AdminFeatureControl: React.FC = () => {
         subtitle="Real-time module management and cloud health."
         icon="fa-solid fa-sliders"
         actions={
-          <Badge variant={flags.maintenance_mode ? 'danger' : 'success'} dot size="md" className={flags.maintenance_mode ? 'animate-pulse' : ''}>
-            {flags.maintenance_mode ? 'Maintenance Active' : 'System Online'}
-          </Badge>
+          <div className="flex items-center gap-3">
+            {lastUpdated && (
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest hidden sm:inline">
+                Synced {lastUpdated.toLocaleTimeString()}
+              </span>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleManualRefresh}
+              icon="fa-solid fa-rotate"
+              className="text-[10px] font-bold uppercase"
+            >
+              Refresh
+            </Button>
+            <Badge variant={flags.maintenance_mode ? 'danger' : 'success'} dot size="md" className={flags.maintenance_mode ? 'animate-pulse' : ''}>
+              {flags.maintenance_mode ? 'Maintenance Active' : 'System Online'}
+            </Badge>
+          </div>
         }
       />
 

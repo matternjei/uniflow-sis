@@ -30,8 +30,13 @@ export function useUpdateResultScore() {
 export function useBulkApproveResults() {
     const qc = useQueryClient();
     return useMutation({
-        mutationFn: ({ ids, stage }: { ids: string[]; stage: 'dept' | 'principal' }) =>
-            stage === 'dept' ? deptApproveResults(ids) : principalApproveResults(ids),
+        mutationFn: async ({ ids, stage }: { ids: string[]; stage: 'dept' | 'principal' }): Promise<{ approved: number; edited?: number }> => {
+            if (stage === 'dept') {
+                return deptApproveResults(ids);
+            }
+            const res = await principalApproveResults(ids);
+            return { approved: res.updated };
+        },
         onSuccess: () => {
             qc.invalidateQueries({ queryKey: RESULT_KEYS.all });
         },

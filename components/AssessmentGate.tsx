@@ -1,14 +1,15 @@
 
 import React, { useState, useEffect } from 'react';
 import { CourseOffering, AssessmentConfig, TutorAssessment } from '../types';
-import { 
-    fetchAssessmentConfig, 
-    fetchStudentAssessments, 
-    subscribeToAssessmentRules, 
-    submitTutorAssessment 
+import {
+    fetchAssessmentConfig,
+    fetchStudentAssessments,
+    subscribeToAssessmentRules,
+    submitTutorAssessment
 } from '../services/dataService';
 import AssessmentModal from './AssessmentModal';
 import { useToast } from './Toast';
+import { useFeatures } from '../context/FeatureContext';
 
 interface AssessmentGateProps {
     studentId: string;
@@ -19,7 +20,9 @@ interface AssessmentGateProps {
 
 const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCourses, isHOD, children }) => {
     const { showToast } = useToast();
-    const [isActive, setIsActive] = useState(false); 
+    const { flags } = useFeatures();
+    const featureEnabled = flags.student_lecturer_assessment;
+    const [rulesActive, setRulesActive] = useState(false);
     const [config, setConfig] = useState<AssessmentConfig | null>(null);
     const [pendingEvaluations, setPendingEvaluations] = useState<CourseOffering[]>([]);
     const [allEvaluationsDone, setAllEvaluationsDone] = useState(false);
@@ -29,9 +32,13 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [courseToAssess, setCourseToAssess] = useState<CourseOffering | null>(null);
 
+    // Gate is active only when BOTH the admin feature flag is on AND the
+    // assessment-config window is open. Either one off → no gate.
+    const isActive = featureEnabled && rulesActive;
+
     useEffect(() => {
         const unsubscribe = subscribeToAssessmentRules((active) => {
-            setIsActive(active);
+            setRulesActive(active);
         });
         return () => unsubscribe();
     }, []);
@@ -64,9 +71,11 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
 
                 const pending = registeredCourses.filter(c => {
                     if (activeSemester && c.semester !== activeSemester) {
-                        return false; 
+                        return false;
                     }
-                    const hasAssessment = assessments.some(a => a.courseId === c.id);
+                    const hasAssessment = assessments.some(
+                        a => String(a.courseId) === String(c.id)
+                    );
                     return !hasAssessment;
                 });
                 
@@ -97,7 +106,7 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
         const assessment: TutorAssessment = {
             id: `eval_${studentId}_${courseToAssess.id}`,
             studentId,
-            courseId: courseToAssess.id,
+            courseId: String(courseToAssess.id),
             tutorId: courseToAssess.tutorId || 'Unknown',
             semester: courseToAssess.semester || config?.semester || '1',
             year: courseToAssess.year || new Date().getFullYear(),

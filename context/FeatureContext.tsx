@@ -1,11 +1,13 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { SystemFeatureFlags, DEFAULT_FEATURE_FLAGS } from '../types';
-import { subscribeToFeatureFlags, updateFeatureFlag, initializeFlagsIfMissing } from '../services/featureService';
+import { subscribeToFeatureFlags, updateFeatureFlag, initializeFlagsIfMissing, fetchFeatureFlagsOnce } from '../services/featureService';
 
 interface FeatureContextType {
   flags: SystemFeatureFlags;
   isLoading: boolean;
   setFlag: (key: keyof SystemFeatureFlags, value: boolean) => Promise<void>;
+  refreshFlags: () => Promise<void>;
+  lastUpdated: Date | null;
 }
 
 const FeatureContext = createContext<FeatureContextType | undefined>(undefined);
@@ -13,24 +15,50 @@ const FeatureContext = createContext<FeatureContextType | undefined>(undefined);
 export const FeatureProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [flags, setFlags] = useState<SystemFeatureFlags>(DEFAULT_FEATURE_FLAGS);
   const [isLoading, setIsLoading] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const flagsRef = useRef<SystemFeatureFlags>(DEFAULT_FEATURE_FLAGS);
 
   useEffect(() => {
-    // Initialize defaults if document doesn't exist
     initializeFlagsIfMissing();
 
     const unsubscribe = subscribeToFeatureFlags((newFlags) => {
+      flagsRef.current = newFlags;
       setFlags(newFlags);
+      setLastUpdated(new Date());
       setIsLoading(false);
     });
     return () => unsubscribe();
   }, []);
 
-  const setFlag = async (key: keyof SystemFeatureFlags, value: boolean) => {
-    await updateFeatureFlag(key, value);
-  };
+  const refreshFlags = useCallback(async () => {
+    const fresh = await fetchFeatureFlagsOnce();
+    flagsRef.current = fresh;
+    setFlags(fresh);
+    setLastUpdated(new Date());
+  }, []);
+
+  const setFlag = useCallback(async (key: keyof SystemFeatureFlags, value: boolean) => {
+    // Optimistic update so the toggle reflects immediately.
+    const previous = flagsRef.current[key];
+    const optimistic = { ...flagsRef.current, [key]: value } as SystemFeatureFlags;
+    flagsRef.current = optimistic;
+    setFlags(optimistic);
+    setLastUpdated(new Date());
+    try {
+      await updateFeatureFlag(key, value);
+      // Force an immediate re-poll so we observe server truth right away.
+      await refreshFlags();
+    } catch (err) {
+      // Roll back on failure.
+      const rolledBack = { ...flagsRef.current, [key]: previous } as SystemFeatureFlags;
+      flagsRef.current = rolledBack;
+      setFlags(rolledBack);
+      throw err;
+    }
+  }, [refreshFlags]);
 
   return (
-    <FeatureContext.Provider value={{ flags, isLoading, setFlag }}>
+    <FeatureContext.Provider value={{ flags, isLoading, setFlag, refreshFlags, lastUpdated }}>
       {children}
     </FeatureContext.Provider>
   );

@@ -24,6 +24,7 @@ import {
 } from '../services/dataService';
 import { checkBackendHealth } from '../services/apiService';
 import { useNavigate } from 'react-router-dom';
+import { useFeatures } from '../context/FeatureContext';
 import RegistrationProgressWidget from '../components/RegistrationProgressWidget';
 import RegistrationStatus from '../components/dashboard/RegistrationStatus';
 import SystemHealth from '../components/SystemHealth';
@@ -38,6 +39,7 @@ import ExamResultsWidget from '../components/dashboard/ExamResultsWidget';
 
 const Dashboard: React.FC = () => {
   const { user } = useAuth();
+  const { flags: featureFlags } = useFeatures();
   const navigate = useNavigate();
   const [upcomingClasses, setUpcomingClasses] = useState<ClassSchedule[]>([]);
   const [nextClassLabel, setNextClassLabel] = useState<string>('Upcoming');
@@ -190,15 +192,24 @@ const Dashboard: React.FC = () => {
                     setUpcomingExams(upcoming);
                 } catch (e) { console.error('Exam timetable fetch failed:', e); }
 
-                // Check for pending tutor evaluations
+                // Check for pending tutor evaluations — but only if the admin
+                // feature flag is enabled. Otherwise skip entirely.
                 try {
-                    const assessConfig = await fetchAssessmentConfig();
-                    if (assessConfig?.isActive) {
-                        setEvalGateActive(true);
-                        const submitted = await fetchStudentAssessments(user.id);
-                        const submittedCourseIds = new Set(submitted.map(a => a.courseId));
-                        const pendingCount = regIds.filter(id => !submittedCourseIds.has(id)).length;
-                        setPendingEvalCount(pendingCount);
+                    if (!featureFlags.student_lecturer_assessment) {
+                        setEvalGateActive(false);
+                        setPendingEvalCount(0);
+                    } else {
+                        const assessConfig = await fetchAssessmentConfig();
+                        if (assessConfig?.isActive) {
+                            setEvalGateActive(true);
+                            const submitted = await fetchStudentAssessments(user.id);
+                            const submittedCourseIds = new Set(submitted.map(a => a.courseId));
+                            const pendingCount = regIds.filter(id => !submittedCourseIds.has(id)).length;
+                            setPendingEvalCount(pendingCount);
+                        } else {
+                            setEvalGateActive(false);
+                            setPendingEvalCount(0);
+                        }
                     }
                 } catch (e) { console.error('Evaluation check failed:', e); }
             } catch (e) {
@@ -334,7 +345,7 @@ const Dashboard: React.FC = () => {
     }
 
     return () => {};
-  }, [user]);
+  }, [user, featureFlags.student_lecturer_assessment]);
 
   useEffect(() => {
     if (!user || user.role === UserRole.STUDENT) return;
@@ -457,7 +468,7 @@ const Dashboard: React.FC = () => {
                     isRegistered={isRegistered}
                 />
             )}
-            {evalGateActive && pendingEvalCount > 0 && (
+            {featureFlags.student_lecturer_assessment && evalGateActive && pendingEvalCount > 0 && (
                 <Card className="border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 mb-6">
                     <div className="flex items-center gap-4">
                         <div className="w-12 h-12 rounded-full bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center shrink-0">

@@ -67,6 +67,7 @@ export const subscribeToUnreadResultsCount = (
             return results.filter((r: AcademicResult) => !r.isViewed).length;
         },
         callback,
+        10_000, // faster poll so the sidebar badge clears shortly after the student opens the Results page
     );
 
 // ─── Student Registrations ───────────────────────────────────────────────────

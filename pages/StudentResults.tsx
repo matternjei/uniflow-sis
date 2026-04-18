@@ -19,6 +19,7 @@ import {
     fetchGpaHistory,
     getAuditLogsForDocument,
     fetchStudentResults,
+    markResultsAsViewed,
     USE_DJANGO_BACKEND,
     subscribeToStudentResults,
 } from '../services/dataService';
@@ -187,6 +188,17 @@ const StudentResults: React.FC = () => {
                     setAllResults(fetchedResults);
                     setLoading(false);
                 });
+            }
+
+            // Clear the sidebar unread-results badge once the student lands on
+            // this page. Skipped for staff/HOD viewing another student's
+            // records — only the student themselves should clear it.
+            if (!isManagement) {
+                try {
+                    await markResultsAsViewed(effectiveStudentId);
+                } catch (e) {
+                    console.warn('markResultsAsViewed failed:', e);
+                }
             }
 
         } catch (error) {
