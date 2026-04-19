@@ -26,7 +26,7 @@ export const mountCourseInstance = async (
   // Parse year from academicYear string (e.g. "2023/2024" → 2023)
   const yearNum = parseInt(academicYear.replace(/[\/\s\-]/g, '_').split('_')[0], 10) || new Date().getFullYear();
 
-  const offering = await django.createCourseOffering({
+  return await django.createCourseOffering({
     course: courseId,
     semester,
     year: yearNum,
@@ -35,8 +35,6 @@ export const mountCourseInstance = async (
     tutor: tutorId || null,
     programme_id: programmeId,
   });
-
-  return offering.id;
 };
 
 /**

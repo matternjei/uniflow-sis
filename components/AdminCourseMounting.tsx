@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Course, CourseOffering, CourseType, User, UserRole } from '../types';
-import { fetchCourses, fetchStaffUsers, fetchMountedCourses, fetchAcademicConfig, saveAcademicConfig } from '../services/dataService';
+import { fetchCourses, fetchStaffUsers, fetchMountedCourses, fetchAcademicConfig } from '../services/dataService';
 import { mountCourseInstance, assignTutorToMountedCourse, unmountCourseInstance, fetchMountedInstances } from '../services/courseService';
 import { Badge, Button, Card, Input, ConfirmDialog } from './ui';
 import { useToast } from './Toast';
@@ -32,7 +32,6 @@ interface MountedCourse {
   registrationDeadline: string; // ISO string or ''
 }
 
-const ACADEMIC_YEARS = ['2024/2025', '2025/2026', '2026/2027'];
 const SEMESTERS = ['1', '2'];
 
 const AdminCourseMounting: React.FC = () => {
@@ -46,8 +45,8 @@ const AdminCourseMounting: React.FC = () => {
   const [mounted, setMounted] = useState<MountedCourse[]>([]);
   const [catalog, setCatalog] = useState<Course[]>([]);
   const [staff, setStaff] = useState<User[]>([]);
-  const [academicYear, setAcademicYear] = useState('2025/2026');
-  const [semester, setSemester] = useState('1');
+  const [academicYear, setAcademicYear] = useState('');
+  const [semester, setSemester] = useState('');
   const [level, setLevel] = useState('100');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -57,6 +56,11 @@ const AdminCourseMounting: React.FC = () => {
 
   const tutors = useMemo(() => staff.filter(s => s.role === UserRole.TUTOR || s.role === UserRole.HOD), [staff]);
   const catalogById = useMemo(() => new Map(catalog.map(c => [String((c as any).id), c as any])), [catalog]);
+  const ACADEMIC_YEARS = useMemo(() => {
+    const years = new Set<string>(mounted.map(m => m.academicYear).filter(Boolean));
+    if (academicYear) years.add(academicYear);
+    return Array.from(years).sort().reverse();
+  }, [mounted, academicYear]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -95,8 +99,10 @@ const AdminCourseMounting: React.FC = () => {
       setStaff(staffData);
 
       if (config) {
-        setAcademicYear(config.academicYear || '2025/2026');
-        setSemester(config.semester || '1');
+        setAcademicYear(config.academicYear);
+        setSemester(config.semester);
+      } else {
+        showToast('No active academic semester. Ask Admin to open a semester in Settings.', 'error');
       }
     } catch (e) {
       console.error('Failed to load course mounting data:', e);
@@ -204,12 +210,22 @@ const AdminCourseMounting: React.FC = () => {
     if (!allTutorsAssigned) return;
     setSaving(true);
     try {
-      await Promise.all(stagedCourses.map(c =>
+      const results = await Promise.all(stagedCourses.map(c =>
         mountCourseInstance(academicYear, semester, c.courseId, c.type, c.tutorId, '', parseInt(level))
       ));
-      // Update academic config to set active session
-      await saveAcademicConfig({ academicYear, semester, isOpen: true });
-      showToast(`Successfully mounted ${stagedCourses.length} course${stagedCourses.length > 1 ? 's' : ''} for ${academicYear} Semester ${semester}.`, 'success');
+      const updated = results.filter(r => (r as any)?.mountMeta?.isUpdate).length;
+      const created = results.length - updated;
+      if (updated > 0) {
+        showToast(
+          `Mounted ${created} new, updated ${updated} existing offering${updated > 1 ? 's' : ''} — prior tutor assignments were overwritten.`,
+          'warning',
+        );
+      } else {
+        showToast(
+          `Successfully mounted ${created} course${created !== 1 ? 's' : ''} for ${academicYear} Semester ${semester}.`,
+          'success',
+        );
+      }
       setStagedCourses([]);
       setSelectedIds(new Set());
       setStage('VIEW');

@@ -64,7 +64,7 @@ class TestStudentJourneyE2E:
         self.admin_user = User.objects.create_superuser(username='admin001', password='password123')
 
         # 4. Course & Mount
-        self.course = Course.objects.create(code='NUR101', title='Intro to Nursing', credits=3, department='NUR')
+        self.course = Course.objects.create(code='NUR101', title='Intro to Nursing', credits=3, department='Nursing')
         self.offering = CourseOffering.objects.create(
             course=self.course, semester='1', year=2025,
             is_registration_open=True,

@@ -139,8 +139,12 @@ export async function getRegistrationCounts(): Promise<Record<string, number>> {
 // ─── Academic Config ─────────────────────────────────────────────────────────
 
 export async function getAcademicConfig(): Promise<AcademicConfig | null> {
-    const list = await fetchList<AcademicConfig>('/academic-config/');
-    return list[0] ?? null;
+    try {
+        return await apiFetch<AcademicConfig>('/academic-config/current/');
+    } catch (e: any) {
+        if (e?.status === 404) return null;
+        throw e;
+    }
 }
 
 export async function saveAcademicConfig(config: Partial<AcademicConfig>): Promise<AcademicConfig> {
@@ -153,6 +157,11 @@ export async function saveAcademicConfig(config: Partial<AcademicConfig>): Promi
     return apiFetch<AcademicConfig>('/academic-config/', { method: 'POST', body: JSON.stringify(config) });
 }
 
+export interface MountMeta {
+    isUpdate: boolean;
+    previousTutorId: string | number | null;
+}
+
 export async function createCourseOffering(data: {
     course: number | string;
     semester: string;
@@ -161,12 +170,20 @@ export async function createCourseOffering(data: {
     tutor?: number | string | null;
     programme_id?: string;
     level?: number;
-}): Promise<CourseOffering> {
+}): Promise<CourseOffering & { mountMeta?: MountMeta }> {
     const raw = await apiFetch<Record<string, unknown>>('/course-offerings/', {
         method: 'POST',
         body: JSON.stringify(data),
     });
-    return mapCourseOffering(raw);
+    const mapped = mapCourseOffering(raw) as CourseOffering & { mountMeta?: MountMeta };
+    const rawMeta = (raw as any).mountMeta;
+    if (rawMeta && typeof rawMeta === 'object') {
+        mapped.mountMeta = {
+            isUpdate: !!rawMeta.isUpdate,
+            previousTutorId: rawMeta.previousTutorId ?? null,
+        };
+    }
+    return mapped;
 }
 
 export async function updateCourseOffering(

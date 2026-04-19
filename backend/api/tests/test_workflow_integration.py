@@ -53,7 +53,7 @@ class WorkflowIntegrationTest(TestCase):
 
         course = Course.objects.create(
             code='WF_TEST_101', title='Workflow Test Course',
-            credits=3, department='NUR',
+            credits=3, department='Nursing',
         )
         cls.offering = CourseOffering.objects.create(
             course=course, semester='1', year=2025,

@@ -6,6 +6,7 @@ from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.exceptions import PermissionDenied
 from django.db.models import Q
 from django.db import transaction, IntegrityError
 from django.contrib.auth.models import User, Group, Permission
@@ -53,8 +54,71 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         return [IsAdminOrHOD()]
 
+    def _enforce_hod_department_scope(self, request, course):
+        """Admins unrestricted. HODs may only touch offerings whose course
+        belongs to their own department. Fails closed on missing profile/dept.
+        """
+        if _in_group(request.user, 'Admin'):
+            return
+        if not _in_group(request.user, 'HOD'):
+            return
+        hod_dept = getattr(getattr(request.user, 'staff_profile', None), 'department', '') or ''
+        course_dept = (course.department or '') if course is not None else ''
+        if not hod_dept or hod_dept != course_dept:
+            raise PermissionDenied(
+                f"HODs can only manage courses in their own department "
+                f"(your department: '{hod_dept or 'unset'}', "
+                f"course department: '{course_dept or 'unset'}')."
+            )
+
+    @staticmethod
+    def _snapshot(offering):
+        deadline = getattr(offering, 'registration_deadline', None)
+        return {
+            'tutor_id': offering.tutor_id,
+            'type': offering.type,
+            'level': offering.level,
+            'is_registration_open': getattr(offering, 'is_registration_open', None),
+            'registration_deadline': deadline.isoformat() if deadline else None,
+        }
+
+    def _write_mount_audit(self, request, saved, old_snapshot):
+        is_update = old_snapshot is not None
+        new_snapshot = self._snapshot(saved)
+        if is_update:
+            details = (
+                f"Overwrote {saved.course.code} mount for {saved.semester} "
+                f"(tutor {old_snapshot.get('tutor_id')} → {new_snapshot.get('tutor_id')})"
+            )
+            action_name = 'COURSE_MOUNT_UPDATED'
+        else:
+            details = f"Mounted {saved.course.code} for {saved.semester} (level {saved.level})"
+            action_name = 'COURSE_MOUNT_CREATED'
+        AuditLog.objects.create(
+            user_id=request.user.username,
+            action=action_name,
+            entity_name='CourseOffering',
+            entity_id=str(saved.pk),
+            old_value=old_snapshot,
+            new_value=new_snapshot,
+            details=details,
+        )
+
+    def _upsert_response(self, serializer, existing_snapshot):
+        body = dict(serializer.data)
+        body['mount_meta'] = {
+            'is_update': existing_snapshot is not None,
+            'previous_tutor_id': existing_snapshot.get('tutor_id') if existing_snapshot else None,
+        }
+        code = status.HTTP_200_OK if existing_snapshot is not None else status.HTTP_201_CREATED
+        return Response(body, status=code)
+
     def create(self, request, *args, **kwargs):
         """Upsert: if (course, semester, year, level) already exists, update it.
+
+        HOD department scoping (Admins bypass) is enforced before any write.
+        Every create/update emits an AuditLog row and the response carries a
+        ``mount_meta`` block so the frontend can distinguish overwrites.
 
         Race-safe: concurrent POSTs for the same key land on the unique
         constraint, the loser catches IntegrityError and falls through to the
@@ -67,21 +131,47 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
             'year': data.get('year'),
             'level': data.get('level', 100),
         }
+
+        course = Course.objects.filter(pk=lookup['course_id']).first()
+        if course is None:
+            return Response(
+                {'detail': f"Course {lookup['course_id']} not found."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        self._enforce_hod_department_scope(request, course)
+
         try:
             with transaction.atomic():
                 existing = CourseOffering.objects.filter(**lookup).first()
+                old_snapshot = self._snapshot(existing) if existing else None
                 if existing is not None:
                     serializer = self.get_serializer(existing, data=data, partial=True)
                     serializer.is_valid(raise_exception=True)
-                    serializer.save()
-                    return Response(serializer.data, status=status.HTTP_200_OK)
-                return super().create(request, *args, **kwargs)
+                    saved = serializer.save()
+                    self._write_mount_audit(request, saved, old_snapshot)
+                    return self._upsert_response(serializer, old_snapshot)
+
+                serializer = self.get_serializer(data=data)
+                serializer.is_valid(raise_exception=True)
+                saved = serializer.save()
+                self._write_mount_audit(request, saved, None)
+                return self._upsert_response(serializer, None)
         except IntegrityError:
             existing = CourseOffering.objects.get(**lookup)
+            old_snapshot = self._snapshot(existing)
             serializer = self.get_serializer(existing, data=request.data, partial=True)
             serializer.is_valid(raise_exception=True)
-            serializer.save()
-            return Response(serializer.data, status=status.HTTP_200_OK)
+            saved = serializer.save()
+            self._write_mount_audit(request, saved, old_snapshot)
+            return self._upsert_response(serializer, old_snapshot)
+
+    def perform_update(self, serializer):
+        self._enforce_hod_department_scope(self.request, serializer.instance.course)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._enforce_hod_department_scope(self.request, instance.course)
+        instance.delete()
 
 
 
@@ -350,8 +440,22 @@ class AcademicConfigViewSet(viewsets.ModelViewSet):
     serializer_class = AcademicConfigSerializer
 
     def get_permissions(self):
-        if self.action in ('list', 'retrieve'):
+        if self.action in ('list', 'retrieve', 'current'):
             return [IsAuthenticated()]
         return [IsAdminGroup()]
+
+    @action(detail=False, methods=['get'], url_path='current')
+    def current(self, request):
+        """Return the active AcademicConfig (is_open=True, newest by year+semester)."""
+        cfg = (AcademicConfig.objects
+               .filter(is_open=True)
+               .order_by('-academic_year', '-semester')
+               .first())
+        if cfg is None:
+            return Response(
+                {'detail': 'No active academic configuration. Ask Admin to open a semester.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(AcademicConfigSerializer(cfg).data)
 
 
