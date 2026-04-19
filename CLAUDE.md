@@ -177,7 +177,7 @@ DRAFT (tutor saves)
 - GPA calculated only from `PUBLISHED` results.
 - Student must complete Tutor Evaluation before viewing published results (evaluation gate).
 
-**Fee gate:** If a `FeeItem` exists for the semester, student's `StudentBill.status` must be `PAID`. If no `FeeItem` exists, registration is unrestricted. Returns HTTP 400 with `fee_status` + `semester_id` on failure. Wrapped in `transaction.atomic`.
+**Fee gate (presence-of-policy):** Armed only when an active `FeeItem` exists for the semester — then `AcademicConfig.fee_gate_open` must be True AND `StudentBill.status=='PAID'`. No `FeeItem` → unrestricted (school billing externally). Kill-switch: `SystemFeatureFlag('fee_gate_enabled')`. Logic: `backend/api/services/registration_service.py`.
 
 **Known API field:** Approval endpoint uses `ids`, not `result_ids` — always verify in `apiClient.ts`.
 

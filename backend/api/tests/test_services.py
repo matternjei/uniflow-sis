@@ -457,6 +457,13 @@ class RegistrationServiceTests(TestCase):
             status=status,
         )
 
+    def _fee_item(self):
+        # Presence of an active FeeItem is what arms the fee gate.
+        return FeeItem.objects.create(
+            name="Tuition", amount=Decimal("1000"),
+            semester_id=self.SEM, is_active=True,
+        )
+
     def test_no_academic_config_blocks(self):
         with self.assertRaises(Exception):
             RegistrationService().validate_registration_eligibility(self.student, self.SEM)
@@ -468,22 +475,32 @@ class RegistrationServiceTests(TestCase):
 
     def test_fee_gate_closed_blocks(self):
         self._config(is_open=True, fee_gate_open=False)
+        self._fee_item()
         with self.assertRaises(Exception):
             RegistrationService().validate_registration_eligibility(self.student, self.SEM)
 
-    def test_no_bill_blocks(self):
+    def test_no_bill_blocks_when_fee_item_exists(self):
         self._config(is_open=True, fee_gate_open=True)
+        self._fee_item()
         with self.assertRaises(Exception):
             RegistrationService().validate_registration_eligibility(self.student, self.SEM)
+
+    def test_no_fee_item_allows_registration_without_bill(self):
+        """Presence-of-policy: no FeeItem → finance gates skipped entirely."""
+        self._config(is_open=True, fee_gate_open=True)
+        # No FeeItem, no StudentBill — must NOT raise.
+        RegistrationService().validate_registration_eligibility(self.student, self.SEM)
 
     def test_partial_bill_blocks(self):
         self._config(is_open=True, fee_gate_open=True)
+        self._fee_item()
         self._bill(status="PARTIAL")
         with self.assertRaises(Exception):
             RegistrationService().validate_registration_eligibility(self.student, self.SEM)
 
     def test_paid_bill_passes(self):
         self._config(is_open=True, fee_gate_open=True)
+        self._fee_item()
         self._bill(status="PAID")
         # Should NOT raise.
         RegistrationService().validate_registration_eligibility(self.student, self.SEM)
@@ -491,12 +508,14 @@ class RegistrationServiceTests(TestCase):
     def test_kill_switch_skips_fee_checks(self):
         """When SystemFeatureFlag('fee_gate_enabled')=False, finance gates are skipped."""
         self._config(is_open=True, fee_gate_open=False)
+        self._fee_item()
         SystemFeatureFlag.objects.create(key="fee_gate_enabled", enabled=False)
-        # Even with fee_gate_open=False and no bill, this must pass.
+        # Even with FeeItem + fee_gate_open=False + no bill, this must pass.
         RegistrationService().validate_registration_eligibility(self.student, self.SEM)
 
     def test_register_courses_idempotent(self):
         self._config(is_open=True, fee_gate_open=True)
+        self._fee_item()
         self._bill(status="PAID")
 
         regs1 = RegistrationService().register_courses(

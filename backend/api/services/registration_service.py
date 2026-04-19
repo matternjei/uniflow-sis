@@ -1,21 +1,22 @@
 """
-RegistrationService — fail-closed eligibility gate for course registration.
+RegistrationService — eligibility gate for course registration.
 
 This service owns the eligibility check (AcademicConfig + fee gate + bill).
 The per-offering checks (registration open, deadline, on-behalf-of guard)
 remain in ``CourseRegistrationViewSet.create`` because they depend on
 serialiser-validated data and request-user context that belongs in the view.
 
-Gate semantics (fail-closed by design — Rule 8 idempotence applies to writes,
-not to eligibility):
+Gate semantics — presence-of-policy design:
   1. AcademicConfig row must exist for (academic_year, semester) and ``is_open``.
-  2. ``AcademicConfig.fee_gate_open`` must be True. Default is False so until the
-     bursary explicitly opens the gate, registration is blocked.
-  3. ``StudentBill`` must exist and ``status == 'PAID'``.
+  2. Fee-gate checks fire only when an active ``FeeItem`` exists for the
+     semester. If finance has not configured a fee structure, registration is
+     unrestricted (the school may be billing through an external system).
+  3. When a ``FeeItem`` exists: ``AcademicConfig.fee_gate_open`` must be True
+     AND ``StudentBill`` must exist with ``status == 'PAID'``.
 
-The legacy ``SystemFeatureFlag('fee_gate_enabled')`` kill-switch is preserved:
-if it is present and disabled, the fee-gate and bill checks are skipped.
-This gives ops a "panic escape hatch" without touching the per-config flag.
+Kill-switches (both preserved):
+  - ``SystemFeatureFlag('fee_gate_enabled')`` — global ops escape hatch.
+  - ``AcademicConfig.fee_gate_open`` — per-semester bursary acknowledgement.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from django.db import transaction
 from rest_framework.exceptions import ValidationError
 
 from api.models.academics import AcademicConfig, CourseOffering, CourseRegistration
-from api.models.finance import StudentBill
+from api.models.finance import FeeItem, StudentBill
 from api.models.students import StudentProfile
 from api.models.system import SystemFeatureFlag
 
@@ -68,27 +69,41 @@ class RegistrationService(BaseService):
         fee_gate_active = not fee_flag or fee_flag.enabled
 
         if fee_gate_active:
-            if not config.fee_gate_open:
-                raise ValidationError(
-                    "Registration is temporarily locked while fee structures are "
-                    "being finalised. Contact the academic office."
-                )
+            # Presence-of-policy: the gate fires only when finance has actually
+            # configured a fee structure for this semester. If no FeeItem exists,
+            # the school is billing externally — registration is unrestricted.
+            fee_item_configured = FeeItem.objects.filter(
+                semester_id=semester_id, is_active=True
+            ).exists()
 
-            bill = StudentBill.objects.filter(
-                student=student, semester_id=semester_id
-            ).first()
-
-            if bill is None:
-                raise ValidationError(
-                    "No fee record has been generated for your account this "
-                    "semester. Contact the finance office to have your bill issued."
+            if not fee_item_configured:
+                self.log_info(
+                    f"Fee gate skipped — no FeeItem configured for {semester_id}"
                 )
+            else:
+                if not config.fee_gate_open:
+                    raise ValidationError(
+                        "Registration is temporarily locked while fee structures "
+                        "are being finalised. Contact the academic office."
+                    )
 
-            if bill.status != "PAID":
-                raise ValidationError(
-                    f"Registration blocked. Your bill status is '{bill.status}'. "
-                    "Please clear your outstanding balance before registering."
-                )
+                bill = StudentBill.objects.filter(
+                    student=student, semester_id=semester_id
+                ).first()
+
+                if bill is None:
+                    raise ValidationError(
+                        "No fee record has been generated for your account this "
+                        "semester. Contact the finance office to have your bill "
+                        "issued."
+                    )
+
+                if bill.status != "PAID":
+                    raise ValidationError(
+                        f"Registration blocked. Your bill status is "
+                        f"'{bill.status}'. Please clear your outstanding balance "
+                        "before registering."
+                    )
 
         self.log_info(
             f"Registration eligibility confirmed: "
