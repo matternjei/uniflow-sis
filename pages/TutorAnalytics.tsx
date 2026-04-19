@@ -133,7 +133,9 @@ const TutorAnalytics: React.FC = () => {
                         if (!tData!.scores[cat]) tData!.scores[cat] = [];
                         tData!.scores[cat].push(numVal);
                     }
-                } else if (question.type === 'TEXT') {
+                } else {
+                    // Treat anything non-rating as text-like (covers legacy
+                    // 'FREE_TEXT' data and future type-string drift).
                     const strVal = String(val);
                     if (strVal && strVal.trim().length > 3) {
                         tData!.comments.push(strVal);

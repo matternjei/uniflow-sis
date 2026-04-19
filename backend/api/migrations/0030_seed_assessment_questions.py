@@ -76,10 +76,12 @@ DEFAULT_QUESTIONS = [
     {'id': 'sm4', 'order': 20, 'category': 'Support, Mentorship & Impact',
      'text': 'Overall, I would recommend this tutor to other students',
      'type': 'RATING_5_STAR'},
-    # Overall free-text
+    # Overall free-text. Type must match the frontend contract ('TEXT' in
+    # types.ts / AssessmentModal / TutorAnalytics / AdminAssessmentConfig).
+    # See migration 0031 which normalises any legacy 'FREE_TEXT' → 'TEXT'.
     {'id': 'overall', 'order': 21, 'category': 'Overall Feedback',
      'text': 'Share any additional comments, strengths, or suggestions for improvement',
-     'type': 'FREE_TEXT'},
+     'type': 'TEXT'},
 ]
 
 

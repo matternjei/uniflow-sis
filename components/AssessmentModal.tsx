@@ -103,15 +103,15 @@ const AssessmentModal: React.FC<AssessmentModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Validation for Current Step
+  // Validation for Current Step. Anything that isn't a rating is treated as
+  // text-like (covers legacy 'FREE_TEXT' data and guards against future drift).
   const isStepValid = () => {
       if (isFinalStep) return true; // Final remarks are optional
-      
+
       return stepQuestions.every(q => {
           const val = responses[q.id];
           if (q.type === 'RATING_5_STAR') return (val as number) > 0;
-          if (q.type === 'TEXT') return (val as string).trim().length > 0;
-          return false;
+          return ((val as string) || '').trim().length > 0;
       });
   };
 
@@ -128,12 +128,11 @@ const AssessmentModal: React.FC<AssessmentModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    // Final check
+    // Final check (same rating-vs-text-like rule as isStepValid).
     const isAllValid = questions.every(q => {
         const val = responses[q.id];
         if (q.type === 'RATING_5_STAR') return (val as number) > 0;
-        if (q.type === 'TEXT') return (val as string).trim().length > 0;
-        return false;
+        return ((val as string) || '').trim().length > 0;
     });
 
     if (!isAllValid) {
