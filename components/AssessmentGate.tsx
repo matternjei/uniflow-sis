@@ -9,6 +9,7 @@ import {
 } from '../services/dataService';
 import AssessmentModal from './AssessmentModal';
 import { useToast } from './Toast';
+import { useFeatures } from '../context/FeatureContext';
 
 interface AssessmentGateProps {
     studentId: string;
@@ -19,6 +20,7 @@ interface AssessmentGateProps {
 
 const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCourses, isHOD, children }) => {
     const { showToast } = useToast();
+    const { flags } = useFeatures();
     const [rulesActive, setRulesActive] = useState(false);
     const [config, setConfig] = useState<AssessmentConfig | null>(null);
     const [pendingEvaluations, setPendingEvaluations] = useState<CourseOffering[]>([]);
@@ -29,8 +31,10 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [courseToAssess, setCourseToAssess] = useState<CourseOffering | null>(null);
 
-    // HOD's assessment-config toggle is the single source of truth for the gate.
-    const isActive = rulesActive;
+    // Admin feature flag is the outer kill switch; HOD's per-semester
+    // AssessmentConfig.is_active gates enforcement within an active window.
+    // Either OFF → gate is inactive.
+    const isActive = rulesActive && flags.student_lecturer_assessment;
 
     useEffect(() => {
         const unsubscribe = subscribeToAssessmentRules((active) => {

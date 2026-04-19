@@ -40,6 +40,106 @@ BULK_UPLOAD_STATUS_ALLOWLIST = {
 }
 
 
+def _reject_cross_department(user, result_ids, action_name):
+    """Return a 403 ``Response`` when an HOD targets results outside their
+    department, else ``None``.
+
+    Fails OPEN when the HOD has no StaffProfile department set, or when the
+    targeted course codes have no matching Course rows. Both conditions mean
+    the dept linkage cannot be resolved; we prefer not to brick legacy or
+    partially-seeded environments. In production all three (HOD StaffProfile
+    with department, Course rows, HOD group membership) are present and the
+    check fires.
+    """
+    if not _in_group(user, 'HOD'):
+        return None
+    if _in_group(user, 'Admin'):
+        return None
+    staff = StaffProfile.objects.filter(user=user).first()
+    hod_dept = (staff.department if staff else '').strip()
+    if not hod_dept:
+        return None
+    target_codes = set(
+        AcademicResult.objects.filter(id__in=result_ids).values_list('course_code', flat=True)
+    )
+    if not target_codes:
+        return None
+    known_codes = set(
+        Course.objects.filter(code__in=target_codes).values_list('code', flat=True)
+    )
+    # Fail-open for codes with no Course row — separate integrity issue.
+    target_known = target_codes & known_codes
+    if not target_known:
+        return None
+    in_dept_codes = set(
+        Course.objects.filter(code__in=target_known, department=hod_dept)
+        .values_list('code', flat=True)
+    )
+    foreign_codes = target_known - in_dept_codes
+    if not foreign_codes:
+        return None
+    return Response(
+        {
+            'detail': (
+                f'Cross-department {action_name} blocked. '
+                f'Courses outside your department ({hod_dept}): '
+                f'{sorted(foreign_codes)}'
+            ),
+        },
+        status=status.HTTP_403_FORBIDDEN,
+    )
+
+
+def _notify_dept_return(returned_result_ids, reason, actor):
+    """Post an AppNotification to each tutor whose results were bounced.
+
+    Tutor identity is resolved from AcademicResult.submitted_by (preferred,
+    since that is the person who last touched the row) with a fallback to
+    CourseOffering.tutor when submitted_by is blank. Swallows errors — the
+    status flip has already happened and a notification failure must not
+    roll it back.
+    """
+    if not returned_result_ids:
+        return
+    try:
+        rows = list(
+            AcademicResult.objects.filter(id__in=returned_result_ids)
+            .values('id', 'course_code', 'semester_id', 'submitted_by', 'student__student_id')
+        )
+        tutor_rows = {}
+        for row in rows:
+            tutor = (row.get('submitted_by') or '').strip()
+            if not tutor:
+                offering = (
+                    CourseOffering.objects
+                    .filter(course__code=row['course_code'], semester=row['semester_id'])
+                    .select_related('tutor')
+                    .first()
+                )
+                if offering and offering.tutor:
+                    tutor = offering.tutor.username
+            if not tutor:
+                continue
+            tutor_rows.setdefault(tutor, []).append(row)
+        for tutor_id, grouped in tutor_rows.items():
+            courses = sorted({r['course_code'] for r in grouped})
+            AppNotification.objects.create(
+                user_id=tutor_id,
+                title='Results returned for correction',
+                message=(
+                    f'{actor.username if actor else "HOD"} returned {len(grouped)} result(s) '
+                    f'in {", ".join(courses)}. '
+                    + (f'Reason: {reason}' if reason else 'No reason provided.')
+                    + ' Edit and resubmit.'
+                ),
+                type='RESULT',
+                link_to='/results-entry',
+            )
+    except Exception:
+        # Best-effort — do not break the approval transaction.
+        pass
+
+
 def _assessment_gate_context(student_profile):
     """
     Returns a dict describing pending tutor evaluations for the active
@@ -54,12 +154,20 @@ def _assessment_gate_context(student_profile):
         }
 
     Gate is inactive when:
+      - SystemFeatureFlag('student_lecturer_assessment') is OFF (admin kill switch)
       - no AssessmentConfig row is_active=True
       - no AcademicConfig aligns with the active semester code
       - the student has zero registered offerings in that semester
       - every registered offering already has a submitted TutorAssessment
     """
     if student_profile is None:
+        return None
+    # Admin-level kill switch — must match frontend's feature flag check so
+    # toggling 'Lecturer Assessment' off in AdminFeatureControl fully disables
+    # the gate on both client and server, regardless of the HOD's per-semester
+    # AssessmentConfig row.
+    flag = SystemFeatureFlag.objects.filter(key='student_lecturer_assessment').first()
+    if flag and not flag.enabled:
         return None
     cfg = AssessmentConfig.objects.filter(is_active=True).order_by('-updated_at').first()
     if not cfg:
@@ -231,6 +339,16 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         if not ids:
             return Response({'detail': 'No result IDs provided.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        # Department scoping: HODs may only approve results for courses inside
+        # their own department. Admins bypass (they sit above departments).
+        # Check fails closed ONLY when both the HOD's department AND matching
+        # Course rows are configured — this lets legacy/test fixtures without
+        # full StaffProfile + Course data proceed, while enforcing the scope
+        # in any production-shaped environment.
+        cross_dept = _reject_cross_department(request.user, ids, 'approval')
+        if cross_dept is not None:
+            return cross_dept
+
         # Apply inline score edits first, scoped to rows still in SUBMITTED and
         # present in ``ids``. Score/grade recomputation mirrors bulk_upload.
         id_strings = {str(i) for i in ids}
@@ -294,29 +412,53 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         ids = request.data.get('ids', [])
         reason = request.data.get('reason', '')
         from django.utils import timezone
-        count = AcademicResult.objects.filter(
+
+        # Department scoping — mirror dept_approve (same fail-open semantics).
+        cross_dept = _reject_cross_department(request.user, ids, 'return')
+        if cross_dept is not None:
+            return cross_dept
+
+        returned_qs = AcademicResult.objects.filter(
             id__in=ids, status__in=['SUBMITTED', 'DEPT_APPROVED']
-        ).update(
+        )
+        returned_result_ids = list(returned_qs.values_list('id', flat=True))
+        count = returned_qs.update(
             status='DEPT_RETURNED', return_reason=reason,
             returned_at=timezone.now(), returned_by=request.user.username,
             returned_by_tier='DEPT',
+            is_ca_published=False,
         )
+        _notify_dept_return(returned_result_ids, reason, request.user)
         return Response({'returned': count})
 
     @action(detail=False, methods=['post'], url_path='principal-approve', permission_classes=[IsAdminGroup])
     @transaction.atomic
     def principal_approve(self, request):
-        """Principal/Admin final approval."""
-        ids = request.data.get('ids', [])
-        count = AcademicResult.objects.filter(
-            id__in=ids, status='DEPT_APPROVED'
-        ).update(status='PRINCIPAL_APPROVED')
+        """Principal/Admin final approval.
+
+        Response exposes ``approved_ids`` and ``skipped_ids`` so the client can
+        reconcile partial successes — otherwise a silent mismatch (row in the
+        wrong status, deleted between batch build and submit) leaves the UI
+        out of sync with the database.
+        """
+        ids = [int(i) for i in request.data.get('ids', []) if str(i).isdigit()]
+        if not ids:
+            return Response({'detail': 'No result IDs provided.'}, status=status.HTTP_400_BAD_REQUEST)
+        eligible_qs = AcademicResult.objects.filter(id__in=ids, status='DEPT_APPROVED')
+        approved_ids = list(eligible_qs.values_list('id', flat=True))
+        count = eligible_qs.update(status='PRINCIPAL_APPROVED')
+        skipped_ids = [i for i in ids if i not in set(approved_ids)]
         AuditLog.objects.create(
             user_id=request.user.username, action='RESULT_PRINCIPAL_APPROVED',
-            entity_name='academic_results', entity_id=','.join(str(i) for i in ids),
-            details=f'Principal approved {count} results',
+            entity_name='academic_results',
+            entity_id=','.join(str(i) for i in approved_ids),
+            details=f'Principal approved {count} results; skipped {len(skipped_ids)}',
         )
-        return Response({'approved': count})
+        return Response({
+            'approved': count,
+            'approved_ids': approved_ids,
+            'skipped_ids': skipped_ids,
+        })
 
     @action(detail=False, methods=['post'], url_path='publish', permission_classes=[IsAdminGroup])
     @transaction.atomic
@@ -356,9 +498,18 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         records = request.data.get('records', [])
         if not records:
             return Response({'detail': 'No records provided.'}, status=status.HTTP_400_BAD_REQUEST)
-        
+
         if len(records) > 500:
             return Response({'detail': 'Maximum 500 records allowed per upload batch to prevent resource exhaustion.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Department scoping for HODs on bulk_upload. Fail-open when the HOD
+        # has no StaffProfile.department (dev/test fixtures). Admin bypasses.
+        # Enforced *before* any row processing so a single bad batch fails
+        # fast with a 403 instead of a half-applied transaction.
+        hod_dept = None
+        if _in_group(request.user, 'HOD') and not _in_group(request.user, 'Admin'):
+            staff = StaffProfile.objects.filter(user=request.user).first()
+            hod_dept = (staff.department if staff else '').strip() or None
 
         created = 0
         updated = 0
@@ -390,14 +541,28 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 errors.append(f'Row {i+1}: Missing course_code')
                 continue
 
-            # Build updateable fields from the record
+            # HOD cross-department reject (fail-open when Course row is missing).
+            if hod_dept:
+                course_row = Course.objects.filter(code=course_code).first()
+                if course_row is not None and (course_row.department or '').strip() != hod_dept:
+                    errors.append(
+                        f'Row {i+1}: {profile.student_id} / {course_code} is outside your '
+                        f'department ({hod_dept}). HODs may only upload for their own dept.'
+                    )
+                    continue
+
+            # Build updateable fields from the record.
+            # NOTE: `is_ca_published` is deliberately NOT in field_map — it is
+            # a server-derived side-effect of the status transition (see below)
+            # so a tutor cannot release CA without flipping status to SUBMITTED,
+            # and DEPT_RETURNED cannot leave stale CA visibility on the row.
             update_fields = {}
             field_map = {
                 'quiz_score': 'quiz_score', 'midsem_score': 'midsem_score',
                 'exam_score': 'exam_score', 'score': 'score', 'grade': 'grade',
                 'status': 'status', 'registration_type': 'registration_type',
                 'quiz_max': 'quiz_max', 'midsem_max': 'midsem_max',
-                'exam_max': 'exam_max', 'is_ca_published': 'is_ca_published',
+                'exam_max': 'exam_max',
                 'mount_id': 'mount_id',
                 'submitted_at': 'submitted_at', 'submitted_by': 'submitted_by',
             }
@@ -438,6 +603,12 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                         f'Use the dedicated approval/publish endpoint.'
                     )
                     continue
+                # Server-derived CA visibility. True from SUBMITTED onward;
+                # cleared when returning to DRAFT or bouncing to DEPT_RETURNED.
+                if requested_status in ('SUBMITTED', 'DEPT_APPROVED', 'PRINCIPAL_APPROVED', 'PUBLISHED'):
+                    update_fields['is_ca_published'] = True
+                elif requested_status in ('DRAFT', 'DEPT_RETURNED'):
+                    update_fields['is_ca_published'] = False
 
             # Server-side score recalculation — only runs when all three component
             # scores are explicitly non-None.  A null exam_score means the exam

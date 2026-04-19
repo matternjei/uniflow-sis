@@ -20,13 +20,22 @@ export const fetchFeatureFlagsOnce = async (): Promise<SystemFeatureFlags> => {
 
 /**
  * Polls Django /api/v1/feature-flags/ and delivers updates via callback.
+ *
+ * Callback only fires when the flag payload actually changes — the 5s poll
+ * cadence is intentional (fast admin propagation) but waking every consumer
+ * every 5s just to re-render the same flags wastes cycles.
  */
 export const subscribeToFeatureFlags = (callback: (flags: SystemFeatureFlags) => void): Unsubscribe => {
   let active = true;
+  let lastSerialized: string | null = null;
 
   const poll = async () => {
     const flags = await fetchFeatureFlagsOnce();
-    if (active) callback(flags);
+    if (!active) return;
+    const serialized = JSON.stringify(flags);
+    if (serialized === lastSerialized) return;
+    lastSerialized = serialized;
+    callback(flags);
   };
 
   poll();

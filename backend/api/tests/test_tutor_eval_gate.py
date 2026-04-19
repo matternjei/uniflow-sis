@@ -23,6 +23,7 @@ from api.models import (
     Course, CourseOffering, CourseRegistration,
     AcademicResult, AcademicConfig,
     AssessmentConfig, TutorAssessment,
+    SystemFeatureFlag,
 )
 
 
@@ -222,3 +223,119 @@ class TutorAssessmentCreateGuardsTests(TestCase):
             format='json',
         )
         self.assertEqual(resp.status_code, 400, resp.content)
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class TutorEvalAdminFeatureFlagTests(TestCase):
+    """Admin SystemFeatureFlag('student_lecturer_assessment') is the outer kill
+    switch — when OFF, the backend gate must no-op regardless of HOD's
+    AssessmentConfig.is_active. Mirrors the frontend AssessmentGate behavior."""
+
+    def setUp(self):
+        self.student_u, self.student = _student('uid_ff_s', 'FF1')
+
+        course = Course.objects.create(code='NUR301', title='Pharm', credits=3)
+        offering = CourseOffering.objects.create(
+            course=course, semester='1', year=2025, level=100,
+        )
+        CourseRegistration.objects.create(student=self.student, offering=offering)
+
+        AssessmentConfig.objects.update_or_create(
+            semester='1', defaults={'is_active': True, 'questions': []},
+        )
+        AcademicConfig.objects.create(
+            academic_year='2025/2026', semester='1', is_open=True, fee_gate_open=True,
+        )
+        AcademicResult.objects.create(
+            student=self.student, course_code='NUR301',
+            quiz_score=80, midsem_score=80, exam_score=80,
+            status='PUBLISHED', semester_id='2025_2026_1',
+        )
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.student_u)
+
+    def test_admin_flag_off_bypasses_gate(self):
+        SystemFeatureFlag.objects.create(
+            key='student_lecturer_assessment', enabled=False
+        )
+        resp = self.client.get('/api/v1/results/')
+        rows = resp.json().get('results', resp.json())
+        self.assertTrue(
+            any(r['semester_id'] == '2025_2026_1' for r in rows),
+            'Admin kill switch OFF must bypass the evaluation gate.',
+        )
+
+    def test_admin_flag_on_enforces_gate(self):
+        SystemFeatureFlag.objects.create(
+            key='student_lecturer_assessment', enabled=True
+        )
+        resp = self.client.get('/api/v1/results/')
+        rows = resp.json().get('results', resp.json())
+        self.assertFalse(
+            any(r['semester_id'] == '2025_2026_1' for r in rows),
+            'Admin flag ON + HOD config active + pending eval must hide row.',
+        )
+
+    def test_missing_flag_row_preserves_legacy_enforcement(self):
+        # No SystemFeatureFlag row at all — gate should still enforce
+        # (legacy behavior for deployments that never toggled the flag).
+        resp = self.client.get('/api/v1/results/')
+        rows = resp.json().get('results', resp.json())
+        self.assertFalse(
+            any(r['semester_id'] == '2025_2026_1' for r in rows)
+        )
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class AssessmentConfigToggleRoundTripTests(TestCase):
+    """The HOD 'Global Assessment Gate' toggle in AdminAssessmentConfig.tsx
+    writes is_active via PATCH /api/v1/assessment-config/<id>/.
+
+    The frontend apiFetch wrapper converts outgoing JSON camelCase → snake_case,
+    so the wire payload lands as {"is_active": false, ...}. The serializer
+    MUST accept that field — otherwise the toggle silently no-ops (the bug
+    we shipped the 2026-04-19 fix for)."""
+
+    def setUp(self):
+        AssessmentConfig.objects.update_or_create(
+            semester='1', defaults={'is_active': True, 'questions': []},
+        )
+        hod_u = User.objects.create_user(username='hod_patch', password='x', is_staff=True)
+        hod_u.groups.add(_group('HOD'))
+        self.client = APIClient()
+        self.client.force_authenticate(user=hod_u)
+
+    def test_patch_with_snake_case_body_persists_is_active(self):
+        cfg = AssessmentConfig.objects.get(semester='1')
+        payload = {
+            'id': cfg.id,
+            'is_active': False,  # what apiFetch produces after camelToSnake
+            'semester': cfg.semester,
+            'questions': cfg.questions,
+            'updated_by': '',
+        }
+        resp = self.client.patch(
+            f'/api/v1/assessment-config/{cfg.id}/',
+            data=payload,
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        body = resp.json()
+        self.assertIn('is_active', body)
+        self.assertFalse(body['is_active'])
+        cfg.refresh_from_db()
+        self.assertFalse(cfg.is_active)
+
+    def test_patch_flipping_back_on_also_persists(self):
+        cfg = AssessmentConfig.objects.get(semester='1')
+        cfg.is_active = False
+        cfg.save()
+        resp = self.client.patch(
+            f'/api/v1/assessment-config/{cfg.id}/',
+            data={'is_active': True},
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        cfg.refresh_from_db()
+        self.assertTrue(cfg.is_active)

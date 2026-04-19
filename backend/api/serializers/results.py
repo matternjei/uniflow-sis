@@ -32,7 +32,10 @@ class AcademicResultSerializer(serializers.ModelSerializer):
             'return_reason', 'returned_at', 'returned_by', 'returned_by_tier',
             'created_at', 'updated_at',
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at', 'is_fail']
+        # is_ca_published is server-derived from the status transition
+        # (see AcademicResultViewSet.bulk_upload + dept_return). Blocking it
+        # at the serializer prevents PATCH/PUT from bypassing that rule.
+        read_only_fields = ['id', 'created_at', 'updated_at', 'is_fail', 'is_ca_published']
 
     def get_student_name(self, obj) -> str:
         if obj.student and obj.student.user:
@@ -108,16 +111,17 @@ class GpaSnapshotSerializer(serializers.ModelSerializer):
 
 
 class AssessmentConfigSerializer(serializers.ModelSerializer):
-    # Frontend uses camelCase (types.ts `AssessmentConfig`). Map explicitly
-    # so toggles/reads round-trip correctly against the snake_case model.
-    isActive = serializers.BooleanField(source='is_active', required=False)
-    updatedAt = serializers.DateTimeField(source='updated_at', read_only=True)
-    updatedBy = serializers.CharField(source='updated_by', required=False, allow_blank=True)
-
+    # Field names stay snake_case. The frontend's apiFetch wrapper converts
+    # camelCase → snake_case on outgoing bodies and snake_case → camelCase on
+    # incoming responses, so `isActive` on the client round-trips correctly
+    # against `is_active` on the wire. Aliasing the field here (e.g. declaring
+    # `isActive`) would be silently dropped on PATCH because the wrapper would
+    # still send `is_active`, which the serializer wouldn't recognize — that
+    # was the cause of the "HOD gate won't turn off" bug.
     class Meta:
         model = AssessmentConfig
-        fields = ['id', 'isActive', 'semester', 'questions', 'updatedAt', 'updatedBy']
-        read_only_fields = ['id', 'updatedAt']
+        fields = ['id', 'is_active', 'semester', 'questions', 'updated_at', 'updated_by']
+        read_only_fields = ['id', 'updated_at']
 
 
 

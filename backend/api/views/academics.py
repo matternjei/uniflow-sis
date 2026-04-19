@@ -7,7 +7,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.db.models import Q
-from django.db import transaction
+from django.db import transaction, IntegrityError
 from django.contrib.auth.models import User, Group, Permission
 from django.contrib.contenttypes.models import ContentType
 
@@ -54,7 +54,12 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
         return [IsAdminOrHOD()]
 
     def create(self, request, *args, **kwargs):
-        """Upsert: if (course, semester, year, level) already exists, update it."""
+        """Upsert: if (course, semester, year, level) already exists, update it.
+
+        Race-safe: concurrent POSTs for the same key land on the unique
+        constraint, the loser catches IntegrityError and falls through to the
+        update branch instead of surfacing a 500.
+        """
         data = request.data
         lookup = {
             'course_id': data.get('course'),
@@ -63,13 +68,20 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
             'level': data.get('level', 100),
         }
         try:
+            with transaction.atomic():
+                existing = CourseOffering.objects.filter(**lookup).first()
+                if existing is not None:
+                    serializer = self.get_serializer(existing, data=data, partial=True)
+                    serializer.is_valid(raise_exception=True)
+                    serializer.save()
+                    return Response(serializer.data, status=status.HTTP_200_OK)
+                return super().create(request, *args, **kwargs)
+        except IntegrityError:
             existing = CourseOffering.objects.get(**lookup)
-            serializer = self.get_serializer(existing, data=data, partial=True)
+            serializer = self.get_serializer(existing, data=request.data, partial=True)
             serializer.is_valid(raise_exception=True)
             serializer.save()
             return Response(serializer.data, status=status.HTTP_200_OK)
-        except CourseOffering.DoesNotExist:
-            return super().create(request, *args, **kwargs)
 
 
 
