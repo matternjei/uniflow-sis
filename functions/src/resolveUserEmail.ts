@@ -24,7 +24,7 @@ const PLACEHOLDER_EMAILS = new Set([
  *   client shows a generic "User not found". Admins must provision a real
  *   individual login via the user-management flow before the student can log in.
  */
-export const resolveUserEmail = onCall({ enforceAppCheck: false }, async (request) => {
+export const resolveUserEmail = onCall({ enforceAppCheck: true }, async (request) => {
     const identifier = request.data?.identifier;
     if (!identifier || typeof identifier !== "string") {
         throw new HttpsError("invalid-argument", "identifier is required");
@@ -36,17 +36,23 @@ export const resolveUserEmail = onCall({ enforceAppCheck: false }, async (reques
     }
 
     const rateLimitKey = request.rawRequest?.ip || "unknown";
-    await checkRateLimit(rateLimitKey, "resolveUserEmail", { maxCalls: 20, windowSeconds: 60 });
+    await checkRateLimit(rateLimitKey, "resolveUserEmail", { maxCalls: 5, windowSeconds: 60 });
 
     const db = admin.firestore();
 
-    const resolveEmail = (data: admin.firestore.DocumentData | undefined): { email: string | null } => {
-        if (!data?.email) return { email: null };
+    const maskEmail = (email: string): string => {
+        const [local, domain] = email.split("@");
+        if (!domain) return "***";
+        const visibleLocal = local.length <= 2 ? local[0] + "***" : local.slice(0, 2) + "***";
+        return `${visibleLocal}@${domain}`;
+    };
+
+    const resolveEmail = (data: admin.firestore.DocumentData | undefined): { email: string | null; maskedEmail: string | null } => {
+        if (!data?.email) return { email: null, maskedEmail: null };
         if (PLACEHOLDER_EMAILS.has(String(data.email).toLowerCase())) {
-            // Shared placeholder — refuse to disclose and refuse to provision.
-            return { email: null };
+            return { email: null, maskedEmail: null };
         }
-        return { email: data.email };
+        return { email: data.email, maskedEmail: maskEmail(data.email) };
     };
 
     // 1. Direct document lookup by ID

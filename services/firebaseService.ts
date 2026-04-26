@@ -1198,7 +1198,7 @@ export const createRequest = async (request: ServiceRequest) => {
 
 /**
  * Upload a supporting document for a service request to Firebase Storage.
- * File is stored at: service_requests/{requestId}/{file.name}
+ * File is stored at: service_requests/{uploaderUid}/{requestId}/{file.name}
  * Returns the public download URL.
  * Enforces a 10 MB size limit and restricts MIME types to PDF and images.
  */
@@ -1216,8 +1216,11 @@ export const uploadServiceRequestDocument = async (
         throw new Error(`File type "${file.type}" is not allowed. Please upload a PDF or image file.`);
     }
 
+    const uid = getAuth().currentUser?.uid;
+    if (!uid) throw new Error("Not authenticated");
+
     try {
-        const fileRef = storageRef(storage, `service_requests/${requestId}/${file.name}`);
+        const fileRef = storageRef(storage, `service_requests/${uid}/${requestId}/${file.name}`);
         await uploadBytes(fileRef, file);
         return await getDownloadURL(fileRef);
     } catch (e: unknown) {

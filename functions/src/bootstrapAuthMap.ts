@@ -66,24 +66,6 @@ export const bootstrapAuthMap = onCall({ enforceAppCheck: true }, async (request
             return { status: "bootstrapped", userId: adminId };
         }
 
-        // Client-provided user data — create user doc + auth map via Admin SDK
-        // This handles demo/seed users whose Firestore writes were blocked by security rules
-        const userData = request.data?.userData;
-        if (userData && userData.id && userData.role && userData.email) {
-            const userDocData = {
-                id: userData.id,
-                name: userData.name || "",
-                email: userData.email,
-                role: userData.role,
-                department: userData.department || "",
-                authUid: uid,
-                mustChangePassword: false,
-            };
-            await db.collection("users").doc(userData.id).set(userDocData, { merge: true });
-            await db.collection("user_auth_map").doc(uid).set({ userId: userData.id, role: userData.role });
-            return { status: "bootstrapped", userId: userData.id };
-        }
-
         throw new HttpsError("not-found", "No user profile found in Firestore for this account.");
     }
 

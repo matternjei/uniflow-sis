@@ -3,18 +3,13 @@ service firebase.storage {
   match /b/{bucket}/o {
 
     // ── Service Request Documents ────────────────────────────────────────────
-    // Any authenticated user may upload a document for their own service request.
-    // Any authenticated user may read service request documents (staff reviewing requests).
-    // Maximum file size (10 MB) and allowed MIME types are enforced in the client
-    // upload function (uploadServiceRequestDocument) before calling uploadBytes(),
-    // because Storage security rules do not support content-type or size checks
-    // in the client SDK.
-    match /service_requests/{requestId}/{fileName} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null;
-      // Deletion requires the user to be authenticated (admin deletes are handled
-      // via the Admin SDK on the server side where stricter checks apply).
-      allow delete: if request.auth != null;
+    // Upload path: service_requests/{uploaderUid}/{requestId}/{fileName}
+    // Only the uploader can write/delete their own files; all authenticated
+    // users can read (staff need to review attachments).
+    // Size / MIME validation is enforced client-side before uploadBytes().
+    match /service_requests/{uploaderUid}/{requestId}/{fileName} {
+      allow read:  if request.auth != null;
+      allow write, delete: if request.auth != null && request.auth.uid == uploaderUid;
     }
 
     // ── User-Scoped Files ────────────────────────────────────────────────────

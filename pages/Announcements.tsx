@@ -245,8 +245,8 @@ const Announcements: React.FC = () => {
                           </div>
                           
                           <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">{item.title}</h3>
-                          <div className="prose dark:prose-invert max-w-none text-sm text-slate-600 dark:text-slate-300 mb-4">
-                              <div dangerouslySetInnerHTML={{ __html: (item.content || '').replace(/\n/g, '<br/>') }} />
+                          <div className="prose dark:prose-invert max-w-none text-sm text-slate-600 dark:text-slate-300 mb-4 whitespace-pre-line">
+                              {item.content || ''}
                           </div>
 
                           <div className="flex items-center justify-between pt-4 border-t border-slate-50 dark:border-slate-700">

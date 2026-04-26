@@ -374,8 +374,8 @@ const TutorAnalytics: React.FC = () => {
                                 <p className="text-sm">Analyzing {currentTutor?.rawComments.length} student comments...</p>
                             </div>
                         ) : reportContent ? (
-                            <div className="prose dark:prose-invert max-w-none text-sm">
-                                <div dangerouslySetInnerHTML={{ __html: reportContent.replace(/\n/g, '<br/>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') }} />
+                            <div className="prose dark:prose-invert max-w-none text-sm whitespace-pre-line">
+                                {reportContent}
                             </div>
                         ) : (
                             <div className="flex flex-col items-center justify-center h-full text-slate-400 text-center p-4">

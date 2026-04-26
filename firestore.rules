@@ -260,10 +260,10 @@ service cloud.firestore {
       allow write: if isHODOrAbove();
     }
 
-    // 21. GPA history snapshots — students read their own; Admin reads all; App writes on publish
+    // 21. GPA history snapshots — students read their own; Admin reads all; staff writes on publish
     match /gpa_history/{docId} {
       allow read:  if isAuth() && (resource.data.studentId == getUserId() || isAdmin());
-      allow write: if isAuth();
+      allow write: if isStaff();
     }
 
     // 22. Notifications — users read/update their own; any authenticated user can create;
@@ -295,11 +295,11 @@ service cloud.firestore {
     }
 
     // 26. Student bills — students read their own; HOD/Admin manage all.
-    //     Students may update their own bill (post-Paystack balance adjustment).
+    //     Payment confirmation is handled server-side (Paystack webhook / Admin SDK).
     match /student_bills/{docId} {
       allow read:   if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
       allow create: if isHODOrAbove();
-      allow update: if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
+      allow update: if isHODOrAbove();
       allow delete: if isAdmin();
     }
 
@@ -310,15 +310,11 @@ service cloud.firestore {
     }
 
     // 28. Holds — students read their own active holds; Admin/HOD/Registrar manage.
-    //     Students may update (lift) their own FINANCE holds after full payment.
+    //     Hold lifecycle is staff-only; payment confirmation lifts holds server-side.
     match /holds/{docId} {
       allow read:   if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
       allow create: if isHODOrAbove();
-      allow update: if isAuth() && (
-                      isHODOrAbove() ||
-                      (resource.data.studentId == getUserId()
-                       && resource.data.type == 'FINANCE')
-                    );
+      allow update: if isHODOrAbove();
       allow delete: if isHODOrAbove();
     }
 
@@ -387,7 +383,7 @@ service cloud.firestore {
     //     semester_gpa_records uses same pattern
     match /semester_gpa_records/{docId} {
       allow read:  if isAuth() && (resource.data.studentId == getUserId() || isAdmin());
-      allow write: if isAuth();
+      allow write: if isStaff();
     }
 
     // 38. Course prerequisites — all authenticated read; Admin write
