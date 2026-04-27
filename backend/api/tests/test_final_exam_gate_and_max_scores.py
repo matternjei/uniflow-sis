@@ -1,0 +1,202 @@
+"""
+Tests for:
+1. The student-facing exam-score / total / grade gate (must be hidden until PUBLISHED).
+2. bulk_upload max-score precedence: incoming record > AssessmentComponent > 100.0.
+3. AssessmentComponent write permission for assigned tutors.
+"""
+import json
+from django.test import TestCase, override_settings
+from django.contrib.auth.models import User, Group
+from rest_framework.test import APIClient
+from api.models import (
+    StudentProfile, AcademicResult, AssessmentComponent, Course, CourseOffering,
+)
+
+
+@override_settings(
+    DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}},
+)
+class TestStudentExamGate(TestCase):
+    """Students must not see exam_score, score, grade before PUBLISHED —
+    even in the raw API response, not just in JSX."""
+
+    def setUp(self):
+        self.student_user = User.objects.create_user(
+            username='student_eg', password='testpass', first_name='Gate', last_name='Test',
+        )
+        self.profile = StudentProfile.objects.create(
+            user=self.student_user, firebase_uid='student_eg',
+            student_id='NTC-EG1', level=100, status='Active',
+        )
+        # Model.save() recomputes score/grade from quiz/midsem/exam + maxes.
+        # 15/20*15 + 20/30*25 + 45/100*60 ≈ 54.92 → grade E.
+        self.result = AcademicResult.objects.create(
+            student=self.profile, course_code='NUR201',
+            semester_id='2025_2026_1',
+            quiz_score=15, midsem_score=20, exam_score=45,
+            quiz_max=20, midsem_max=30, exam_max=100,
+            status='DEPT_APPROVED', is_ca_published=True,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.student_user)
+
+    def _get_row(self):
+        resp = self.client.get('/api/v1/results/')
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        rows = data.get('results', data) if isinstance(data, dict) else data
+        return next(r for r in rows if r['course_code'] == 'NUR201')
+
+    def test_exam_fields_hidden_pre_publish(self):
+        row = self._get_row()
+        self.assertIsNone(row['exam_score'])
+        self.assertIsNone(row['score'])
+        self.assertIsNone(row['grade'])
+        # CA data stays visible — is_ca_published=True
+        self.assertEqual(row['quiz_score'], 15)
+        self.assertEqual(row['midsem_score'], 20)
+
+    def test_exam_fields_revealed_once_published(self):
+        self.result.status = 'PUBLISHED'
+        self.result.save(update_fields=['status'])
+        self.result.refresh_from_db()
+        row = self._get_row()
+        self.assertEqual(row['exam_score'], 45)
+        self.assertEqual(row['score'], self.result.score)
+        self.assertEqual(row['grade'], self.result.grade)
+        self.assertIsNotNone(row['score'])
+        self.assertTrue(row['grade'])
+
+
+@override_settings(
+    DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}},
+)
+class TestBulkUploadMaxScorePrecedence(TestCase):
+    """Incoming record wins → AssessmentComponent → 100.0 fallback chain."""
+
+    def setUp(self):
+        self.tutor_user = User.objects.create_user(
+            username='tutor_max', password='testpass', is_staff=True,
+        )
+        self.tutor_user.groups.add(Group.objects.get_or_create(name='Tutor')[0])
+
+        self.student_user = User.objects.create_user(username='stu_max', password='testpass')
+        self.profile = StudentProfile.objects.create(
+            user=self.student_user, firebase_uid='stu_max',
+            student_id='NTC-MAX1', level=100, status='Active',
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.tutor_user)
+
+    def _upload(self, extra: dict):
+        rec = {
+            'student_id': 'NTC-MAX1',
+            'course_code': 'NUR301',
+            'semester_id': '2025_2026_1',
+            'quiz_score': 10, 'midsem_score': 15,
+            'status': 'DRAFT',
+            'mount_id': 'OFF-MAX-1',
+        }
+        rec.update(extra)
+        return self.client.post(
+            '/api/v1/results/bulk-upload/',
+            data=json.dumps({'records': [rec]}),
+            content_type='application/json',
+        )
+
+    def test_incoming_record_wins_over_assessment_component(self):
+        # AC says quiz_max=10 — the old bug would clobber the record to 10.
+        AssessmentComponent.objects.create(
+            mount_id='OFF-MAX-1', component_id='quiz',
+            label='Quiz', weight=15, max_score=10,
+        )
+        resp = self._upload({'quiz_max': 20, 'midsem_max': 30, 'exam_max': 100})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        row = AcademicResult.objects.get(student=self.profile, course_code='NUR301')
+        self.assertEqual(row.quiz_max, 20)
+        self.assertEqual(row.midsem_max, 30)
+        self.assertEqual(row.exam_max, 100)
+
+    def test_falls_back_to_assessment_component_when_record_omits(self):
+        AssessmentComponent.objects.create(
+            mount_id='OFF-MAX-1', component_id='quiz',
+            label='Quiz', weight=15, max_score=15,
+        )
+        AssessmentComponent.objects.create(
+            mount_id='OFF-MAX-1', component_id='midsem',
+            label='Mid-Semester', weight=25, max_score=35,
+        )
+        # Omit all max fields from record — should pick up from AC.
+        resp = self._upload({})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        row = AcademicResult.objects.get(student=self.profile, course_code='NUR301')
+        self.assertEqual(row.quiz_max, 15)
+        self.assertEqual(row.midsem_max, 35)
+        # No exam AC — hard fallback.
+        self.assertEqual(row.exam_max, 100.0)
+
+    def test_falls_back_to_100_when_nothing_is_set(self):
+        resp = self._upload({})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        row = AcademicResult.objects.get(student=self.profile, course_code='NUR301')
+        self.assertEqual(row.quiz_max, 100.0)
+        self.assertEqual(row.midsem_max, 100.0)
+        self.assertEqual(row.exam_max, 100.0)
+
+
+@override_settings(
+    DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}},
+)
+class TestAssessmentComponentPermissions(TestCase):
+    """Assigned tutors may write AssessmentComponents for their own mounts.
+    Unassigned tutors must be blocked."""
+
+    def setUp(self):
+        tutor_group, _ = Group.objects.get_or_create(name='Tutor')
+        self.assigned_tutor = User.objects.create_user(
+            username='assigned_t', password='testpass', is_staff=True,
+        )
+        self.assigned_tutor.groups.add(tutor_group)
+        self.other_tutor = User.objects.create_user(
+            username='other_t', password='testpass', is_staff=True,
+        )
+        self.other_tutor.groups.add(tutor_group)
+
+        course = Course.objects.create(code='NUR401', title='Nursing 401', credits=3)
+        self.offering = CourseOffering.objects.create(
+            course=course, tutor=self.assigned_tutor, year=2025, semester='1',
+        )
+
+    def _payload(self):
+        return {
+            'mount_id': str(self.offering.id),
+            'component_id': 'quiz',
+            'label': 'Quiz',
+            'weight': 15,
+            'max_score': 20,
+        }
+
+    def test_assigned_tutor_can_create(self):
+        client = APIClient()
+        client.force_authenticate(user=self.assigned_tutor)
+        resp = client.post(
+            '/api/v1/assessment-components/',
+            data=json.dumps(self._payload()),
+            content_type='application/json',
+        )
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertTrue(
+            AssessmentComponent.objects.filter(
+                mount_id=str(self.offering.id), component_id='quiz', max_score=20,
+            ).exists()
+        )
+
+    def test_unassigned_tutor_cannot_create(self):
+        client = APIClient()
+        client.force_authenticate(user=self.other_tutor)
+        resp = client.post(
+            '/api/v1/assessment-components/',
+            data=json.dumps(self._payload()),
+            content_type='application/json',
+        )
+        self.assertEqual(resp.status_code, 403)

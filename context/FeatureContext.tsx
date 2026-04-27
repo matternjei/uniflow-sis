@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { SystemFeatureFlags, DEFAULT_FEATURE_FLAGS } from '../types';
 import { subscribeToFeatureFlags, updateFeatureFlag, initializeFlagsIfMissing, fetchFeatureFlagsOnce } from '../services/featureService';
+import { useAuth } from './AuthContext';
 
 interface FeatureContextType {
   flags: SystemFeatureFlags;
@@ -13,12 +14,20 @@ interface FeatureContextType {
 const FeatureContext = createContext<FeatureContextType | undefined>(undefined);
 
 export const FeatureProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isLoading: authLoading, isAuthenticated } = useAuth();
   const [flags, setFlags] = useState<SystemFeatureFlags>(DEFAULT_FEATURE_FLAGS);
   const [isLoading, setIsLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const flagsRef = useRef<SystemFeatureFlags>(DEFAULT_FEATURE_FLAGS);
 
   useEffect(() => {
+    if (authLoading) return;
+
+    if (!isAuthenticated) {
+      setIsLoading(false);
+      return;
+    }
+
     initializeFlagsIfMissing();
 
     const unsubscribe = subscribeToFeatureFlags((newFlags) => {
@@ -28,7 +37,7 @@ export const FeatureProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setIsLoading(false);
     });
     return () => unsubscribe();
-  }, []);
+  }, [authLoading, isAuthenticated]);
 
   const refreshFlags = useCallback(async () => {
     const fresh = await fetchFeatureFlagsOnce();

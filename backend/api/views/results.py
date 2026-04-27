@@ -570,21 +570,25 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 if api_field in rec:
                     update_fields[model_field] = rec[api_field]
 
-            # Fetch AssessmentComponents to prevent hardcoded 100.0 defaults
+            # Resolve max scores: incoming record wins, then AssessmentComponent,
+            # then 100.0. This preserves tutor-configured maxes (e.g. quiz_max=20)
+            # instead of silently clobbering them with the AC default.
             mount_id = update_fields.get('mount_id')
+            ac_quiz = ac_midsem = ac_exam = None
             if mount_id:
-                quiz_component = AssessmentComponent.objects.filter(
-                    mount_id=mount_id, component_id='quiz'
-                ).first()
-                midsem_component = AssessmentComponent.objects.filter(
-                    mount_id=mount_id, component_id='midsem'
-                ).first()
-
-                update_fields['quiz_max'] = quiz_component.max_score if quiz_component else 100.0
-                update_fields['midsem_max'] = midsem_component.max_score if midsem_component else 100.0
-            else:
-                if 'quiz_max' not in update_fields: update_fields['quiz_max'] = 100.0
-                if 'midsem_max' not in update_fields: update_fields['midsem_max'] = 100.0
+                comps = {
+                    c.component_id: c
+                    for c in AssessmentComponent.objects.filter(mount_id=mount_id)
+                }
+                ac_quiz = comps.get('quiz')
+                ac_midsem = comps.get('midsem')
+                ac_exam = comps.get('exam')
+            if 'quiz_max' not in update_fields:
+                update_fields['quiz_max'] = ac_quiz.max_score if ac_quiz else 100.0
+            if 'midsem_max' not in update_fields:
+                update_fields['midsem_max'] = ac_midsem.max_score if ac_midsem else 100.0
+            if 'exam_max' not in update_fields:
+                update_fields['exam_max'] = ac_exam.max_score if ac_exam else 100.0
 
             # Status allow-list: bulk_upload must not bypass the approval workflow.
             # PUBLISHED / BOARD_APPROVED / ARCHIVED are reachable only via their
@@ -1178,13 +1182,60 @@ class TutorAssessmentViewSet(viewsets.ModelViewSet):
 
 
 class AssessmentComponentViewSet(viewsets.ModelViewSet):
-    """Flexible assessment components per mount. Admin/HOD write, tutor+ read."""
+    """Flexible assessment components per mount.
+
+    Read: any authenticated user.
+    Write: Admin/HOD unrestricted; Tutor only for mounts they are assigned to
+    (so the tutor-side result-entry page can persist quiz/midsem/exam maxes
+    alongside the scores).
+    """
     queryset = AssessmentComponent.objects.all()
     serializer_class = AssessmentComponentSerializer
+
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [IsAuthenticated()]
+
+    def _mount_id_from_request(self):
+        return (
+            self.request.data.get('mount_id')
+            or self.request.query_params.get('mount_id')
+        )
+
+    def _tutor_owns_mount(self, user, mount_id: str) -> bool:
+        if not mount_id:
+            return False
+        return CourseOffering.objects.filter(id=mount_id, tutor=user).exists()
+
+    def _assert_write_allowed(self, mount_id: str):
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD'):
+            return
+        if _in_group(user, 'Tutor') and self._tutor_owns_mount(user, mount_id):
+            return
+        raise PermissionDenied(
+            'You are not permitted to modify assessment components for this course.'
+        )
+
+    def create(self, request, *args, **kwargs):
+        self._assert_write_allowed(self._mount_id_from_request())
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        self._assert_write_allowed(request.data.get('mount_id') or instance.mount_id)
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        self._assert_write_allowed(request.data.get('mount_id') or instance.mount_id)
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        self._assert_write_allowed(instance.mount_id)
+        return super().destroy(request, *args, **kwargs)
 
 
 # ─── Phase 2: Transcript endpoint ──────────────────────────────────────────────

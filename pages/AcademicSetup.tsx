@@ -89,6 +89,8 @@ const AcademicSetup: React.FC = () => {
     return <Navigate to="/" replace />;
   }
 
+  const isAdmin = user?.role === UserRole.ADMIN;
+
   const tabCls = (t: string, danger = false) => {
     const active = activeTab === t;
     const base = 'px-6 py-3 text-sm font-bold uppercase tracking-wide rounded-none border-b-2';
@@ -116,9 +118,11 @@ const AcademicSetup: React.FC = () => {
         <Button variant="ghost" onClick={() => setActiveTab('SEMESTERS')} icon="fa-solid fa-calendar-days" className={tabCls('SEMESTERS')}>
           Semesters
         </Button>
-        <Button variant="ghost" onClick={() => setActiveTab('MAINTENANCE')} icon="fa-solid fa-screwdriver-wrench" className={tabCls('MAINTENANCE', true)}>
-          Maintenance
-        </Button>
+        {isAdmin && (
+          <Button variant="ghost" onClick={() => setActiveTab('MAINTENANCE')} icon="fa-solid fa-screwdriver-wrench" className={tabCls('MAINTENANCE', true)}>
+            Maintenance
+          </Button>
+        )}
       </div>
 
       <Card padding="md">
@@ -297,7 +301,7 @@ const AcademicSetup: React.FC = () => {
               )}
             </div>
           </div>
-         ) : <AdminSystemMaintenance />}
+         ) : (activeTab === 'MAINTENANCE' && isAdmin ? <AdminSystemMaintenance /> : null)}
       </Card>
     </div>
   );

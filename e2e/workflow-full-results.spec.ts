@@ -59,8 +59,9 @@ test.describe('Full Results Workflow Verification', () => {
     await page.waitForTimeout(5_000);
     
     // Switch to target cycle
-    const yearSelect = page.locator('select').first();
-    const semSelect = page.locator('select').nth(1);
+    const yearSelect = page.locator('label', { hasText: /^Academic Year$/i }).locator('..').locator('select');
+    // We want the Semester select inside AdminCourseMounting, not the ones in BulkMountPanel
+    const semSelect = page.locator('label', { hasText: /^Semester$/ }).locator('..').locator('select').last();
     await yearSelect.selectOption('2025/2026');
     await page.waitForTimeout(1_000);
     await semSelect.selectOption('1');

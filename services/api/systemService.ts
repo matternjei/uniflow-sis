@@ -358,15 +358,44 @@ export async function saveSessionConfig(
     }
 }
 
+// AssessmentComponent rows are one-per-component_id (quiz/midsem/exam),
+// keyed uniquely by (mount_id, component_id). fetch/save below flatten the
+// three rows into a single {quizMax, midsemMax, examMax} config for the UI.
+const COMPONENT_DEFAULTS: Array<{
+    component_id: 'quiz' | 'midsem' | 'exam';
+    label: string;
+    weight: number;
+    order: number;
+}> = [
+    { component_id: 'quiz',   label: 'Quiz',            weight: 15, order: 1 },
+    { component_id: 'midsem', label: 'Mid-Semester',    weight: 25, order: 2 },
+    { component_id: 'exam',   label: 'Final Exam',      weight: 60, order: 3 },
+];
+
 export async function fetchCourseConfig(
     courseId: string,
-): Promise<Record<string, unknown> | null> {
+): Promise<{ quizMax: number; midsemMax: number; examMax: number } | null> {
     try {
         const items = await fetchList<Record<string, unknown>>(
             '/assessment-components/' + qs({ mount_id: courseId }),
         );
-        if (items.length > 0) return items[0];
-        return null;
+        const forMount = items.filter(it => String((it as any).mountId ?? (it as any).mount_id) === String(courseId));
+        if (forMount.length === 0) return null;
+        const pick = (id: 'quiz' | 'midsem' | 'exam'): number | null => {
+            const row = forMount.find(it => String((it as any).componentId ?? (it as any).component_id) === id);
+            if (!row) return null;
+            const raw = (row as any).maxScore ?? (row as any).max_score;
+            return typeof raw === 'number' ? raw : raw != null ? Number(raw) : null;
+        };
+        const quizMax = pick('quiz');
+        const midsemMax = pick('midsem');
+        const examMax = pick('exam');
+        if (quizMax == null && midsemMax == null && examMax == null) return null;
+        return {
+            quizMax: quizMax ?? 100,
+            midsemMax: midsemMax ?? 100,
+            examMax: examMax ?? 100,
+        };
     } catch {
         return null;
     }
@@ -374,19 +403,47 @@ export async function fetchCourseConfig(
 
 export async function saveCourseConfig(
     courseId: string,
-    config: Record<string, unknown>,
+    config: { quizMax?: number; midsemMax?: number; examMax?: number; [k: string]: unknown },
 ): Promise<void> {
-    const existing = await fetchCourseConfig(courseId);
-    if (existing && (existing as any).id) {
-        await apiFetch(`/assessment-components/${(existing as any).id}/`, {
-            method: 'PATCH',
-            body: JSON.stringify({ ...config, mount_id: courseId }),
-        });
-    } else {
-        await apiFetch('/assessment-components/', {
-            method: 'POST',
-            body: JSON.stringify({ ...config, mount_id: courseId }),
-        });
+    const existing = await fetchList<Record<string, unknown>>(
+        '/assessment-components/' + qs({ mount_id: courseId }),
+    );
+    const byComponentId = new Map<string, Record<string, unknown>>();
+    for (const it of existing) {
+        const mId = String((it as any).mountId ?? (it as any).mount_id);
+        if (mId !== String(courseId)) continue;
+        const cId = String((it as any).componentId ?? (it as any).component_id);
+        byComponentId.set(cId, it);
+    }
+
+    const desired: Record<'quiz' | 'midsem' | 'exam', number | undefined> = {
+        quiz:   config.quizMax,
+        midsem: config.midsemMax,
+        exam:   config.examMax,
+    };
+
+    for (const def of COMPONENT_DEFAULTS) {
+        const maxScore = desired[def.component_id];
+        if (maxScore == null) continue;
+        const row = byComponentId.get(def.component_id);
+        if (row && (row as any).id) {
+            await apiFetch(`/assessment-components/${(row as any).id}/`, {
+                method: 'PATCH',
+                body: JSON.stringify({ max_score: maxScore }),
+            });
+        } else {
+            await apiFetch('/assessment-components/', {
+                method: 'POST',
+                body: JSON.stringify({
+                    mount_id: courseId,
+                    component_id: def.component_id,
+                    label: def.label,
+                    weight: def.weight,
+                    order: def.order,
+                    max_score: maxScore,
+                }),
+            });
+        }
     }
 }
 

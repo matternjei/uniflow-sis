@@ -60,6 +60,19 @@ class AcademicResultSerializer(serializers.ModelSerializer):
             data['score'] = None
             data['grade'] = None
             data['is_fail'] = False
+
+        # Hide exam-weighted fields from students until the result is published.
+        # Positive "is student" check via linked StudentProfile — avoids the
+        # fragility of a negative staff-group check that would silently leak
+        # to any future role we forget to add.
+        request = self.context.get('request')
+        if request is not None and instance.status != 'PUBLISHED':
+            from api.views.permissions import _student_profile_for_user
+            if _student_profile_for_user(request.user) is not None:
+                data['exam_score'] = None
+                data['score'] = None
+                data['grade'] = None
+                data['is_fail'] = False
         return data
 
 

@@ -109,6 +109,24 @@ const calculateTotalAndGrade = (
     return { total: roundedTotal, grade };
 };
 
+// Group flat result list by course code, alphabetically sorted.
+// Pure helper — keeps the existing fetch/state untouched and lets the UI
+// pivot from "one big table" to "one card per course" without any data
+// shape change. Empty `courseCode` falls back to a stable bucket so a row
+// with missing course never disappears silently.
+const groupByCourse = (
+    results: AcademicResult[],
+): Array<{ courseCode: string; results: AcademicResult[] }> => {
+    const map = new Map<string, AcademicResult[]>();
+    for (const r of results) {
+        const key = r.courseCode || 'Unknown';
+        if (!map.has(key)) map.set(key, []);
+        map.get(key)!.push(r);
+    }
+    return Array.from(map, ([courseCode, list]) => ({ courseCode, results: list }))
+        .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+};
+
 // Generic read-only result table for Exams / Board tabs
 const ResultTable: React.FC<{
     results: AcademicResult[];
@@ -226,14 +244,16 @@ const Approvals: React.FC = () => {
     // Inline score editing (for dept tab — HOD can adjust scores)
     const [scoreErrors, setScoreErrors] = useState<Record<string, string>>({});
 
-    // Return modal
+    // Return modal — supports single-row return AND per-course bulk return.
+    // Single-row callers pass [id]; the array shape lets the same modal serve both.
     const [showReturnModal, setShowReturnModal] = useState(false);
-    const [returnTargetId, setReturnTargetId] = useState<string | null>(null);
+    const [returnTargetIds, setReturnTargetIds] = useState<string[]>([]);
     const [returnReason, setReturnReason] = useState('');
 
-    // Publish confirmation modal (principal tab)
+    // Publish confirmation modal (principal tab) — accepts a single row,
+    // an array of rows (per-course publish), or the literal 'all' (page header).
     const [showPublishModal, setShowPublishModal] = useState(false);
-    const [publishTarget, setPublishTarget] = useState<AcademicResult | 'all' | null>(null);
+    const [publishTarget, setPublishTarget] = useState<AcademicResult | AcademicResult[] | 'all' | null>(null);
 
     // Audit history modal
     const [historyResultId, setHistoryResultId] = useState<string | null>(null);
@@ -367,27 +387,77 @@ const Approvals: React.FC = () => {
         }
     };
 
-    // --- Return modals ---
-    const initiateReturn = (id: string) => {
-        setReturnTargetId(id);
+    // --- Return modals (single + per-course bulk) ---
+    const initiateReturn = (idOrIds: string | string[]) => {
+        setReturnTargetIds(Array.isArray(idOrIds) ? idOrIds : [idOrIds]);
         setReturnReason('');
         setShowReturnModal(true);
     };
 
     const confirmReturn = async () => {
-        if (!returnTargetId || !user) return;
+        if (returnTargetIds.length === 0 || !user) return;
+        const reason = returnReason.trim();
+        const ids = [...returnTargetIds];
         try {
-            await deptReturnResult(returnTargetId, returnReason.trim());
-            setDeptResults(prev => prev.filter(r => r.id !== returnTargetId));
+            await Promise.all(ids.map(id => deptReturnResult(id, reason)));
+            setDeptResults(prev => prev.filter(r => !ids.includes(r.id)));
             setShowReturnModal(false);
+            showToast(`${ids.length} result(s) returned to tutor.`, 'success');
         } catch (e) {
             console.error('Return failed:', e);
-            showToast('Failed to return result. Please try again.', 'error');
+            showToast('Failed to return result(s). Please try again.', 'error');
         }
     };
 
+    // --- Per-course bulk handlers (course-grouped sections) ---
+    const handleDeptApproveCourse = async (ids: string[]) => {
+        if (!user || ids.length === 0) return;
+        const targets = deptResults.filter(r => ids.includes(r.id) && r.status === ResultStatus.SUBMITTED);
+        if (targets.length === 0) return;
+        const incomplete = targets.filter(isIncomplete);
+        if (incomplete.length > 0) {
+            showToast(`Cannot approve: ${incomplete.length} row(s) missing component scores. Approve those individually after completing them.`, 'error');
+            return;
+        }
+        showToast('Approving course results...', 'loading');
+        try {
+            const edits = targets.map(buildEditEntry).filter((e): e is NonNullable<typeof e> => e !== null);
+            await deptApproveResults(targets.map(r => r.id), edits.length ? edits : undefined);
+            const approvedIds = new Set(targets.map(r => r.id));
+            setDeptResults(prev => prev.filter(r => !approvedIds.has(r.id)));
+            showToast(`${targets.length} result(s) approved.`, 'success');
+        } catch (e) {
+            console.error('Course bulk approve failed:', e);
+            showToast('Failed to approve. Please try again.', 'error');
+        }
+    };
+
+    const handlePrincipalApproveCourse = async (ids: string[]) => {
+        if (!user || ids.length === 0) return;
+        const targets = principalResults.filter(r => ids.includes(r.id) && r.status === ResultStatus.DEPT_APPROVED);
+        if (targets.length === 0) return;
+        showToast('Approving course results...', 'loading');
+        try {
+            await principalApproveResults(targets.map(r => r.id));
+            const flipped = new Set(targets.map(r => r.id));
+            setPrincipalResults(prev => prev.map(r =>
+                flipped.has(r.id) ? { ...r, status: ResultStatus.PRINCIPAL_APPROVED } : r,
+            ));
+            showToast(`${targets.length} result(s) principal-approved.`, 'success');
+        } catch (e) {
+            console.error('Course principal approve failed:', e);
+            showToast('Failed to approve. Please try again.', 'error');
+        }
+    };
+
+    const handlePublishCourse = (ids: string[]) => {
+        const targets = principalResults.filter(r => ids.includes(r.id) && r.status === ResultStatus.PRINCIPAL_APPROVED);
+        if (targets.length === 0) return;
+        initiatePublish(targets);
+    };
+
     // --- Publish (board tab) ---
-    const initiatePublish = (target: AcademicResult | 'all') => {
+    const initiatePublish = (target: AcademicResult | AcademicResult[] | 'all') => {
         setPublishTarget(target);
         setShowPublishModal(true);
     };
@@ -402,9 +472,13 @@ const Approvals: React.FC = () => {
                 if (approved.length === 0) return;
                 setPrincipalResults(prev => prev.filter(r => r.status !== ResultStatus.PRINCIPAL_APPROVED));
                 await publishResultsWithGPAUpdate(approved, user.id);
+            } else if (Array.isArray(publishTarget)) {
+                const ids = new Set(publishTarget.map(r => r.id));
+                setPrincipalResults(prev => prev.filter(r => !ids.has(r.id)));
+                await publishResultsWithGPAUpdate(publishTarget, user.id);
             } else {
-                setPrincipalResults(prev => prev.filter(r => r.id !== (publishTarget as AcademicResult).id));
-                await publishResultsWithGPAUpdate([publishTarget as AcademicResult], user.id);
+                setPrincipalResults(prev => prev.filter(r => r.id !== publishTarget.id));
+                await publishResultsWithGPAUpdate([publishTarget], user.id);
             }
         } catch (e) {
             console.error('Publish failed:', e);
@@ -547,137 +621,215 @@ const Approvals: React.FC = () => {
                     filteredDept.length === 0 ? (
                         <EmptyState icon="fa-solid fa-clipboard-check" title="All clear" description="No results pending department approval." />
                     ) : (
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-left text-sm">
-                                <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
-                                    <tr>
-                                        <th className="px-6 py-4">Student</th>
-                                        <th className="px-6 py-4">Course</th>
-                                        <th className="px-4 py-4 w-20 text-center">Quiz (15%)</th>
-                                        <th className="px-4 py-4 w-20 text-center">Mid (25%)</th>
-                                        <th className="px-4 py-4 w-20 text-center">Exam (60%)</th>
-                                        <th className="px-4 py-4 w-16 text-center">Total</th>
-                                        <th className="px-4 py-4 w-16 text-center">Grade</th>
-                                        <th className="px-6 py-4 text-right">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
-                                    {filteredDept.map(result => {
-                                        const isTrail = result.registrationType === RegistrationType.TRAIL;
-                                        return (
-                                            <tr key={result.id} className={`hover:bg-slate-50 dark:hover:bg-slate-800/50 ${isTrail ? 'bg-amber-50/30' : ''}`}>
-                                                <td className="px-6 py-4">
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="font-medium text-slate-900 dark:text-white">{result.studentName}</span>
-                                                        {isTrail && <Badge variant="warning" size="sm">RESIT</Badge>}
-                                                    </div>
-                                                    <div className="text-xs text-slate-500">{result.studentId}</div>
-                                                </td>
-                                                <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono">{result.courseCode}</td>
-                                                <td className="px-4 py-4 text-center">
-                                                    <input type="number" min="0" max={result.quizMax ?? 100}
-                                                        value={result.quizScore ?? ''}
-                                                        onChange={e => handleComponentChange(result.id, 'quizScore', e.target.value)}
-                                                        className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs ${scoreErrors[`${result.id}_quizScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
-                                                        placeholder="0" title={scoreErrors[`${result.id}_quizScore`] || `Max: ${result.quizMax ?? 100}`}
-                                                    />
-                                                    {scoreErrors[`${result.id}_quizScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_quizScore`]}</p>}
-                                                </td>
-                                                <td className="px-4 py-4 text-center">
-                                                    <input type="number" min="0" max={result.midsemMax ?? 100}
-                                                        value={result.midsemScore ?? ''}
-                                                        onChange={e => handleComponentChange(result.id, 'midsemScore', e.target.value)}
-                                                        className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs ${scoreErrors[`${result.id}_midsemScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
-                                                        placeholder="0" title={scoreErrors[`${result.id}_midsemScore`] || `Max: ${result.midsemMax ?? 100}`}
-                                                    />
-                                                    {scoreErrors[`${result.id}_midsemScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_midsemScore`]}</p>}
-                                                </td>
-                                                <td className="px-4 py-4 text-center">
-                                                    <input type="number" min="0" max={result.examMax ?? 100}
-                                                        value={result.examScore ?? ''}
-                                                        onChange={e => handleComponentChange(result.id, 'examScore', e.target.value)}
-                                                        className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs font-bold ${scoreErrors[`${result.id}_examScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
-                                                        placeholder="0" title={scoreErrors[`${result.id}_examScore`] || `Max: ${result.examMax ?? 100}`}
-                                                    />
-                                                    {scoreErrors[`${result.id}_examScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_examScore`]}</p>}
-                                                </td>
-                                                <td className="px-4 py-4 text-center font-bold text-slate-900 dark:text-white">{result.score}</td>
-                                                <td className="px-4 py-4 text-center">
-                                                    <span className={`font-bold ${result.grade?.startsWith('A') ? 'text-emerald-600' : result.grade?.startsWith('B') ? 'text-blue-600' : result.grade === 'F' ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>
-                                                        {result.grade}
-                                                    </span>
-                                                </td>
-                                                <td className="px-6 py-4 text-right">
-                                                    <div className="flex justify-end items-center gap-2">
-                                                        <Button variant="ghost" size="sm" onClick={() => setHistoryResultId(result.id)} title="View audit history" icon="fa-solid fa-clock-rotate-left" />
-                                                        <Button variant="primary" size="sm" onClick={() => handleDeptApprove(result.id)} icon="fa-solid fa-check" className="bg-emerald-600 hover:bg-emerald-700">
-                                                            Approve
-                                                        </Button>
-                                                        <Button variant="outline" size="sm" onClick={() => initiateReturn(result.id)} icon="fa-solid fa-rotate-left" className="border-amber-200 text-amber-700 hover:bg-amber-100 bg-amber-50">
-                                                            Return
-                                                        </Button>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
+                        <div>
+                            {groupByCourse(filteredDept).map(group => {
+                                const submittedIds = group.results
+                                    .filter(r => r.status === ResultStatus.SUBMITTED)
+                                    .map(r => r.id);
+                                const allIds = group.results.map(r => r.id);
+                                return (
+                                    <div key={group.courseCode} className="border-b border-slate-100 dark:border-slate-700 last:border-b-0">
+                                        {/* Course header — sticks above this group's table */}
+                                        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 px-6 py-3 bg-slate-50/70 dark:bg-slate-900/30 border-b border-slate-100 dark:border-slate-700">
+                                            <div className="flex items-center gap-3">
+                                                <span className="font-mono font-bold text-slate-900 dark:text-white">{group.courseCode}</span>
+                                                <span className="text-xs text-slate-500">
+                                                    {group.results.length} student{group.results.length !== 1 ? 's' : ''}
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <Button
+                                                    variant="primary" size="sm"
+                                                    icon="fa-solid fa-check-double"
+                                                    className="bg-emerald-600 hover:bg-emerald-700"
+                                                    onClick={() => handleDeptApproveCourse(submittedIds)}
+                                                    disabled={submittedIds.length === 0}
+                                                >
+                                                    Approve all
+                                                </Button>
+                                                <Button
+                                                    variant="outline" size="sm"
+                                                    icon="fa-solid fa-rotate-left"
+                                                    className="border-amber-200 text-amber-700 hover:bg-amber-100 bg-amber-50"
+                                                    onClick={() => initiateReturn(allIds)}
+                                                >
+                                                    Return all
+                                                </Button>
+                                            </div>
+                                        </div>
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-left text-sm">
+                                                <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
+                                                    <tr>
+                                                        <th className="px-6 py-4">Student</th>
+                                                        <th className="px-4 py-4 w-20 text-center">Quiz (15%)</th>
+                                                        <th className="px-4 py-4 w-20 text-center">Mid (25%)</th>
+                                                        <th className="px-4 py-4 w-20 text-center">Exam (60%)</th>
+                                                        <th className="px-4 py-4 w-16 text-center">Total</th>
+                                                        <th className="px-4 py-4 w-16 text-center">Grade</th>
+                                                        <th className="px-6 py-4 text-right">Actions</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                                                    {group.results.map(result => {
+                                                        const isTrail = result.registrationType === RegistrationType.TRAIL;
+                                                        return (
+                                                            <tr key={result.id} className={`hover:bg-slate-50 dark:hover:bg-slate-800/50 ${isTrail ? 'bg-amber-50/30' : ''}`}>
+                                                                <td className="px-6 py-4">
+                                                                    <div className="flex items-center gap-2">
+                                                                        <span className="font-medium text-slate-900 dark:text-white">{result.studentName}</span>
+                                                                        {isTrail && <Badge variant="warning" size="sm">RESIT</Badge>}
+                                                                    </div>
+                                                                    <div className="text-xs text-slate-500">{result.studentId}</div>
+                                                                </td>
+                                                                <td className="px-4 py-4 text-center">
+                                                                    <input type="number" min="0" max={result.quizMax ?? 100}
+                                                                        value={result.quizScore ?? ''}
+                                                                        onChange={e => handleComponentChange(result.id, 'quizScore', e.target.value)}
+                                                                        className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs ${scoreErrors[`${result.id}_quizScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
+                                                                        placeholder="0" title={scoreErrors[`${result.id}_quizScore`] || `Max: ${result.quizMax ?? 100}`}
+                                                                    />
+                                                                    {scoreErrors[`${result.id}_quizScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_quizScore`]}</p>}
+                                                                </td>
+                                                                <td className="px-4 py-4 text-center">
+                                                                    <input type="number" min="0" max={result.midsemMax ?? 100}
+                                                                        value={result.midsemScore ?? ''}
+                                                                        onChange={e => handleComponentChange(result.id, 'midsemScore', e.target.value)}
+                                                                        className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs ${scoreErrors[`${result.id}_midsemScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
+                                                                        placeholder="0" title={scoreErrors[`${result.id}_midsemScore`] || `Max: ${result.midsemMax ?? 100}`}
+                                                                    />
+                                                                    {scoreErrors[`${result.id}_midsemScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_midsemScore`]}</p>}
+                                                                </td>
+                                                                <td className="px-4 py-4 text-center">
+                                                                    <input type="number" min="0" max={result.examMax ?? 100}
+                                                                        value={result.examScore ?? ''}
+                                                                        onChange={e => handleComponentChange(result.id, 'examScore', e.target.value)}
+                                                                        className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs font-bold ${scoreErrors[`${result.id}_examScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
+                                                                        placeholder="0" title={scoreErrors[`${result.id}_examScore`] || `Max: ${result.examMax ?? 100}`}
+                                                                    />
+                                                                    {scoreErrors[`${result.id}_examScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_examScore`]}</p>}
+                                                                </td>
+                                                                <td className="px-4 py-4 text-center font-bold text-slate-900 dark:text-white">{result.score}</td>
+                                                                <td className="px-4 py-4 text-center">
+                                                                    <span className={`font-bold ${result.grade?.startsWith('A') ? 'text-emerald-600' : result.grade?.startsWith('B') ? 'text-blue-600' : result.grade === 'F' ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>
+                                                                        {result.grade}
+                                                                    </span>
+                                                                </td>
+                                                                <td className="px-6 py-4 text-right">
+                                                                    <div className="flex justify-end items-center gap-2">
+                                                                        <Button variant="ghost" size="sm" onClick={() => setHistoryResultId(result.id)} title="View audit history" icon="fa-solid fa-clock-rotate-left" />
+                                                                        <Button variant="primary" size="sm" onClick={() => handleDeptApprove(result.id)} icon="fa-solid fa-check" className="bg-emerald-600 hover:bg-emerald-700">
+                                                                            Approve
+                                                                        </Button>
+                                                                        <Button variant="outline" size="sm" onClick={() => initiateReturn(result.id)} icon="fa-solid fa-rotate-left" className="border-amber-200 text-amber-700 hover:bg-amber-100 bg-amber-50">
+                                                                            Return
+                                                                        </Button>
+                                                                    </div>
+                                                                </td>
+                                                            </tr>
+                                                        );
+                                                    })}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                );
+                            })}
                         </div>
                     )
                 ) : activeTab === 'principal' ? (
                     filteredPrincipal.length === 0 ? (
                         <EmptyState icon="fa-solid fa-clipboard-check" title="All clear" description="No results pending Principal review." />
                     ) : (
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-left text-sm">
-                                <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
-                                    <tr>
-                                        <th className="px-6 py-4">Student</th>
-                                        <th className="px-6 py-4">Course</th>
-                                        <th className="px-4 py-4 text-center">Score</th>
-                                        <th className="px-4 py-4 text-center">Grade</th>
-                                        <th className="px-4 py-4 text-center">Status</th>
-                                        <th className="px-6 py-4 text-right">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
-                                    {filteredPrincipal.map(result => (
-                                        <tr key={result.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                                            <td className="px-6 py-4">
-                                                <p className="font-medium text-slate-900 dark:text-white">{result.studentName}</p>
-                                                <p className="text-xs text-slate-500">{result.studentId}</p>
-                                            </td>
-                                            <td className="px-6 py-4 font-mono text-slate-600 dark:text-slate-400">{result.courseCode}</td>
-                                            <td className="px-4 py-4 text-center font-bold text-slate-900 dark:text-white">{result.score}</td>
-                                            <td className="px-4 py-4 text-center">
-                                            	<span className={`font-bold ${result.grade?.startsWith('A') ? 'text-emerald-600' : result.grade?.startsWith('B') ? 'text-blue-600' : result.grade === 'F' ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>
-                                                    {result.grade}
+                        <div>
+                            {groupByCourse(filteredPrincipal).map(group => {
+                                const deptApprovedIds = group.results
+                                    .filter(r => r.status === ResultStatus.DEPT_APPROVED)
+                                    .map(r => r.id);
+                                const principalApprovedIds = group.results
+                                    .filter(r => r.status === ResultStatus.PRINCIPAL_APPROVED)
+                                    .map(r => r.id);
+                                return (
+                                    <div key={group.courseCode} className="border-b border-slate-100 dark:border-slate-700 last:border-b-0">
+                                        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 px-6 py-3 bg-slate-50/70 dark:bg-slate-900/30 border-b border-slate-100 dark:border-slate-700">
+                                            <div className="flex items-center gap-3">
+                                                <span className="font-mono font-bold text-slate-900 dark:text-white">{group.courseCode}</span>
+                                                <span className="text-xs text-slate-500">
+                                                    {group.results.length} student{group.results.length !== 1 ? 's' : ''}
                                                 </span>
-                                            </td>
-                                            <td className="px-4 py-4 text-center">
-                                                <Badge variant={result.status === ResultStatus.PRINCIPAL_APPROVED ? 'success' : 'info'}>
-                                                    {result.status === ResultStatus.PRINCIPAL_APPROVED ? 'Principal Approved' : 'Dept Approved'}
-                                                </Badge>
-                                            </td>
-                                            <td className="px-6 py-4 text-right">
-                                                <div className="flex justify-end items-center gap-2">
-                                                    <Button variant="ghost" size="sm" onClick={() => setHistoryResultId(result.id)} title="View audit history" icon="fa-solid fa-clock-rotate-left" />
-                                                    {result.status !== ResultStatus.PRINCIPAL_APPROVED ? (
-                                                        <Button variant="primary" size="sm" onClick={() => handlePrincipalApprove(result.id)} icon="fa-solid fa-gavel" className="bg-indigo-600 hover:bg-indigo-700">
-                                                            Principal Approve
-                                                        </Button>
-                                                    ) : (
-                                                        <Button variant="primary" size="sm" onClick={() => initiatePublish(result)} icon="fa-solid fa-globe">
-                                                            Publish
-                                                        </Button>
-                                                    )}
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <Button
+                                                    variant="primary" size="sm"
+                                                    icon="fa-solid fa-gavel"
+                                                    className="bg-indigo-600 hover:bg-indigo-700"
+                                                    onClick={() => handlePrincipalApproveCourse(deptApprovedIds)}
+                                                    disabled={deptApprovedIds.length === 0}
+                                                >
+                                                    Approve all
+                                                </Button>
+                                                {principalApprovedIds.length > 0 && (
+                                                    <Button
+                                                        variant="primary" size="sm"
+                                                        icon="fa-solid fa-globe"
+                                                        onClick={() => handlePublishCourse(principalApprovedIds)}
+                                                    >
+                                                        Publish all
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-left text-sm">
+                                                <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
+                                                    <tr>
+                                                        <th className="px-6 py-4">Student</th>
+                                                        <th className="px-4 py-4 text-center">Score</th>
+                                                        <th className="px-4 py-4 text-center">Grade</th>
+                                                        <th className="px-4 py-4 text-center">Status</th>
+                                                        <th className="px-6 py-4 text-right">Actions</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                                                    {group.results.map(result => (
+                                                        <tr key={result.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                                                            <td className="px-6 py-4">
+                                                                <p className="font-medium text-slate-900 dark:text-white">{result.studentName}</p>
+                                                                <p className="text-xs text-slate-500">{result.studentId}</p>
+                                                            </td>
+                                                            <td className="px-4 py-4 text-center font-bold text-slate-900 dark:text-white">{result.score}</td>
+                                                            <td className="px-4 py-4 text-center">
+                                                                <span className={`font-bold ${result.grade?.startsWith('A') ? 'text-emerald-600' : result.grade?.startsWith('B') ? 'text-blue-600' : result.grade === 'F' ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>
+                                                                    {result.grade}
+                                                                </span>
+                                                            </td>
+                                                            <td className="px-4 py-4 text-center">
+                                                                <Badge variant={result.status === ResultStatus.PRINCIPAL_APPROVED ? 'success' : 'info'}>
+                                                                    {result.status === ResultStatus.PRINCIPAL_APPROVED ? 'Principal Approved' : 'Dept Approved'}
+                                                                </Badge>
+                                                            </td>
+                                                            <td className="px-6 py-4 text-right">
+                                                                <div className="flex justify-end items-center gap-2">
+                                                                    <Button variant="ghost" size="sm" onClick={() => setHistoryResultId(result.id)} title="View audit history" icon="fa-solid fa-clock-rotate-left" />
+                                                                    {result.status !== ResultStatus.PRINCIPAL_APPROVED ? (
+                                                                        <Button variant="primary" size="sm" onClick={() => handlePrincipalApprove(result.id)} icon="fa-solid fa-gavel" className="bg-indigo-600 hover:bg-indigo-700">
+                                                                            Principal Approve
+                                                                        </Button>
+                                                                    ) : (
+                                                                        <Button variant="primary" size="sm" onClick={() => initiatePublish(result)} icon="fa-solid fa-globe">
+                                                                            Publish
+                                                                        </Button>
+                                                                    )}
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                );
+                            })}
                         </div>
                     )
                 ) : (
@@ -726,7 +878,7 @@ const Approvals: React.FC = () => {
             <Modal
                 isOpen={showReturnModal}
                 onClose={() => setShowReturnModal(false)}
-                title="Return to Tutor"
+                title={returnTargetIds.length > 1 ? `Return ${returnTargetIds.length} Results to Tutor` : 'Return to Tutor'}
                 size="md"
                 footer={
                     <>
@@ -748,7 +900,9 @@ const Approvals: React.FC = () => {
                         <i className="fa-solid fa-triangle-exclamation text-xl"></i>
                     </div>
                     <p className="text-sm text-slate-500">
-                        This result will be returned to the tutor with your feedback.
+                        {returnTargetIds.length > 1
+                            ? `${returnTargetIds.length} results will be returned to the tutor with your feedback.`
+                            : 'This result will be returned to the tutor with your feedback.'}
                     </p>
                 </div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Quick Reasons</label>
@@ -778,13 +932,19 @@ const Approvals: React.FC = () => {
             <Modal
                 isOpen={showPublishModal && !!publishTarget}
                 onClose={() => setShowPublishModal(false)}
-                title={publishTarget === 'all' ? 'Publish All Principal-Approved Results?' : 'Publish Result?'}
+                title={
+                    publishTarget === 'all'
+                        ? 'Publish All Principal-Approved Results?'
+                        : Array.isArray(publishTarget)
+                            ? `Publish ${publishTarget.length} Results?`
+                            : 'Publish Result?'
+                }
                 size="md"
                 footer={
                     <>
                         <Button variant="ghost" onClick={() => setShowPublishModal(false)}>Cancel</Button>
                         <Button variant="primary" onClick={confirmPublish} icon="fa-solid fa-globe">
-                            {publishTarget === 'all' ? 'Publish All' : 'Confirm Publish'}
+                            {publishTarget === 'all' || Array.isArray(publishTarget) ? 'Publish All' : 'Confirm Publish'}
                         </Button>
                     </>
                 }
@@ -796,9 +956,11 @@ const Approvals: React.FC = () => {
                     <p className="text-sm text-slate-500">
                         {publishTarget === 'all'
                             ? `This will publish ${principalApproved.length} result(s). Students will immediately see their final grades.`
-                            : publishTarget && (publishTarget as unknown as string) !== 'all'
-                                ? `Students will immediately see their grade for ${(publishTarget as unknown as AcademicResult).courseCode}.`
-                                : ''
+                            : Array.isArray(publishTarget)
+                                ? `This will publish ${publishTarget.length} result(s) for ${publishTarget[0]?.courseCode ?? ''}. Students will immediately see their grades.`
+                                : publishTarget
+                                    ? `Students will immediately see their grade for ${publishTarget.courseCode}.`
+                                    : ''
                         }
                     </p>
                 </div>

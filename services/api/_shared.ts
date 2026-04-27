@@ -21,7 +21,7 @@
  *                              leaves Firebase as the active backend.
  */
 
-import { getAuth, signInWithEmailAndPassword, updatePassword } from 'firebase/auth';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, updatePassword } from 'firebase/auth';
 import { sanitizeObject } from '../validation';
 import type {
     Student,
@@ -134,11 +134,31 @@ function camelToSnake<T>(data: T): T {
 
 // ─── Core fetch helper ────────────────────────────────────────────────────────
 
+// Gate that resolves once Firebase Auth has determined the current user's state
+// (signed-in or signed-out).  Created lazily on the first apiFetch call so that
+// the Firebase app is guaranteed to be initialised.
+let _authReadyPromise: Promise<void> | null = null;
+
+function _waitForAuth(): Promise<void> {
+    if (!_authReadyPromise) {
+        _authReadyPromise = new Promise<void>((resolve) => {
+            const unsubscribe = onAuthStateChanged(getAuth(), () => {
+                unsubscribe();
+                resolve();
+            });
+        });
+    }
+    return _authReadyPromise;
+}
+
 /**
  * Retrieve a fresh Firebase ID token for the currently signed-in user.
+ * Waits for Firebase to finish rehydrating auth state before checking,
+ * preventing spurious "Not authenticated" errors during cold load.
  * Throws if no user is authenticated or if the token fetch stalls.
  */
 async function _getIdToken(): Promise<string> {
+    await _waitForAuth();
     const user = getAuth().currentUser;
     if (!user) {
         throw new Error('Not authenticated: no Firebase user is signed in.');

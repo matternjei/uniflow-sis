@@ -192,8 +192,10 @@ const ResultsEntry: React.FC = () => {
                       getAssessmentComponents(selectedBulkCourseId)
                   ]);
 
-                  // Always set data — the cancelled flag only gates toasts/loading
-                  if (config) setCourseConfig(config as unknown as { quizMax: number; midsemMax: number; examMax: number });
+                  // Always set data — the cancelled flag only gates toasts/loading.
+                  // fetchCourseConfig now returns a fully-shaped {quizMax,midsemMax,examMax}
+                  // (or null), so the shape is honest and no cast is needed.
+                  if (config) setCourseConfig(config);
                   else setCourseConfig({ quizMax: 100, midsemMax: 100, examMax: 100 });
 
                   const resolvedComps = comps.components?.length > 0 ? comps.components : DEFAULT_ASSESSMENT_COMPONENTS;
@@ -511,6 +513,26 @@ const ResultsEntry: React.FC = () => {
 
           await bulkUploadResults(batchResults);
 
+          // Mirror the max-score config to AssessmentComponent so a fresh
+          // course page-load (before any result rows exist) still shows the
+          // configured maxes. Best-effort: rows already carry the maxes, so
+          // a failure here is recoverable by saving again.
+          if (selectedBulkCourseId) {
+              try {
+                  await saveCourseConfig(selectedBulkCourseId, {
+                      quizMax: courseConfig.quizMax,
+                      midsemMax: courseConfig.midsemMax,
+                      examMax: courseConfig.examMax,
+                  });
+              } catch (err) {
+                  console.error('saveCourseConfig (post-save) failed:', err);
+                  showToast(
+                      'Scores saved, but max-score config did not sync. Please save again to retry — existing scores are safe.',
+                      'warning',
+                  );
+              }
+          }
+
           // Audit log
           const auditAction = targetStatus === ResultStatus.SUBMITTED ? AuditAction.RESULT_UPLOAD
               : targetStatus === ResultStatus.APPROVED ? AuditAction.RESULT_APPROVED
@@ -598,7 +620,13 @@ const ResultsEntry: React.FC = () => {
       setAssessmentComponents(prev => prev.map(c => c.id === compId ? { ...c, maxScore: numVal } : c));
       
       if (selectedBulkCourseId) {
-          saveCourseConfig(selectedBulkCourseId, newConfig).catch(console.error);
+          saveCourseConfig(selectedBulkCourseId, newConfig).catch(err => {
+              console.error('saveCourseConfig failed:', err);
+              showToast(
+                  'Max-score change not synced. Please click Save to retry — existing scores are safe.',
+                  'warning',
+              );
+          });
           const course = courseList.find(c => c.id === selectedBulkCourseId);
           if (course) {
               setResults(prev => prev.map(r => {
