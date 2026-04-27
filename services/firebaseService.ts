@@ -1216,7 +1216,7 @@ export const uploadServiceRequestDocument = async (
         throw new Error(`File type "${file.type}" is not allowed. Please upload a PDF or image file.`);
     }
 
-    const uid = getAuth().currentUser?.uid;
+    const uid = auth.currentUser?.uid;
     if (!uid) throw new Error("Not authenticated");
 
     try {

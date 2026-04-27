@@ -24,16 +24,21 @@ function createPoller<T>(
     fetcher: () => Promise<T>,
     callback: (data: T) => void,
     interval = POLL_INTERVAL_MS,
-    opts: { refreshOnFocus?: boolean } = {},
+    opts: { refreshOnFocus?: boolean; fallback?: T } = {},
 ): Unsubscribe {
     let active = true;
+    let hasDelivered = false;
     const poll = async () => {
         if (!active) return;
         try {
             const data = await fetcher();
-            if (active) callback(data);
+            if (active) { callback(data); hasDelivered = true; }
         } catch (e) {
             console.warn('[subscriptionPolling] poll error:', e);
+            if (!hasDelivered && active && opts.fallback !== undefined) {
+                callback(opts.fallback);
+                hasDelivered = true;
+            }
         }
     };
     poll();
@@ -64,6 +69,8 @@ export const subscribeToStudentResults = (
     createPoller(
         () => django.getResults({ student: studentId }),
         callback,
+        POLL_INTERVAL_MS,
+        { fallback: [] },
     );
 
 // ─── Unread Results Count ────────────────────────────────────────────────────
@@ -78,7 +85,8 @@ export const subscribeToUnreadResultsCount = (
             return results.filter((r: AcademicResult) => !r.isViewed).length;
         },
         callback,
-        10_000, // faster poll so the sidebar badge clears shortly after the student opens the Results page
+        10_000,
+        { fallback: 0 },
     );
 
 // ─── Student Registrations ───────────────────────────────────────────────────
@@ -90,6 +98,8 @@ export const subscribeToStudentRegistrations = (
     createPoller(
         () => django.getStudentRegisteredCourseIds(studentId),
         callback,
+        POLL_INTERVAL_MS,
+        { fallback: [] },
     );
 
 // ─── All Service Requests (Admin/HOD) ────────────────────────────────────────
@@ -100,6 +110,8 @@ export const subscribeToAllRequests = (
     createPoller(
         () => django.getAllRequests(),
         callback,
+        POLL_INTERVAL_MS,
+        { fallback: [] },
     );
 
 // ─── Student Service Requests ────────────────────────────────────────────────
@@ -111,6 +123,8 @@ export const subscribeToStudentRequests = (
     createPoller(
         () => django.getStudentRequests(studentId),
         callback,
+        POLL_INTERVAL_MS,
+        { fallback: [] },
     );
 
 // ─── Assessment Rules Active Flag ────────────────────────────────────────────
@@ -125,7 +139,7 @@ export const subscribeToAssessmentRules = (
         },
         callback,
         5_000,
-        { refreshOnFocus: true },
+        { refreshOnFocus: true, fallback: false },
     );
 
 // ─── User Notifications ──────────────────────────────────────────────────────
@@ -137,5 +151,6 @@ export const subscribeToUserNotifications = (
     createPoller(
         () => django.getNotifications(),
         callback,
-        15_000, // notifications poll faster (15s)
+        15_000,
+        { fallback: [] },
     );
