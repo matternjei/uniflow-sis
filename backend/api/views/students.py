@@ -47,7 +47,6 @@ class StudentViewSet(viewsets.ModelViewSet):
         if _in_group(user, 'Admin', 'Registrar'):
             return StudentProfile.objects.select_related('user').all()
         if _in_group(user, 'HOD', 'Tutor'):
-            # Scope to the staff member's department (if set)
             try:
                 staff = user.staff_profile
                 if staff.department:
@@ -56,8 +55,7 @@ class StudentViewSet(viewsets.ModelViewSet):
                     ).select_related('user')
             except Exception:
                 pass
-            # Fallback: show all students if no department set
-            return StudentProfile.objects.select_related('user').all()
+            return StudentProfile.objects.none()
         # Students see only their own profile
         return StudentProfile.objects.filter(
             firebase_uid=user.username

@@ -10,7 +10,7 @@ import json
 from django.test import TestCase, override_settings
 from django.contrib.auth.models import User, Group
 from rest_framework.test import APIClient
-from api.models import StudentProfile, AcademicResult
+from api.models import StudentProfile, AcademicResult, Course, CourseOffering, StaffProfile
 
 
 @override_settings(
@@ -43,6 +43,12 @@ class TestBulkUpload(TestCase):
             student_id='NTC001',
             level=100,
             status='Active',
+        )
+
+        course = Course.objects.create(code='NUR101', title='Nursing 101')
+        CourseOffering.objects.create(
+            course=course, semester='1', year=2025, level=100,
+            tutor=self.tutor_user,
         )
 
         self.client = APIClient()
@@ -213,6 +219,13 @@ class TestBulkUploadStatusAllowList(TestCase):
 
         self.admin = User.objects.create_user(username='a_allow', password='x', is_staff=True)
         self.admin.groups.add(Group.objects.get_or_create(name='Admin')[0])
+
+        course = Course.objects.create(code='NUR_ALLOW', title='Allow Test', department='Nursing')
+        CourseOffering.objects.create(
+            course=course, semester='1', year=2025, level=100,
+            tutor=self.tutor,
+        )
+        StaffProfile.objects.create(user=self.hod, firebase_uid='h_allow', role='HOD', department='Nursing')
 
     def _post_as(self, user, requested_status):
         client = APIClient()

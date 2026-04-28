@@ -155,6 +155,11 @@ class TestIsCaPublishedServerDerived(TestCase):
             user=student_user, firebase_uid='s_ca',
             student_id='NTC_CA', level=100, status='Active',
         )
+        course = Course.objects.create(code='NUR_CA', title='CA Test Course')
+        CourseOffering.objects.create(
+            course=course, semester='1', year=2025, level=100,
+            tutor=self.tutor,
+        )
         self.client = APIClient()
         self.client.force_authenticate(user=self.tutor)
 
@@ -199,6 +204,8 @@ class TestIsCaPublishedServerDerived(TestCase):
 
         hod = User.objects.create_user(username='hod_return_ca', password='x', is_staff=True)
         hod.groups.add(Group.objects.get_or_create(name='HOD')[0])
+        StaffProfile.objects.create(user=hod, firebase_uid='hod_return_ca', role='HOD', department='Nursing')
+        Course.objects.filter(code='NUR_CA').update(department='Nursing')
         hod_client = APIClient()
         hod_client.force_authenticate(user=hod)
 
@@ -224,9 +231,8 @@ class TestIsCaPublishedServerDerived(TestCase):
                          'B5: dept_return must post an AppNotification to the tutor.')
 
     def test_patch_cannot_bypass_is_ca_published(self):
-        """F1: a tutor PATCHing /results/{id}/ with is_ca_published=True
-        on a DRAFT row must NOT flip the flag — serializer read_only_fields
-        must ignore the field silently."""
+        """F1: direct PATCH on /results/{id}/ is disabled — all result writes
+        must go through bulk-upload which enforces the approval workflow."""
         self._upload('DRAFT')
         row = AcademicResult.objects.get(student=self.student, course_code='NUR_CA')
         self.assertFalse(row.is_ca_published)
@@ -236,9 +242,8 @@ class TestIsCaPublishedServerDerived(TestCase):
             data=json.dumps({'is_ca_published': True}),
             content_type='application/json',
         )
-        # PATCH returns 200 either way; the question is whether the field
-        # was silently ignored (read_only) or applied (vulnerable).
-        self.assertIn(r.status_code, (200, 403))
+        self.assertIn(r.status_code, (403, 405),
+                      'Direct PATCH must be blocked (403 Forbidden or 405 Method Not Allowed).')
         row.refresh_from_db()
         self.assertFalse(row.is_ca_published,
                          'PATCH must not flip is_ca_published on a DRAFT row.')

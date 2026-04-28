@@ -277,7 +277,7 @@ export interface AuditLog {
 // ============================================================================
 // REGISTRATION STATUS
 // ============================================================================
-export type RegistrationStatus = 'REGISTERED' | 'DROPPED' | 'WITHDRAWN' | 'DEBARRED';
+export type RegistrationStatus = 'REGISTERED' | 'PAID' | 'DROPPED' | 'WITHDRAWN' | 'DEBARRED';
 
 // ============================================================================
 // ACADEMIC STRUCTURE — Programmes and Curriculum Map

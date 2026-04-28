@@ -72,7 +72,7 @@ const TutorEvaluation: React.FC = () => {
       // Find registered course mount IDs (normalize to string — offering PK shape)
       const registeredMountIds = new Set(
         registrations
-          .filter(r => r.status === 'REGISTERED')
+          .filter(r => r.status === 'REGISTERED' || r.status === 'PAID')
           .map(r => String(r.mountId || r.courseId))
       );
 

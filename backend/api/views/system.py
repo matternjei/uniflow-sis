@@ -851,11 +851,10 @@ def admin_system_reset(request):
             status=status.HTTP_403_FORBIDDEN,
         )
 
+    import hmac as _hmac
     submitted_token = (request.data.get('confirm_token') or '').strip()
     expected_token = _expected_reset_token(request.user)
-    token_missing_in_prod = is_production and not submitted_token
-    token_mismatch = bool(submitted_token) and submitted_token != expected_token
-    if token_missing_in_prod or token_mismatch:
+    if not submitted_token or not _hmac.compare_digest(submitted_token, expected_token):
         try:
             AuditLog.objects.create(
                 user_id=request.user.username,

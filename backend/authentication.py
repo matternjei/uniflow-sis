@@ -218,3 +218,11 @@ def _assign_role(user: User, role: str) -> None:
     current_group_names = set(user.groups.values_list('name', flat=True))
     if current_group_names != {group_name}:
         user.groups.set([group])
+
+    # Sync Firebase custom claims so Storage rules can check role without
+    # querying Firestore (storage rules lack document-read capability).
+    try:
+        import firebase_admin.auth as _fba
+        _fba.update_user(user.username, custom_claims={'role': role})
+    except Exception:
+        pass

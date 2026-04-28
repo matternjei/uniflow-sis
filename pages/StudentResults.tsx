@@ -19,6 +19,7 @@ import {
     fetchGpaHistory,
     getAuditLogsForDocument,
     fetchStudentResults,
+    fetchStudentAssessments,
     markResultsAsViewed,
     USE_DJANGO_BACKEND,
     subscribeToStudentResults,
@@ -116,6 +117,7 @@ const StudentResults: React.FC = () => {
   const [apiError, setApiError] = useState<ApiError | null>(null);
 
   const [assessmentGateOpen, setAssessmentGateOpen] = useState(false);
+  const [allEvalsComplete, setAllEvalsComplete] = useState(false);
   useEffect(() => {
     const unsub = subscribeToAssessmentRules(setAssessmentGateOpen);
     return () => unsub();
@@ -180,6 +182,19 @@ const StudentResults: React.FC = () => {
             }).filter((r): r is HydratedCourseOffering => r !== null);
 
             setAllRegistrations(hydratedRegs);
+
+            if (!isManagement && effectiveStudentId) {
+                try {
+                    const assessments = await fetchStudentAssessments(effectiveStudentId);
+                    const submittedCourseIds = new Set(assessments.map((a: any) => String(a.courseId)));
+                    const allDone = hydratedRegs.length > 0 && hydratedRegs.every(
+                        r => submittedCourseIds.has(String(r.id))
+                    );
+                    setAllEvalsComplete(allDone);
+                } catch {
+                    setAllEvalsComplete(false);
+                }
+            }
 
             if (USE_DJANGO_BACKEND) {
                 // Django mode: fetch results directly (Firestore subscription uses
@@ -299,7 +314,7 @@ const StudentResults: React.FC = () => {
   return (
     <AssessmentGate studentId={effectiveStudentId || ''} registeredCourses={allRegistrations} isHOD={isManagement}>
         {/* Tutor Evaluation Prompt — shown to students when the HOD has opened the gate */}
-        {!isManagement && assessmentGateOpen && (
+        {!isManagement && assessmentGateOpen && !allEvalsComplete && (
             <div className="flex items-center gap-4 p-4 mb-2 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-2xl shadow-sm">
                 <div className="flex-shrink-0 w-10 h-10 bg-amber-100 dark:bg-amber-800/40 rounded-xl flex items-center justify-center text-amber-600 dark:text-amber-400">
                     <i className="fa-solid fa-star text-lg"></i>

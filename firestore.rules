@@ -149,9 +149,7 @@ service cloud.firestore {
                       && (resource.data.status == 'PUBLISHED'
                           || resource.data.isCAPublished == true))
                   );
-      allow create: if isAuth() && getUserRole() in ['ADMIN', 'HOD', 'TUTOR'];
-      allow update: if isAuth() && getUserRole() in ['ADMIN', 'HOD', 'TUTOR'];
-      allow delete: if isAdmin();
+      allow create, update, delete: if false;  // Django API is authoritative for all result writes
     }
 
     // 8. Class schedules
@@ -237,11 +235,10 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // 19. Payments — students read own; Admin/Registrar read all; student creates after Paystack callback
+    // 19. Payments — read-only in Firestore; Django API is authoritative for all payment writes
     match /payments/{docId} {
       allow read:   if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
-      allow create: if isAuth() && request.resource.data.studentId == getUserId();
-      allow update, delete: if isAdmin();
+      allow create, update, delete: if false;
     }
 
     // 20. Attendance — tutors write daily records; HOD/Admin/Registrar read all

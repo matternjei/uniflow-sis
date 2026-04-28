@@ -4,11 +4,13 @@ service firebase.storage {
 
     // ── Service Request Documents ────────────────────────────────────────────
     // Upload path: service_requests/{uploaderUid}/{requestId}/{fileName}
-    // Only the uploader can write/delete their own files; all authenticated
-    // users can read (staff need to review attachments).
-    // Size / MIME validation is enforced client-side before uploadBytes().
+    // Reads restricted to the uploader or staff (via custom claim synced by
+    // Django authentication.py _assign_role). Only the uploader can write/delete.
     match /service_requests/{uploaderUid}/{requestId}/{fileName} {
-      allow read:  if request.auth != null;
+      allow read:  if request.auth != null && (
+        request.auth.uid == uploaderUid ||
+        request.auth.token.role in ['ADMIN', 'HOD', 'REGISTRAR']
+      );
       allow write, delete: if request.auth != null && request.auth.uid == uploaderUid;
     }
 

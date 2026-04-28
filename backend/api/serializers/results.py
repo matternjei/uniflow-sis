@@ -35,7 +35,7 @@ class AcademicResultSerializer(serializers.ModelSerializer):
         # is_ca_published is server-derived from the status transition
         # (see AcademicResultViewSet.bulk_upload + dept_return). Blocking it
         # at the serializer prevents PATCH/PUT from bypassing that rule.
-        read_only_fields = ['id', 'created_at', 'updated_at', 'is_fail', 'is_ca_published']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'is_fail', 'is_ca_published', 'status']
 
     def get_student_name(self, obj) -> str:
         if obj.student and obj.student.user:
@@ -145,6 +145,9 @@ class TutorAssessmentSerializer(serializers.ModelSerializer):
         model = TutorAssessment
         fields = '__all__'
         read_only_fields = ['id', 'timestamp']
+        extra_kwargs = {
+            'student': {'required': False},
+        }
 
 
 

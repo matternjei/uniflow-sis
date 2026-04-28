@@ -58,7 +58,11 @@ def _reject_cross_department(user, result_ids, action_name):
     staff = StaffProfile.objects.filter(user=user).first()
     hod_dept = (staff.department if staff else '').strip()
     if not hod_dept:
-        return None
+        return Response(
+            {'detail': 'Your staff profile has no department set. '
+                       'Contact an administrator to configure your department before approving results.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
     target_codes = set(
         AcademicResult.objects.filter(id__in=result_ids).values_list('course_code', flat=True)
     )
@@ -309,9 +313,27 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        if self.action in ('create', 'update', 'partial_update', 'bulk_upload'):
+        if self.action in ('bulk_upload',):
             return [IsStaffRole()]
-        return [IsAdminOrHOD()]  # destroy
+        return [IsAdminOrHOD()]  # destroy, create, update, partial_update
+
+    def create(self, request, *args, **kwargs):
+        return Response(
+            {'detail': 'Direct create is disabled. Use bulk-upload.'},
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    def update(self, request, *args, **kwargs):
+        return Response(
+            {'detail': 'Direct update is disabled. Use bulk-upload.'},
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    def partial_update(self, request, *args, **kwargs):
+        return Response(
+            {'detail': 'Direct update is disabled. Use bulk-upload.'},
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
 
     # ── Custom business-logic actions ────────────────────────────────────────
 
@@ -502,14 +524,18 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         if len(records) > 500:
             return Response({'detail': 'Maximum 500 records allowed per upload batch to prevent resource exhaustion.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Department scoping for HODs on bulk_upload. Fail-open when the HOD
-        # has no StaffProfile.department (dev/test fixtures). Admin bypasses.
-        # Enforced *before* any row processing so a single bad batch fails
-        # fast with a 403 instead of a half-applied transaction.
+        # Department scoping for HODs on bulk_upload. Fail-closed when the
+        # HOD has no StaffProfile.department. Admin bypasses.
         hod_dept = None
         if _in_group(request.user, 'HOD') and not _in_group(request.user, 'Admin'):
             staff = StaffProfile.objects.filter(user=request.user).first()
             hod_dept = (staff.department if staff else '').strip() or None
+            if not hod_dept:
+                return Response(
+                    {'detail': 'Your staff profile has no department set. '
+                               'Contact an administrator to configure your department.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
         created = 0
         updated = 0
@@ -548,6 +574,19 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     errors.append(
                         f'Row {i+1}: {profile.student_id} / {course_code} is outside your '
                         f'department ({hod_dept}). HODs may only upload for their own dept.'
+                    )
+                    continue
+
+            # Tutor ownership: verify caller teaches this course offering.
+            if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
+                owns_offering = CourseOffering.objects.filter(
+                    course__code=course_code,
+                    tutor=request.user,
+                ).exists()
+                if not owns_offering:
+                    errors.append(
+                        f'Row {i+1}: {course_code} — you are not the assigned tutor '
+                        f'for this course offering. Only the assigned tutor may upload results.'
                     )
                     continue
 

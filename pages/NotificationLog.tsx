@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Navigate } from 'react-router-dom';
+import DOMPurify from 'dompurify';
 import { UserRole } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { fetchMailQueue, MailQueueEntry, queueEmail } from '../services/notificationService';
@@ -946,7 +947,7 @@ const NotificationLog: React.FC = () => {
                                                                                 )}
                                                                             </div>
                                                                             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-4 text-xs text-slate-600 dark:text-slate-400 max-h-48 overflow-y-auto">
-                                                                                <div dangerouslySetInnerHTML={{ __html: entry.message?.html || '<em>No content</em>' }} />
+                                                                                <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(entry.message?.html || '<em>No content</em>') }} />
                                                                             </div>
                                                                         </div>
                                                                     </td>
@@ -1102,7 +1103,7 @@ const NotificationLog: React.FC = () => {
                         <div>
                             <label className="text-xs font-semibold text-slate-500 uppercase mb-1 block">Message Body</label>
                             <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-4 text-sm text-slate-600 dark:text-slate-400 max-h-64 overflow-y-auto">
-                                <div dangerouslySetInnerHTML={{ __html: detailEntry.message?.html || '<em>No content</em>' }} />
+                                <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(detailEntry.message?.html || '<em>No content</em>') }} />
                             </div>
                         </div>
                     </div>

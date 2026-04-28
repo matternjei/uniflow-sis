@@ -163,6 +163,14 @@ class ClinicalSkillLogViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         return [IsStaffRole()]
 
+    def perform_create(self, serializer):
+        user = self.request.user
+        if not _in_group(user, 'Admin', 'HOD'):
+            posting = serializer.validated_data.get('posting')
+            if posting and posting.supervisor != user and posting.created_by != user:
+                raise PermissionDenied('You are not the supervisor for this posting.')
+        serializer.save(signed_off_by=user.username)
+
 
 
 class OsceStationViewSet(viewsets.ModelViewSet):
@@ -191,6 +199,6 @@ class OsceScoreViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsStaffRole()]
+        return [IsAdminOrHOD()]
 
 
