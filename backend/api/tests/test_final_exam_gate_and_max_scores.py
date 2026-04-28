@@ -85,6 +85,9 @@ class TestBulkUploadMaxScorePrecedence(TestCase):
             user=self.student_user, firebase_uid='stu_max',
             student_id='NTC-MAX1', level=100, status='Active',
         )
+        course = Course.objects.create(code='NUR301', title='Nursing 301', credits=3, department='Nursing')
+        CourseOffering.objects.create(course=course, tutor=self.tutor_user, year=2025, semester='1')
+
         self.client = APIClient()
         self.client.force_authenticate(user=self.tutor_user)
 

@@ -13,7 +13,7 @@ from django.test import TestCase, override_settings
 from django.contrib.auth.models import User, Group
 from rest_framework.test import APIClient
 
-from api.models import StudentProfile, AcademicResult
+from api.models import StudentProfile, AcademicResult, StaffProfile, Course
 
 
 @override_settings(
@@ -29,6 +29,8 @@ class TestDeptApproveWithEdits(TestCase):
     def setUp(self):
         self.hod = User.objects.create_user(username='hod_edits', password='x', is_staff=True)
         self.hod.groups.add(Group.objects.get_or_create(name='HOD')[0])
+        StaffProfile.objects.create(user=self.hod, firebase_uid='hod_edits', role='HOD', department='Nursing')
+        Course.objects.create(code='NUR_EDIT', title='Nursing Edits Test', credits=3, department='Nursing')
 
         student_user = User.objects.create_user(username='s_edits', password='x')
         self.student = StudentProfile.objects.create(
@@ -160,6 +162,7 @@ class TestDeptApproveWithEdits(TestCase):
         silently flipping null → 0 on approval. Backend contract: an edit
         payload must only touch fields it explicitly names.
         """
+        Course.objects.create(code='NUR_PARTIAL', title='Nursing Partial', credits=3, department='Nursing')
         row = AcademicResult.objects.create(
             student=self.student, course_code='NUR_PARTIAL',
             semester_id='2025_2026_1',

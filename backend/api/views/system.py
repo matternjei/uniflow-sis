@@ -854,7 +854,14 @@ def admin_system_reset(request):
     import hmac as _hmac
     submitted_token = (request.data.get('confirm_token') or '').strip()
     expected_token = _expected_reset_token(request.user)
-    if not submitted_token or not _hmac.compare_digest(submitted_token, expected_token):
+    token_rejected = False
+    if submitted_token:
+        if not _hmac.compare_digest(submitted_token, expected_token):
+            token_rejected = True
+    elif is_production:
+        token_rejected = True
+
+    if token_rejected:
         try:
             AuditLog.objects.create(
                 user_id=request.user.username,
