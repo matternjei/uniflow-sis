@@ -182,7 +182,9 @@ service cloud.firestore {
                       (getUserRole() == 'TUTOR' && resource.data.tutorId == getUserId()) ||
                       (getUserRole() == 'STUDENT' && resource.data.studentId == getUserId())
                     );
-      allow create: if isAuth() && getUserRole() == 'STUDENT';
+      allow create: if isAuth()
+                    && getUserRole() == 'STUDENT'
+                    && request.resource.data.studentId == getUserId();
       allow update, delete: if isAdmin();
     }
 

@@ -173,6 +173,7 @@ const StudentResults: React.FC = () => {
 
                 return {
                     ...catalogItem,
+                    mountId: reg.mountId,
                     academicYear: mount?.academicYear || 'Historical',
                     semester: mount?.semester || 'Unknown',
                     tutorId: mount?.tutorId || catalogItem.tutorId,
@@ -188,7 +189,7 @@ const StudentResults: React.FC = () => {
                     const assessments = await fetchStudentAssessments(effectiveStudentId);
                     const submittedCourseIds = new Set(assessments.map((a: any) => String(a.courseId)));
                     const allDone = hydratedRegs.length > 0 && hydratedRegs.every(
-                        r => submittedCourseIds.has(String(r.id))
+                        r => submittedCourseIds.has(String((r as any).mountId || r.id))
                     );
                     setAllEvalsComplete(allDone);
                 } catch {
@@ -248,9 +249,13 @@ const StudentResults: React.FC = () => {
         if (!sessions[key]) sessions[key] = [];
 
         const regType = hydrated.registrationType || RegistrationType.REGULAR;
+        const hydratedSemesterId = hydrated.academicYear && hydrated.semester
+            ? `${hydrated.academicYear}_${Number(hydrated.academicYear) + 1}_${hydrated.semester}`
+            : undefined;
         const result = allResults.find(r =>
             r.courseCode === reg.course.code &&
-            (r.registrationType || RegistrationType.REGULAR) === regType
+            (r.registrationType || RegistrationType.REGULAR) === regType &&
+            (!hydratedSemesterId || !r.semesterId || r.semesterId === hydratedSemesterId)
         );
         const isCurrent = year === activeConfig?.academicYear && sem === activeConfig?.semester;
 

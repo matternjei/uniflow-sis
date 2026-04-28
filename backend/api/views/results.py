@@ -71,7 +71,13 @@ def _reject_cross_department(user, result_ids, action_name):
     known_codes = set(
         Course.objects.filter(code__in=target_codes).values_list('code', flat=True)
     )
-    # Fail-open for codes with no Course row — separate integrity issue.
+    unknown_codes = target_codes - known_codes
+    if unknown_codes:
+        return Response(
+            {'detail': f'Cannot {action_name}: course codes {sorted(unknown_codes)} '
+                       f'have no catalog entry. Contact an administrator.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
     target_known = target_codes & known_codes
     if not target_known:
         return None
@@ -307,6 +313,17 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         course_code_filter = self.request.query_params.get('course_code')
         if course_code_filter:
             qs = qs.filter(course_code=course_code_filter)
+
+        student_filter = self.request.query_params.get('student')
+        if student_filter:
+            qs = qs.filter(student__student_id=student_filter)
+
+        if _in_group(user, 'Tutor') and not _in_group(user, 'Admin', 'HOD', 'Registrar'):
+            tutor_codes = set(
+                CourseOffering.objects.filter(tutor=user)
+                .values_list('course__code', flat=True)
+            )
+            qs = qs.filter(course_code__in=tutor_codes)
 
         return qs
 
@@ -1263,12 +1280,18 @@ class AssessmentComponentViewSet(viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         instance = self.get_object()
-        self._assert_write_allowed(request.data.get('mount_id') or instance.mount_id)
+        self._assert_write_allowed(instance.mount_id)
+        new_mount = request.data.get('mount_id')
+        if new_mount and str(new_mount) != str(instance.mount_id):
+            self._assert_write_allowed(new_mount)
         return super().update(request, *args, **kwargs)
 
     def partial_update(self, request, *args, **kwargs):
         instance = self.get_object()
-        self._assert_write_allowed(request.data.get('mount_id') or instance.mount_id)
+        self._assert_write_allowed(instance.mount_id)
+        new_mount = request.data.get('mount_id')
+        if new_mount and str(new_mount) != str(instance.mount_id):
+            self._assert_write_allowed(new_mount)
         return super().partial_update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):

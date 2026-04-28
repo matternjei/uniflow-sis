@@ -171,6 +171,22 @@ class ClinicalSkillLogViewSet(viewsets.ModelViewSet):
                 raise PermissionDenied('You are not the supervisor for this posting.')
         serializer.save(signed_off_by=user.username)
 
+    def perform_update(self, serializer):
+        user = self.request.user
+        if not _in_group(user, 'Admin', 'HOD'):
+            posting = serializer.instance.posting
+            if posting and posting.supervisor != user and posting.created_by != user:
+                raise PermissionDenied('You are not the supervisor for this posting.')
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        user = self.request.user
+        if not _in_group(user, 'Admin', 'HOD'):
+            posting = instance.posting
+            if posting and posting.supervisor != user and posting.created_by != user:
+                raise PermissionDenied('You are not the supervisor for this posting.')
+        instance.delete()
+
 
 
 class OsceStationViewSet(viewsets.ModelViewSet):

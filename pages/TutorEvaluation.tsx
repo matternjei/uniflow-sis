@@ -76,7 +76,7 @@ const TutorEvaluation: React.FC = () => {
           .map(r => String(r.mountId || r.courseId))
       );
 
-      const courseMap = new Map(courses.map(c => [c.id, c]));
+      const courseMap = new Map(courses.map(c => [c.course.code, c]));
       const staffMap = new Map(staffList.map(s => [s.id, s.name]));
 
       // Build course rows from mounted courses filtered to student's registrations.
