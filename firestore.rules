@@ -175,22 +175,14 @@ service cloud.firestore {
     }
 
     // 10. Tutor assessments (submitted by students, reviewed by management)
-    //     Students create & read their own; HOD/Admin read all; Tutors see their own.
+    //     Reads retained for legacy data; all writes go through Django API.
     match /tutor_assessments/{evalId} {
       allow read:   if isAuth() && (
                       isHODOrAbove() ||
                       (getUserRole() == 'TUTOR' && resource.data.tutorId == getUserId()) ||
                       (getUserRole() == 'STUDENT' && resource.data.studentId == getUserId())
                     );
-      allow create: if isAuth()
-                    && getUserRole() == 'STUDENT'
-                    && request.resource.data.studentId == getUserId()
-                    && get(/databases/$(database)/documents/system_settings/assessment_config).data.isActive == true
-                    && request.resource.data.keys().hasAll(['studentId', 'courseId', 'tutorId', 'semester', 'responses'])
-                    && request.resource.data.studentId is string
-                    && request.resource.data.courseId is string
-                    && request.resource.data.tutorId is string
-                    && request.resource.data.semester is string;
+      allow create: if false;  // Django API is authoritative for all assessment writes
       allow update, delete: if isAdmin();
     }
 
