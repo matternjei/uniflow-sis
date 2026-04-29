@@ -41,6 +41,7 @@ from api.models import (
     UserAuthMap,
     AuditLog,
     ClinicalPosting, ClinicalAllocation,
+    AcademicResult, StaffProfile,
 )
 from authentication import _extract_role
 
@@ -153,9 +154,11 @@ class TutorAssessmentImpersonationTests(TestCase):
         AssessmentConfig.objects.update_or_create(
             semester='1', defaults={'is_active': True, 'questions': []},
         )
+        tutor_u = _staff('uid_tutor', 'Tutor')
         course = Course.objects.create(code='NUR101', title='Nursing', credits=3)
         self.offering = CourseOffering.objects.create(
             course=course, semester='1', year=2025, level=100,
+            tutor=tutor_u,
         )
         CourseRegistration.objects.create(student=self.alice, offering=self.offering)
         CourseRegistration.objects.create(student=self.bob, offering=self.offering)
@@ -471,3 +474,48 @@ class GpaSnapshotAuditTests(TestCase):
                 entity_id=str(self.student.pk),
             ).exists()
         )
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class HodNoDepartmentScopingTests(TestCase):
+    """HOD with no StaffProfile department must see zero results (fail-closed)."""
+
+    def setUp(self):
+        self.hod_no_profile = User.objects.create_user(
+            username='hod_no_prof', password='x', is_staff=True,
+        )
+        self.hod_no_profile.groups.add(_group('HOD'))
+
+        self.hod_blank_dept = User.objects.create_user(
+            username='hod_blank', password='x', is_staff=True,
+        )
+        self.hod_blank_dept.groups.add(_group('HOD'))
+        StaffProfile.objects.create(
+            user=self.hod_blank_dept, firebase_uid='hod_blank',
+            role='HOD', department='',
+        )
+
+        student_u, student = _student('uid_hod_scope_s', 'HODSCOPE1')
+        Course.objects.create(code='NUR_HOD', title='Nursing', credits=3, department='Nursing')
+        AcademicResult.objects.create(
+            student=student, course_code='NUR_HOD',
+            semester_id='2025_2026_1', status='SUBMITTED',
+        )
+
+        self.client = APIClient()
+
+    def test_hod_no_profile_sees_empty_results(self):
+        self.client.force_authenticate(user=self.hod_no_profile)
+        resp = self.client.get('/api/v1/results/')
+        data = resp.json()
+        rows = data.get('results', data) if isinstance(data, dict) else data
+        self.assertEqual(len(rows), 0,
+                         'HOD with no StaffProfile must see zero results.')
+
+    def test_hod_blank_department_sees_empty_results(self):
+        self.client.force_authenticate(user=self.hod_blank_dept)
+        resp = self.client.get('/api/v1/results/')
+        data = resp.json()
+        rows = data.get('results', data) if isinstance(data, dict) else data
+        self.assertEqual(len(rows), 0,
+                         'HOD with blank department must see zero results.')

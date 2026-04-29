@@ -44,12 +44,9 @@ def _reject_cross_department(user, result_ids, action_name):
     """Return a 403 ``Response`` when an HOD targets results outside their
     department, else ``None``.
 
-    Fails OPEN when the HOD has no StaffProfile department set, or when the
-    targeted course codes have no matching Course rows. Both conditions mean
-    the dept linkage cannot be resolved; we prefer not to brick legacy or
-    partially-seeded environments. In production all three (HOD StaffProfile
-    with department, Course rows, HOD group membership) are present and the
-    check fires.
+    Fails CLOSED when the HOD has no StaffProfile department set — returns
+    403 instructing the HOD to contact an administrator.  Also rejects when
+    targeted course codes fall outside the HOD's department.
     """
     if not _in_group(user, 'HOD'):
         return None
@@ -327,6 +324,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     .values_list('code', flat=True)
                 )
                 qs = qs.filter(course_code__in=dept_codes)
+            else:
+                return AcademicResult.objects.none()
 
         if _in_group(user, 'Tutor') and not _in_group(user, 'Admin', 'HOD', 'Registrar'):
             tutor_codes = set(
@@ -1239,7 +1238,19 @@ class TutorAssessmentViewSet(viewsets.ModelViewSet):
             if not CourseRegistration.objects.filter(student=profile, offering=offering).exists():
                 raise ValidationError('You are not registered for this course.')
 
-        # 6. Persist with normalized course_id + stamped student.
+        # 6. Tutor must match the offering's assigned tutor.
+        if not is_staff_seed:
+            submitted_tutor = str(serializer.validated_data.get('tutor_id', '')).strip()
+            if offering.tutor is None:
+                raise ValidationError(
+                    'This course offering has no assigned tutor. Contact an administrator.'
+                )
+            if submitted_tutor != offering.tutor.username:
+                raise ValidationError(
+                    'tutor_id does not match the tutor assigned to this course offering.'
+                )
+
+        # 7. Persist with normalized course_id + stamped student.
         save_kwargs = {'course_id': str(offering.id)}
         if not is_staff_seed:
             save_kwargs['student'] = profile

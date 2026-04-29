@@ -157,10 +157,12 @@ class TutorAssessmentCreateGuardsTests(TestCase):
         self.student_u, self.student = _student('uid_pc_s', 'PC1')
         self.other_u, self.other = _student('uid_pc_o', 'PC2')
 
+        self.tutor_u = _staff('uid_tutor', 'Tutor')
         course = Course.objects.create(code='NUR200', title='Adv', credits=3)
         self.offering = CourseOffering.objects.create(
             course=course, semester='1', year=2025, level=100,
             legacy_firestore_id='legacy_offering_abc',
+            tutor=self.tutor_u,
         )
         CourseRegistration.objects.create(student=self.student, offering=self.offering)
         # self.other is NOT registered — used to drive the rejection case.
@@ -339,3 +341,76 @@ class AssessmentConfigToggleRoundTripTests(TestCase):
         self.assertEqual(resp.status_code, 200, resp.content)
         cfg.refresh_from_db()
         self.assertTrue(cfg.is_active)
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class TutorIdValidationTests(TestCase):
+    """Student cannot submit evaluation with a tutor_id that doesn't match
+    the offering's assigned tutor."""
+
+    def setUp(self):
+        self.student_u, self.student = _student('uid_tv_s', 'TV1')
+        self.real_tutor = User.objects.create_user(
+            username='uid_real_tutor', password='x', is_staff=True,
+        )
+        self.real_tutor.groups.add(_group('Tutor'))
+
+        self.wrong_tutor = User.objects.create_user(
+            username='uid_wrong_tutor', password='x', is_staff=True,
+        )
+        self.wrong_tutor.groups.add(_group('Tutor'))
+
+        course = Course.objects.create(code='NUR400', title='Ethics', credits=3)
+        self.offering = CourseOffering.objects.create(
+            course=course, semester='1', year=2025, level=100,
+            tutor=self.real_tutor,
+        )
+        CourseRegistration.objects.create(student=self.student, offering=self.offering)
+
+        AssessmentConfig.objects.update_or_create(
+            semester='1', defaults={'is_active': True, 'questions': []},
+        )
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.student_u)
+
+    def _payload(self, **overrides):
+        data = {
+            'student': self.student.pk,
+            'course_id': str(self.offering.id),
+            'tutor_id': self.real_tutor.username,
+            'semester': '1',
+            'year': 2025,
+            'responses': {'q1': 5},
+            'comments': '',
+        }
+        data.update(overrides)
+        return data
+
+    def test_correct_tutor_accepted(self):
+        resp = self.client.post(
+            '/api/v1/tutor-assessments/',
+            data=self._payload(),
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 201, resp.content)
+
+    def test_wrong_tutor_rejected(self):
+        resp = self.client.post(
+            '/api/v1/tutor-assessments/',
+            data=self._payload(tutor_id=self.wrong_tutor.username),
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertIn('tutor_id', str(resp.content))
+
+    def test_offering_with_no_tutor_rejected(self):
+        self.offering.tutor = None
+        self.offering.save()
+        resp = self.client.post(
+            '/api/v1/tutor-assessments/',
+            data=self._payload(tutor_id='anyone'),
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertIn('no assigned tutor', str(resp.content))
