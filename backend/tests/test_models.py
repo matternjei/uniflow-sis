@@ -99,14 +99,14 @@ class TestCourseOffering:
 @pytest.mark.django_db
 class TestAcademicResult:
     def test_create(self):
-        result = AcademicResultFactory(score=75, grade='B+')
-        assert result.score == 75
+        result = AcademicResultFactory(quiz_score=75, midsem_score=75, exam_score=75)
+        assert result.score == 75.0
         assert result.grade == 'B+'
         assert result.status == 'DRAFT'
 
     def test_is_fail_property(self):
-        passing = AcademicResultFactory(score=65)
-        failing = AcademicResultFactory(score=40)
+        passing = AcademicResultFactory(quiz_score=65, midsem_score=65, exam_score=65)
+        failing = AcademicResultFactory(quiz_score=40, midsem_score=40, exam_score=40)
         assert passing.is_fail is False
         assert failing.is_fail is True
 

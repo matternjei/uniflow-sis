@@ -318,6 +318,16 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         if student_filter:
             qs = qs.filter(student__student_id=student_filter)
 
+        if _in_group(user, 'HOD') and not _in_group(user, 'Admin', 'Registrar'):
+            staff = StaffProfile.objects.filter(user=user).first()
+            hod_dept = (staff.department if staff else '').strip()
+            if hod_dept:
+                dept_codes = set(
+                    Course.objects.filter(department=hod_dept)
+                    .values_list('code', flat=True)
+                )
+                qs = qs.filter(course_code__in=dept_codes)
+
         if _in_group(user, 'Tutor') and not _in_group(user, 'Admin', 'HOD', 'Registrar'):
             tutor_codes = set(
                 CourseOffering.objects.filter(tutor=user)

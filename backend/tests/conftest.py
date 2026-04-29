@@ -27,6 +27,7 @@ def mock_firebase_auth():
             'uid': 'test-admin-uid',
             'email': 'admin@ntcbolga.edu',
             'name': 'Test Admin',
+            'role': 'ADMIN',
         }
         yield mock_verify
 
@@ -100,6 +101,7 @@ def admin_client(admin_user, mock_firebase_auth):
         'uid': 'test-admin-uid',
         'email': 'admin@ntcbolga.edu',
         'name': 'System Admin',
+        'role': 'ADMIN',
     }
     client = APIClient()
     client.credentials(HTTP_AUTHORIZATION='Bearer fake-admin-token')
@@ -113,6 +115,7 @@ def hod_client(hod_user, mock_firebase_auth):
         'uid': 'test-hod-uid',
         'email': 'j.oconnell@ntcbolga.edu',
         'name': "James O'Connell",
+        'role': 'HOD',
     }
     client = APIClient()
     client.credentials(HTTP_AUTHORIZATION='Bearer fake-hod-token')
@@ -126,6 +129,7 @@ def tutor_client(tutor_user, mock_firebase_auth):
         'uid': 'test-tutor-uid',
         'email': 's.smith@ntcbolga.edu',
         'name': 'Sarah Smith',
+        'role': 'TUTOR',
     }
     client = APIClient()
     client.credentials(HTTP_AUTHORIZATION='Bearer fake-tutor-token')
@@ -139,6 +143,7 @@ def student_client(student_django_user, mock_firebase_auth):
         'uid': 'test-student-uid',
         'email': 'alex@ntcbolga.edu',
         'name': 'Alex Student',
+        'role': 'STUDENT',
     }
     client = APIClient()
     client.credentials(HTTP_AUTHORIZATION='Bearer fake-student-token')

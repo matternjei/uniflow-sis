@@ -184,7 +184,13 @@ service cloud.firestore {
                     );
       allow create: if isAuth()
                     && getUserRole() == 'STUDENT'
-                    && request.resource.data.studentId == getUserId();
+                    && request.resource.data.studentId == getUserId()
+                    && get(/databases/$(database)/documents/system_settings/assessment_config).data.isActive == true
+                    && request.resource.data.keys().hasAll(['studentId', 'courseId', 'tutorId', 'semester', 'responses'])
+                    && request.resource.data.studentId is string
+                    && request.resource.data.courseId is string
+                    && request.resource.data.tutorId is string
+                    && request.resource.data.semester is string;
       allow update, delete: if isAdmin();
     }
 

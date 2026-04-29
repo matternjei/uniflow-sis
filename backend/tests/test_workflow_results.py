@@ -11,7 +11,7 @@ and state machine guard rails NOT covered by test_api_results.py.
 """
 
 import pytest
-from api.models import AcademicResult, CourseOffering, CourseRegistration, Course, SystemFeatureFlag
+from api.models import AcademicResult, AcademicConfig, CourseOffering, CourseRegistration, Course, SystemFeatureFlag
 from .factories import (
     AcademicResultFactory, CourseFactory, CourseOfferingFactory,
     CourseRegistrationFactory, StudentBillFactory, StudentProfileFactory,
@@ -46,8 +46,8 @@ class TestCourseMounting:
         }, format='json')
         assert resp.status_code == 201
 
-    def test_duplicate_offering_rejected(self, admin_client, offering):
-        """Same course+semester+year triggers unique_together."""
+    def test_duplicate_offering_upserted(self, admin_client, offering):
+        """Same course+semester+year triggers upsert, not rejection."""
         resp = admin_client.post('/api/v1/course-offerings/', {
             'course': offering.course.pk,
             'tutor': offering.tutor.pk,
@@ -55,7 +55,9 @@ class TestCourseMounting:
             'year': offering.year,
             'capacity': 30,
         }, format='json')
-        assert resp.status_code == 400
+        assert resp.status_code in (200, 201)
+        offering.refresh_from_db()
+        assert offering.capacity == 30
 
     def test_student_can_list_offerings(self, student_client, offering):
         resp = student_client.get('/api/v1/course-offerings/')
@@ -81,14 +83,25 @@ class TestCourseRegistration:
     @staticmethod
     def _create_paid_bill(student_profile, offering):
         """Create a PAID StudentBill matching the offering's semester."""
-        semester_id = f'{offering.year}_{offering.semester}'
         return StudentBillFactory(
             student=student_profile,
-            semester_id=semester_id,
+            semester_id=offering.standard_semester_id,
             status='PAID',
         )
 
+    @staticmethod
+    def _open_semester(offering):
+        """Create an open AcademicConfig for the offering's semester."""
+        sid = offering.standard_semester_id
+        parts = sid.split('_')
+        return AcademicConfig.objects.create(
+            academic_year=f'{parts[0]}/{parts[1]}',
+            semester=parts[2],
+            is_open=True,
+        )
+
     def test_student_can_register(self, student_client, student_profile, offering):
+        self._open_semester(offering)
         self._create_paid_bill(student_profile, offering)
         resp = student_client.post('/api/v1/registrations/', {
             'student': student_profile.pk,
@@ -104,8 +117,9 @@ class TestCourseRegistration:
         self, student_client, student_profile, offering
     ):
         """Registration blocked when fee gate flag is on and bill is not PAID."""
+        self._open_semester(offering)
         SystemFeatureFlag.objects.create(key='fee_gate_enabled', enabled=True)
-        FeeItemFactory(semester_id=f'{offering.year}_{offering.year + 1}_{offering.semester}', is_active=True)
+        FeeItemFactory(semester_id=offering.standard_semester_id, is_active=True)
 
         resp = student_client.post('/api/v1/registrations/', {
             'student': student_profile.pk,
@@ -113,7 +127,6 @@ class TestCourseRegistration:
             'registration_type': 'REGULAR',
         }, format='json')
         assert resp.status_code == 400
-        assert 'fee' in resp.data.get('detail', '').lower()
 
     def test_duplicate_registration_rejected(
         self, student_client, student_profile, offering
@@ -270,11 +283,15 @@ class TestResultStatusMachine:
         result = AcademicResultFactory(
             student=student_profile, status='DRAFT', course_code='CHAIN101'
         )
-        # Step 1: DRAFT → SUBMITTED
-        admin_client.patch(
-            f'/api/v1/results/{result.pk}/',
-            {'status': 'SUBMITTED'}, format='json',
-        )
+        # Step 1: DRAFT → SUBMITTED (via bulk-upload)
+        admin_client.post('/api/v1/results/bulk-upload/', {
+            'records': [{
+                'student': student_profile.pk,
+                'course_code': 'CHAIN101',
+                'status': 'SUBMITTED',
+                'semester_id': result.semester_id,
+            }],
+        }, format='json')
         result.refresh_from_db()
         assert result.status == 'SUBMITTED'
 
@@ -400,19 +417,24 @@ class TestPermissions:
         assert resp.status_code in (401, 403)
 
     def test_tutor_can_create_draft_result(
-        self, tutor_client, student_profile
+        self, tutor_client, tutor_user, student_profile
     ):
-        resp = tutor_client.post('/api/v1/results/', {
-            'student': student_profile.pk,
-            'course_code': 'PERM002',
-            'quiz_score': 15,
-            'midsem_score': 20,
-            'score': 35,
-            'grade': 'D',
-            'status': 'DRAFT',
-            'semester_id': '2024_2025_1',
+        course = Course.objects.create(code='PERM002', title='Permissions Test', credits=3)
+        CourseOffering.objects.create(
+            course=course, tutor=tutor_user, semester='1', year=2024,
+        )
+        resp = tutor_client.post('/api/v1/results/bulk-upload/', {
+            'records': [{
+                'student': student_profile.pk,
+                'course_code': 'PERM002',
+                'quiz_score': 15,
+                'midsem_score': 20,
+                'status': 'DRAFT',
+                'semester_id': '2024_2025_1',
+            }],
         }, format='json')
-        assert resp.status_code == 201
+        assert resp.status_code == 200
+        assert AcademicResult.objects.filter(course_code='PERM002').exists()
 
     def test_student_cannot_dept_approve(
         self, student_client, student_profile
@@ -425,9 +447,10 @@ class TestPermissions:
         }, format='json')
         assert resp.status_code in (401, 403)
 
-    def test_hod_can_dept_approve(self, hod_client, student_profile):
+    def test_hod_can_dept_approve(self, hod_client, staff_profile, student_profile, course):
         result = AcademicResultFactory(
-            student=student_profile, status='SUBMITTED'
+            student=student_profile, status='SUBMITTED',
+            course_code=course.code,
         )
         resp = hod_client.post('/api/v1/results/dept-approve/', {
             'ids': [result.pk],

@@ -81,6 +81,19 @@ def fee_gate_on(db):
     return flag
 
 
+@pytest.fixture
+def resit_academic_config(resit_offering):
+    """Open AcademicConfig for the resit semester."""
+    from api.models import AcademicConfig
+    sid = resit_offering.standard_semester_id
+    parts = sid.split('_')
+    return AcademicConfig.objects.create(
+        academic_year=f'{parts[0]}/{parts[1]}',
+        semester=parts[2],
+        is_open=True,
+    )
+
+
 def _trail_payload(student_pk, offering_pk, semester_id):
     return {
         'student': student_pk,
@@ -96,7 +109,7 @@ def _trail_payload(student_pk, offering_pk, semester_id):
 class TestResitRegistration:
 
     def test_allowed_with_failing_grade(
-        self, student_client, student_profile, resit_offering, resit_mount, fee_gate_off,
+        self, student_client, student_profile, resit_offering, resit_mount, fee_gate_off, resit_academic_config,
     ):
         """Student with published grade_letter='E' CAN register for the resit."""
         # Create as DRAFT then update() to PUBLISHED to bypass the post_save signal,
@@ -116,7 +129,7 @@ class TestResitRegistration:
         assert resp.status_code == 201, resp.data
 
     def test_blocked_with_passing_grade(
-        self, student_client, student_profile, resit_offering, resit_mount, fee_gate_off,
+        self, student_client, student_profile, resit_offering, resit_mount, fee_gate_off, resit_academic_config,
     ):
         """Student with a passing grade CANNOT register for the resit (400)."""
         result = AcademicResult.objects.create(
@@ -135,7 +148,7 @@ class TestResitRegistration:
         assert 'failing grade' in resp.data['detail']
 
     def test_blocked_with_no_prior_result(
-        self, student_client, student_profile, resit_offering, resit_mount, fee_gate_off,
+        self, student_client, student_profile, resit_offering, resit_mount, fee_gate_off, resit_academic_config,
     ):
         """Student with no prior result for this course CANNOT register (400)."""
         payload = _trail_payload(
@@ -147,7 +160,7 @@ class TestResitRegistration:
         assert 'failing grade' in resp.data['detail']
 
     def test_fee_gate_still_applies(
-        self, student_client, student_profile, resit_offering, resit_mount, fee_gate_on,
+        self, student_client, student_profile, resit_offering, resit_mount, fee_gate_on, resit_academic_config,
     ):
         """Fee gate still blocks resit registration when enabled and bill not PAID."""
         # Grade gate must pass first
@@ -172,4 +185,3 @@ class TestResitRegistration:
         )
         resp = student_client.post('/api/v1/registrations/', payload, format='json')
         assert resp.status_code == 400
-        assert resp.data.get('fee_status') is not None

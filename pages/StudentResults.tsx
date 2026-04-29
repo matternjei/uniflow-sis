@@ -255,7 +255,7 @@ const StudentResults: React.FC = () => {
         const result = allResults.find(r =>
             r.courseCode === reg.course.code &&
             (r.registrationType || RegistrationType.REGULAR) === regType &&
-            (!hydratedSemesterId || !r.semesterId || r.semesterId === hydratedSemesterId)
+            (hydratedSemesterId ? r.semesterId === hydratedSemesterId : !r.semesterId)
         );
         const isCurrent = year === activeConfig?.academicYear && sem === activeConfig?.semester;
 

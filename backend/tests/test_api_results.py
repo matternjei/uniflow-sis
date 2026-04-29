@@ -19,39 +19,45 @@ class TestResultsAPI:
         assert resp.status_code == 200
 
     def test_create_draft_result(self, admin_client, student_profile):
-        resp = admin_client.post('/api/v1/results/', {
-            'student': student_profile.pk,
-            'course_code': 'NUR101',
-            'quiz_score': 18,
-            'midsem_score': 22,
-            'score': 40,
-            'grade': 'D',
-            'status': 'DRAFT',
-            'semester_id': '2024_2025_1',
+        resp = admin_client.post('/api/v1/results/bulk-upload/', {
+            'records': [{
+                'student': student_profile.pk,
+                'course_code': 'NUR101',
+                'quiz_score': 18,
+                'midsem_score': 22,
+                'status': 'DRAFT',
+                'semester_id': '2024_2025_1',
+            }],
         }, format='json')
-        assert resp.status_code == 201
+        assert resp.status_code == 200
         assert AcademicResult.objects.filter(course_code='NUR101').exists()
 
     def test_update_result_scores(self, admin_client, student_profile):
-        result = AcademicResultFactory(student=student_profile, course_code='HAP111', score=60)
-        resp = admin_client.patch(
-            f'/api/v1/results/{result.pk}/',
-            {'exam_score': 55, 'score': 85, 'grade': 'A'},
-            format='json',
-        )
+        result = AcademicResultFactory(student=student_profile, course_code='HAP111')
+        resp = admin_client.post('/api/v1/results/bulk-upload/', {
+            'records': [{
+                'student': student_profile.pk,
+                'course_code': 'HAP111',
+                'exam_score': 55,
+                'semester_id': result.semester_id,
+            }],
+        }, format='json')
         assert resp.status_code == 200
         result.refresh_from_db()
-        assert result.score == 85
+        assert result.exam_score == 55
 
     def test_approval_workflow_submit(self, admin_client, student_profile):
         result = AcademicResultFactory(
             student=student_profile, course_code='HAP111', status='DRAFT'
         )
-        resp = admin_client.patch(
-            f'/api/v1/results/{result.pk}/',
-            {'status': 'SUBMITTED'},
-            format='json',
-        )
+        resp = admin_client.post('/api/v1/results/bulk-upload/', {
+            'records': [{
+                'student': student_profile.pk,
+                'course_code': 'HAP111',
+                'status': 'SUBMITTED',
+                'semester_id': result.semester_id,
+            }],
+        }, format='json')
         assert resp.status_code == 200
         result.refresh_from_db()
         assert result.status == 'SUBMITTED'
@@ -60,24 +66,20 @@ class TestResultsAPI:
         result = AcademicResultFactory(
             student=student_profile, course_code='HAP111', status='SUBMITTED'
         )
-        resp = admin_client.patch(
-            f'/api/v1/results/{result.pk}/',
-            {'status': 'DEPT_APPROVED'},
-            format='json',
-        )
+        resp = admin_client.post('/api/v1/results/dept-approve/', {
+            'ids': [result.pk],
+        }, format='json')
         assert resp.status_code == 200
         result.refresh_from_db()
         assert result.status == 'DEPT_APPROVED'
 
     def test_approval_workflow_publish(self, admin_client, student_profile):
         result = AcademicResultFactory(
-            student=student_profile, course_code='HAP111', status='DEPT_APPROVED'
+            student=student_profile, course_code='HAP111', status='PRINCIPAL_APPROVED'
         )
-        resp = admin_client.patch(
-            f'/api/v1/results/{result.pk}/',
-            {'status': 'PUBLISHED'},
-            format='json',
-        )
+        resp = admin_client.post('/api/v1/results/publish/', {
+            'ids': [result.pk],
+        }, format='json')
         assert resp.status_code == 200
         result.refresh_from_db()
         assert result.status == 'PUBLISHED'
