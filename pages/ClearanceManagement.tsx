@@ -12,6 +12,10 @@ import {
 } from '../services/dataService';
 import { PageHeader, Badge, Button, Card, Modal, Tabs, EmptyState } from '../components/ui';
 import Confetti from '../components/Confetti';
+import {
+    bulkInitiateClearance,
+    type BulkClearanceResponse,
+} from '../services/api/automationService';
 
 const OFFICE_LABELS: Record<ClearanceOffice, string> = {
     FINANCE: 'Finance',
@@ -62,6 +66,39 @@ const ClearanceManagement: React.FC = () => {
 
     const isAdmin = user?.role === UserRole.ADMIN;
     const isHOD = user?.role === UserRole.HOD;
+
+    // PR 5 / B2 — bulk auto-initiation
+    const [bulkPreview, setBulkPreview] = useState<BulkClearanceResponse | null>(null);
+    const [bulkResult, setBulkResult] = useState<BulkClearanceResponse | null>(null);
+    const [bulkBusy, setBulkBusy] = useState(false);
+
+    const runBulkPreview = async () => {
+        setBulkBusy(true);
+        setBulkResult(null);
+        try {
+            const r = await bulkInitiateClearance({ dryRun: true });
+            setBulkPreview(r);
+        } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Preview failed.', 'error');
+        } finally {
+            setBulkBusy(false);
+        }
+    };
+
+    const commitBulk = async () => {
+        setBulkBusy(true);
+        try {
+            const r = await bulkInitiateClearance({ dryRun: false });
+            setBulkResult(r);
+            setBulkPreview(null);
+            showToast(`Initiated clearance for ${(r.initiated ?? []).length} student(s).`, 'success');
+            await loadRecords();
+        } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Commit failed.', 'error');
+        } finally {
+            setBulkBusy(false);
+        }
+    };
 
     if (!isAdmin && !isHOD) {
         return <Navigate to="/" replace />;
@@ -172,12 +209,42 @@ const ClearanceManagement: React.FC = () => {
                 icon="fa-solid fa-clipboard-check"
                 actions={
                     (isAdmin || isHOD) ? (
-                        <Button icon="fa-solid fa-plus" onClick={() => setShowInitiateModal(true)}>
-                            Initiate Clearance
-                        </Button>
+                        <div className="flex gap-2">
+                            <Button variant="secondary" icon="fa-solid fa-robot" onClick={runBulkPreview} loading={bulkBusy && !bulkPreview}>
+                                Auto-Initiate Graduates
+                            </Button>
+                            <Button icon="fa-solid fa-plus" onClick={() => setShowInitiateModal(true)}>
+                                Initiate Clearance
+                            </Button>
+                        </div>
                     ) : undefined
                 }
             />
+
+            {/* Bulk-clearance preview banner (PR 5 / B2) */}
+            {(isAdmin || isHOD) && bulkPreview && !bulkResult && (
+                <Card padding="md" className="border-l-4 border-brand-500">
+                    <div className="flex items-center justify-between gap-4 flex-wrap">
+                        <div className="text-sm text-slate-700 dark:text-slate-300">
+                            <span className="font-semibold">Bulk-init preview:</span>{' '}
+                            {bulkPreview.eligibleCount} graduating student(s) eligible · {bulkPreview.initiateCount} to initiate · {bulkPreview.skipCount} already initiated.
+                        </div>
+                        <div className="flex gap-2">
+                            <Button variant="ghost" onClick={() => setBulkPreview(null)}>Cancel</Button>
+                            <Button onClick={commitBulk} loading={bulkBusy} disabled={bulkPreview.initiateCount === 0}>
+                                Initiate {bulkPreview.initiateCount}
+                            </Button>
+                        </div>
+                    </div>
+                </Card>
+            )}
+            {bulkResult && (
+                <Card padding="md" className="border-l-4 border-emerald-500">
+                    <p className="text-sm text-emerald-700 dark:text-emerald-400">
+                        Initiated clearance for {(bulkResult.initiated ?? []).length} student(s). Audit log entry written.
+                    </p>
+                </Card>
+            )}
 
             {/* Stats */}
             <div className="grid grid-cols-3 gap-4">

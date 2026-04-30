@@ -11,6 +11,14 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Select, Badge, EmptyState } from '../ui';
 import { getProgrammes, fetchSemesters } from '../../services/api';
 import {
+    generateTrailRegistrations,
+    type TrailGenerationResponse,
+} from '../../services/api/automationService';
+import {
+    cloneSemesterSetup,
+    type CloneSemesterResponse,
+} from '../../services/api/orchestration';
+import {
     usePreviewBulkMount,
     useBulkMountCourses,
     useCloneResitOfferings,
@@ -56,6 +64,8 @@ export default function BulkMountPanel() {
                 regularSemesters={regularSemesters}
                 resitSemesters={resitSemesters}
             />
+            <TrailGenerationCard />
+            <CloneSemesterCard semesters={[...regularSemesters, ...resitSemesters]} />
         </div>
     );
 }
@@ -76,6 +86,9 @@ function BulkMountCard({
     const previewMut = usePreviewBulkMount();
     const mountMut = useBulkMountCourses();
     const canPreview = !!programmeId && !!semesterId;
+    const hasProgrammeCourseMappings = preview
+        ? preview.toMount.length + preview.alreadyMounted.length > 0
+        : false;
 
     const onPreview = () => {
         setCommitResult(null);
@@ -176,8 +189,10 @@ function BulkMountCard({
                     </div>
                     {preview.toMount.length === 0 ? (
                         <EmptyState
-                            title="Nothing to mount"
-                            description="Every ProgrammeCourse at this level is already mounted for the semester."
+                            title={hasProgrammeCourseMappings ? 'Nothing to mount' : 'No ProgrammeCourse mappings'}
+                            description={hasProgrammeCourseMappings
+                                ? 'Every ProgrammeCourse at this level is already mounted for the semester.'
+                                : 'No ProgrammeCourse records exist for this programme and level. Add mappings before bulk mounting.'}
                         />
                     ) : (
                         <ul className="text-sm divide-y">
@@ -270,6 +285,232 @@ function CloneResitCard({
                 <div className="text-sm text-green-700">
                     Cloned {commitResult.created.length} offering(s); skipped{' '}
                     {commitResult.skipped.length}.
+                </div>
+            )}
+        </Card>
+    );
+}
+
+function CloneSemesterCard({ semesters }: { semesters: Array<{ id: string; label: string }> }) {
+    const [sourceId, setSourceId] = useState('');
+    const [targetId, setTargetId] = useState('');
+    const [includeOfferings, setIncludeOfferings] = useState(true);
+    const [includeFees, setIncludeFees] = useState(true);
+    const [includeConfig, setIncludeConfig] = useState(true);
+    const [preview, setPreview] = useState<CloneSemesterResponse | null>(null);
+    const [commitResult, setCommitResult] = useState<CloneSemesterResponse | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const canRun = !!sourceId && !!targetId && sourceId !== targetId;
+
+    const onPreview = async () => {
+        setError(null);
+        setCommitResult(null);
+        setBusy(true);
+        try {
+            const r = await cloneSemesterSetup({
+                sourceSemesterId: Number(sourceId),
+                targetSemesterId: Number(targetId),
+                includeOfferings, includeFees, includeConfig,
+                dryRun: true,
+            });
+            setPreview(r);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Preview failed.');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const onConfirm = async () => {
+        if (!preview) return;
+        setBusy(true);
+        try {
+            const r = await cloneSemesterSetup({
+                sourceSemesterId: Number(sourceId),
+                targetSemesterId: Number(targetId),
+                includeOfferings, includeFees, includeConfig,
+                dryRun: false,
+            });
+            setCommitResult(r);
+            setPreview(null);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Commit failed.');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <Card className="p-6 space-y-4">
+            <div>
+                <h3 className="font-bold text-lg">Clone Semester Setup</h3>
+                <p className="text-sm text-slate-500">
+                    Copy course offerings, fee items, and academic config from a previous
+                    semester into a new one. Existing rows in the target are never overwritten.
+                </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <Select
+                    label="Source semester"
+                    value={sourceId}
+                    onChange={(e) => setSourceId(e.target.value)}
+                    placeholder="Select…"
+                    options={semesters.map((s) => ({ value: s.id, label: s.label }))}
+                />
+                <Select
+                    label="Target semester"
+                    value={targetId}
+                    onChange={(e) => setTargetId(e.target.value)}
+                    placeholder="Select…"
+                    options={semesters.map((s) => ({ value: s.id, label: s.label }))}
+                />
+            </div>
+            <div className="flex flex-wrap gap-4 text-xs">
+                <label className="flex items-center gap-1">
+                    <input type="checkbox" checked={includeOfferings} onChange={(e) => setIncludeOfferings(e.target.checked)} className="accent-brand-600" /> Offerings
+                </label>
+                <label className="flex items-center gap-1">
+                    <input type="checkbox" checked={includeFees} onChange={(e) => setIncludeFees(e.target.checked)} className="accent-brand-600" /> Fee items
+                </label>
+                <label className="flex items-center gap-1">
+                    <input type="checkbox" checked={includeConfig} onChange={(e) => setIncludeConfig(e.target.checked)} className="accent-brand-600" /> Academic config
+                </label>
+            </div>
+            <div className="flex gap-2">
+                <Button variant="secondary" disabled={!canRun || busy} onClick={onPreview}>
+                    {busy && !preview ? 'Previewing…' : 'Preview'}
+                </Button>
+                <Button disabled={!preview || busy} onClick={onConfirm}>
+                    {busy && !!preview ? 'Cloning…' : 'Clone'}
+                </Button>
+            </div>
+            {error && <p className="text-sm text-red-600">{error}</p>}
+            {preview && (
+                <div className="text-xs text-slate-600 dark:text-slate-300 border-t pt-2 space-y-1">
+                    <div>Offerings to create: <span className="font-mono">{preview.offerings.toCreate.length}</span> · already present: <span className="font-mono">{preview.offerings.alreadyPresent.length}</span></div>
+                    <div>Fee items to create: <span className="font-mono">{preview.fees.toCreate.length}</span> · already present: <span className="font-mono">{preview.fees.alreadyPresent.length}</span></div>
+                    <div>Config: {preview.config.toCreate ? 'will be cloned' : preview.config.alreadyPresent ? 'already present' : 'no source config'}</div>
+                </div>
+            )}
+            {commitResult && (
+                <div className="text-xs text-emerald-700 dark:text-emerald-400 border-t pt-2">
+                    Cloned {(commitResult.createdOfferings ?? []).length} offering(s),{' '}
+                    {(commitResult.createdFees ?? []).length} fee item(s), config={String(commitResult.createdConfig)}.
+                </div>
+            )}
+        </Card>
+    );
+}
+
+function TrailGenerationCard() {
+    const [sourceSemId, setSourceSemId] = useState('');
+    const [targetSemId, setTargetSemId] = useState('');
+    const [venue, setVenue] = useState('TBD');
+    const [preview, setPreview] = useState<TrailGenerationResponse | null>(null);
+    const [commitResult, setCommitResult] = useState<TrailGenerationResponse | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const canRun = !!sourceSemId.trim() && !!targetSemId.trim();
+
+    const onPreview = async () => {
+        setError(null);
+        setCommitResult(null);
+        setBusy(true);
+        try {
+            const r = await generateTrailRegistrations({
+                sourceSemesterId: sourceSemId.trim(),
+                targetSemesterId: targetSemId.trim(),
+                targetVenue: venue || 'TBD',
+                dryRun: true,
+            });
+            setPreview(r);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Preview failed.');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const onConfirm = async () => {
+        if (!preview) return;
+        setBusy(true);
+        try {
+            const r = await generateTrailRegistrations({
+                sourceSemesterId: sourceSemId.trim(),
+                targetSemesterId: targetSemId.trim(),
+                targetVenue: venue || 'TBD',
+                dryRun: false,
+            });
+            setCommitResult(r);
+            setPreview(null);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Commit failed.');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <Card className="p-6 space-y-4">
+            <div>
+                <h3 className="font-bold text-lg">Generate Trail Registrations</h3>
+                <p className="text-sm text-slate-500">
+                    Identifies PUBLISHED failed results (grade E/F) in the source semester and pre-mounts
+                    a resit + registers each failing student into the target semester. Idempotent.
+                </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <label className="text-xs">
+                    <span className="block text-slate-500 mb-1">Source semester_id</span>
+                    <input
+                        value={sourceSemId}
+                        onChange={(e) => setSourceSemId(e.target.value)}
+                        placeholder="e.g. 2024_2025_1"
+                        className="w-full px-3 py-2 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
+                    />
+                </label>
+                <label className="text-xs">
+                    <span className="block text-slate-500 mb-1">Target semester_id</span>
+                    <input
+                        value={targetSemId}
+                        onChange={(e) => setTargetSemId(e.target.value)}
+                        placeholder="e.g. 2024_2025_1_RESIT"
+                        className="w-full px-3 py-2 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
+                    />
+                </label>
+                <label className="text-xs">
+                    <span className="block text-slate-500 mb-1">Venue</span>
+                    <input
+                        value={venue}
+                        onChange={(e) => setVenue(e.target.value)}
+                        className="w-full px-3 py-2 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
+                    />
+                </label>
+            </div>
+            <div className="flex gap-2">
+                <Button variant="secondary" disabled={!canRun || busy} onClick={onPreview}>
+                    {busy && !preview ? 'Previewing…' : 'Preview'}
+                </Button>
+                <Button disabled={!preview || preview.registrationsToCreate === 0 || busy} onClick={onConfirm}>
+                    {busy && !!preview ? 'Generating…' : `Generate (${preview?.registrationsToCreate ?? 0})`}
+                </Button>
+            </div>
+            {error && <p className="text-sm text-red-600">{error}</p>}
+            {preview && (
+                <div className="text-xs text-slate-600 dark:text-slate-300 border-t pt-2">
+                    Failed results: <span className="font-mono">{preview.failedResultCount}</span> ·
+                    Distinct courses: <span className="font-mono">{preview.distinctCourses}</span> ·
+                    Mounts to create: <span className="font-mono">{preview.mountsToCreate}</span> ·
+                    Registrations to create: <span className="font-mono">{preview.registrationsToCreate}</span>
+                </div>
+            )}
+            {commitResult && (
+                <div className="text-xs text-emerald-700 dark:text-emerald-400 border-t pt-2">
+                    Created {(commitResult.createdMounts ?? []).length} mount(s) and{' '}
+                    {(commitResult.createdRegistrations ?? []).length} registration(s). Audit log entry written.
                 </div>
             )}
         </Card>

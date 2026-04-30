@@ -16,12 +16,15 @@ from __future__ import annotations
 from django.db import transaction
 
 from api.models.academics import (
+    AcademicConfig,
     CourseOffering,
     Programme,
     ProgrammeCourse,
     Semester,
 )
+from api.models.finance import FeeItem
 
+from .automation_service import audit_system
 from .base import BaseService
 
 VALID_LEVELS = [100, 200, 300, 400]
@@ -102,12 +105,23 @@ class MountingService(BaseService):
                     **keys,
                     defaults={
                         "tutor": None,
+                        "programme_id": str(programme_id),
                         "is_registration_open": False,
                         "grading_type": "STANDARD",
                         "semester_type": semester.semester_type,
                     },
                 )
-                (created if was_created else skipped).append(pc.course.code)
+                if was_created:
+                    created.append(pc.course.code)
+                    continue
+
+                CourseOffering.objects.filter(
+                    course=pc.course,
+                    level=level,
+                    programme_id="",
+                    **keys,
+                ).update(programme_id=str(programme_id))
+                skipped.append(pc.course.code)
 
         self.log_info(
             f"Bulk mount: {len(created)} created, {len(skipped)} skipped — "
@@ -169,6 +183,161 @@ class MountingService(BaseService):
             f"{regular_semester_id} → {resit_semester_id}"
         )
         return {"created": created, "skipped": skipped}
+
+    def clone_semester_setup(
+        self,
+        source_semester_id: int,
+        target_semester_id: int,
+        *,
+        include_offerings: bool = True,
+        include_fees: bool = True,
+        include_config: bool = True,
+        dry_run: bool = False,
+    ) -> dict:
+        """Copy CourseOfferings, FeeItems, and AcademicConfig metadata between semesters.
+
+        Unlike ``clone_resit_offerings`` this is REGULAR-to-REGULAR (or any
+        type combination) and does not require a parent_semester link. Each
+        section is opt-in via the ``include_*`` flags. Existing target rows
+        are not clobbered (idempotent per Rule 8).
+        """
+        try:
+            src = Semester.objects.select_related('academic_session').get(id=source_semester_id)
+        except Semester.DoesNotExist:
+            raise ValueError(f"Source semester {source_semester_id} does not exist.")
+        try:
+            tgt = Semester.objects.select_related('academic_session').get(id=target_semester_id)
+        except Semester.DoesNotExist:
+            raise ValueError(f"Target semester {target_semester_id} does not exist.")
+        if src.id == tgt.id:
+            raise ValueError("Source and target semester must differ.")
+
+        src_keys = _offering_keys(src)
+        tgt_keys = _offering_keys(tgt)
+        src_sem_id_str = (
+            f"{src.academic_session.start_year}_{src.academic_session.start_year + 1}_"
+            f"{src.semester_number}"
+        )
+        tgt_sem_id_str = (
+            f"{tgt.academic_session.start_year}_{tgt.academic_session.start_year + 1}_"
+            f"{tgt.semester_number}"
+        )
+        src_year_str = src.academic_session.label
+        tgt_year_str = tgt.academic_session.label
+
+        offering_plan: dict = {'to_create': [], 'already_present': []}
+        if include_offerings:
+            existing_offering_keys = {
+                (o.course_id, o.level)
+                for o in CourseOffering.objects.filter(**tgt_keys)
+            }
+            for o in CourseOffering.objects.filter(**src_keys).select_related('course'):
+                key = (o.course_id, o.level)
+                bucket = 'already_present' if key in existing_offering_keys else 'to_create'
+                offering_plan[bucket].append(o.course.code)
+
+        fee_plan: dict = {'to_create': [], 'already_present': []}
+        if include_fees:
+            existing_fee_names = set(
+                FeeItem.objects.filter(semester_id=tgt_sem_id_str).values_list('name', flat=True)
+            )
+            for f in FeeItem.objects.filter(semester_id=src_sem_id_str, is_active=True):
+                bucket = 'already_present' if f.name in existing_fee_names else 'to_create'
+                fee_plan[bucket].append(f.name)
+
+        config_plan: dict = {'to_create': False, 'already_present': False}
+        if include_config:
+            src_cfg = AcademicConfig.objects.filter(
+                academic_year=src_year_str, semester=str(src.semester_number),
+            ).first()
+            tgt_cfg = AcademicConfig.objects.filter(
+                academic_year=tgt_year_str, semester=str(tgt.semester_number),
+            ).first()
+            if src_cfg is not None and tgt_cfg is None:
+                config_plan['to_create'] = True
+            elif tgt_cfg is not None:
+                config_plan['already_present'] = True
+
+        summary: dict = {
+            'source_semester_id': src.id,
+            'target_semester_id': tgt.id,
+            'offerings': offering_plan,
+            'fees': fee_plan,
+            'config': config_plan,
+            'dry_run': dry_run,
+        }
+
+        if dry_run:
+            return summary
+
+        created_offerings: list[str] = []
+        created_fees: list[str] = []
+        created_config = False
+        with transaction.atomic():
+            if include_offerings:
+                for o in CourseOffering.objects.filter(**src_keys).select_related('course', 'tutor'):
+                    _, was_created = CourseOffering.objects.get_or_create(
+                        course=o.course, level=o.level, **tgt_keys,
+                        defaults={
+                            'tutor': o.tutor,
+                            'is_registration_open': False,
+                            'grading_type': o.grading_type,
+                            'semester_type': tgt.semester_type,
+                            'capacity': o.capacity,
+                            'type': o.type,
+                            'programme_id': o.programme_id,
+                        },
+                    )
+                    if was_created:
+                        created_offerings.append(o.course.code)
+            if include_fees:
+                existing_fee_names = set(
+                    FeeItem.objects.filter(semester_id=tgt_sem_id_str).values_list('name', flat=True)
+                )
+                for f in FeeItem.objects.filter(semester_id=src_sem_id_str, is_active=True):
+                    if f.name in existing_fee_names:
+                        continue
+                    FeeItem.objects.create(
+                        name=f.name, amount=f.amount,
+                        semester_id=tgt_sem_id_str,
+                        description=f.description, is_active=True,
+                    )
+                    created_fees.append(f.name)
+            if include_config and config_plan['to_create']:
+                src_cfg = AcademicConfig.objects.get(
+                    academic_year=src_year_str, semester=str(src.semester_number),
+                )
+                AcademicConfig.objects.create(
+                    academic_year=tgt_year_str,
+                    semester=str(tgt.semester_number),
+                    is_open=False,
+                    fee_gate_open=False,
+                    absence_debarment_threshold=src_cfg.absence_debarment_threshold,
+                )
+                created_config = True
+
+        summary['created_offerings'] = created_offerings
+        summary['created_fees'] = created_fees
+        summary['created_config'] = created_config
+        audit_system(
+            action='AUTO_CLONE_SEMESTER_SETUP',
+            task_name='clone_semester_setup',
+            entity_name='semester',
+            entity_id=str(tgt.id),
+            details=(
+                f'Cloned {len(created_offerings)} offering(s), '
+                f'{len(created_fees)} fee item(s), '
+                f'config={created_config} from semester {src.id} → {tgt.id}.'
+            ),
+            new_value={
+                'source_semester_id': src.id,
+                'target_semester_id': tgt.id,
+                'created_offerings': created_offerings,
+                'created_fees': created_fees,
+                'created_config': created_config,
+            },
+        )
+        return summary
 
     def _validate_inputs(
         self, programme_id: int, semester_id: int, level: int

@@ -12,11 +12,11 @@ import { Button, Card, Select, Badge, EmptyState, DataTable } from '../ui';
 import { fetchSemesters } from '../../services/api';
 import {
     usePreviewPromotion,
-    usePromoteStudentsBatch,
+    useBulkPromoteAllEligible,
 } from '../../hooks/queries/usePromotion';
 import type {
     PromotionPreviewResponse,
-    PromotionResult,
+    BulkPromoteResponse,
 } from '../../services/api/orchestration';
 
 export default function BatchPromotionPanel() {
@@ -37,10 +37,10 @@ export default function BatchPromotionPanel() {
 
     const [sessionId, setSessionId] = useState('');
     const [preview, setPreview] = useState<PromotionPreviewResponse | null>(null);
-    const [commitResult, setCommitResult] = useState<PromotionResult | null>(null);
+    const [commitResult, setCommitResult] = useState<BulkPromoteResponse | null>(null);
 
     const previewMut = usePreviewPromotion();
-    const promoteMut = usePromoteStudentsBatch();
+    const promoteMut = useBulkPromoteAllEligible();
 
     const onPreview = () => {
         setCommitResult(null);
@@ -53,7 +53,7 @@ export default function BatchPromotionPanel() {
     const onConfirm = () => {
         if (!preview) return;
         promoteMut.mutate(
-            { academicSessionId: Number(sessionId) },
+            { academicSessionId: Number(sessionId), dryRun: false },
             {
                 onSuccess: (r) => {
                     setCommitResult(r);
@@ -137,12 +137,37 @@ export default function BatchPromotionPanel() {
                 </div>
             )}
 
-            {commitResult && (
-                <div className="text-sm text-green-700">
-                    Promoted {commitResult.promoted.length} student(s); skipped{' '}
-                    {commitResult.skipped.length}.
-                </div>
-            )}
+            {commitResult && (() => {
+                const skipReasons = commitResult.plan
+                    .filter((row) => row.action === 'skip')
+                    .reduce<Record<string, string[]>>((acc, row) => {
+                        const key = row.reason ?? 'unknown';
+                        (acc[key] ??= []).push(row.studentId);
+                        return acc;
+                    }, {});
+                const skipReasonLabels: Record<string, string> = {
+                    already_promoted: 'Already promoted this session',
+                    level_cap: 'At programme level cap',
+                    unknown: 'Other',
+                };
+                return (
+                    <div className="text-sm space-y-1 border-t pt-3">
+                        <div className="text-green-700">
+                            Promoted {(commitResult.promoted ?? []).length} student(s); skipped{' '}
+                            {(commitResult.skipped ?? []).length}. Audit log entry written.
+                        </div>
+                        {Object.entries(skipReasons).map(([reason, ids]) => (
+                            <div key={reason} className="text-xs text-slate-500">
+                                <span className="font-semibold">
+                                    {skipReasonLabels[reason] ?? reason}:
+                                </span>{' '}
+                                {ids.length} student(s) ({ids.slice(0, 6).join(', ')}
+                                {ids.length > 6 ? '…' : ''})
+                            </div>
+                        ))}
+                    </div>
+                );
+            })()}
         </Card>
     );
 }

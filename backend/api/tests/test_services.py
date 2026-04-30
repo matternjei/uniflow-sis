@@ -37,6 +37,7 @@ from api.models.students import (
     StudentProgrammeYearHistory,
 )
 from api.models.system import SystemFeatureFlag
+from api.serializers import CourseOfferingSerializer
 from api.services import (
     GPAService,
     GradeService,
@@ -106,6 +107,7 @@ def _make_offering(
     grading_type: str = "STANDARD",
     is_open: bool = True,
     semester_type: str = "REGULAR",
+    programme_id: str = "",
 ) -> CourseOffering:
     return CourseOffering.objects.create(
         course=course,
@@ -115,6 +117,7 @@ def _make_offering(
         grading_type=grading_type,
         is_registration_open=is_open,
         semester_type=semester_type,
+        programme_id=programme_id,
     )
 
 
@@ -331,11 +334,52 @@ class MountingServiceTests(TestCase):
         self.assertCountEqual(out1["created"], ["NUR111", "NUR112"])
         self.assertEqual(out1["skipped"], [])
         self.assertEqual(CourseOffering.objects.count(), 2)
+        self.assertEqual(
+            set(CourseOffering.objects.values_list("programme_id", flat=True)),
+            {str(self.prog.id)},
+        )
 
         out2 = MountingService().bulk_mount(self.prog.id, self.regular.id, 100)
         self.assertEqual(out2["created"], [])
         self.assertCountEqual(out2["skipped"], ["NUR111", "NUR112"])
         self.assertEqual(CourseOffering.objects.count(), 2)
+
+    def test_bulk_mount_backfills_blank_programme_id_on_existing_offering(self):
+        CourseOffering.objects.create(
+            course=self.c1,
+            year=2024,
+            semester="1",
+            level=100,
+            programme_id="",
+        )
+
+        out = MountingService().bulk_mount(self.prog.id, self.regular.id, 100)
+
+        self.assertCountEqual(out["created"], ["NUR112"])
+        self.assertCountEqual(out["skipped"], ["NUR111"])
+        self.assertEqual(
+            CourseOffering.objects.get(course=self.c1).programme_id,
+            str(self.prog.id),
+        )
+
+    def test_course_offering_serializer_reports_legacy_registered_programme(self):
+        offering = _make_offering(self.c1, 2024, programme_id="")
+        student = _make_student(
+            "S-MOUNT-1",
+            program="Diploma Nursing",
+            email="mount@student.test",
+        )
+        second_student = _make_student(
+            "S-MOUNT-2",
+            program="Diploma Nursing",
+            email="mount2@student.test",
+        )
+        CourseRegistration.objects.create(student=student, offering=offering)
+        CourseRegistration.objects.create(student=second_student, offering=offering)
+
+        data = CourseOfferingSerializer(offering).data
+
+        self.assertEqual(data["programme_name"], "Diploma Nursing")
 
     def test_clone_resit_offerings_creates_then_idempotent(self):
         MountingService().bulk_mount(self.prog.id, self.regular.id, 100)

@@ -402,13 +402,21 @@ class DepartmentViewSet(viewsets.ModelViewSet):
 
 
 class ProgrammeViewSet(viewsets.ModelViewSet):
-    queryset = Programme.objects.select_related('department').all()
     serializer_class = ProgrammeSerializer
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
         return [IsAdminOrHOD()]
+
+    def get_queryset(self):
+        qs = Programme.objects.select_related('department').all()
+        user = self.request.user
+        if _in_group(user, 'Admin'):
+            return qs
+        if _in_group(user, 'HOD'):
+            return qs.filter(department__hod=user)
+        return qs
 
 
 
@@ -440,7 +448,7 @@ class AcademicConfigViewSet(viewsets.ModelViewSet):
     serializer_class = AcademicConfigSerializer
 
     def get_permissions(self):
-        if self.action in ('list', 'retrieve', 'current'):
+        if self.action in ('list', 'retrieve', 'current', 'latest'):
             return [IsAuthenticated()]
         return [IsAdminGroup()]
 
@@ -454,6 +462,19 @@ class AcademicConfigViewSet(viewsets.ModelViewSet):
         if cfg is None:
             return Response(
                 {'detail': 'No active academic configuration. Ask Admin to open a semester.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(AcademicConfigSerializer(cfg).data)
+
+    @action(detail=False, methods=['get'], url_path='latest')
+    def latest(self, request):
+        """Return the most recent AcademicConfig regardless of is_open state."""
+        cfg = (AcademicConfig.objects
+               .order_by('-academic_year', '-semester')
+               .first())
+        if cfg is None:
+            return Response(
+                {'detail': 'No academic configuration exists.'},
                 status=status.HTTP_404_NOT_FOUND,
             )
         return Response(AcademicConfigSerializer(cfg).data)

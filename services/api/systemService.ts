@@ -218,19 +218,93 @@ export async function deleteDepartment(id: string): Promise<void> {
     await apiFetch(`/departments/${id}/`, { method: 'DELETE' });
 }
 
-// ─── Assessment Components ───────────────────────────────────────────────────
+// Assessment Components
+
+type AssessmentComponentRow = Partial<AssessmentComponent> & Record<string, unknown>;
+
+const DEFAULT_COMPONENT_MAX: Record<'quiz' | 'midsem' | 'exam', number> = {
+    quiz: 15,
+    midsem: 25,
+    exam: 60,
+};
+
+const getAssessmentComponentId = (row: AssessmentComponentRow): string =>
+    String((row as any).componentId ?? (row as any).component_id ?? row.id ?? '');
+
+const getAssessmentMountId = (row: AssessmentComponentRow): string =>
+    String((row as any).mountId ?? (row as any).mount_id ?? '');
+
+const defaultMaxForComponent = (componentId: string): number =>
+    DEFAULT_COMPONENT_MAX[componentId as keyof typeof DEFAULT_COMPONENT_MAX] ?? 100;
+
+const normalizeAssessmentComponent = (row: AssessmentComponentRow): AssessmentComponent => {
+    const componentId = getAssessmentComponentId(row);
+    const maxScore = (row as any).maxScore ?? (row as any).max_score ?? defaultMaxForComponent(componentId);
+    const isExamOnly = (row as any).isExamOnly ?? (row as any).is_exam_only ?? componentId === 'exam';
+    return {
+        id: componentId,
+        label: String(row.label ?? componentId),
+        weight: Number(row.weight ?? 0),
+        maxScore: Number(maxScore),
+        isExamOnly: Boolean(isExamOnly),
+        order: Number(row.order ?? 0),
+    };
+};
+
+const assessmentComponentPayload = (mountId: string, comp: Partial<AssessmentComponent>) => {
+    const componentId = String(comp.id ?? '');
+    return {
+        mount_id: mountId,
+        component_id: componentId,
+        label: comp.label ?? componentId,
+        weight: comp.weight ?? 0,
+        max_score: comp.maxScore ?? defaultMaxForComponent(componentId),
+        is_exam_only: !!comp.isExamOnly,
+        order: comp.order ?? 0,
+    };
+};
 
 export async function getAssessmentComponents(mountId?: string): Promise<{ components: AssessmentComponent[]; isDefault: boolean }> {
-    const components = await fetchList<AssessmentComponent>(`/assessment-components/${qs({ mount: mountId })}`);
+    const rows = await fetchList<AssessmentComponentRow>(`/assessment-components/${qs({ mount_id: mountId })}`);
+    const filtered = mountId
+        ? rows.filter(row => getAssessmentMountId(row) === String(mountId))
+        : rows;
+    const components = filtered
+        .map(normalizeAssessmentComponent)
+        .filter(component => component.id)
+        .sort((a, b) => a.order - b.order);
     return { components, isDefault: components.length === 0 };
 }
 
 export async function saveAssessmentComponents(_mountIdOrComponents: string | Partial<AssessmentComponent>[], components?: Partial<AssessmentComponent>[]): Promise<AssessmentComponent[]> {
-    const comps: Partial<AssessmentComponent>[] = Array.isArray(_mountIdOrComponents) ? _mountIdOrComponents : (components ?? []);
+    if (Array.isArray(_mountIdOrComponents)) {
+        const results: AssessmentComponent[] = [];
+        for (const c of _mountIdOrComponents) {
+            const saved = await apiFetch<AssessmentComponentRow>('/assessment-components/', { method: 'POST', body: JSON.stringify(c) });
+            results.push(normalizeAssessmentComponent(saved));
+        }
+        return results;
+    }
+
+    const mountId = _mountIdOrComponents;
+    const comps = components ?? [];
+    const existing = await fetchList<AssessmentComponentRow>(`/assessment-components/${qs({ mount_id: mountId })}`);
+    const byComponentId = new Map<string, AssessmentComponentRow>();
+    for (const row of existing) {
+        if (getAssessmentMountId(row) !== String(mountId)) continue;
+        byComponentId.set(getAssessmentComponentId(row), row);
+    }
+
     const results: AssessmentComponent[] = [];
-    for (const c of comps) {
-        const saved = await apiFetch<AssessmentComponent>('/assessment-components/', { method: 'POST', body: JSON.stringify(c) });
-        results.push(saved);
+    for (const comp of comps) {
+        const componentId = String(comp.id ?? '');
+        if (!componentId) continue;
+        const existingRow = byComponentId.get(componentId);
+        const payload = assessmentComponentPayload(mountId, comp);
+        const saved = existingRow?.id
+            ? await apiFetch<AssessmentComponentRow>(`/assessment-components/${existingRow.id}/`, { method: 'PATCH', body: JSON.stringify(payload) })
+            : await apiFetch<AssessmentComponentRow>('/assessment-components/', { method: 'POST', body: JSON.stringify(payload) });
+        results.push(normalizeAssessmentComponent(saved));
     }
     return results;
 }
@@ -392,9 +466,9 @@ export async function fetchCourseConfig(
         const examMax = pick('exam');
         if (quizMax == null && midsemMax == null && examMax == null) return null;
         return {
-            quizMax: quizMax ?? 100,
-            midsemMax: midsemMax ?? 100,
-            examMax: examMax ?? 100,
+            quizMax: quizMax ?? DEFAULT_COMPONENT_MAX.quiz,
+            midsemMax: midsemMax ?? DEFAULT_COMPONENT_MAX.midsem,
+            examMax: examMax ?? DEFAULT_COMPONENT_MAX.exam,
         };
     } catch {
         return null;
@@ -645,21 +719,32 @@ export async function toggleAssessmentStatus(isActive: boolean): Promise<void> {
     await saveAssessmentConfig({ ...(config as any), isActive });
 }
 
+export function courseOfferingBelongsToTutor(offering: Record<string, unknown>, identifiers: Iterable<string>): boolean {
+    const tutorIdentifiers = new Set(Array.from(identifiers).filter(Boolean).map(value => String(value)));
+    if (tutorIdentifiers.size === 0) return false;
+    return [
+        offering.tutorId,
+        offering.tutorFirebaseUid,
+        offering.tutor_firebase_uid,
+        offering.tutor,
+        offering.tutor_id,
+    ].some(value => value != null && tutorIdentifiers.has(String(value)));
+}
+
 export async function fetchActiveCoursesForEntry(
     role: string,
-    _userId: string,
+    userId: string,
 ): Promise<CourseOffering[]> {
     const offerings = await getCourseOfferings();
     if (role === 'TUTOR') {
-        // The tutor's Firebase UID is available via Firebase Auth.
-        // Compare against tutorId which now carries the Firebase UID
-        // from the serializer's tutor_firebase_uid field.
+        // Prefer the app user id passed by AuthContext, and also accept the
+        // Firebase current user if it has finished hydrating after account switches.
         const { getAuth } = await import('firebase/auth');
         const currentUid = getAuth().currentUser?.uid;
-        if (!currentUid) return [];
-        return offerings.filter((o: any) =>
-            o.tutorId === currentUid || o.tutorFirebaseUid === currentUid
+        const tutorIdentifiers = new Set(
+            [userId, currentUid].filter(Boolean).map(value => String(value))
         );
+        return offerings.filter((o: any) => courseOfferingBelongsToTutor(o, tutorIdentifiers));
     }
     return offerings;
 }

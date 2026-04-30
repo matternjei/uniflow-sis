@@ -11,9 +11,9 @@ import type { AssessmentComponent, ExamSlot } from '../types';
 
 /** The canonical default when a course has no custom component configuration. */
 export const DEFAULT_ASSESSMENT_COMPONENTS: AssessmentComponent[] = [
-    { id: 'quiz',   label: 'Quiz',          weight: 15, maxScore: 100, isExamOnly: false, order: 0 },
-    { id: 'midsem', label: 'Mid-Semester',  weight: 25, maxScore: 100, isExamOnly: false, order: 1 },
-    { id: 'exam',   label: 'Final Exam',    weight: 60, maxScore: 100, isExamOnly: true,  order: 2 },
+    { id: 'quiz',   label: 'Quiz',          weight: 15, maxScore: 15, isExamOnly: false, order: 1 },
+    { id: 'midsem', label: 'Mid-Semester',  weight: 25, maxScore: 25, isExamOnly: false, order: 2 },
+    { id: 'exam',   label: 'Final Exam',    weight: 60, maxScore: 60, isExamOnly: true,  order: 3 },
 ];
 
 // ─── Component Weight Validation ─────────────────────────────────────────────

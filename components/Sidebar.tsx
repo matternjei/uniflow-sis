@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { UserRole, Student } from '../types';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { UserRole, Student, AcademicConfig } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { SCHOOL_ASSETS } from '../services/mockData';
-import { subscribeToUnreadResultsCount } from '../services/dataService';
+import { fetchLatestAcademicConfig, subscribeToUnreadResultsCount } from '../services/dataService';
 import FeatureGuard from './FeatureGuard';
 
 interface SidebarProps {
@@ -89,12 +89,14 @@ const NavGroup: React.FC<NavGroupProps> = ({ title, icon, isExpanded, onToggle, 
 const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
 
   // Accordion: only one group open at a time
   const [openGroup, setOpenGroup] = useState<string | null>(null);
 
   // Badge States
   const [unreadResults, setUnreadResults] = useState(0);
+  const [currentConfig, setCurrentConfig] = useState<AcademicConfig | null>(null);
 
   const isAdmin = user?.role === UserRole.ADMIN;
   const isHOD = user?.role === UserRole.HOD;
@@ -116,6 +118,22 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           if (unsubscribe) unsubscribe();
       };
   }, [user]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!user) {
+      setCurrentConfig(null);
+      return;
+    }
+    fetchLatestAcademicConfig()
+      .then(config => {
+        if (!cancelled) setCurrentConfig(config ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setCurrentConfig(null);
+      });
+    return () => { cancelled = true; };
+  }, [user, location.pathname]);
 
   // Auto-open the group matching the current route
   useEffect(() => {
@@ -179,6 +197,18 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               {SCHOOL_ASSETS.name}
             </span>
           </div>
+
+          {currentConfig?.academicYear && (
+            <div className="px-6 py-3 border-b border-brand-100/60 dark:border-slate-800 bg-white/70 dark:bg-slate-900/80">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-brand-500/80 dark:text-brand-300/80">Current Semester</p>
+              <p className="mt-1 text-xs font-bold text-slate-700 dark:text-slate-200 leading-snug">
+                {currentConfig.academicYear} - Semester {currentConfig.semester}
+                <span className={currentConfig.isOpen ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
+                  {currentConfig.isOpen ? ' - Open' : ' - Closed'}
+                </span>
+              </p>
+            </div>
+          )}
 
           {/* Navigation Links */}
           <nav className="flex-1 px-3 py-6 space-y-1 overflow-y-auto">
@@ -357,7 +387,12 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               </div>
             </div>
             <button
-              onClick={logout}
+              onClick={async () => {
+                await logout();
+                onClose();
+                navigate('/login', { replace: true });
+              }}
+              aria-label="Sign out"
               className="w-full flex items-center justify-center space-x-2 p-2.5 text-sm font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20 rounded-xl transition-colors"
             >
               <i className="fa-solid fa-right-from-bracket"></i>

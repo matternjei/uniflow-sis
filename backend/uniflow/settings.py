@@ -35,6 +35,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'drf_spectacular',
     'django_celery_results',
+    'django_celery_beat',
     'api.apps.ApiConfig',
 ]
 
@@ -134,6 +135,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Add production domain via CORS_ALLOWED_ORIGINS env var (comma-separated).
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
+    "http://localhost:3001",
     "http://localhost:5173",
 ] + [o.strip() for o in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',') if o.strip()]
 CORS_ALLOW_CREDENTIALS = True
@@ -200,6 +202,10 @@ CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = 'Africa/Accra'
+# Periodic tasks are stored in the django_celery_beat tables so they can be
+# managed from the Django admin without a code deploy. Run the scheduler with:
+#     celery -A uniflow beat -l info
+CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
 
 # Run tasks synchronously when running the test suite, so the suite does not
 # require a Redis broker. Production and dev `runserver` are unaffected.
@@ -227,4 +233,3 @@ EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'noreply@ntcbolga.edu')
 FRONTEND_BASE_URL = os.environ.get('FRONTEND_BASE_URL', 'http://localhost:3000')
-

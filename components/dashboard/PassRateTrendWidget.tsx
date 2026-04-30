@@ -50,33 +50,35 @@ const PassRateTrendWidget: React.FC = () => {
           No published results found.
         </p>
       ) : (
-        <ResponsiveContainer width="100%" height={220}>
-          <BarChart data={data} margin={{ top: 4, right: 8, left: -24, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-            <XAxis
-              dataKey="courseCode"
-              tick={{ fontSize: 11, fill: '#64748b' }}
-              interval={0}
-              angle={-35}
-              textAnchor="end"
-              height={48}
-            />
-            <YAxis
-              domain={[0, 100]}
-              tick={{ fontSize: 11, fill: '#64748b' }}
-              tickFormatter={(v) => `${v}%`}
-            />
-            <Tooltip
-              formatter={(value: number) => [`${value}%`, 'Pass Rate']}
-              contentStyle={{ fontSize: 12 }}
-            />
-            <Bar dataKey="passRate" radius={[4, 4, 0, 0]}>
-              {data.map((entry, index) => (
-                <Cell key={`cell-${index}`} fill={getBarColor(entry.passRate)} />
-              ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
+        <div className="h-[220px] min-h-[220px] min-w-0 w-full overflow-hidden">
+          <ResponsiveContainer width="100%" height={220} minWidth={1}>
+            <BarChart data={data} margin={{ top: 4, right: 8, left: -24, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+              <XAxis
+                dataKey="courseCode"
+                tick={{ fontSize: 11, fill: '#64748b' }}
+                interval={0}
+                angle={-35}
+                textAnchor="end"
+                height={48}
+              />
+              <YAxis
+                domain={[0, 100]}
+                tick={{ fontSize: 11, fill: '#64748b' }}
+                tickFormatter={(v) => `${v}%`}
+              />
+              <Tooltip
+                formatter={(value: number) => [`${value}%`, 'Pass Rate']}
+                contentStyle={{ fontSize: 12 }}
+              />
+              <Bar dataKey="passRate" radius={[4, 4, 0, 0]}>
+                {data.map((entry, index) => (
+                  <Cell key={`cell-${index}`} fill={getBarColor(entry.passRate)} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
       )}
     </Card>
   );

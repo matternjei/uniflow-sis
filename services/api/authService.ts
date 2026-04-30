@@ -54,7 +54,25 @@ import type {
     CreateSemesterPayload,
 } from '../../types';
 import { API_BASE_URL, apiFetch, mapStaffUser, mapStudent } from './_shared';
-import { getAuth, signInWithEmailAndPassword, updatePassword } from 'firebase/auth';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, updatePassword, type User as FirebaseUser } from 'firebase/auth';
+
+const waitForCurrentFirebaseUser = (timeoutMs = 5_000): Promise<FirebaseUser> => {
+    const fbAuth = getAuth();
+    if (fbAuth.currentUser) return Promise.resolve(fbAuth.currentUser);
+
+    return new Promise((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+            unsubscribe();
+            reject(new Error('Authentication session did not become ready. Please try again.'));
+        }, timeoutMs);
+        const unsubscribe = onAuthStateChanged(fbAuth, (user) => {
+            if (!user) return;
+            window.clearTimeout(timer);
+            unsubscribe();
+            resolve(user);
+        });
+    });
+};
 
 export async function getMe(): Promise<User> {
     const raw = await apiFetch<Record<string, unknown>>('/me/');
@@ -121,7 +139,9 @@ export async function loginUserDjango(identifier: string, password: string): Pro
     // Step 2: Firebase Auth sign-in (no Firestore involved)
     const fbAuth = getAuth();
     try {
-        await signInWithEmailAndPassword(fbAuth, email, cleanPw);
+        const credential = await signInWithEmailAndPassword(fbAuth, email, cleanPw);
+        const signedInUser = credential.user || await waitForCurrentFirebaseUser();
+        await signedInUser.getIdToken(true);
     } catch (authErr: any) {
         if (authErr?.code === 'auth/invalid-credential') {
             throw new Error(

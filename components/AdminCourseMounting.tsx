@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Course, CourseOffering, CourseType, User, UserRole } from '../types';
-import { fetchCourses, fetchStaffUsers, fetchMountedCourses, fetchAcademicConfig } from '../services/dataService';
+import { Course, CourseOffering, CourseType, Programme, User, UserRole } from '../types';
+import { fetchCourses, fetchStaffUsers, fetchMountedCourses, fetchAcademicConfig, fetchProgrammes } from '../services/dataService';
 import { mountCourseInstance, assignTutorToMountedCourse, unmountCourseInstance, fetchMountedInstances } from '../services/courseService';
 import { Badge, Button, Card, Input, ConfirmDialog } from './ui';
 import { useToast } from './Toast';
@@ -28,11 +28,27 @@ interface MountedCourse {
   level: number;
   tutorId: string;
   tutorName: string;
+  programmeId: string;
+  programmeName?: string;
   isRegistrationOpen: boolean;
   registrationDeadline: string; // ISO string or ''
 }
 
 const SEMESTERS = ['1', '2'];
+const LEGACY_PROGRAMME_FILTER = '__legacy__';
+
+const staffAssignmentId = (staffMember: User) =>
+  String((staffMember as any).firebaseUid || (staffMember as any).authUid || staffMember.id || '');
+
+const sameStaffAssignment = (staffMember: User, tutorId: string) => {
+  const ids = [
+    staffMember.id,
+    (staffMember as any).firebaseUid,
+    (staffMember as any).authUid,
+    (staffMember as any).email,
+  ].filter(Boolean).map(String);
+  return ids.includes(String(tutorId));
+};
 
 const AdminCourseMounting: React.FC = () => {
   const { showToast } = useToast();
@@ -45,9 +61,11 @@ const AdminCourseMounting: React.FC = () => {
   const [mounted, setMounted] = useState<MountedCourse[]>([]);
   const [catalog, setCatalog] = useState<Course[]>([]);
   const [staff, setStaff] = useState<User[]>([]);
+  const [programmes, setProgrammes] = useState<Programme[]>([]);
   const [academicYear, setAcademicYear] = useState('');
   const [semester, setSemester] = useState('');
   const [level, setLevel] = useState('100');
+  const [programmeId, setProgrammeId] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [catalogSearch, setCatalogSearch] = useState('');
   const [stagedCourses, setStagedCourses] = useState<StagedCourse[]>([]);
@@ -55,6 +73,11 @@ const AdminCourseMounting: React.FC = () => {
   const [unmountTarget, setUnmountTarget] = useState<MountedCourse | null>(null);
 
   const tutors = useMemo(() => staff.filter(s => s.role === UserRole.TUTOR || s.role === UserRole.HOD), [staff]);
+  const selectedProgramme = useMemo(() => programmes.find(p => String(p.id) === programmeId), [programmes, programmeId]);
+  const selectedProgrammeLabel = programmeId === LEGACY_PROGRAMME_FILTER
+    ? 'Unassigned / Legacy'
+    : selectedProgramme?.name || 'All programmes';
+  const canMountForProgramme = !!programmeId && programmeId !== LEGACY_PROGRAMME_FILTER;
   const catalogById = useMemo(() => new Map(catalog.map(c => [String((c as any).id), c as any])), [catalog]);
   const ACADEMIC_YEARS = useMemo(() => {
     const years = new Set<string>(mounted.map(m => m.academicYear).filter(Boolean));
@@ -65,15 +88,22 @@ const AdminCourseMounting: React.FC = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [instances, catalogData, staffData, config] = await Promise.all([
+      const [instances, catalogData, staffData, config, programmeData] = await Promise.all([
         fetchMountedInstances(),
         fetchCourses() as Promise<any[]>,
         fetchStaffUsers(),
         fetchAcademicConfig(),
+        fetchProgrammes(),
       ]);
 
-      const staffMap = new Map(staffData.map(s => [s.id, s.name]));
+      const staffMap = new Map<string, string>();
+      staffData.forEach(s => {
+        [s.id, (s as any).firebaseUid, (s as any).authUid, (s as any).email]
+          .filter(Boolean)
+          .forEach(id => staffMap.set(String(id), s.name));
+      });
       const loadedCatalogMap = new Map((catalogData as any[]).map((c: any) => [String(c.id), c]));
+      const programmeMap = new Map((programmeData as Programme[]).map(p => [String((p as any).id), p.name]));
 
       const mountedData: MountedCourse[] = instances.map((inst: any) => {
         const catalogEntry = loadedCatalogMap.get(String(inst.courseId));
@@ -89,6 +119,13 @@ const AdminCourseMounting: React.FC = () => {
         level: inst.level || 100,
         tutorId: inst.tutorId || '',
         tutorName: staffMap.get(inst.tutorId) || '',
+        programmeId: String((inst as any).programmeId || (inst as any).programme_id || ''),
+        programmeName: String(
+          (inst as any).programmeName ||
+          (inst as any).programme_name ||
+          programmeMap.get(String((inst as any).programmeId || (inst as any).programme_id || '')) ||
+          ''
+        ),
         isRegistrationOpen: !!(inst as any).isRegistrationOpen || !!(inst as any).is_registration_open || false,
         registrationDeadline: (inst as any).registrationDeadline || (inst as any).registration_deadline || '',
         };
@@ -97,6 +134,8 @@ const AdminCourseMounting: React.FC = () => {
       setMounted(mountedData);
       setCatalog(catalogData as Course[]);
       setStaff(staffData);
+      setProgrammes(programmeData as Programme[]);
+      setProgrammeId(prev => prev || ((programmeData as Programme[]).length === 1 ? String((programmeData as Programme[])[0].id) : prev));
 
       if (config) {
         setAcademicYear(config.academicYear);
@@ -117,6 +156,11 @@ const AdminCourseMounting: React.FC = () => {
   // Filter mounted courses for current year/semester
   const currentMounted = useMemo(() => {
     let result = mounted.filter(m => m.academicYear === academicYear && m.semester === semester && m.level === parseInt(level));
+    if (programmeId === LEGACY_PROGRAMME_FILTER) {
+      result = result.filter(m => !m.programmeId);
+    } else if (programmeId) {
+      result = result.filter(m => m.programmeId === programmeId);
+    }
     if (viewSearch) {
       const s = viewSearch.toLowerCase();
       result = result.filter(m =>
@@ -126,7 +170,7 @@ const AdminCourseMounting: React.FC = () => {
       );
     }
     return result.sort((a, b) => a.courseCode.localeCompare(b.courseCode));
-  }, [mounted, academicYear, semester, level, viewSearch]);
+  }, [mounted, academicYear, semester, level, programmeId, viewSearch]);
 
   const mountedCourseIds = useMemo(() => new Set(currentMounted.map(m => m.courseId)), [currentMounted]);
   const sortedCatalog = useMemo(() =>
@@ -146,6 +190,10 @@ const AdminCourseMounting: React.FC = () => {
   }, [sortedCatalog, mountedCourseIds, catalogSearch]);
 
   const handleStartSetup = () => {
+    if (!canMountForProgramme) {
+      showToast('Select a programme before setting up courses.', 'error');
+      return;
+    }
     setSelectedIds(new Set());
     setCatalogSearch('');
     setStage('SELECT');
@@ -208,10 +256,14 @@ const AdminCourseMounting: React.FC = () => {
 
   const handleSaveSession = async () => {
     if (!allTutorsAssigned) return;
+    if (!canMountForProgramme) {
+      showToast('Select a programme before saving mounted courses.', 'error');
+      return;
+    }
     setSaving(true);
     try {
       const results = await Promise.all(stagedCourses.map(c =>
-        mountCourseInstance(academicYear, semester, c.courseId, c.type, c.tutorId, '', parseInt(level))
+        mountCourseInstance(academicYear, semester, c.courseId, c.type, c.tutorId, programmeId, parseInt(level))
       ));
       const updated = results.filter(r => (r as any)?.mountMeta?.isUpdate).length;
       const created = results.length - updated;
@@ -254,7 +306,7 @@ const AdminCourseMounting: React.FC = () => {
     try {
       await assignTutorToMountedCourse(mountId, tutorId);
       setMounted(prev => prev.map(m => m.id === mountId
-        ? { ...m, tutorId, tutorName: staff.find(s => s.id === tutorId)?.name || '' }
+        ? { ...m, tutorId, tutorName: staff.find(s => sameStaffAssignment(s, tutorId))?.name || '' }
         : m
       ));
     } catch (e) {
@@ -264,6 +316,16 @@ const AdminCourseMounting: React.FC = () => {
 
   const handleBulkRegistrationUpdate = async (open: boolean) => {
     if (currentMounted.length === 0) return;
+    if (open) {
+      if (!bulkDeadline) {
+        showToast('Please set a registration deadline before opening registration.', 'error');
+        return;
+      }
+      if (new Date(bulkDeadline).getTime() <= Date.now()) {
+        showToast('Registration deadline must be in the future.', 'error');
+        return;
+      }
+    }
     try {
       setProcessing(true);
       await Promise.all(
@@ -345,7 +407,11 @@ const AdminCourseMounting: React.FC = () => {
           {filteredCatalog.length === 0 ? (
             <div className="text-center py-12 text-slate-400">
               <i className="fa-solid fa-check-circle text-4xl mb-3" />
-              <p className="text-sm">All available courses have been mounted already.</p>
+              <p className="text-sm">
+                {catalog.length === 0
+                  ? 'No courses exist in the catalog.'
+                  : `All available courses for ${selectedProgrammeLabel} Level ${level} are already mounted.`}
+              </p>
             </div>
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[60vh] overflow-y-auto">
@@ -561,10 +627,22 @@ const AdminCourseMounting: React.FC = () => {
                 <option value="300">Level 300 (3rd Year)</option>
               </select>
             </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Programme</label>
+              <select
+                value={programmeId}
+                onChange={e => setProgrammeId(e.target.value)}
+                className="px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm min-w-[220px]"
+              >
+                <option value="">All programmes</option>
+                {programmes.map(p => <option key={p.id} value={String(p.id)}>{p.name}</option>)}
+                <option value={LEGACY_PROGRAMME_FILTER}>Unassigned / Legacy</option>
+              </select>
+            </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
 
-              <Button variant="primary" onClick={handleStartSetup} icon="fa-solid fa-plus-circle">
+              <Button variant="primary" onClick={handleStartSetup} disabled={!canMountForProgramme} icon="fa-solid fa-plus-circle">
                 Setup Courses
               </Button>
             </div>
@@ -579,12 +657,12 @@ const AdminCourseMounting: React.FC = () => {
               <i className="fa-solid fa-folder-open text-3xl text-slate-400" />
             </div>
             <h3 className="text-lg font-semibold text-slate-700 dark:text-slate-300 mb-2">
-              No courses have been mounted for {academicYear} Semester {semester} Level {level} yet.
+              No courses have been mounted for {selectedProgrammeLabel} ? {academicYear} Semester {semester} Level {level} yet.
             </h3>
             <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mb-6">
               Mount courses from the catalog, assign tutors, and open registration for students.
             </p>
-            <Button variant="primary" onClick={handleStartSetup} icon="fa-solid fa-plus-circle">
+            <Button variant="primary" onClick={handleStartSetup} disabled={!canMountForProgramme} icon="fa-solid fa-plus-circle">
               Setup Courses
             </Button>
           </div>
@@ -636,6 +714,10 @@ const AdminCourseMounting: React.FC = () => {
                     )}
                   </div>
                   <p className="text-xs text-slate-500">Apply a single deadline and access state to all {currentMounted.length} active courses simultaneously.</p>
+                  <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                    <i className="fa-solid fa-triangle-exclamation mr-1"></i>
+                    These per-course gates are independent from the semester-wide registration switch in Academic Setup. Both must be open for students to register.
+                  </p>
                 </div>
                 <div className="flex items-center gap-3">
                   <input
@@ -667,6 +749,7 @@ const AdminCourseMounting: React.FC = () => {
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-700 text-left">
                       <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Course</th>
+                      <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Programme / Session</th>
                       <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Credits</th>
                       <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Type</th>
                       <th className="pb-3 pr-4 font-bold text-slate-500 uppercase text-xs">Tutor</th>
@@ -680,6 +763,10 @@ const AdminCourseMounting: React.FC = () => {
                           <div className="font-semibold text-slate-900 dark:text-white">{m.courseCode}</div>
                           {m.courseTitle && <div className="text-xs text-slate-500 truncate max-w-[200px]">{m.courseTitle}</div>}
                         </td>
+                        <td className="py-3 pr-4 text-xs text-slate-600 dark:text-slate-300 min-w-[180px]">
+                          <div className="font-semibold">{(m as any).programmeName || selectedProgrammeLabel}</div>
+                          <div className="text-slate-500">Level {m.level} • {m.academicYear} Sem {m.semester}</div>
+                        </td>
                         <td className="py-3 pr-4 text-slate-600 dark:text-slate-400">{m.credits}</td>
                         <td className="py-3 pr-4">
                           <Badge variant={m.type === 'CORE' ? 'info' : 'warning'} size="sm">{m.type}</Badge>
@@ -691,7 +778,7 @@ const AdminCourseMounting: React.FC = () => {
                             className="px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white max-w-[180px]"
                           >
                             <option value="">Unassigned</option>
-                            {tutors.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                            {tutors.map(t => <option key={t.id} value={staffAssignmentId(t)}>{t.name}</option>)}
                           </select>
                         </td>
                         <td className="py-3">

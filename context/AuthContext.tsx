@@ -10,7 +10,7 @@ const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
 interface AuthContextType {
   user: User | null;
   login: (user: User) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
   isAuthenticated: boolean;
   isLoading: boolean;
 }

@@ -147,6 +147,15 @@ export async function getAcademicConfig(): Promise<AcademicConfig | null> {
     }
 }
 
+export async function getLatestAcademicConfig(): Promise<AcademicConfig | null> {
+    try {
+        return await apiFetch<AcademicConfig>('/academic-config/latest/');
+    } catch (e: any) {
+        if (e?.status === 404) return null;
+        throw e;
+    }
+}
+
 export async function saveAcademicConfig(config: Partial<AcademicConfig>): Promise<AcademicConfig> {
     const existing = await getAcademicConfig();
     if (existing) {

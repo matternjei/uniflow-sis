@@ -78,6 +78,10 @@ class AcademicResult(models.Model):
     mount_id = models.CharField(max_length=100, blank=True)
 
     is_ca_published = models.BooleanField(default=False)
+    exam_entered = models.BooleanField(
+        default=False,
+        help_text='True only after a final exam score has intentionally been entered.',
+    )
     is_viewed = models.BooleanField(default=False)
 
     # ── Approval-workflow timestamps & metadata ───────────────────────────────

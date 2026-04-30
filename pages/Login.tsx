@@ -105,7 +105,7 @@ const FloatingElements = () => (
 /* ── Component ────────────────────────────────────────────────────────────── */
 
 const Login: React.FC = () => {
-  const { login, isAuthenticated } = useAuth();
+  const { login, logout, isAuthenticated, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
   const { showToast } = useToast();
 
@@ -145,6 +145,7 @@ const Login: React.FC = () => {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (authLoading) return;
 
     const v = validate(loginSchema, { identifier, password });
     if (!v.success) { setError((v as { success: false; error: string }).error); return; }
@@ -152,11 +153,14 @@ const Login: React.FC = () => {
     setLoading(true);
 
     try {
+        if (isAuthenticated) {
+          await logout();
+        }
         const user = await loginUser(v.data.identifier, v.data.password);
         login(user);
         const firstName = user.name?.split(' ').find(w => !['Dr.', 'Prof.', 'Mr.', 'Mrs.', 'Ms.'].includes(w)) || user.name;
         showToast(`Welcome back, ${firstName}! You have successfully logged in.`, 'success');
-        navigate('/');
+        navigate('/', { replace: true });
     } catch (err: unknown) {
         console.error("Login error:", err);
         setError(err instanceof Error ? err.message : "Authentication failed.");
@@ -315,10 +319,12 @@ const Login: React.FC = () => {
             <div className="login-stagger-4 pt-1">
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || authLoading}
                 className="group w-full py-3.5 bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white rounded-xl font-bold shadow-lg shadow-brand-500/25 hover:shadow-xl hover:shadow-brand-500/30 transition-all duration-300 flex items-center justify-center gap-2.5 disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:shadow-lg transform hover:-translate-y-0.5 active:translate-y-0"
               >
-                {loading ? (
+                {authLoading ? (
+                  <><i className="fa-solid fa-circle-notch fa-spin"></i> Preparing Session...</>
+                ) : loading ? (
                   <><i className="fa-solid fa-circle-notch fa-spin"></i> Signing In...</>
                 ) : (
                   <><i className="fa-solid fa-right-to-bracket transition-transform group-hover:translate-x-0.5"></i> Sign In</>

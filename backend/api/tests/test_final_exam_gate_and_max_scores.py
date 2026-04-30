@@ -203,3 +203,51 @@ class TestAssessmentComponentPermissions(TestCase):
             content_type='application/json',
         )
         self.assertEqual(resp.status_code, 403)
+
+    def test_list_filters_by_mount_id(self):
+        other_course = Course.objects.create(code='NUR402', title='Nursing 402', credits=3)
+        other_offering = CourseOffering.objects.create(
+            course=other_course, tutor=self.other_tutor, year=2025, semester='1',
+        )
+        AssessmentComponent.objects.create(
+            mount_id=str(self.offering.id), component_id='quiz',
+            label='Quiz', weight=15, max_score=15,
+        )
+        AssessmentComponent.objects.create(
+            mount_id=str(other_offering.id), component_id='exam',
+            label='Final Exam', weight=60, max_score=60,
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=self.assigned_tutor)
+        resp = client.get(f'/api/v1/assessment-components/?mount_id={self.offering.id}')
+
+        self.assertEqual(resp.status_code, 200, resp.content)
+        rows = resp.json().get('results', resp.json())
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['mount_id'], str(self.offering.id))
+        self.assertEqual(rows[0]['component_id'], 'quiz')
+
+    def test_list_filters_by_legacy_mount_alias(self):
+        other_course = Course.objects.create(code='NUR403', title='Nursing 403', credits=3)
+        other_offering = CourseOffering.objects.create(
+            course=other_course, tutor=self.other_tutor, year=2025, semester='1',
+        )
+        AssessmentComponent.objects.create(
+            mount_id=str(self.offering.id), component_id='midsem',
+            label='Mid-Semester', weight=25, max_score=25,
+        )
+        AssessmentComponent.objects.create(
+            mount_id=str(other_offering.id), component_id='exam',
+            label='Final Exam', weight=60, max_score=60,
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=self.assigned_tutor)
+        resp = client.get(f'/api/v1/assessment-components/?mount={self.offering.id}')
+
+        self.assertEqual(resp.status_code, 200, resp.content)
+        rows = resp.json().get('results', resp.json())
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['mount_id'], str(self.offering.id))
+        self.assertEqual(rows[0]['component_id'], 'midsem')

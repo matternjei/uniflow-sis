@@ -4,9 +4,18 @@ import { UserRole, Semester, CreateSemesterPayload } from '../types';
 import { Navigate } from 'react-router-dom';
 import AdminAssessmentConfig from '../components/AdminAssessmentConfig';
 import AdminSystemMaintenance from '../components/AdminSystemMaintenance';
-import { fetchDebarmentThreshold, saveDebarmentThreshold } from '../services/dataService';
+import { fetchLatestAcademicConfig, fetchDebarmentThreshold, saveDebarmentThreshold, saveSessionConfig } from '../services/dataService';
 import { fetchSemesters, createSemester } from '../services/api';
 import { PageHeader, Card, Badge, Button, Input } from '../components/ui';
+
+// Convert an ISO string from the server into a value the native datetime-local
+// input accepts (YYYY-MM-DDTHH:MM in the user's local timezone).
+function toLocalInput(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 const AcademicSetup: React.FC = () => {
   const { user } = useAuth();
@@ -20,9 +29,24 @@ const AcademicSetup: React.FC = () => {
 
   // Semesters
   const [semesters, setSemesters] = useState<Semester[]>([]);
+  const [currentConfig, setCurrentConfig] = useState<{
+    academicYear?: string;
+    semester?: string;
+    isOpen?: boolean;
+    registrationOpenAt?: string | null;
+    registrationCloseAt?: string | null;
+    autoGateEnabled?: boolean;
+  } | null>(null);
+  // PR 4 — Scheduled-gate editor state.
+  const [gateOpenAt, setGateOpenAt] = useState<string>('');
+  const [gateCloseAt, setGateCloseAt] = useState<string>('');
+  const [gateEnabled, setGateEnabled] = useState<boolean>(false);
+  const [gateSaving, setGateSaving] = useState(false);
+  const [gateMessage, setGateMessage] = useState<string | null>(null);
   const [semLoading, setSemLoading] = useState(false);
   const [semSaving, setSemSaving] = useState(false);
   const [semError, setSemError] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [semForm, setSemForm] = useState<CreateSemesterPayload>({
     academicSession: '',
     label: '',
@@ -44,8 +68,16 @@ const AcademicSetup: React.FC = () => {
   useEffect(() => {
     if (activeTab !== 'SEMESTERS') return;
     setSemLoading(true);
-    fetchSemesters()
-      .then(setSemesters)
+    Promise.all([fetchSemesters(), fetchLatestAcademicConfig().catch(() => null)])
+      .then(([semesterRows, config]) => {
+        setSemesters(semesterRows);
+        const cfg = config as typeof currentConfig;
+        setCurrentConfig(cfg);
+        // Hydrate the scheduled-gate editor from the latest config.
+        setGateOpenAt(cfg?.registrationOpenAt ? toLocalInput(cfg.registrationOpenAt) : '');
+        setGateCloseAt(cfg?.registrationCloseAt ? toLocalInput(cfg.registrationCloseAt) : '');
+        setGateEnabled(!!cfg?.autoGateEnabled);
+      })
       .catch(() => setSemError('Failed to load semesters.'))
       .finally(() => setSemLoading(false));
   }, [activeTab]);
@@ -81,6 +113,50 @@ const AcademicSetup: React.FC = () => {
       setSemError(e?.message || 'Failed to create semester.');
     } finally {
       setSemSaving(false);
+    }
+  };
+
+  const handleSaveScheduledGates = async () => {
+    if (!currentConfig?.academicYear || !currentConfig?.semester) {
+      setGateMessage('No active academic config to schedule against.');
+      return;
+    }
+    setGateSaving(true);
+    setGateMessage(null);
+    try {
+      await saveSessionConfig(currentConfig.academicYear, currentConfig.semester, {
+        registrationOpenAt: gateOpenAt ? new Date(gateOpenAt).toISOString() : null,
+        registrationCloseAt: gateCloseAt ? new Date(gateCloseAt).toISOString() : null,
+        autoGateEnabled: gateEnabled,
+      });
+      const fresh = await fetchLatestAcademicConfig();
+      setCurrentConfig(fresh as typeof currentConfig);
+      setGateMessage('Schedule saved. The Celery beat task will enforce it.');
+      setTimeout(() => setGateMessage(null), 4000);
+    } catch (e: any) {
+      setGateMessage(e?.message || 'Failed to save schedule.');
+    } finally {
+      setGateSaving(false);
+    }
+  };
+
+  const handleToggleSemester = async (s: Semester, targetOpen: boolean) => {
+    setTogglingId(s.id);
+    setSemError(null);
+    try {
+      await saveSessionConfig(s.academicSessionLabel, String(s.semesterNumber), {
+        isOpen: targetOpen,
+      });
+      const [semesterRows, config] = await Promise.all([
+        fetchSemesters(),
+        fetchLatestAcademicConfig(),
+      ]);
+      setSemesters(semesterRows);
+      setCurrentConfig(config as typeof currentConfig);
+    } catch (e: any) {
+      setSemError(e?.message || 'Failed to update semester state.');
+    } finally {
+      setTogglingId(null);
     }
   };
 
@@ -178,6 +254,72 @@ const AcademicSetup: React.FC = () => {
           </div>
          ) : activeTab === 'SEMESTERS' ? (
           <div className="space-y-8 max-w-2xl">
+            {/* Scheduled gates (PR 4 / B1) */}
+            <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl p-5 border border-slate-200 dark:border-slate-700 space-y-4">
+              <div className="flex items-start justify-between">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-white">Scheduled Registration Gates</h2>
+                  <p className="text-sm text-slate-500 mt-1">
+                    When enabled, a periodic Celery task flips the active semester's
+                    <code className="mx-1 font-mono text-xs">isOpen</code> /{' '}
+                    <code className="mx-1 font-mono text-xs">feeGateOpen</code> automatically at the
+                    times below. Leave disabled to continue using the manual per-semester toggle.
+                  </p>
+                </div>
+                <Badge variant={gateEnabled ? 'success' : 'neutral'}>{gateEnabled ? 'Enabled' : 'Disabled'}</Badge>
+              </div>
+              {currentConfig?.academicYear ? (
+                <p className="text-xs text-slate-500">
+                  Editing schedule for{' '}
+                  <span className="font-mono font-bold">{currentConfig.academicYear} S{currentConfig.semester}</span>.
+                </p>
+              ) : (
+                <p className="text-xs text-amber-600">
+                  No active AcademicConfig yet — toggle a semester open below first.
+                </p>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Open at</label>
+                  <input
+                    type="datetime-local"
+                    value={gateOpenAt}
+                    onChange={(e) => setGateOpenAt(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Close at</label>
+                  <input
+                    type="datetime-local"
+                    value={gateCloseAt}
+                    onChange={(e) => setGateCloseAt(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={gateEnabled}
+                  onChange={(e) => setGateEnabled(e.target.checked)}
+                  className="accent-brand-600"
+                />
+                Enable scheduled gate enforcement
+              </label>
+              <div className="flex items-center gap-3">
+                <Button
+                  onClick={handleSaveScheduledGates}
+                  loading={gateSaving}
+                  disabled={!currentConfig?.academicYear || gateSaving}
+                  icon="fa-solid fa-clock"
+                >
+                  Save Schedule
+                </Button>
+                {gateMessage && <span className="text-xs text-slate-500">{gateMessage}</span>}
+              </div>
+            </div>
+
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Manage Semesters</h2>
               <p className="text-sm text-slate-500 mb-6">
@@ -285,19 +427,46 @@ const AcademicSetup: React.FC = () => {
               ) : semesters.length === 0 ? (
                 <p className="text-sm text-slate-400 italic">No semesters created yet.</p>
               ) : (
+                <>
                 <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
-                  {semesters.map(s => (
+                  {semesters.map(s => {
+                    const isThisSemester = s.academicSessionLabel === currentConfig?.academicYear &&
+                      String(s.semesterNumber) === String(currentConfig?.semester);
+                    const isCurrentlyOpen = isThisSemester && currentConfig?.isOpen;
+                    return (
                     <div key={s.id} className="flex items-center justify-between px-4 py-3 bg-white dark:bg-slate-900">
                       <div>
                         <p className="text-sm font-bold text-slate-800 dark:text-slate-100">{s.label}</p>
-                        <p className="text-xs text-slate-400">{s.academicSessionLabel} · Seq {s.sequence}</p>
+                        <p className="text-xs text-slate-400">
+                          {s.academicSessionLabel} · Semester {s.semesterNumber} · Seq {s.sequence}
+                        </p>
                       </div>
-                      <Badge variant={s.semesterType === 'RESIT' ? 'warning' : 'neutral'} size="sm">
-                        {s.semesterType}
-                      </Badge>
+                      <div className="flex items-center gap-2">
+                        {isAdmin && (
+                          <Button
+                            variant={isCurrentlyOpen ? 'danger' : 'primary'}
+                            size="sm"
+                            onClick={() => handleToggleSemester(s, !isCurrentlyOpen)}
+                            loading={togglingId === s.id}
+                            icon={isCurrentlyOpen ? 'fa-solid fa-lock' : 'fa-solid fa-lock-open'}
+                          >
+                            {isCurrentlyOpen ? 'Close' : 'Open'}
+                          </Button>
+                        )}
+                        {isCurrentlyOpen && <Badge variant="success" size="sm">CURRENT / OPEN</Badge>}
+                        {isThisSemester && !isCurrentlyOpen && <Badge variant="warning" size="sm">CURRENT / CLOSED</Badge>}
+                        <Badge variant={s.semesterType === 'RESIT' ? 'warning' : 'neutral'} size="sm">
+                          {s.semesterType}
+                        </Badge>
+                      </div>
                     </div>
-                  ))}
+                  );})}
                 </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
+                  <i className="fa-solid fa-circle-info mr-1"></i>
+                  Opening a semester will automatically close any other open semester.
+                </p>
+                </>
               )}
             </div>
           </div>

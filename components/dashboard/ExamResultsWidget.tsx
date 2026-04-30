@@ -82,8 +82,8 @@ const ExamResultsWidget: React.FC = () => {
           <p className="text-xs">No exam results available yet</p>
         </div>
       ) : (
-        <div className="h-52">
-          <ResponsiveContainer width="100%" height="100%">
+        <div className="h-52 min-h-52 min-w-0 w-full overflow-hidden">
+          <ResponsiveContainer width="100%" height={208} minWidth={1}>
             <BarChart data={data} barGap={2} barSize={16}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
               <XAxis

@@ -40,7 +40,12 @@ export const logAudit = async (
                 }),
             });
         } catch (e) {
-            console.error("Audit log write failed:", e);
+            const status = typeof e === 'object' && e && 'status' in e ? (e as { status?: number }).status : undefined;
+            if (status === 404 || status === 405) {
+                console.info("Audit log endpoint is read-only/unavailable; relying on server-side audit hooks.");
+            } else {
+                console.error("Audit log write failed:", e);
+            }
         }
         return;
     }

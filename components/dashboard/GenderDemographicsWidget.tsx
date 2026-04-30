@@ -43,8 +43,8 @@ const GenderDemographicsWidget: React.FC = () => {
         </div>
       ) : (
         <>
-          <div className="relative w-full h-48">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="relative h-48 min-h-48 min-w-0 w-full overflow-hidden">
+            <ResponsiveContainer width="100%" height={192} minWidth={1}>
               <PieChart>
                 <Pie
                   data={chartData}

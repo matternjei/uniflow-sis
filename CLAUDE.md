@@ -25,6 +25,10 @@ python3 manage.py shell
 python3 manage.py backfill_transcript_data
 python3 manage.py backfill_programme_year_history
 fuser -k 8000/tcp                  # kill port if already in use
+
+# Celery (separate terminals; tasks run eagerly in tests, no broker needed there)
+celery -A uniflow worker -l info   # processes queued tasks
+celery -A uniflow beat   -l info   # fires periodic tasks (django_celery_beat schedule)
 ```
 
 **Database:** PostgreSQL local — `uniflow_db`, user `uniflow`, `localhost:5432`

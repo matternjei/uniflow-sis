@@ -126,6 +126,32 @@ def test_transcript_view_as_student(api_client, setup_transcript_data):
     assert data['total_credits_earned'] == 10 # Only active credits count Toward earned (E is not earned)
 
 @pytest.mark.django_db
+def test_transcript_view_derives_session_label_without_programme_history(api_client):
+    course = Course.objects.create(code="NUR301", title="Community Nursing", credits=3)
+    offering = CourseOffering.objects.create(course=course, semester='1', year=2025, grading_type='STANDARD')
+    user = User.objects.create_user(username="student-no-history", password="password")
+    student = StudentProfile.objects.create(user=user, student_id="STU-NH", firebase_uid=user.username)
+    AcademicResult.objects.create(
+        student=student,
+        course_code="NUR301",
+        score=88.0,
+        exam_score=58.0,
+        status='PUBLISHED',
+        semester_id="2025_2026_1",
+        mount_id=offering.id,
+        grade_letter='A',
+        grade_point=Decimal('4.00'),
+        attempt_number=1,
+        is_active_for_gpa=True,
+    )
+    api_client.force_authenticate(user=student.user)
+
+    response = api_client.get(reverse('student-transcript', kwargs={'student_id': student.student_id}))
+
+    assert response.status_code == 200
+    assert response.data['years'][0]['academic_session_label'] == "2025/2026"
+
+@pytest.mark.django_db
 def test_transcript_view_unauthorized(api_client, setup_transcript_data):
     # Create another student
     other_username = "other_student"

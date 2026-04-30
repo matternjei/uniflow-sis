@@ -415,6 +415,7 @@ export const fetchClinicalPostings = getClinicalPostings;
 export const fetchStudentPayments = getPayments;
 export const fetchRequestTypes = getRequestTypes;
 export const fetchAcademicConfig = getAcademicConfig;
+export const fetchLatestAcademicConfig = django.getLatestAcademicConfig;
 export const fetchAssessmentConfig = getAssessmentConfig;
 export const fetchStudentRegistrations = getStudentRegistrations;
 export const fetchStudentRegisteredCourseIds = getStudentRegisteredCourseIds;

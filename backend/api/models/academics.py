@@ -261,6 +261,18 @@ class AcademicConfig(models.Model):
             "finalised and bills have been issued."
         ),
     )
+    # ── Scheduled gates (PR 4 / B1) ────────────────────────────────────────
+    # When auto_gate_enabled=True, the periodic Celery task
+    # ``enforce_scheduled_gates_task`` flips ``is_open`` and ``fee_gate_open``
+    # at the configured datetimes. Defaults preserve current manual behaviour.
+    registration_open_at = models.DateTimeField(null=True, blank=True)
+    registration_close_at = models.DateTimeField(null=True, blank=True)
+    auto_gate_enabled = models.BooleanField(default=False)
+    # ── Auto-publish on final approval (PR 7 / B4) ──────────────────────────
+    # When True, the Principal-Approve endpoint immediately calls
+    # ResultService.bulk_publish_results in the same transaction. Default
+    # False preserves the existing 2-step (approve → publish) workflow.
+    auto_publish_on_final_approval = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
     legacy_firestore_id = models.CharField(max_length=255, null=True, blank=True, db_index=True)
 

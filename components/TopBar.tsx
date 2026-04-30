@@ -179,11 +179,14 @@ const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme }) => 
           )}
         </button>
 
-        {/* Mobile Sign Out */}
+        {/* Sign Out */}
         <button
-          onClick={logout}
+          onClick={async () => {
+            await logout();
+            navigate('/login', { replace: true });
+          }}
           aria-label="Sign out"
-          className="lg:hidden p-2 text-slate-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400 rounded-full transition-colors"
+          className="p-2 text-slate-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400 rounded-full transition-colors"
           title="Sign Out"
         >
           <i className="fa-solid fa-right-from-bracket text-lg"></i>

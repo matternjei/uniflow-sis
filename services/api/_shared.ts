@@ -379,8 +379,11 @@ export function mapCourseOffering(raw: Record<string, unknown>): CourseOffering 
             credits: (raw.courseCredits || raw.credits || 0) as number,
             department: (raw.department || '') as string,
         },
-        tutorId: String(raw.tutorFirebaseUid || raw.tutor || raw.tutorId || ''),
+        tutorId: String(raw.tutorFirebaseUid || raw.tutor_firebase_uid || raw.tutor || raw.tutorId || ''),
+        tutorFirebaseUid: String(raw.tutorFirebaseUid || raw.tutor_firebase_uid || ''),
         tutorName: (raw.tutorName || '') as string,
+        programmeId: String(raw.programmeId || raw.programme_id || ''),
+        programmeName: (raw.programmeName || raw.programme_name || '') as string,
     } as unknown as CourseOffering;
 }
 

@@ -34,7 +34,7 @@ vi.mock('../services/api/academicService', () => ({ getCourseOfferings: vi.fn() 
 vi.mock('../services/api/studentService', () => ({ getStudents: vi.fn() }));
 vi.mock('../services/api/governanceService', () => ({ updateRequestDocument: vi.fn() }));
 
-import { fetchCourseConfig, saveCourseConfig } from '../services/api/systemService';
+import { fetchCourseConfig, getAssessmentComponents, saveAssessmentComponents, saveCourseConfig } from '../services/api/systemService';
 
 describe('fetchCourseConfig', () => {
     beforeEach(() => {
@@ -68,12 +68,12 @@ describe('fetchCourseConfig', () => {
         expect(config).toEqual({ quizMax: 15, midsemMax: 35, examMax: 80 });
     });
 
-    it('fills missing components with 100 but only when at least one exists', async () => {
+    it('fills missing components with academic defaults but only when at least one exists', async () => {
         fetchList.mockResolvedValueOnce([
             { id: 1, mount_id: 'OFF-3', component_id: 'quiz', max_score: 25 },
         ]);
         const config = await fetchCourseConfig('OFF-3');
-        expect(config).toEqual({ quizMax: 25, midsemMax: 100, examMax: 100 });
+        expect(config).toEqual({ quizMax: 25, midsemMax: 25, examMax: 60 });
     });
 
     it('returns null on network failure rather than throwing', async () => {
@@ -147,5 +147,85 @@ describe('saveCourseConfig', () => {
         await expect(
             saveCourseConfig('OFF-FAIL', { quizMax: 20, midsemMax: 30, examMax: 70 }),
         ).rejects.toThrow('backend-down');
+    });
+});
+
+
+describe('getAssessmentComponents', () => {
+    beforeEach(() => {
+        apiFetch.mockReset();
+        fetchList.mockReset();
+    });
+
+    it('queries by mount_id, filters defensive stale rows, and normalizes Django shape', async () => {
+        fetchList.mockResolvedValueOnce([
+            { id: 10, mount_id: 'OFF-1', component_id: 'quiz', label: 'Quiz', weight: 15, max_score: 15, is_exam_only: false, order: 1 },
+            { id: 11, mount_id: 'OFF-OLD', component_id: 'exam', label: 'Final Exam', weight: 60, max_score: 60, is_exam_only: true, order: 3 },
+        ]);
+
+        const result = await getAssessmentComponents('OFF-1');
+
+        expect(fetchList).toHaveBeenCalledWith('/assessment-components/?mount_id=OFF-1');
+        expect(result).toEqual({
+            isDefault: false,
+            components: [
+                { id: 'quiz', label: 'Quiz', weight: 15, maxScore: 15, isExamOnly: false, order: 1 },
+            ],
+        });
+    });
+
+    it('returns default=true when no rows match the selected mount', async () => {
+        fetchList.mockResolvedValueOnce([
+            { id: 11, mount_id: 'OFF-OLD', component_id: 'exam', label: 'Final Exam', weight: 60, max_score: 60, order: 3 },
+        ]);
+
+        const result = await getAssessmentComponents('OFF-MISSING');
+
+        expect(result).toEqual({ components: [], isDefault: true });
+    });
+});
+
+describe('saveAssessmentComponents', () => {
+    beforeEach(() => {
+        apiFetch.mockReset();
+        fetchList.mockReset();
+    });
+
+    it('upserts by mount_id and component_id using PATCH for existing rows and POST for missing rows', async () => {
+        fetchList.mockResolvedValueOnce([
+            { id: 42, mount_id: 'OFF-UP', component_id: 'quiz', max_score: 10 },
+            { id: 99, mount_id: 'OFF-OTHER', component_id: 'midsem', max_score: 25 },
+        ]);
+        apiFetch.mockImplementation(async (url: string, init: any) => ({
+            id: url.includes('/42/') ? 42 : 43,
+            ...JSON.parse(init.body),
+        }));
+
+        const saved = await saveAssessmentComponents('OFF-UP', [
+            { id: 'quiz', label: 'Quiz', weight: 15, maxScore: 15, isExamOnly: false, order: 1 },
+            { id: 'midsem', label: 'Mid-Semester', weight: 25, maxScore: 25, isExamOnly: false, order: 2 },
+        ]);
+
+        expect(fetchList).toHaveBeenCalledWith('/assessment-components/?mount_id=OFF-UP');
+        expect(apiFetch).toHaveBeenCalledTimes(2);
+        expect(apiFetch.mock.calls[0][0]).toBe('/assessment-components/42/');
+        expect(apiFetch.mock.calls[0][1].method).toBe('PATCH');
+        expect(JSON.parse(apiFetch.mock.calls[0][1].body)).toEqual({
+            mount_id: 'OFF-UP',
+            component_id: 'quiz',
+            label: 'Quiz',
+            weight: 15,
+            max_score: 15,
+            is_exam_only: false,
+            order: 1,
+        });
+        expect(apiFetch.mock.calls[1][0]).toBe('/assessment-components/');
+        expect(apiFetch.mock.calls[1][1].method).toBe('POST');
+        expect(JSON.parse(apiFetch.mock.calls[1][1].body)).toMatchObject({
+            mount_id: 'OFF-UP',
+            component_id: 'midsem',
+            max_score: 25,
+        });
+        expect(saved.map(c => c.id)).toEqual(['quiz', 'midsem']);
     });
 });

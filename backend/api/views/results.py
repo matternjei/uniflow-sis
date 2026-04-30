@@ -502,10 +502,38 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             entity_id=','.join(str(i) for i in approved_ids),
             details=f'Principal approved {count} results; skipped {len(skipped_ids)}',
         )
+
+        # PR 7 / B4 — opt-in auto-publish hook. Default flag is False, so
+        # the existing two-step approve→publish workflow is unchanged unless
+        # an admin explicitly enabled it via the AutomationSettings toggle.
+        auto_published_ids: list[int] = []
+        if approved_ids:
+            from api.models.academics import AcademicConfig
+            from api.services import ResultService
+            from api.services.automation_service import audit_system
+
+            cfg = AcademicConfig.objects.order_by('-updated_at').first()
+            if cfg and cfg.auto_publish_on_final_approval:
+                outcome = ResultService().bulk_publish_results(approved_ids)
+                auto_published_ids = outcome.get('published', [])
+                if auto_published_ids:
+                    audit_system(
+                        action='AUTO_PUBLISH_ON_FINAL_APPROVAL',
+                        task_name='auto_publish_on_final_approval',
+                        entity_name='academic_results',
+                        entity_id=','.join(str(i) for i in auto_published_ids),
+                        details=(
+                            f'Auto-published {len(auto_published_ids)} result(s) '
+                            f'immediately after principal approval.'
+                        ),
+                        new_value={'published': auto_published_ids},
+                    )
+
         return Response({
             'approved': count,
             'approved_ids': approved_ids,
             'skipped_ids': skipped_ids,
+            'auto_published_ids': auto_published_ids,
         })
 
     @action(detail=False, methods=['post'], url_path='publish', permission_classes=[IsAdminGroup])
@@ -1269,6 +1297,16 @@ class AssessmentComponentViewSet(viewsets.ModelViewSet):
     queryset = AssessmentComponent.objects.all()
     serializer_class = AssessmentComponentSerializer
 
+    def get_queryset(self):
+        queryset = AssessmentComponent.objects.all().order_by('mount_id', 'order', 'component_id')
+        mount_id = (
+            self.request.query_params.get('mount_id')
+            or self.request.query_params.get('mount')
+        )
+        if mount_id:
+            queryset = queryset.filter(mount_id=str(mount_id))
+        return queryset
+
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
@@ -1278,6 +1316,7 @@ class AssessmentComponentViewSet(viewsets.ModelViewSet):
         return (
             self.request.data.get('mount_id')
             or self.request.query_params.get('mount_id')
+            or self.request.query_params.get('mount')
         )
 
     def _tutor_owns_mount(self, user, mount_id: str) -> bool:
@@ -1530,6 +1569,12 @@ class StudentTranscriptView(APIView):
                 if h.programme_year == prog_year:
                     session_label_for_year = h.academic_session.label
                     break
+            if session_label_for_year == 'Unknown Session':
+                for sem_id in sem_dict.keys():
+                    parts = str(sem_id or '').split('_')
+                    if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                        session_label_for_year = f"{parts[0]}/{parts[1]}"
+                        break
 
             semesters_data = []
             def sem_sort_key(sid):

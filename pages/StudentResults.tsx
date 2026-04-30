@@ -138,7 +138,7 @@ const StudentResults: React.FC = () => {
   }, [location.state]);
 
   const effectiveStudentId = isManagement ? (targetStudent?.studentId || targetStudent?.id) : (user?.id);
-  const effectiveStudentName = isManagement ? targetStudent?.name : user?.name;
+  const effectiveStudentName = isManagement ? (targetStudent?.name || 'Select a student') : user?.name;
 
   useEffect(() => {
     let unsubscribe: () => void;
@@ -174,8 +174,8 @@ const StudentResults: React.FC = () => {
                 return {
                     ...catalogItem,
                     mountId: reg.mountId,
-                    academicYear: mount?.academicYear || 'Historical',
-                    semester: mount?.semester || 'Unknown',
+                    academicYear: mount?.academicYear || config?.academicYear || 'Historical',
+                    semester: mount?.semester || config?.semester || '1',
                     tutorId: mount?.tutorId || catalogItem.tutorId,
                     tutorName: mount?.tutorName || catalogItem.tutorName,
                     registrationType: (reg as unknown as Record<string, unknown>).registrationType as RegistrationType || RegistrationType.REGULAR,
@@ -303,6 +303,18 @@ const StudentResults: React.FC = () => {
           <p className="font-bold text-slate-400 uppercase tracking-widest text-xs">Compiling Transcript Data...</p>
       </div>
   );
+
+  if (isManagement && !targetStudent) {
+      return (
+          <Card>
+              <EmptyState
+                  icon="fa-solid fa-user-graduate"
+                  title="Select a student to view records"
+                  description="Open a student from Student Directory before using transcript lookup."
+              />
+          </Card>
+      );
+  }
 
   const sessionKeys = Object.keys(groupedSessions);
   const cumulativeGPA = calculateGPA(Object.values(groupedSessions).flat());

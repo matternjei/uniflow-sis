@@ -36,6 +36,7 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
     course_credits = serializers.IntegerField(source='course.credits', read_only=True)
     tutor_name = serializers.SerializerMethodField()
     tutor_firebase_uid = serializers.SerializerMethodField()
+    programme_name = serializers.SerializerMethodField()
 
     class Meta:
         model = CourseOffering
@@ -43,7 +44,7 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
             'id', 'course', 'course_code', 'course_title', 'course_credits',
             'tutor', 'tutor_name', 'tutor_firebase_uid',
             'semester', 'year', 'enrolled', 'capacity',
-            'type', 'level', 'programme_id',
+            'type', 'level', 'programme_id', 'programme_name',
             'is_registration_open', 'registration_deadline',
             'grading_type', 'semester_type',
         ]
@@ -57,6 +58,27 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
         if obj.tutor:
             return obj.tutor.username
         return None
+
+    def get_programme_name(self, obj):
+        raw_programme_id = str(obj.programme_id or '').strip()
+        if raw_programme_id:
+            programme = None
+            if raw_programme_id.isdigit():
+                programme = Programme.objects.filter(pk=int(raw_programme_id)).first()
+            if programme is None:
+                programme = Programme.objects.filter(legacy_firestore_id=raw_programme_id).first()
+            if programme is None:
+                programme = Programme.objects.filter(name__iexact=raw_programme_id).first()
+            if programme is not None:
+                return programme.name
+
+        registered_programmes = (
+            obj.registrations
+            .exclude(student__program='')
+            .values_list('student__program', flat=True)
+        )
+        programmes = sorted({name.strip() for name in registered_programmes if name and name.strip()})
+        return programmes[0] if len(programmes) == 1 else None
 
 
 
@@ -145,5 +167,3 @@ class AcademicConfigSerializer(serializers.ModelSerializer):
         model = AcademicConfig
         fields = '__all__'
         read_only_fields = ['id', 'updated_at']
-
-

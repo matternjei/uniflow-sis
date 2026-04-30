@@ -41,6 +41,7 @@ _ROLE_TO_GROUP: dict[str, str] = {
 }
 
 _STAFF_ROLES = frozenset({'ADMIN', 'HOD', 'REGISTRAR', 'TUTOR'})
+_FIREBASE_CLOCK_SKEW_SECONDS = 60
 
 
 # ─── Authentication class ─────────────────────────────────────────────────────
@@ -62,7 +63,10 @@ class FirebaseAuthentication(BaseAuthentication):
             return None
 
         try:
-            decoded = firebase_auth.verify_id_token(id_token)
+            decoded = firebase_auth.verify_id_token(
+                id_token,
+                clock_skew_seconds=_FIREBASE_CLOCK_SKEW_SECONDS,
+            )
         except firebase_auth.ExpiredIdTokenError:
             raise AuthenticationFailed('Firebase token has expired. Please sign in again.')
         except firebase_auth.RevokedIdTokenError:

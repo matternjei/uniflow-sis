@@ -22,6 +22,7 @@ from django.db import transaction
 from api.models.academics import AcademicSession, Programme
 from api.models.students import StudentProfile, StudentProgrammeYearHistory
 
+from .automation_service import audit_system
 from .base import BaseService
 from .email_service import send_promotion_email_task
 
@@ -110,6 +111,80 @@ class PromotionService(BaseService):
             f"{len(promoted)} promoted, {len(skipped)} skipped."
         )
         return {"promoted": promoted, "skipped": skipped}
+
+    def bulk_promote_all_eligible(
+        self, academic_session_id: int, dry_run: bool = False
+    ) -> dict:
+        """Audit-logged bulk-promotion wrapper used by the AutomationSettings UI.
+
+        Wraps the existing ``preview_promotion`` / ``promote_students`` so the
+        admin gets a single endpoint that supports a dry-run and surfaces a
+        per-student reason for each skip (``already_promoted`` vs ``level_cap``).
+        Existing endpoints stay unchanged — this is purely additive.
+        """
+        session = AcademicSession.objects.get(id=academic_session_id)
+        eligible = self._get_eligible_students()
+        already_promoted_ids = set(
+            StudentProgrammeYearHistory.objects.filter(academic_session=session)
+            .values_list("student_id", flat=True)
+        )
+
+        plan: list[dict] = []
+        for student in eligible:
+            new_year = student.current_programme_year + 1
+            new_level = LEVEL_MAP.get(new_year)
+            if student.id in already_promoted_ids:
+                plan.append({
+                    "student_id": student.student_id,
+                    "action": "skip",
+                    "reason": "already_promoted",
+                })
+            elif new_level is None:
+                plan.append({
+                    "student_id": student.student_id,
+                    "action": "skip",
+                    "reason": "level_cap",
+                })
+            else:
+                plan.append({
+                    "student_id": student.student_id,
+                    "action": "promote",
+                    "current_year": student.current_programme_year,
+                    "new_year": new_year,
+                    "new_level": new_level,
+                })
+
+        summary: dict = {
+            "academic_session": session.label,
+            "eligible_count": len(eligible),
+            "promote_count": sum(1 for p in plan if p["action"] == "promote"),
+            "skip_count": sum(1 for p in plan if p["action"] == "skip"),
+            "plan": plan,
+            "dry_run": dry_run,
+        }
+
+        if dry_run:
+            return summary
+
+        result = self.promote_students(academic_session_id)
+        summary["promoted"] = result["promoted"]
+        summary["skipped"] = result["skipped"]
+
+        audit_system(
+            action="BULK_PROMOTION",
+            task_name="bulk_promote_all_eligible",
+            entity_name="academic_session",
+            entity_id=str(session.id),
+            details=(
+                f"Promoted {len(result['promoted'])} student(s), "
+                f"skipped {len(result['skipped'])} for {session.label}"
+            ),
+            new_value={
+                "promoted": result["promoted"],
+                "skipped": result["skipped"],
+            },
+        )
+        return summary
 
     # ── helpers ─────────────────────────────────────────────────────────────
 

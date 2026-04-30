@@ -66,6 +66,39 @@ class TestHODCourseMounting(TestCase):
         self.assertIn(r.status_code, (200, 201), msg=r.content)
         self.assertEqual(CourseOffering.objects.filter(course=self.course1).count(), 1)
 
+
+    def test_mount_saves_programme_id_on_create_and_upsert(self):
+        tutor_a = User.objects.create_user(username='tutor_prog_a', password='x')
+        tutor_b = User.objects.create_user(username='tutor_prog_b', password='x')
+        StaffProfile.objects.create(user=tutor_a, firebase_uid='uid_tutor_prog_a', role='TUTOR', department='Nursing')
+        StaffProfile.objects.create(user=tutor_b, firebase_uid='uid_tutor_prog_b', role='TUTOR', department='Nursing')
+
+        payload = self._offering_payload(self.course1)
+        payload['tutor'] = tutor_a.id
+        payload['programme_id'] = '1'
+        r_first = self.hod_client.post(
+            '/api/v1/course-offerings/',
+            data=json.dumps(payload),
+            content_type='application/json',
+        )
+        self.assertIn(r_first.status_code, (200, 201), msg=r_first.content)
+        offering = CourseOffering.objects.get(course=self.course1)
+        self.assertEqual(offering.programme_id, '1')
+        self.assertEqual(r_first.data['programme_id'], '1')
+
+        payload['tutor'] = tutor_b.id
+        payload['programme_id'] = '2'
+        r_second = self.hod_client.post(
+            '/api/v1/course-offerings/',
+            data=json.dumps(payload),
+            content_type='application/json',
+        )
+        self.assertEqual(r_second.status_code, 200, msg=r_second.content)
+        self.assertEqual(CourseOffering.objects.filter(course=self.course1).count(), 1)
+        offering.refresh_from_db()
+        self.assertEqual(offering.programme_id, '2')
+        self.assertEqual(r_second.data['programme_id'], '2')
+
     def test_hod_mounting_does_not_mutate_academic_config(self):
         """Mounting must not change AcademicConfig.is_open."""
         for course in (self.course1, self.course2):

@@ -61,8 +61,8 @@ const StudentLevelWidget: React.FC = () => {
           <i className="fa-solid fa-spinner fa-spin text-slate-300 text-xl"></i>
         </div>
       ) : (
-        <div className="h-52">
-          <ResponsiveContainer width="100%" height="100%">
+        <div className="h-52 min-h-52 min-w-0 w-full overflow-hidden">
+          <ResponsiveContainer width="100%" height={208} minWidth={1}>
             <BarChart data={data} barGap={2} barSize={20}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
               <XAxis

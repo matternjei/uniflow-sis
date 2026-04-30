@@ -10,6 +10,7 @@ import {
 } from '../services/dataService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Modal, Card } from '../components/ui';
+import AutomationSettings from '../components/admin/AutomationSettings';
 
 type ResetMode = 'ACTIVITY' | 'FULL' | null;
 
@@ -290,6 +291,8 @@ const AdminSettings: React.FC = () => {
               </div>
           </Card>
       </div>
+
+      <AutomationSettings />
 
       {/* DANGER ZONE */}
       <div className="mt-12 border-t-2 border-red-100 dark:border-red-900/30 pt-8">

@@ -120,10 +120,17 @@ urlpatterns = [
     # ── Phase 2: Mounting orchestration (ADMIN or HOD) ─────────────────────────
     path('mounting/preview/',     views.mounting_preview,     name='mounting-preview'),
     path('mounting/bulk-mount/',  views.mounting_bulk_mount,  name='mounting-bulk-mount'),
-    path('mounting/clone-resit/', views.mounting_clone_resit, name='mounting-clone-resit'),
+    path('mounting/clone-resit/',    views.mounting_clone_resit,    name='mounting-clone-resit'),
+    path('mounting/clone-semester/', views.mounting_clone_semester, name='mounting-clone-semester'),
     # ── Phase 2: Promotion orchestration (ADMIN) ──────────────────────────────
-    path('promotion/preview/',    views.promotion_preview,    name='promotion-preview'),
-    path('promotion/promote/',    views.promotion_promote,    name='promotion-promote'),
+    path('promotion/preview/',           views.promotion_preview,           name='promotion-preview'),
+    path('promotion/promote/',           views.promotion_promote,           name='promotion-promote'),
+    path('promotion/bulk-promote-all/',  views.promotion_bulk_promote_all,  name='promotion-bulk-promote-all'),
+    # ── Automation orchestration (ADMIN/HOD; opt-in per row in AdminSettings) ──
+    path('automation/apply-debarment/',  views.automation_apply_debarment,  name='automation-apply-debarment'),
+    path('automation/generate-trails/',  views.automation_generate_trails,  name='automation-generate-trails'),
+    path('automation/bulk-clearance/',   views.automation_bulk_clearance,   name='automation-bulk-clearance'),
+    path('automation/recalc-gpa/',       views.automation_recalc_gpa,       name='automation-recalc-gpa'),
     # ── DRF router (all ViewSets) ──────────────────────────────────────────────
     path('', include(router.urls)),
 ]

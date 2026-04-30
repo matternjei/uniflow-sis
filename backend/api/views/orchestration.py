@@ -10,8 +10,11 @@ Mounting endpoints (ADMIN or HOD):
     POST /api/v1/mounting/clone-resit/    — body: {regular_semester_id, resit_semester_id}
 
 Promotion endpoints (ADMIN only):
-    POST /api/v1/promotion/preview/       — body: {academic_session_id}
-    POST /api/v1/promotion/promote/       — body: {academic_session_id}
+    POST /api/v1/promotion/preview/             — body: {academic_session_id}
+    POST /api/v1/promotion/promote/             — body: {academic_session_id}
+    POST /api/v1/promotion/bulk-promote-all/    — body: {academic_session_id, dry_run?}
+        Audit-logged wrapper with per-student skip reasons. dry_run=True
+        returns the same shape without committing any change.
 
 All endpoints reject non-JSON bodies at the serializer layer (DRF default).
 """
@@ -79,6 +82,30 @@ def mounting_clone_resit(request):
     return Response(result)
 
 
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminOrHOD])
+def mounting_clone_semester(request):
+    """POST /api/v1/mounting/clone-semester/
+
+    Body: {source_semester_id, target_semester_id, include_offerings?,
+           include_fees?, include_config?, dry_run?}
+    """
+    data = request.data or {}
+    src = _require_int(data, "source_semester_id")
+    tgt = _require_int(data, "target_semester_id")
+    try:
+        result = MountingService().clone_semester_setup(
+            src, tgt,
+            include_offerings=bool(data.get("include_offerings", True)),
+            include_fees=bool(data.get("include_fees", True)),
+            include_config=bool(data.get("include_config", True)),
+            dry_run=bool(data.get("dry_run", False)),
+        )
+    except ValueError as exc:
+        raise ValidationError(str(exc))
+    return Response(result)
+
+
 # ─── Promotion ───────────────────────────────────────────────────────────────
 
 @api_view(["POST"])
@@ -100,6 +127,21 @@ def promotion_promote(request):
     session_id = _require_int(data, "academic_session_id")
     try:
         result = PromotionService().promote_students(session_id)
+    except ValueError as exc:
+        raise ValidationError(str(exc))
+    return Response(result)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdminGroup])
+def promotion_bulk_promote_all(request):
+    data = request.data or {}
+    session_id = _require_int(data, "academic_session_id")
+    dry_run = bool(data.get("dry_run", False))
+    try:
+        result = PromotionService().bulk_promote_all_eligible(
+            session_id, dry_run=dry_run
+        )
     except ValueError as exc:
         raise ValidationError(str(exc))
     return Response(result)

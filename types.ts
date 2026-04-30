@@ -429,6 +429,14 @@ export interface AcademicConfig {
   semester: string;       // e.g. '1' or '2'
   isOpen?: boolean;       // optional — saveAcademicConfig uses merge:true, so partial updates are valid
   registrationCloseDate?: string; // ISO date string
+  // PR 4 / B1 — scheduled gates. When autoGateEnabled is true, the
+  // Celery task `enforce_scheduled_gates_task` flips isOpen / feeGateOpen
+  // automatically when these moments pass.
+  registrationOpenAt?: string | null;  // ISO datetime string
+  registrationCloseAt?: string | null; // ISO datetime string
+  autoGateEnabled?: boolean;
+  // PR 7 / B4 — when true, principal-approve also publishes immediately.
+  autoPublishOnFinalApproval?: boolean;
 }
 
 export interface SessionConfig {

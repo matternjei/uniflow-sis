@@ -13,14 +13,19 @@ export default defineConfig(() => {
         react(),
         VitePWA({
           registerType: 'autoUpdate',
+          injectRegister: 'auto',
           workbox: {
-            // Cache first for static assets (JS, CSS, images, fonts)
+            cleanupOutdatedCaches: true,
+            clientsClaim: true,
+            skipWaiting: true,
+            // Keep hashed JS/CSS under Workbox precache control. Runtime CacheFirst
+            // can strand old entry chunks that point at deleted lazy-route chunks.
             runtimeCaching: [
               {
-                urlPattern: /\.(?:js|css|woff2?|png|jpg|jpeg|svg|gif|ico)$/i,
+                urlPattern: /\.(?:woff2?|png|jpg|jpeg|svg|gif|ico)$/i,
                 handler: 'CacheFirst',
                 options: {
-                  cacheName: 'static-assets',
+                  cacheName: 'static-media',
                   expiration: { maxEntries: 200, maxAgeSeconds: 30 * 24 * 60 * 60 },
                 },
               },

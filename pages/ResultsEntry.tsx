@@ -25,6 +25,7 @@ import { generateSignedTemplate, parseSecureCSV } from '../services/csvService';
 import { useLocation } from 'react-router-dom';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Card, Modal, EmptyState, ConfirmDialog } from '../components/ui';
+import { canEditAssessmentMaxScores, releaseDialogCopy } from '../utils/workflowGuards';
 
 interface EnrolledStudentMetadata {
     studentId: string;
@@ -85,9 +86,9 @@ const ResultsEntry: React.FC = () => {
 
   // Configuration for Max Scores
   const [courseConfig, setCourseConfig] = useState({
-      quizMax: 100,
-      midsemMax: 100,
-      examMax: 100
+      quizMax: 15,
+      midsemMax: 25,
+      examMax: 60
   });
   
   // Weights
@@ -97,6 +98,7 @@ const ResultsEntry: React.FC = () => {
 
   const isTutor = user?.role === UserRole.TUTOR;
   const isHODOrAdmin = user?.role === UserRole.HOD || user?.role === UserRole.ADMIN;
+  const canEditMaxScores = canEditAssessmentMaxScores(user?.role);
 
   // Vacation Practicum courses use a single exam score (100% weight, no quiz/midsem)
   const selectedCourseObj = courseList.find(c => c.id === selectedBulkCourseId);
@@ -196,7 +198,7 @@ const ResultsEntry: React.FC = () => {
                   // fetchCourseConfig now returns a fully-shaped {quizMax,midsemMax,examMax}
                   // (or null), so the shape is honest and no cast is needed.
                   if (config) setCourseConfig(config);
-                  else setCourseConfig({ quizMax: 100, midsemMax: 100, examMax: 100 });
+                  else setCourseConfig({ quizMax: 15, midsemMax: 25, examMax: 60 });
 
                   const resolvedComps = comps.components?.length > 0 ? comps.components : DEFAULT_ASSESSMENT_COMPONENTS;
                   setAssessmentComponents(resolvedComps);
@@ -374,6 +376,10 @@ const ResultsEntry: React.FC = () => {
 
       const numVal = valueStr === '' ? undefined : parseFloat(valueStr);
       if (numVal !== undefined && (isNaN(numVal) || numVal < 0)) return;
+      if (numVal !== undefined && comp && numVal > comp.maxScore) {
+          showToast(`${comp.label} score cannot exceed ${comp.maxScore}.`, 'error');
+          return;
+      }
 
       const entryIndex = results.findIndex(r => r.studentId === studentId && r.courseCode === course.course.code);
       const newResults = [...results];
@@ -446,6 +452,20 @@ const ResultsEntry: React.FC = () => {
               'info'
           );
           return;
+      }
+
+      for (const student of enrolledStudents) {
+          const sId = student.studentId || student.id;
+          if (!eligibleStudentIds.has(sId)) continue;
+          const existing = results.find(r => r.studentId === sId && r.courseCode === selectedCourse.course.code);
+          if (!existing) continue;
+          for (const comp of assessmentComponents) {
+              const score = getScoreForComponent(existing, comp.id);
+              if (score !== undefined && score > comp.maxScore) {
+                  showToast(`${student.name} ${comp.label} score cannot exceed ${comp.maxScore}.`, 'error');
+                  return;
+              }
+          }
       }
 
       const proceedWithSave = async () => {
@@ -587,10 +607,14 @@ const ResultsEntry: React.FC = () => {
       };
 
       if (targetStatus === ResultStatus.SUBMITTED) {
+          const hasExamScores = Array.from(eligibleStudentIds).some(sId => {
+              const existing = results.find(r => r.studentId === sId && r.courseCode === selectedCourse.course.code);
+              return Number(existing?.examScore || 0) > 0;
+          });
           setPendingAction(() => proceedWithSave);
           setConfirmConfig({
-              title: 'Release Results',
-              message: `Are you sure you want to release ${eligibleStudentIds.size} result(s)? CA scores (Quiz & Mid-Semester) will be immediately visible to students.`,
+              title: hasExamScores ? 'Submit Final Results' : 'Release CA Results',
+              message: releaseDialogCopy(eligibleStudentIds.size, hasExamScores),
               variant: 'warning',
           });
           return;
@@ -1051,9 +1075,11 @@ const ResultsEntry: React.FC = () => {
                                                 <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight text-amber-600/70">Total:</span>
                                                 <input 
                                                     type="number"
+                                                    disabled={!canEditMaxScores}
                                                     className="w-12 h-6 text-xs text-center border-b border-amber-300 dark:border-amber-700 focus:border-amber-500 focus:outline-none bg-white/50 dark:bg-amber-900/20 rounded font-bold text-slate-700 dark:text-slate-200"
                                                     value={courseConfig.examMax}
                                                     onChange={(e) => handleMaxScoreChange('examMax', e.target.value)}
+                                                    title={canEditMaxScores ? 'Set raw total points for Practicum Score' : 'Practicum total is locked for your role'}
                                                 />
                                             </div>
                                         </th>
@@ -1061,18 +1087,17 @@ const ResultsEntry: React.FC = () => {
                                        [...assessmentComponents].sort((a, b) => a.order - b.order).map(comp => (
                                            <th key={comp.id} className={`px-4 py-4 w-32 border-x border-slate-100 dark:border-slate-800 text-center ${comp.isExamOnly ? 'bg-purple-50/50 dark:bg-purple-900/10' : 'bg-blue-50/50 dark:bg-blue-900/10'}`}>
                                                <div className="font-bold text-slate-700 dark:text-slate-200">{comp.label} ({comp.weight}%)</div>
-                                               {!comp.isExamOnly && (
-                                                   <div className="mt-1.5 flex items-center justify-center gap-1.5 group font-medium">
-                                                       <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight whitespace-nowrap">Total:</span>
-                                                       <input 
-                                                           type="number"
-                                                           className="w-12 h-6 text-xs text-center border-b border-slate-300 dark:border-slate-600 focus:border-brand-500 focus:outline-none bg-white/50 dark:bg-slate-800/50 rounded font-bold text-slate-700 dark:text-slate-200 transition-all hover:bg-white dark:hover:bg-slate-800 cursor-text"
-                                                           value={comp.id === 'quiz' ? courseConfig.quizMax : comp.id === 'midsem' ? courseConfig.midsemMax : (comp.maxScore || 100)}
-                                                           onChange={(e) => handleMaxScoreChange(comp.id === 'quiz' ? 'quizMax' : 'midsemMax', e.target.value)}
-                                                           title={`Set raw total points for ${comp.label}`}
-                                                       />
-                                                   </div>
-                                               )}
+                                               <div className="mt-1.5 flex items-center justify-center gap-1.5 group font-medium">
+                                                   <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight whitespace-nowrap">Total:</span>
+                                                   <input 
+                                                       type="number"
+                                                       disabled={!canEditMaxScores}
+                                                       className="w-12 h-6 text-xs text-center border-b border-slate-300 dark:border-slate-600 focus:border-brand-500 focus:outline-none bg-white/50 dark:bg-slate-800/50 rounded font-bold text-slate-700 dark:text-slate-200 transition-all hover:bg-white dark:hover:bg-slate-800 cursor-text disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                                                       value={comp.id === 'quiz' ? courseConfig.quizMax : comp.id === 'midsem' ? courseConfig.midsemMax : comp.id === 'exam' ? courseConfig.examMax : (comp.maxScore || 100)}
+                                                       onChange={(e) => handleMaxScoreChange(comp.id === 'quiz' ? 'quizMax' : comp.id === 'midsem' ? 'midsemMax' : 'examMax', e.target.value)}
+                                                       title={canEditMaxScores ? `Set raw total points for ${comp.label}` : `${comp.label} total is locked for your role`}
+                                                   />
+                                               </div>
                                            </th>
                                        ))
                                    )}

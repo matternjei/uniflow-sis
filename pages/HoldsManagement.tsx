@@ -4,6 +4,7 @@ import { UserRole } from '../types';
 import type { Hold, HoldType, HoldBlockedAction, Student } from '../types';
 import { Navigate } from 'react-router-dom';
 import { getActiveHolds, placeHold, liftHold, searchStudents } from '../services/dataService';
+import { applyDebarmentHolds, type DebarmentResponse } from '../services/api/automationService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Card, Modal, EmptyState } from '../components/ui';
 
@@ -45,9 +46,45 @@ const HoldsManagement: React.FC = () => {
     const [holdCourseCode, setHoldCourseCode] = useState('');
     const [placing, setPlacing] = useState(false);
 
+    // Auto-debarment automation state
+    const [debarmentPreview, setDebarmentPreview] = useState<DebarmentResponse | null>(null);
+    const [debarmentBusy, setDebarmentBusy] = useState(false);
+    const [debarmentResult, setDebarmentResult] = useState<DebarmentResponse | null>(null);
+
     if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD) {
         return <Navigate to="/" replace />;
     }
+
+    const runDebarmentPreview = async () => {
+        setDebarmentBusy(true);
+        setDebarmentResult(null);
+        try {
+            const r = await applyDebarmentHolds({ dryRun: true });
+            setDebarmentPreview(r);
+        } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Preview failed.', 'error');
+        } finally {
+            setDebarmentBusy(false);
+        }
+    };
+
+    const commitDebarment = async () => {
+        setDebarmentBusy(true);
+        try {
+            const r = await applyDebarmentHolds({ dryRun: false });
+            setDebarmentResult(r);
+            setDebarmentPreview(null);
+            showToast(`Placed ${(r.placed ?? []).length} ACADEMIC hold(s).`, 'success');
+            if (selectedStudent) {
+                const updated = await getActiveHolds(selectedStudent.id);
+                setHolds(updated);
+            }
+        } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Apply failed.', 'error');
+        } finally {
+            setDebarmentBusy(false);
+        }
+    };
 
     const handleSearch = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -142,6 +179,49 @@ const HoldsManagement: React.FC = () => {
                 subtitle="Search for a student to view, place, or lift holds."
                 icon="fa-solid fa-lock"
             />
+
+            {/* Auto-Debarment (A2 — opt-in bulk action) */}
+            <Card>
+                <div className="flex items-start justify-between gap-4 flex-wrap">
+                    <div>
+                        <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                            <i className="fa-solid fa-robot text-brand-500" />
+                            Apply Debarment Holds
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                            Scans clinical attendance and places an ACADEMIC hold on every student
+                            whose absences meet or exceed the configured threshold. Idempotent — re-runs
+                            skip students who already have an active ACADEMIC hold.
+                        </p>
+                    </div>
+                    <div className="flex gap-2">
+                        <Button variant="secondary" onClick={runDebarmentPreview} loading={debarmentBusy && !debarmentPreview}>
+                            Preview
+                        </Button>
+                        <Button
+                            variant="danger"
+                            onClick={commitDebarment}
+                            loading={debarmentBusy && !!debarmentPreview}
+                            disabled={!debarmentPreview || debarmentPreview.placeCount === 0}
+                        >
+                            Apply ({debarmentPreview?.placeCount ?? 0})
+                        </Button>
+                    </div>
+                </div>
+                {debarmentPreview && (
+                    <div className="mt-3 text-xs text-slate-600 dark:text-slate-300 border-t pt-3">
+                        Threshold: <span className="font-mono">{debarmentPreview.threshold}</span> · Eligible:{' '}
+                        <span className="font-mono">{debarmentPreview.eligibleCount}</span> · To place:{' '}
+                        <span className="font-mono">{debarmentPreview.placeCount}</span> · Already held:{' '}
+                        <span className="font-mono">{debarmentPreview.skipCount}</span>
+                    </div>
+                )}
+                {debarmentResult && (
+                    <div className="mt-3 text-xs text-emerald-700 dark:text-emerald-400 border-t pt-3">
+                        Placed {(debarmentResult.placed ?? []).length} hold(s). Audit log entry written.
+                    </div>
+                )}
+            </Card>
 
             {/* Student Search */}
             <Card>

@@ -61,6 +61,39 @@ export async function cloneResitOfferings(
     });
 }
 
+export interface CloneSemesterSection {
+    toCreate: string[];
+    alreadyPresent: string[];
+}
+
+export interface CloneSemesterResponse {
+    sourceSemesterId: number;
+    targetSemesterId: number;
+    offerings: CloneSemesterSection;
+    fees: CloneSemesterSection;
+    config: { toCreate: boolean; alreadyPresent: boolean };
+    dryRun: boolean;
+    createdOfferings?: string[];
+    createdFees?: string[];
+    createdConfig?: boolean;
+}
+
+export async function cloneSemesterSetup(
+    body: {
+        sourceSemesterId: number;
+        targetSemesterId: number;
+        includeOfferings?: boolean;
+        includeFees?: boolean;
+        includeConfig?: boolean;
+        dryRun?: boolean;
+    },
+): Promise<CloneSemesterResponse> {
+    return apiFetch<CloneSemesterResponse>('/mounting/clone-semester/', {
+        method: 'POST',
+        body: JSON.stringify(body),
+    });
+}
+
 export interface PromotionPreviewStudent {
     studentId: string;
     name: string;
@@ -93,6 +126,38 @@ export async function promoteStudentsBatch(
     body: { academicSessionId: number }
 ): Promise<PromotionResult> {
     return apiFetch<PromotionResult>('/promotion/promote/', {
+        method: 'POST',
+        body: JSON.stringify(body),
+    });
+}
+
+export type BulkPromoteAction = 'promote' | 'skip';
+export type BulkPromoteSkipReason = 'already_promoted' | 'level_cap';
+
+export interface BulkPromotePlanRow {
+    studentId: string;
+    action: BulkPromoteAction;
+    reason?: BulkPromoteSkipReason;
+    currentYear?: number;
+    newYear?: number;
+    newLevel?: number | null;
+}
+
+export interface BulkPromoteResponse {
+    academicSession: string;
+    eligibleCount: number;
+    promoteCount: number;
+    skipCount: number;
+    plan: BulkPromotePlanRow[];
+    dryRun: boolean;
+    promoted?: string[];
+    skipped?: string[];
+}
+
+export async function bulkPromoteAllEligible(
+    body: { academicSessionId: number; dryRun?: boolean }
+): Promise<BulkPromoteResponse> {
+    return apiFetch<BulkPromoteResponse>('/promotion/bulk-promote-all/', {
         method: 'POST',
         body: JSON.stringify(body),
     });

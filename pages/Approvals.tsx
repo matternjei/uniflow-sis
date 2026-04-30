@@ -17,6 +17,7 @@ import type { DeptApproveEdit } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { PageHeader, Tabs, Badge, Button, Modal, EmptyState, StatusPipeline, Card } from '../components/ui';
+import { filterResultsByCourse } from '../utils/workflowGuards';
 
 // --- Audit History Modal for Approvals ---
 const ResultHistoryModal: React.FC<{ resultId: string; onClose: () => void }> = ({ resultId, onClose }) => {
@@ -355,6 +356,7 @@ const Approvals: React.FC = () => {
         if (!user) return;
         const submitted = deptResults.filter(r => r.status === ResultStatus.SUBMITTED);
         if (submitted.length === 0) return;
+        if (!window.confirm(`Approve all submitted results across all courses (${submitted.length} result(s))? This global action is not limited to a course section.`)) return;
         const incomplete = submitted.filter(isIncomplete);
         if (incomplete.length > 0) {
             showToast(`Cannot approve all: ${incomplete.length} result(s) are missing one or more component scores. Approve those rows individually after completing them.`, 'error');
@@ -410,10 +412,12 @@ const Approvals: React.FC = () => {
     };
 
     // --- Per-course bulk handlers (course-grouped sections) ---
-    const handleDeptApproveCourse = async (ids: string[]) => {
+    const handleDeptApproveCourse = async (ids: string[], courseCode?: string) => {
         if (!user || ids.length === 0) return;
-        const targets = deptResults.filter(r => ids.includes(r.id) && r.status === ResultStatus.SUBMITTED);
+        const scoped = courseCode ? filterResultsByCourse(deptResults, ids, courseCode) : deptResults.filter(r => ids.includes(r.id));
+        const targets = scoped.filter(r => r.status === ResultStatus.SUBMITTED);
         if (targets.length === 0) return;
+        if (!window.confirm(`Approve ${targets.length} submitted result(s) for ${courseCode || targets[0]?.courseCode || 'this course'} only?`)) return;
         const incomplete = targets.filter(isIncomplete);
         if (incomplete.length > 0) {
             showToast(`Cannot approve: ${incomplete.length} row(s) missing component scores. Approve those individually after completing them.`, 'error');
@@ -432,10 +436,12 @@ const Approvals: React.FC = () => {
         }
     };
 
-    const handlePrincipalApproveCourse = async (ids: string[]) => {
+    const handlePrincipalApproveCourse = async (ids: string[], courseCode?: string) => {
         if (!user || ids.length === 0) return;
-        const targets = principalResults.filter(r => ids.includes(r.id) && r.status === ResultStatus.DEPT_APPROVED);
+        const scoped = courseCode ? filterResultsByCourse(principalResults, ids, courseCode) : principalResults.filter(r => ids.includes(r.id));
+        const targets = scoped.filter(r => r.status === ResultStatus.DEPT_APPROVED);
         if (targets.length === 0) return;
+        if (!window.confirm(`Principal approve ${targets.length} result(s) for ${courseCode || targets[0]?.courseCode || 'this course'} only?`)) return;
         showToast('Approving course results...', 'loading');
         try {
             await principalApproveResults(targets.map(r => r.id));
@@ -553,7 +559,7 @@ const Approvals: React.FC = () => {
                                 loading={isPublishing}
                                 icon="fa-solid fa-globe"
                             >
-                                {isPublishing ? 'Publishing...' : `Publish All Principal-Approved (${principalApproved.length})`}
+                                {isPublishing ? 'Publishing...' : `Publish all principal-approved results (${principalApproved.length})`}
                             </Button>
                         )}
                         {activeTab === 'dept' && (isAdmin || isHOD) && (
@@ -564,7 +570,7 @@ const Approvals: React.FC = () => {
                                 icon="fa-solid fa-check-double"
                                 className="bg-emerald-600 hover:bg-emerald-700"
                             >
-                                Approve All ({deptResults.filter(r => r.status === ResultStatus.SUBMITTED).length})
+                                Approve all submitted results ({deptResults.filter(r => r.status === ResultStatus.SUBMITTED).length})
                             </Button>
                         )}
                     </>
@@ -642,10 +648,10 @@ const Approvals: React.FC = () => {
                                                     variant="primary" size="sm"
                                                     icon="fa-solid fa-check-double"
                                                     className="bg-emerald-600 hover:bg-emerald-700"
-                                                    onClick={() => handleDeptApproveCourse(submittedIds)}
+                                                    onClick={() => handleDeptApproveCourse(submittedIds, group.courseCode)}
                                                     disabled={submittedIds.length === 0}
                                                 >
-                                                    Approve all
+                                                    Approve all {group.courseCode} results
                                                 </Button>
                                                 <Button
                                                     variant="outline" size="sm"
@@ -653,7 +659,7 @@ const Approvals: React.FC = () => {
                                                     className="border-amber-200 text-amber-700 hover:bg-amber-100 bg-amber-50"
                                                     onClick={() => initiateReturn(allIds)}
                                                 >
-                                                    Return all
+                                                    Return all {group.courseCode} results
                                                 </Button>
                                             </div>
                                         </div>
@@ -763,10 +769,10 @@ const Approvals: React.FC = () => {
                                                     variant="primary" size="sm"
                                                     icon="fa-solid fa-gavel"
                                                     className="bg-indigo-600 hover:bg-indigo-700"
-                                                    onClick={() => handlePrincipalApproveCourse(deptApprovedIds)}
+                                                    onClick={() => handlePrincipalApproveCourse(deptApprovedIds, group.courseCode)}
                                                     disabled={deptApprovedIds.length === 0}
                                                 >
-                                                    Approve all
+                                                    Approve all {group.courseCode} results
                                                 </Button>
                                                 {principalApprovedIds.length > 0 && (
                                                     <Button
@@ -774,7 +780,7 @@ const Approvals: React.FC = () => {
                                                         icon="fa-solid fa-globe"
                                                         onClick={() => handlePublishCourse(principalApprovedIds)}
                                                     >
-                                                        Publish all
+                                                        Publish all {group.courseCode} results
                                                     </Button>
                                                 )}
                                             </div>
@@ -934,9 +940,9 @@ const Approvals: React.FC = () => {
                 onClose={() => setShowPublishModal(false)}
                 title={
                     publishTarget === 'all'
-                        ? 'Publish All Principal-Approved Results?'
+                        ? 'Publish all principal-approved results?'
                         : Array.isArray(publishTarget)
-                            ? `Publish ${publishTarget.length} Results?`
+                            ? `Publish ${publishTarget[0]?.courseCode ?? 'selected'} results?`
                             : 'Publish Result?'
                 }
                 size="md"
@@ -944,7 +950,11 @@ const Approvals: React.FC = () => {
                     <>
                         <Button variant="ghost" onClick={() => setShowPublishModal(false)}>Cancel</Button>
                         <Button variant="primary" onClick={confirmPublish} icon="fa-solid fa-globe">
-                            {publishTarget === 'all' || Array.isArray(publishTarget) ? 'Publish All' : 'Confirm Publish'}
+                            {publishTarget === 'all'
+                                ? 'Publish all principal-approved'
+                                : Array.isArray(publishTarget)
+                                    ? `Publish ${publishTarget[0]?.courseCode ?? 'selected'}`
+                                    : 'Confirm Publish'}
                         </Button>
                     </>
                 }
@@ -955,9 +965,9 @@ const Approvals: React.FC = () => {
                     </div>
                     <p className="text-sm text-slate-500">
                         {publishTarget === 'all'
-                            ? `This will publish ${principalApproved.length} result(s). Students will immediately see their final grades.`
+                            ? `This will publish ${principalApproved.length} principal-approved result(s) across all courses. Students will immediately see final grades, credits, and GPA updates.`
                             : Array.isArray(publishTarget)
-                                ? `This will publish ${publishTarget.length} result(s) for ${publishTarget[0]?.courseCode ?? ''}. Students will immediately see their grades.`
+                                ? `This will publish ${publishTarget.length} result(s) for ${publishTarget[0]?.courseCode ?? ''}. Other courses will not be changed. Students will immediately see final grades, credits, and GPA updates.`
                                 : publishTarget
                                     ? `Students will immediately see their grade for ${publishTarget.courseCode}.`
                                     : ''
