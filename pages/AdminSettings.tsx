@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { UserRole, AcademicConfig } from '../types';
+import { UserRole, AcademicConfig, InstitutionSettings } from '../types';
 import { Navigate } from 'react-router-dom';
 import { performActivityReset, performFullAcademicReset } from '../services/adminResetService';
 import {
     fetchAcademicConfig,
     fetchAuditLogs,
     checkDatabaseHealth,
+    getInstitutionSettings,
+    saveInstitutionSettings,
 } from '../services/dataService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Modal, Card } from '../components/ui';
@@ -26,6 +28,8 @@ const AdminSettings: React.FC = () => {
   const [academicConfig, setAcademicConfig] = useState<AcademicConfig | null>(null);
   const [recentActivity, setRecentActivity] = useState<{ total: number; latestAction?: string; latestTime?: string } | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [institution, setInstitution] = useState<InstitutionSettings | null>(null);
+  const [savingInstitution, setSavingInstitution] = useState(false);
 
   useEffect(() => {
       const loadHealth = async () => {
@@ -52,9 +56,15 @@ const AdminSettings: React.FC = () => {
               });
           } catch { /* ignore */ }
       };
+      const loadInstitution = async () => {
+          try {
+              setInstitution(await getInstitutionSettings());
+          } catch { /* ignore */ }
+      };
       loadHealth();
       loadConfig();
       loadActivity();
+      loadInstitution();
   }, []);
 
   // Security Check
@@ -83,6 +93,25 @@ const AdminSettings: React.FC = () => {
       } finally {
           setIsProcessing(false);
       }
+  };
+
+  const handleSaveInstitution = async () => {
+      if (!institution) return;
+      setSavingInstitution(true);
+      try {
+          const saved = await saveInstitutionSettings(institution);
+          setInstitution(saved);
+          showToast('Institution details saved successfully.', 'success');
+      } catch (error) {
+          console.error('Failed to save institution settings:', error);
+          showToast('Failed to save institution details.', 'error');
+      } finally {
+          setSavingInstitution(false);
+      }
+  };
+
+  const updateInstitutionField = (key: keyof InstitutionSettings, value: string) => {
+      setInstitution(prev => prev ? { ...prev, [key]: value } : prev);
   };
 
   return (
@@ -188,6 +217,43 @@ const AdminSettings: React.FC = () => {
                   <i className="fa-solid fa-building-columns text-brand-500"></i>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">Institution Profile</h3>
               </div>
+              {institution ? (
+                  <div className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {[
+                              ['name', 'Institution Name'],
+                              ['address', 'Address'],
+                              ['contact', 'Contact'],
+                              ['website', 'Website'],
+                              ['email', 'Email'],
+                              ['headOfInstitution', 'Head of Institution'],
+                          ].map(([key, label]) => (
+                              <label key={key} className={key === 'headOfInstitution' ? 'sm:col-span-2' : ''}>
+                                  <span className="block text-[10px] uppercase font-bold text-slate-400 mb-1">{label}</span>
+                                  <input
+                                      type={key === 'email' ? 'email' : 'text'}
+                                      value={String(institution[key as keyof InstitutionSettings] ?? '')}
+                                      onChange={event => updateInstitutionField(key as keyof InstitutionSettings, event.target.value)}
+                                      className="w-full px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                                  />
+                              </label>
+                          ))}
+                      </div>
+                      <Button
+                          onClick={handleSaveInstitution}
+                          loading={savingInstitution}
+                          disabled={savingInstitution}
+                          icon="fa-solid fa-floppy-disk"
+                      >
+                          Save Institution Details
+                      </Button>
+                  </div>
+              ) : (
+                  <div className="p-6 text-center text-slate-400 text-sm">
+                      <i className="fa-solid fa-circle-notch fa-spin mr-2"></i>Loading...
+                  </div>
+              )}
+              {false && (
               <div className="space-y-3">
                   <div className="flex items-center gap-4 p-4 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
                       <div className="w-12 h-12 bg-brand-100 dark:bg-brand-900/30 text-brand-600 rounded-full flex items-center justify-center text-lg">
@@ -207,6 +273,7 @@ const AdminSettings: React.FC = () => {
                       <span className="text-xs font-mono text-slate-500">gen-lang-client-0681402585</span>
                   </div>
               </div>
+              )}
           </Card>
       </div>
 

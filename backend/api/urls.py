@@ -76,6 +76,7 @@ router.register(r'assessment-config',     views.AssessmentConfigViewSet,     bas
 router.register(r'tutor-assessments',     views.TutorAssessmentViewSet,      basename='tutor-assessment')
 router.register(r'academic-config',       views.AcademicConfigViewSet,       basename='academic-config')
 router.register(r'feature-flags',         views.SystemFeatureFlagViewSet,    basename='feature-flag')
+router.register(r'institution-settings',  views.InstitutionSettingsViewSet,  basename='institution-settings')
 router.register(r'request-types',         views.RequestTypeConfigViewSet,    basename='request-type')
 router.register(r'assessment-components', views.AssessmentComponentViewSet,  basename='assessment-component')
 router.register(r'attendance',            views.AttendanceRecordViewSet,     basename='attendance')

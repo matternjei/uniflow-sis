@@ -52,6 +52,7 @@ import type {
     TranscriptResponse,
     Semester,
     CreateSemesterPayload,
+    InstitutionSettings,
 } from '../../types';
 import { GRADE_POINTS, apiFetch, checkDjangoBackendHealth, fetchList, mapStaffUser, qs } from './_shared';
 import { getCourseOfferings } from './academicService';
@@ -131,6 +132,25 @@ export async function updateFeatureFlag(key: string, enabled: boolean): Promise<
             body: JSON.stringify({ key, enabled }),
         });
     }
+}
+
+export async function getInstitutionSettings(): Promise<InstitutionSettings> {
+    const list = await fetchList<InstitutionSettings>('/institution-settings/');
+    if (list[0]) return list[0];
+    return apiFetch<InstitutionSettings>('/institution-settings/', {
+        method: 'POST',
+        body: JSON.stringify({}),
+    });
+}
+
+export async function saveInstitutionSettings(
+    settings: Partial<InstitutionSettings>,
+): Promise<InstitutionSettings> {
+    const current = await getInstitutionSettings();
+    return apiFetch<InstitutionSettings>(`/institution-settings/${current.id ?? 1}/`, {
+        method: 'PATCH',
+        body: JSON.stringify(settings),
+    });
 }
 
 export async function performActivityReset(): Promise<{ message: string }> {

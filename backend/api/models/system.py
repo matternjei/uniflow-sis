@@ -111,6 +111,32 @@ class SystemFeatureFlag(models.Model):
         return f'{self.key}: {"ON" if self.enabled else "OFF"}'
 
 
+class InstitutionSettings(models.Model):
+    """Singleton institution details used on official documents."""
+
+    name = models.CharField(max_length=200, default='NURSING TRAINING COLLEGE')
+    address = models.CharField(max_length=255, default='Bolgatanga')
+    contact = models.CharField(max_length=100, default='+233382097440')
+    website = models.CharField(max_length=150, default='ntcbolga.edu.gh')
+    email = models.EmailField(default='info@ntcbolga.edu.gh')
+    head_of_institution = models.CharField(
+        max_length=200,
+        default='MRS. WINIFRED PORSAA WONDONG',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Institution settings'
+        verbose_name_plural = 'Institution settings'
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
 # ─── Request Type Config ────────────────────────────────────────────────────
 
 

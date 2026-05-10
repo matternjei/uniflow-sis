@@ -1649,6 +1649,7 @@ class StudentTranscriptView(APIView):
             })
 
         final_cgpa = (cumulative_gp_sum / Decimal(str(cumulative_credits_active))).quantize(Decimal('0.0001')) if cumulative_credits_active > 0 else Decimal('0.0000')
+        institution, _ = InstitutionSettings.objects.get_or_create(pk=1)
 
         payload = {
             'student_id':            student.student_id,
@@ -1661,6 +1662,14 @@ class StudentTranscriptView(APIView):
             'total_credits_earned':  cumulative_credits_active,
             'grading_scales':        grading_scales,
             'glossary':              _GLOSSARY,
+            'institution': {
+                'name': institution.name,
+                'address': institution.address,
+                'contact': institution.contact,
+                'website': institution.website,
+                'email': institution.email,
+                'head_of_institution': institution.head_of_institution,
+            },
         }
 
         serializer = TranscriptResponseSerializer(payload)

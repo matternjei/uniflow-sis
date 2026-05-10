@@ -75,6 +75,29 @@ class SystemFeatureFlagViewSet(viewsets.ModelViewSet):
         return [IsAdminGroup()]
 
 
+class InstitutionSettingsViewSet(viewsets.ModelViewSet):
+    """Singleton institution details. Authenticated users read, Admin writes."""
+
+    queryset = InstitutionSettings.objects.all()
+    serializer_class = InstitutionSettingsSerializer
+
+    def get_queryset(self):
+        InstitutionSettings.objects.get_or_create(pk=1)
+        return InstitutionSettings.objects.filter(pk=1)
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminGroup()]
+
+    def create(self, request, *args, **kwargs):
+        instance, _ = InstitutionSettings.objects.get_or_create(pk=1)
+        serializer = self.get_serializer(instance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
 
 class RequestTypeConfigViewSet(viewsets.ModelViewSet):
     """Dynamic service request type definitions. Admin writes, all read."""

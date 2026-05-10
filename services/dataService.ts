@@ -103,6 +103,8 @@ export const getStudentTranscript = django.getStudentTranscript;
 export const getAcademicConfig = django.getAcademicConfig;
 export const saveAcademicConfig = django.saveAcademicConfig;
 export const getFeatureFlags = django.getFeatureFlags;
+export const getInstitutionSettings = django.getInstitutionSettings;
+export const saveInstitutionSettings = django.saveInstitutionSettings;
 
 
 // ─── Fees ─────────────────────────────────────────────────────────────────────

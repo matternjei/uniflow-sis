@@ -1044,6 +1044,17 @@ export interface GradeScaleRow {
   gradePoint: number;
 }
 
+export interface InstitutionSettings {
+  id?: number;
+  name: string;
+  address: string;
+  contact: string;
+  website: string;
+  email: string;
+  headOfInstitution: string;
+  updatedAt?: string;
+}
+
 export interface TranscriptResponse {
   studentId: string;
   studentName: string;
@@ -1060,4 +1071,5 @@ export interface TranscriptResponse {
   gender?: string | null;
   dateOfAward?: string | null;
   periodOfTraining?: string;
+  institution?: InstitutionSettings;
 }

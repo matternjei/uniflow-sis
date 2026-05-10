@@ -3,7 +3,7 @@ import {
   Document, Page, View, Text, Image, StyleSheet, Font,
 } from '@react-pdf/renderer';
 import type {
-  TranscriptResponse, TranscriptYear, TranscriptSemester, TranscriptResult, GradeScaleRow,
+  TranscriptResponse, TranscriptYear, TranscriptSemester, TranscriptResult, GradeScaleRow, InstitutionSettings,
 } from '../../types';
 
 Font.registerHyphenationCallback((word) => [word]);
@@ -137,6 +137,15 @@ const YEAR_LABELS: Record<number, string> = {
   1: 'FIRST YEAR', 2: 'SECOND YEAR', 3: 'THIRD YEAR', 4: 'FOURTH YEAR',
 };
 
+const DEFAULT_INSTITUTION: InstitutionSettings = {
+  name: 'NURSING TRAINING COLLEGE',
+  address: 'Bolgatanga',
+  contact: '+233382097440',
+  website: 'ntcbolga.edu.gh',
+  email: 'info@ntcbolga.edu.gh',
+  headOfInstitution: 'MRS. WINIFRED PORSAA WONDONG',
+};
+
 function getSemExamLabel(semesterLabel: string, semesterType: string): string {
   if (semesterType === 'RESIT') return 'RESIT EXAMINATION';
   if (semesterLabel.toUpperCase().includes('FIRST')) return 'FIRST SEMESTER EXAMINATION';
@@ -163,15 +172,18 @@ function fmt(iso: string | null): string {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-const PageHeader: React.FC<{ logoSrc: string }> = ({ logoSrc }) => (
+const PageHeader: React.FC<{ logoSrc: string; institution: InstitutionSettings }> = ({
+  logoSrc,
+  institution,
+}) => (
   <View style={styles.headerRow}>
     <View style={styles.logoBox}>
       <Text style={styles.logoPlaceholder}>{'✦\nNTC\nBGR'}</Text>
     </View>
     <View style={styles.headerCenter}>
-      <Text style={styles.collegeName}>NURSING TRAINING COLLEGE</Text>
-      <Text style={styles.contactLine}>Bolgatanga  Tel: +233382097440</Text>
-      <Text style={styles.contactLine}>Web: ntcbolga.com   E-mail: info@ntcbolga.com</Text>
+      <Text style={styles.collegeName}>{institution.name}</Text>
+      <Text style={styles.contactLine}>{institution.address}  Tel: {institution.contact}</Text>
+      <Text style={styles.contactLine}>Web: {institution.website}   E-mail: {institution.email}</Text>
       <Text style={styles.transcriptTitle}>Transcript of Academic Record</Text>
       <Text style={styles.separatorLine}>* * * * * * * * * * * * * * * * * * * * * * * * *</Text>
     </View>
@@ -295,6 +307,7 @@ export const OfficialTranscriptPDF: React.FC<OfficialTranscriptPDFProps> = ({ tr
     typeof window !== 'undefined'
       ? `${window.location.origin}/logo.jpeg`
       : '/logo.jpeg';
+  const institution = transcript.institution ?? DEFAULT_INSTITUTION;
 
   const pageFooter = (
     <View style={styles.pageFooter} fixed>
@@ -312,7 +325,7 @@ export const OfficialTranscriptPDF: React.FC<OfficialTranscriptPDFProps> = ({ tr
     <Document title={`Transcript — ${transcript.studentName}`}>
       <Page size="A4" style={styles.page}>
         <Text style={styles.watermark}>NURSING TRAINING COLLEGE</Text>
-        <PageHeader logoSrc={logoSrc} />
+        <PageHeader logoSrc={logoSrc} institution={institution} />
 
         {/* Student info block */}
         <View style={styles.infoBox}>
@@ -362,7 +375,7 @@ export const OfficialTranscriptPDF: React.FC<OfficialTranscriptPDFProps> = ({ tr
           <Text style={styles.finalLine}>FCGPA: {Number(transcript.finalCgpa).toFixed(2)}</Text>
           <Text style={styles.finalLine}>Class: {classify(Number(transcript.finalCgpa))}</Text>
           <Text style={[styles.finalLine, { marginTop: 10 }]}>
-            NAME OF HEAD OF INSTITUTION: _______________________________
+            NAME OF HEAD OF INSTITUTION: {institution.headOfInstitution}
           </Text>
           <View style={styles.signatureLine} />
           <Text style={styles.finalLine}>SIGNATURE: _______________________________</Text>
@@ -376,7 +389,7 @@ export const OfficialTranscriptPDF: React.FC<OfficialTranscriptPDFProps> = ({ tr
       {/* Grading scales page */}
       <Page size="A4" style={styles.page}>
         <Text style={styles.watermark}>NURSING TRAINING COLLEGE</Text>
-        <PageHeader logoSrc={logoSrc} />
+        <PageHeader logoSrc={logoSrc} institution={institution} />
         <GradingScalesPage transcript={transcript} />
         {pageFooter}
       </Page>

@@ -50,6 +50,16 @@ class SystemFeatureFlagSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'updated_at']
 
 
+class InstitutionSettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = InstitutionSettings
+        fields = [
+            'id', 'name', 'address', 'contact', 'website', 'email',
+            'head_of_institution', 'updated_at',
+        ]
+        read_only_fields = ['id', 'updated_at']
+
+
 
 class RequestTypeConfigSerializer(serializers.ModelSerializer):
     class Meta:

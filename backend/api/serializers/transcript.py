@@ -53,6 +53,15 @@ class GradeScaleRowSerializer(serializers.Serializer):
     grade_point   = serializers.DecimalField(max_digits=4, decimal_places=2)
 
 
+class InstitutionSettingsBlockSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    address = serializers.CharField()
+    contact = serializers.CharField()
+    website = serializers.CharField()
+    email = serializers.EmailField()
+    head_of_institution = serializers.CharField()
+
+
 class TranscriptResponseSerializer(serializers.Serializer):
     """
     Top-level transcript payload.
@@ -81,3 +90,4 @@ class TranscriptResponseSerializer(serializers.Serializer):
 
     # Glossary block — always included per plan
     glossary            = serializers.DictField(child=serializers.CharField())
+    institution         = InstitutionSettingsBlockSerializer()
