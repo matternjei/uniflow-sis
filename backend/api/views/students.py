@@ -140,6 +140,10 @@ class StudentViewSet(viewsets.ModelViewSet):
             first_name = parts[0]
             last_name = parts[1] if len(parts) > 1 else ''
             firebase_uid = rec.get('firebase_uid', '') or rec.get('firebaseUid', '') or student_id
+            sex = (rec.get('sex', '') or '').upper()
+            if sex and sex not in {'MALE', 'FEMALE'}:
+                skipped.append({'student_id': student_id, 'reason': 'sex must be MALE or FEMALE'})
+                continue
             if StudentProfile.objects.filter(student_id=student_id).exists():
                 skipped.append({'student_id': student_id, 'reason': 'student_id exists'})
                 continue
@@ -177,6 +181,14 @@ class StudentViewSet(viewsets.ModelViewSet):
                 user=dj_user, firebase_uid=firebase_uid, student_id=student_id,
                 level=rec.get('level', 100), department=rec.get('department', ''),
                 program=rec.get('program', ''),
+                date_of_birth=rec.get('date_of_birth') or rec.get('dateOfBirth') or None,
+                admission_number=rec.get('admission_number', '') or rec.get('admissionNumber', ''),
+                national_id=rec.get('national_id', '') or rec.get('nationalId', ''),
+                sex=sex,
+                address=rec.get('address', ''),
+                sponsor_type=(rec.get('sponsor_type', '') or rec.get('sponsorType', '') or '').upper(),
+                admission_year=rec.get('admission_year') or rec.get('admissionYear') or None,
+                nmc_index_number=rec.get('nmc_index_number', '') or rec.get('nmcIndexNumber', ''),
             )
             created += 1
         return Response({'created': created, 'skipped': skipped})

@@ -42,11 +42,12 @@ export const loginSchema = z.object({
 });
 
 export const userFormSchema = z.object({
-  id: safeString(1, 'ID is required'),
+  id: z.string().optional().default('').transform(sanitize),
   name: safeString(2, 'Name must be at least 2 characters'),
   email: z.string().email('Invalid email address').transform(sanitize),
   role: z.string().min(1, 'Role is required'),
   program: z.string().optional().default('').transform(sanitize),
+  sex: z.string().refine((value) => value === 'MALE' || value === 'FEMALE', 'Sex is required'),
   dateOfBirth: z.string().optional().default(''),
 });
 

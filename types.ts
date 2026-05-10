@@ -32,6 +32,7 @@ export interface User {
   avatarUrl?: string;
   department?: string;
   program?: string; // Specific program of study
+  sex?: 'MALE' | 'FEMALE';
 
   // Auth Fields
   password?: string; // Legacy plaintext — removed from Firestore after Firebase Auth migration
@@ -65,7 +66,6 @@ export interface Student extends User {
   dateOfBirth?: string;         // YYYY-MM-DD
   admissionNumber?: string;     // Registry admission reference
   nationalId?: string;          // National ID / passport number
-  sex?: 'MALE' | 'FEMALE';
   address?: string;
   admissionYear?: number;       // e.g. 2024
 

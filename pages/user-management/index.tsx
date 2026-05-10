@@ -7,6 +7,7 @@ import {
     fetchStudents,
     fetchStaffUsers,
     updateStudentProfile,
+    updateUserProfile,
     bulkCreateUsers,
     purgeAllStudents,
     SystemIntegrity,
@@ -79,6 +80,7 @@ const UserManagement: React.FC = () => {
     email: '',
     role: UserRole.STUDENT,
     program: '',
+    sex: '',
     dateOfBirth: ''
   });
   const [selectedDepartments, setSelectedDepartments] = useState<string[]>([]);
@@ -154,7 +156,7 @@ const UserManagement: React.FC = () => {
     setFormData({
        id: '', name: '', email: '',
        role: activeTab === 'STUDENTS' ? UserRole.STUDENT : UserRole.TUTOR,
-       program: '', dateOfBirth: ''
+       program: '', sex: '', dateOfBirth: ''
     });
     setSelectedDepartments(departments.length > 0 ? [departments[0].name] : []);
     setIsEditing(false);
@@ -168,6 +170,7 @@ const UserManagement: React.FC = () => {
     setFormData({
         id: userToEdit.id, name: userToEdit.name, email: userToEdit.email,
         role: userToEdit.role, program: userToEdit.program || '',
+        sex: userToEdit.sex || '',
         dateOfBirth: (userToEdit as Student).dateOfBirth || ''
     });
     const depts = userToEdit.department ? userToEdit.department.split(',').map(d => d.trim()) : [];
@@ -190,10 +193,16 @@ const UserManagement: React.FC = () => {
         const updates: any = {
             name: formData.name, email: formData.email, role: formData.role,
             department: departmentString, program: formData.program || undefined,
+            sex: formData.sex,
             ...(!origStudent?.dateOfBirth && formData.dateOfBirth ? { dateOfBirth: formData.dateOfBirth } : {}),
         };
         try {
-            await updateStudentProfile(editingUserId, updates);
+            const profileId = (editingOriginalUser as any)?.djangoPk || editingUserId;
+            if (formData.role === UserRole.STUDENT) {
+                await updateStudentProfile(profileId, updates);
+            } else {
+                await updateUserProfile(profileId, updates);
+            }
             setUsers(prev => prev.map(u => u.id === editingUserId ? { ...u, ...updates, avatarUrl: u.avatarUrl } as User : u));
             showToast(`User updated successfully.`, 'success');
         } catch (err: unknown) {
@@ -213,6 +222,7 @@ const UserManagement: React.FC = () => {
         const createdUser: any = {
           id: uniqueId, name: formData.name, email: formData.email,
           role: formData.role, department: departmentString, program: formData.program,
+          sex: formData.sex,
           dateOfBirth: formData.dateOfBirth,
           avatarUrl: `https://ui-avatars.com/api/?name=${formData.name.replace(' ', '+')}&background=random`,
           mustChangePassword: true
@@ -331,10 +341,12 @@ const UserManagement: React.FC = () => {
         sampleRow = `"Doe, John",john.doe@ntcbolga.edu,2024001,STUDENT,Nursing,"${selectedProgramForTemplate}",2000-01-31,ADM/2024/001,,FEMALE,,GOVERNMENT,2024,`;
         break;
       case 'TUTOR':
-        sampleRow = `"Smith, Jane",jane.smith@ntcbolga.edu,,TUTOR,Midwifery,,`;
+        headers = "Name,Email,Staff ID,Role,Department,Sex (MALE/FEMALE)";
+        sampleRow = `"Smith, Jane",jane.smith@ntcbolga.edu,,TUTOR,Midwifery,FEMALE`;
         break;
       case 'HOD':
-        sampleRow = `"Grant, Alan",alan.grant@ntcbolga.edu,,HOD,Public Health,,`;
+        headers = "Name,Email,Staff ID,Role,Department,Sex (MALE/FEMALE)";
+        sampleRow = `"Grant, Alan",alan.grant@ntcbolga.edu,,HOD,Public Health,MALE`;
         break;
     }
     const csvContent = `data:text/csv;charset=utf-8,${headers}\n${sampleRow}`;
@@ -408,6 +420,11 @@ const UserManagement: React.FC = () => {
             const rawEmail = parts[idxEmail];
             if (!rawName || !rawEmail) { errors.push(`Row ${i + 1}: Missing Name or Email`); continue; }
             if (existingEmails.has(rawEmail.toLowerCase())) { errors.push(`Row ${i + 1}: Duplicate Email (${rawEmail})`); continue; }
+            const sex = idxSex !== -1 && parts[idxSex] ? parts[idxSex].trim().toUpperCase() : '';
+            if (sex !== 'MALE' && sex !== 'FEMALE') {
+                errors.push(`Row ${i + 1}: Sex must be MALE or FEMALE`);
+                continue;
+            }
 
             let role = UserRole.STUDENT;
             if (idxRole !== -1 && parts[idxRole]) {
@@ -431,7 +448,7 @@ const UserManagement: React.FC = () => {
                 ...((idxDob !== -1 && parts[idxDob]) && { dateOfBirth: parts[idxDob] }),
                 ...((idxAdmissionNumber !== -1 && parts[idxAdmissionNumber]) && { admissionNumber: parts[idxAdmissionNumber] }),
                 ...((idxNationalId !== -1 && parts[idxNationalId]) && { nationalId: parts[idxNationalId] }),
-                ...((idxSex !== -1 && parts[idxSex]) && { sex: parts[idxSex].toUpperCase() }),
+                sex,
                 ...((idxAddress !== -1 && parts[idxAddress]) && { address: parts[idxAddress] }),
                 ...((idxSponsor !== -1 && parts[idxSponsor]) && { sponsorType: parts[idxSponsor].toUpperCase() }),
                 ...((idxAdmYear !== -1 && parts[idxAdmYear]) && { admissionYear: parseInt(parts[idxAdmYear]) || undefined }),

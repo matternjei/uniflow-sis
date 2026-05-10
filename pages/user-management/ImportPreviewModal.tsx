@@ -50,6 +50,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
             <thead>
               <tr className="text-slate-400 border-b border-slate-100 dark:border-slate-800">
                 <th className="py-1">Name</th>
+                <th className="py-1">Sex</th>
                 <th className="py-1">Program</th>
                 <th className="py-1">DOB</th>
               </tr>
@@ -58,12 +59,13 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
               {importPreview.slice(0, 20).map((u, i) => (
                 <tr key={i} className="border-b border-slate-50 dark:border-slate-800">
                   <td className="py-1 text-slate-900 dark:text-white truncate max-w-[100px]">{u.name}</td>
+                  <td className="py-1 text-slate-500 truncate max-w-[80px]">{u.sex || '-'}</td>
                   <td className="py-1 text-slate-500 truncate max-w-[100px]">{u.program || '-'}</td>
                   <td className="py-1 text-slate-500 truncate max-w-[80px]">{(u as Student).dateOfBirth || '-'}</td>
                 </tr>
               ))}
               {importPreview.length > 20 && (
-                <tr><td colSpan={3} className="text-center py-2 text-slate-400 italic">...and {importPreview.length - 20} more</td></tr>
+                <tr><td colSpan={4} className="text-center py-2 text-slate-400 italic">...and {importPreview.length - 20} more</td></tr>
               )}
             </tbody>
           </table>

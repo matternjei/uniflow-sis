@@ -358,6 +358,10 @@ class StaffProfileViewSet(viewsets.ModelViewSet):
             if role == 'STUDENT':
                 skipped.append({'row': i + 1, 'id': staff_id, 'reason': 'role=STUDENT belongs on the student endpoint'})
                 continue
+            sex = (rec.get('sex', '') or '').upper()
+            if sex and sex not in {'MALE', 'FEMALE'}:
+                skipped.append({'row': i + 1, 'id': staff_id, 'reason': 'sex must be MALE or FEMALE'})
+                continue
             if StaffProfile.objects.filter(firebase_uid=firebase_uid).exists():
                 skipped.append({'row': i + 1, 'id': staff_id, 'reason': 'already exists'})
                 continue
@@ -380,6 +384,7 @@ class StaffProfileViewSet(viewsets.ModelViewSet):
                 user=dj_user, firebase_uid=firebase_uid, role=role,
                 department=rec.get('department', ''),
                 program=rec.get('program', ''),
+                sex=sex,
             )
             # Seed the auth cache so the first real login hits cache with the
             # correct role, skipping the STUDENT-fallback chain entirely.

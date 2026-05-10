@@ -96,7 +96,7 @@ class StaffProfileSerializer(serializers.ModelSerializer):
         model = StaffProfile
         fields = [
             'id', 'user_id', 'firebase_uid', 'role', 'email', 'name',
-            'department', 'program', 'avatar_url', 'must_change_password',
+            'department', 'program', 'sex', 'avatar_url', 'must_change_password',
         ]
         read_only_fields = ['id', 'user_id', 'firebase_uid', 'email', 'name']
 

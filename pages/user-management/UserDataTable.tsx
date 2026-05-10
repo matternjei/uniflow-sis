@@ -53,6 +53,7 @@ export const UserDataTable: React.FC<UserDataTableProps> = ({
                 <>
                   <th className="px-6 py-4">Index Number</th>
                   <th className="px-6 py-4">Full Name</th>
+                  <th className="px-6 py-4">Sex</th>
                   <th className="px-6 py-4">Date of Birth</th>
                   <th className="px-6 py-4">Department / Program</th>
                   <th className="px-6 py-4">Status</th>
@@ -61,6 +62,7 @@ export const UserDataTable: React.FC<UserDataTableProps> = ({
                 <>
                   <th className="px-6 py-4">Staff User</th>
                   <th className="px-6 py-4">Role</th>
+                  <th className="px-6 py-4">Sex</th>
                   <th className="px-6 py-4">Department</th>
                 </>
               )}
@@ -70,7 +72,7 @@ export const UserDataTable: React.FC<UserDataTableProps> = ({
           <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
             {paginatedUsers.length === 0 ? (
               <tr>
-                <td colSpan={6}>
+                <td colSpan={activeTab === 'STUDENTS' ? 7 : 5}>
                   <EmptyState
                     icon="fa-solid fa-user-slash"
                     title="No matching users found"
@@ -95,6 +97,7 @@ export const UserDataTable: React.FC<UserDataTableProps> = ({
                             </div>
                           </div>
                         </td>
+                        <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{u.sex ? (u.sex === 'MALE' ? 'Male' : 'Female') : '-'}</td>
                         <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{formatDate((u as Student).dateOfBirth)}</td>
                         <td className="px-6 py-4">
                           <div className="flex flex-col">
@@ -129,6 +132,7 @@ export const UserDataTable: React.FC<UserDataTableProps> = ({
                             {u.role}
                           </Badge>
                         </td>
+                        <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{u.sex ? (u.sex === 'MALE' ? 'Male' : 'Female') : '-'}</td>
                         <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-sm">{u.department || 'General'}</td>
                       </>
                     )}

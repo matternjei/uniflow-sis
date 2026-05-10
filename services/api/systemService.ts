@@ -66,7 +66,7 @@ export async function getStaffUsers(): Promise<User[]> {
     return raw.map(mapStaffUser);
 }
 
-export async function updateUserProfile(userId: string, updates: { name: string; email: string }): Promise<void> {
+export async function updateUserProfile(userId: string, updates: Partial<User>): Promise<void> {
     await apiFetch(`/staff-profiles/${userId}/`, { method: 'PATCH', body: JSON.stringify(updates) });
 }
 

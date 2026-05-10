@@ -244,12 +244,17 @@ class StaffProfile(models.Model):
         ('HOD', 'Head of Department'),
         ('ADMIN', 'Administrator'),
     ]
+    SEX_CHOICES = [
+        ('MALE', 'Male'),
+        ('FEMALE', 'Female'),
+    ]
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='staff_profile')
     firebase_uid = models.CharField(max_length=128, unique=True, db_index=True)
     role = models.CharField(max_length=20, choices=ROLE_CHOICES)
     department = models.CharField(max_length=100, blank=True)
     program = models.CharField(max_length=100, blank=True)
+    sex = models.CharField(max_length=10, choices=SEX_CHOICES, blank=True)
     avatar_url = models.URLField(max_length=500, blank=True)
     must_change_password = models.BooleanField(default=False)
     legacy_firestore_id = models.CharField(max_length=255, null=True, blank=True, db_index=True)

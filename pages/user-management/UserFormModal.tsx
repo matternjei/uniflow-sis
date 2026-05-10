@@ -14,6 +14,7 @@ export interface UserFormModalProps {
     email: string;
     role: UserRole;
     program: string;
+    sex: string;
     dateOfBirth: string;
   };
   onFormDataChange: (data: UserFormModalProps['formData']) => void;
@@ -71,6 +72,18 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
           required
           value={formData.name}
           onChange={(e) => onFormDataChange({...formData, name: e.target.value})}
+        />
+
+        <Select
+          label="Sex"
+          required
+          value={formData.sex}
+          onChange={(e) => onFormDataChange({...formData, sex: e.target.value})}
+          placeholder="-- Select Sex --"
+          options={[
+            { value: 'MALE', label: 'Male' },
+            { value: 'FEMALE', label: 'Female' },
+          ]}
         />
 
         {formData.role === UserRole.STUDENT && (
