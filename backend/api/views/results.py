@@ -1649,7 +1649,7 @@ class StudentTranscriptView(APIView):
             })
 
         final_cgpa = (cumulative_gp_sum / Decimal(str(cumulative_credits_active))).quantize(Decimal('0.0001')) if cumulative_credits_active > 0 else Decimal('0.0000')
-        institution, _ = InstitutionSettings.objects.get_or_create(pk=1)
+        institution = InstitutionSettings.objects.filter(pk=1).first() or InstitutionSettings(pk=1)
 
         payload = {
             'student_id':            student.student_id,

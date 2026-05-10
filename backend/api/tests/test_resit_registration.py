@@ -22,6 +22,7 @@ from api.models import (
     ResitMount,
     SystemFeatureFlag,
     FeeItem,
+    AcademicConfig,
 )
 
 
@@ -45,6 +46,12 @@ def course(db):
 @pytest.fixture
 def offering(db, course):
     """A resit-type offering with registration open."""
+    AcademicConfig.objects.create(
+        academic_year='2025/2026',
+        semester='1',
+        is_open=True,
+        fee_gate_open=True,
+    )
     return CourseOffering.objects.create(
         course=course,
         semester='1',
@@ -164,4 +171,4 @@ def test_fee_gate_blocks_resit_registration_when_unpaid(student_client, offering
     response = _post_trail_registration(client, student, offering)
 
     assert response.status_code == 400
-    assert 'fee_status' in response.data
+    assert 'No fee record' in str(response.data[0])

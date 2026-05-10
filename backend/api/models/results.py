@@ -129,19 +129,29 @@ class AcademicResult(models.Model):
             self.score = None
             self.grade = ''
         else:
-            # Auto-compute weighted score when exam_score is present
-            q = float(self.quiz_score or 0)
-            m = float(self.midsem_score or 0)
-            e = float(self.exam_score)
-            qmax = float(self.quiz_max or 100)
-            mmax = float(self.midsem_max or 100)
-            emax = float(self.exam_max or 100)
-            total = round(
-                (q / qmax) * self._WEIGHT_QUIZ +
-                (m / mmax) * self._WEIGHT_MIDSEM +
-                (e / emax) * self._WEIGHT_EXAM,
-                2,
+            has_component_scores = (
+                self.quiz_score is not None
+                or self.midsem_score is not None
+                or self.quiz_max is not None
+                or self.midsem_max is not None
+                or self.exam_max is not None
             )
+            if self.score is not None and not has_component_scores:
+                total = float(self.score)
+            else:
+                # Auto-compute weighted score when component scores are present.
+                q = float(self.quiz_score or 0)
+                m = float(self.midsem_score or 0)
+                e = float(self.exam_score)
+                qmax = float(self.quiz_max or 100)
+                mmax = float(self.midsem_max or 100)
+                emax = float(self.exam_max or 100)
+                total = round(
+                    (q / qmax) * self._WEIGHT_QUIZ +
+                    (m / mmax) * self._WEIGHT_MIDSEM +
+                    (e / emax) * self._WEIGHT_EXAM,
+                    2,
+                )
             if self.registration_type == 'TRAIL':
                 total = min(total, 50)
             self.score = min(total, 100)

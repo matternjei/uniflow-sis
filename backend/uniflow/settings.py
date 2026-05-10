@@ -60,6 +60,7 @@ AUDIT_EXEMPT_PATHS = [
     # StudentViewSet.promote / update_standing
     '/promote/',
     '/standing/',
+    '/demote/',
     # AcademicResultViewSet manual writes
     '/dept-approve/',
     '/principal-approve/',
