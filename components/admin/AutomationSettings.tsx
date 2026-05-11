@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { Card, Badge, Button } from '../ui';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Card, Badge, Button, HelpHint } from '../ui';
 import { fetchLatestAcademicConfig, saveSessionConfig } from '../../services/dataService';
 import { recalcGpa } from '../../services/api/automationService';
 import type { AcademicConfig } from '../../types';
 import { useToast } from '../Toast';
+import { useActiveSession } from '../../hooks/useActiveSession';
+import SemesterSelect from './SemesterSelect';
 
 type Phase = 'A' | 'B' | 'C';
 type RowStatus = 'planned' | 'shipped';
@@ -46,9 +48,35 @@ const AutomationSettings: React.FC = () => {
   const { showToast } = useToast();
   const [config, setConfig] = useState<AcademicConfig | null>(null);
   const [savingToggle, setSavingToggle] = useState<string | null>(null);
-  // PR 8 / C3 — manual GPA recalc form
-  const [recalcSemId, setRecalcSemId] = useState('');
+
+  // PR 8 / C3 — manual GPA recalc form. P6 follow-up: typed semester_id text
+  // input → SemesterSelect, with the `{year}_{year+1}_{N}` wire-format string
+  // derived from the chosen Semester + AcademicSession via the shared hook.
+  const {
+    semesters: hookSemesters,
+    sessions: hookSessions,
+    activeSemester: hookActiveSemester,
+    loading: hookLoading,
+  } = useActiveSession();
+  const [recalcSemesterId, setRecalcSemesterId] = useState('');
   const [recalcBusy, setRecalcBusy] = useState(false);
+
+  // Pre-select active semester on first non-null read.
+  useEffect(() => {
+    if (recalcSemesterId || !hookActiveSemester) return;
+    setRecalcSemesterId(hookActiveSemester.id);
+  }, [hookActiveSemester, recalcSemesterId]);
+
+  // Derive the wire-format `{year}_{year+1}_{N}` string the backend stores on
+  // AcademicResult.semester_id (matches CourseOffering.standard_semester_id).
+  const recalcSemIdWire = useMemo(() => {
+    if (!recalcSemesterId) return '';
+    const sem = hookSemesters.find((s) => s.id === recalcSemesterId);
+    if (!sem) return '';
+    const sess = hookSessions.find((s) => s.id === sem.academicSession);
+    if (!sess) return '';
+    return `${sess.startYear}_${sess.startYear + 1}_${sem.semesterNumber}`;
+  }, [recalcSemesterId, hookSemesters, hookSessions]);
 
   useEffect(() => {
     fetchLatestAcademicConfig()
@@ -118,21 +146,24 @@ const AutomationSettings: React.FC = () => {
                 </div>
               )}
               {row.toggle === 'recalcGpa' && (
-                <div className="mt-2 flex items-center gap-2 flex-wrap">
-                  <input
-                    type="text"
-                    value={recalcSemId}
-                    onChange={(e) => setRecalcSemId(e.target.value)}
-                    placeholder="semester_id (e.g. 2024_2025_1)"
-                    className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
+                <div className="mt-2 flex items-end gap-2 flex-wrap">
+                  <SemesterSelect
+                    value={recalcSemesterId}
+                    onChange={setRecalcSemesterId}
+                    semesters={hookSemesters}
+                    loading={hookLoading && hookSemesters.length === 0}
+                    label="Semester"
+                    helpHint="Semester whose GpaSnapshot rows will be recalculated. Pre-selected to the currently active semester."
+                    className="min-w-[260px]"
                   />
                   <Button
                     variant="secondary"
-                    disabled={!recalcSemId.trim() || recalcBusy}
+                    disabled={!recalcSemIdWire || recalcBusy}
                     onClick={async () => {
+                      if (!recalcSemIdWire) return;
                       setRecalcBusy(true);
                       try {
-                        const r = await recalcGpa({ semesterId: recalcSemId.trim() });
+                        const r = await recalcGpa({ semesterId: recalcSemIdWire });
                         showToast(`Recalculated GPA for ${r.recalculatedCount} student(s).`, 'success');
                       } catch (err) {
                         showToast(err instanceof Error ? err.message : 'Recalc failed.', 'error');
@@ -143,6 +174,7 @@ const AutomationSettings: React.FC = () => {
                   >
                     {recalcBusy ? 'Recalculating…' : 'Recalculate GPA'}
                   </Button>
+                  <HelpHint content="Re-runs GPAService for every student with PUBLISHED results in the selected semester. Idempotent; safe to repeat." />
                 </div>
               )}
             </div>
