@@ -1,8 +1,13 @@
 import React, { useState } from 'react';
 import AdminCourseMounting from '../components/AdminCourseMounting';
 import BulkMountPanel from '../components/admin/BulkMountPanel';
-import SetupStepper, { type SetupStepKey } from '../components/admin/SetupStepper';
+import SetupStepper, {
+  deriveCompletedSteps,
+  type SetupStepKey,
+  type SetupStepperState,
+} from '../components/admin/SetupStepper';
 import { PageHeader, Tabs, HelpHint } from '../components/ui';
+import { useActiveSession } from '../hooks/useActiveSession';
 
 type CourseManagerTab = 'mount' | 'assign' | 'bulk';
 
@@ -22,6 +27,23 @@ const CourseManager: React.FC = () => {
   const [activeTab, setActiveTab] = useState<CourseManagerTab>('mount');
   const currentStep = TAB_TO_STEP[activeTab];
 
+  // Compute completedSteps so the stepper renders Semester / Gates as
+  // clickable back-links when they're already done. Mount/Assign/Open
+  // completion requires CourseOffering data we don't fetch here; leaving
+  // them false is correct because the operator is currently *on* those
+  // steps.
+  const { activeConfig } = useActiveSession();
+  const stepperState: SetupStepperState = {
+    hasActiveConfig: !!activeConfig?.academicYear,
+    gatesConfigured:
+      !!activeConfig?.autoGateEnabled
+      || (!!activeConfig?.registrationOpenAt && !!activeConfig?.registrationCloseAt),
+    hasMountedCourses: false,
+    allTutorsAssigned: false,
+    registrationFullyOpen: false,
+  };
+  const completedSteps = deriveCompletedSteps(stepperState);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -30,8 +52,9 @@ const CourseManager: React.FC = () => {
         subtitle="Mount courses, assign tutors, and manage semester offerings."
       />
 
-      {/* P5 — workflow stepper synchronised with the active tab. */}
-      <SetupStepper currentStep={currentStep} />
+      {/* P5 — workflow stepper synchronised with the active tab. P6 follow-up:
+          completedSteps drives click-to-jump on Semester / Gates. */}
+      <SetupStepper currentStep={currentStep} completedSteps={completedSteps} />
 
       <Tabs
         tabs={[...TABS]}
@@ -50,9 +73,9 @@ const CourseManager: React.FC = () => {
       ) : (
         // Both Mount Courses and Assign Tutors render AdminCourseMounting. The
         // tabs are entry-point hints: operators looking to add new mounts use
-        // the Setup Courses button, operators reassigning tutors use the
-        // per-row tutor selector in the existing-mounts table.
-        <AdminCourseMounting />
+        // the Setup Courses button; the Assign tab passes focus='assign' so
+        // the active-courses table is pre-filtered to rows missing a tutor.
+        <AdminCourseMounting focus={activeTab === 'assign' ? 'assign' : 'mount'} />
       )}
     </div>
   );

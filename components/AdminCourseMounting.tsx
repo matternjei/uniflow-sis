@@ -52,9 +52,24 @@ const sameStaffAssignment = (staffMember: User, tutorId: string) => {
   return ids.includes(String(tutorId));
 };
 
-const AdminCourseMounting: React.FC = () => {
+interface AdminCourseMountingProps {
+  /**
+   * Optional UX hint from the host page. `assign` pre-filters the existing-
+   * mounts table to rows without a tutor, so the operator lands directly on
+   * what they need to fix. P6 follow-up for the "Assign Tutors" tab of
+   * CourseManager — the original plan called for `defaultStage="ASSIGN"`,
+   * but ASSIGN requires staged courses from a prior SELECT, so this is the
+   * pragmatic equivalent.
+   */
+  focus?: 'mount' | 'assign';
+}
+
+const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'mount' }) => {
   const { showToast } = useToast();
   const [stage, setStage] = useState<Stage>('VIEW');
+  // When focus='assign', start with the unassigned-only filter on. The
+  // operator can clear it via a toggle in the active-courses header.
+  const [showOnlyUnassigned, setShowOnlyUnassigned] = useState<boolean>(focus === 'assign');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [processing, setProcessing] = useState(false);
@@ -185,6 +200,9 @@ const AdminCourseMounting: React.FC = () => {
     } else if (programmeId) {
       result = result.filter(m => m.programmeId === programmeId);
     }
+    if (showOnlyUnassigned) {
+      result = result.filter(m => !m.tutorId);
+    }
     if (viewSearch) {
       const s = viewSearch.toLowerCase();
       result = result.filter(m =>
@@ -194,7 +212,24 @@ const AdminCourseMounting: React.FC = () => {
       );
     }
     return result.sort((a, b) => a.courseCode.localeCompare(b.courseCode));
-  }, [mounted, academicYear, semester, level, programmeId, viewSearch]);
+  }, [mounted, academicYear, semester, level, programmeId, viewSearch, showOnlyUnassigned]);
+
+  // Count unassigned mounts across the full (non-filtered) snapshot so the
+  // focus chip stays meaningful when the operator clears the filter.
+  const unassignedCount = useMemo(() => {
+    return mounted.filter(m =>
+      m.academicYear === academicYear
+      && m.semester === semester
+      && m.level === parseInt(level)
+      && !m.tutorId
+      && (
+        !programmeId
+        || programmeId === LEGACY_PROGRAMME_FILTER
+          ? !m.programmeId
+          : m.programmeId === programmeId
+      )
+    ).length;
+  }, [mounted, academicYear, semester, level, programmeId]);
 
   const mountedCourseIds = useMemo(() => new Set(currentMounted.map(m => m.courseId)), [currentMounted]);
   const sortedCatalog = useMemo(() =>
@@ -695,10 +730,36 @@ const AdminCourseMounting: React.FC = () => {
         <>
           {/* Search + count */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              Active Courses
-              <span className="ml-2 text-sm font-normal text-slate-500">({currentMounted.length})</span>
-            </h2>
+            <div className="flex items-center gap-3 flex-wrap">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                Active Courses
+                <span className="ml-2 text-sm font-normal text-slate-500">({currentMounted.length})</span>
+              </h2>
+              {/* Focus chip — visible whenever there's something unassigned to fix,
+                  regardless of which tab the operator entered from. */}
+              {unassignedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowOnlyUnassigned((v) => !v)}
+                  aria-pressed={showOnlyUnassigned}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition ${
+                    showOnlyUnassigned
+                      ? 'bg-amber-500 border-amber-500 text-white shadow-sm'
+                      : 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-900/20 dark:border-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/30'
+                  }`}
+                >
+                  <i className="fa-solid fa-user-slash text-[10px]" aria-hidden="true" />
+                  {showOnlyUnassigned ? 'Showing unassigned' : `${unassignedCount} unassigned`}
+                  <HelpHint
+                    content={
+                      showOnlyUnassigned
+                        ? 'Filter is on — only courses without a tutor are shown. Click to show every active course again.'
+                        : 'Click to filter the active courses table to just the ones missing a tutor.'
+                    }
+                  />
+                </button>
+              )}
+            </div>
             <div className="w-full sm:w-64">
               <Input
                 type="text"

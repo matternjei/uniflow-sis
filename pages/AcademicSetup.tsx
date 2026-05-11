@@ -7,7 +7,7 @@ import AdminSystemMaintenance from '../components/AdminSystemMaintenance';
 import { fetchAcademicConfig, fetchDebarmentThreshold, saveDebarmentThreshold, saveSessionConfig } from '../services/dataService';
 import { fetchSemesters, createSemester } from '../services/api';
 import { PageHeader, Card, Badge, Button, Input, HelpHint, EmptyState } from '../components/ui';
-import SetupStepper, { deriveCurrentStep, type SetupStepperState } from '../components/admin/SetupStepper';
+import SetupStepper, { deriveCompletedSteps, deriveCurrentStep, type SetupStepperState } from '../components/admin/SetupStepper';
 import SessionSelect from '../components/admin/SessionSelect';
 import { useActiveSession } from '../hooks/useActiveSession';
 import {
@@ -43,6 +43,7 @@ const AcademicSetup: React.FC = () => {
     academicYear?: string;
     semester?: string;
     isOpen?: boolean;
+    feeGateOpen?: boolean;
     registrationOpenAt?: string | null;
     registrationCloseAt?: string | null;
     autoGateEnabled?: boolean;
@@ -53,6 +54,12 @@ const AcademicSetup: React.FC = () => {
   const [gateEnabled, setGateEnabled] = useState<boolean>(false);
   const [gateSaving, setGateSaving] = useState(false);
   const [gateMessage, setGateMessage] = useState<string | null>(null);
+  // P6 gap-2 — Open Registration footer band: isOpen + feeGateOpen toggles
+  // for the currently active AcademicConfig.
+  const [registrationOpenInput, setRegistrationOpenInput] = useState<boolean>(false);
+  const [feeGateOpenInput, setFeeGateOpenInput] = useState<boolean>(false);
+  const [registrationSaving, setRegistrationSaving] = useState<boolean>(false);
+  const [registrationMessage, setRegistrationMessage] = useState<string | null>(null);
   const [semLoading, setSemLoading] = useState(false);
   const [semSaving, setSemSaving] = useState(false);
   const [semError, setSemError] = useState<string | null>(null);
@@ -95,6 +102,8 @@ const AcademicSetup: React.FC = () => {
         setGateOpenAt(cfg?.registrationOpenAt ? toLocalInput(cfg.registrationOpenAt) : '');
         setGateCloseAt(cfg?.registrationCloseAt ? toLocalInput(cfg.registrationCloseAt) : '');
         setGateEnabled(!!cfg?.autoGateEnabled);
+        setRegistrationOpenInput(!!cfg?.isOpen);
+        setFeeGateOpenInput(!!cfg?.feeGateOpen);
       })
       .catch(() => setSemError('Failed to load semesters.'))
       .finally(() => setSemLoading(false));
@@ -193,6 +202,29 @@ const AcademicSetup: React.FC = () => {
     }
   };
 
+  const handleSaveRegistration = async () => {
+    if (!currentConfig?.academicYear || !currentConfig?.semester) {
+      setRegistrationMessage('No active academic config to update.');
+      return;
+    }
+    setRegistrationSaving(true);
+    setRegistrationMessage(null);
+    try {
+      await saveSessionConfig(currentConfig.academicYear, currentConfig.semester, {
+        isOpen: registrationOpenInput,
+        feeGateOpen: feeGateOpenInput,
+      });
+      const fresh = await fetchAcademicConfig();
+      setCurrentConfig(fresh as typeof currentConfig);
+      setRegistrationMessage('Registration settings saved.');
+      setTimeout(() => setRegistrationMessage(null), 4000);
+    } catch (e: any) {
+      setRegistrationMessage(e?.message || 'Failed to save registration settings.');
+    } finally {
+      setRegistrationSaving(false);
+    }
+  };
+
   const handleSaveScheduledGates = async () => {
     if (!currentConfig?.academicYear || !currentConfig?.semester) {
       setGateMessage('No active academic config to schedule against.');
@@ -253,9 +285,12 @@ const AcademicSetup: React.FC = () => {
       || (!!currentConfig?.registrationOpenAt && !!currentConfig?.registrationCloseAt),
     hasMountedCourses: false,
     allTutorsAssigned: false,
-    registrationFullyOpen: !!currentConfig?.isOpen,
+    // "Fully open" means both gates are flipped — the contract from the plan.
+    // feeGateOpen is the presence-of-policy gate (see CLAUDE.md).
+    registrationFullyOpen: !!currentConfig?.isOpen && !!currentConfig?.feeGateOpen,
   };
   const currentStep = deriveCurrentStep(stepperState);
+  const completedSteps = deriveCompletedSteps(stepperState);
 
   const tabCls = (t: string, danger = false) => {
     const active = activeTab === t;
@@ -353,7 +388,7 @@ const AcademicSetup: React.FC = () => {
          ) : activeTab === 'SEMESTERS' ? (
           <div className="space-y-8 max-w-3xl">
             {/* Workflow stepper */}
-            <SetupStepper currentStep={currentStep} />
+            <SetupStepper currentStep={currentStep} completedSteps={completedSteps} />
 
             {/* Step 1 — Manage Semesters (with simplified create form) */}
             <section className="space-y-4">
@@ -641,6 +676,87 @@ const AcademicSetup: React.FC = () => {
                     </Button>
                     <HelpHint content="Stores the open/close datetimes. Takes effect only when 'Enable scheduled gate enforcement' is checked." />
                     {gateMessage && <span className="text-xs text-slate-500">{gateMessage}</span>}
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Step 3 — Open Registration footer band. Single commit point for
+                isOpen + feeGateOpen on the active AcademicConfig. */}
+            <section className="space-y-4">
+              <header>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
+                  Open Registration
+                  <HelpHint content="Final step: flip both registration switches on the active semester. Students can only register when isOpen AND feeGateOpen are both true (when a fee policy exists for the semester)." />
+                </h2>
+                <p className="text-sm text-slate-500 mt-1">
+                  Commit the active semester for student course registration.
+                </p>
+              </header>
+
+              {!currentConfig?.academicYear ? (
+                <EmptyState
+                  icon="fa-solid fa-circle-info"
+                  title="No active semester"
+                  description="Open a semester via a tile above first; registration switches unlock then."
+                />
+              ) : (
+                <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl p-5 border border-slate-200 dark:border-slate-700 space-y-4">
+                  <p className="text-xs text-slate-500">
+                    Editing registration for{' '}
+                    <span className="font-mono font-bold">{currentConfig.academicYear} S{currentConfig.semester}</span>.
+                  </p>
+
+                  <label className="flex items-start gap-3 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={registrationOpenInput}
+                      onChange={(e) => setRegistrationOpenInput(e.target.checked)}
+                      className="mt-0.5 accent-brand-600 w-4 h-4"
+                    />
+                    <span className="flex-1">
+                      <span className="font-semibold inline-flex items-center gap-1.5">
+                        Registration open
+                        <HelpHint content="When checked, the active AcademicConfig.isOpen flag is true and students can submit course registrations (subject to fee gate and per-course gates)." />
+                      </span>
+                      <span className="block text-xs text-slate-500 mt-0.5">
+                        Master switch for student course registration on this semester.
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-3 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={feeGateOpenInput}
+                      onChange={(e) => setFeeGateOpenInput(e.target.checked)}
+                      className="mt-0.5 accent-brand-600 w-4 h-4"
+                    />
+                    <span className="flex-1">
+                      <span className="font-semibold inline-flex items-center gap-1.5">
+                        Fee gate open
+                        <HelpHint content="When checked AND a FeeItem exists for this semester, only students whose StudentBill.status='PAID' can register. Set to true once fee structures are finalised and bills have been issued. When no FeeItem exists for the semester, this flag is moot (school is billing externally)." />
+                      </span>
+                      <span className="block text-xs text-slate-500 mt-0.5">
+                        Presence-of-policy fee gate (CLAUDE.md). Defer until bills are issued.
+                      </span>
+                    </span>
+                  </label>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <Button
+                      variant="primary"
+                      onClick={handleSaveRegistration}
+                      loading={registrationSaving}
+                      disabled={registrationSaving}
+                      icon="fa-solid fa-door-open"
+                    >
+                      Save &amp; Open
+                    </Button>
+                    <HelpHint content="Saves both switches in one call. Students see the change on their next page load." />
+                    {registrationMessage && (
+                      <span className="text-xs text-slate-500">{registrationMessage}</span>
+                    )}
                   </div>
                 </div>
               )}

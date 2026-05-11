@@ -442,6 +442,10 @@ export interface AcademicConfig {
   registrationOpenAt?: string | null;  // ISO datetime string
   registrationCloseAt?: string | null; // ISO datetime string
   autoGateEnabled?: boolean;
+  // Presence-of-policy fee gate (see CLAUDE.md). When True, registration also
+  // requires StudentBill.status='PAID'. Exposed on the Open Registration
+  // footer band in Academic Setup → Semesters.
+  feeGateOpen?: boolean;
   // PR 7 / B4 — when true, principal-approve also publishes immediately.
   autoPublishOnFinalApproval?: boolean;
 }

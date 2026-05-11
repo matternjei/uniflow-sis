@@ -1,6 +1,5 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
-import StatusPipeline from '../ui/StatusPipeline';
+import { Link, useNavigate } from 'react-router-dom';
 
 export const ACADEMIC_SETUP_STEPS = [
   { key: 'semester', label: 'Create Semester',   route: '/academic-setup', icon: 'fa-solid fa-calendar-plus' },
@@ -40,11 +39,23 @@ export function deriveCompletedSteps(state: SetupStepperState): SetupStepKey[] {
 
 interface SetupStepperProps {
   currentStep: SetupStepKey;
+  /**
+   * Steps already completed. When provided, completed steps that are not the
+   * current step render as clickable buttons that navigate to that step's
+   * route (gap-1 follow-up). Omit to fall back to the read-only pipeline.
+   */
+  completedSteps?: SetupStepKey[];
   className?: string;
 }
 
-const SetupStepper: React.FC<SetupStepperProps> = ({ currentStep, className = '' }) => {
-  const currentIndex = ACADEMIC_SETUP_STEPS.findIndex(s => s.key === currentStep);
+const SetupStepper: React.FC<SetupStepperProps> = ({
+  currentStep,
+  completedSteps,
+  className = '',
+}) => {
+  const navigate = useNavigate();
+  const completedSet = new Set(completedSteps ?? []);
+  const currentIndex = ACADEMIC_SETUP_STEPS.findIndex((s) => s.key === currentStep);
   const nextStep =
     currentIndex >= 0 && currentIndex < ACADEMIC_SETUP_STEPS.length - 1
       ? ACADEMIC_SETUP_STEPS[currentIndex + 1]
@@ -52,13 +63,76 @@ const SetupStepper: React.FC<SetupStepperProps> = ({ currentStep, className = ''
 
   return (
     <div className={`flex items-start gap-4 ${className}`}>
-      <div className="flex-1 min-w-0">
-        <StatusPipeline
-          steps={ACADEMIC_SETUP_STEPS.map(s => ({ key: s.key, label: s.label, icon: s.icon }))}
-          currentStep={currentStep}
-          size="sm"
-        />
-      </div>
+      <ol className="flex-1 min-w-0 flex items-start" aria-label="Academic setup workflow">
+        {ACADEMIC_SETUP_STEPS.map((step, i) => {
+          const isCompleted = completedSet.has(step.key);
+          const isCurrent = step.key === currentStep;
+          const isLast = i === ACADEMIC_SETUP_STEPS.length - 1;
+          const clickable = isCompleted && !isCurrent;
+
+          const circleBase =
+            'flex items-center justify-center rounded-full border-2 w-8 h-8 text-xs transition-colors';
+          const circleColour = isCompleted
+            ? 'bg-emerald-500 border-emerald-500 text-white'
+            : isCurrent
+              ? 'bg-brand-600 border-brand-600 text-white'
+              : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-400 dark:text-slate-500';
+
+          const labelClass = `mt-2 text-center whitespace-nowrap text-[10px] ${
+            isCompleted || isCurrent
+              ? 'text-slate-900 dark:text-white font-medium'
+              : 'text-slate-400 dark:text-slate-500'
+          }`;
+
+          const stepContents = (
+            <>
+              <span className={`${circleBase} ${circleColour}`} aria-hidden="true">
+                {isCompleted ? (
+                  <i className="fa-solid fa-check" />
+                ) : (
+                  <i className={step.icon} />
+                )}
+              </span>
+              <span className={labelClass}>{step.label}</span>
+            </>
+          );
+
+          return (
+            <React.Fragment key={step.key}>
+              <li className="flex flex-col items-center">
+                {clickable ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate(step.route)}
+                    aria-label={`Jump back to ${step.label}`}
+                    className="flex flex-col items-center cursor-pointer rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 transition-transform hover:-translate-y-0.5"
+                  >
+                    {stepContents}
+                  </button>
+                ) : (
+                  <span
+                    className="flex flex-col items-center"
+                    aria-current={isCurrent ? 'step' : undefined}
+                  >
+                    {stepContents}
+                  </span>
+                )}
+              </li>
+
+              {!isLast && (
+                <div
+                  className={`flex-1 h-0.5 mx-2 mt-4 ${
+                    completedSet.has(step.key)
+                      ? 'bg-emerald-500'
+                      : 'bg-slate-200 dark:bg-slate-700'
+                  }`}
+                  aria-hidden="true"
+                />
+              )}
+            </React.Fragment>
+          );
+        })}
+      </ol>
       {nextStep && (
         <Link
           to={nextStep.route}
