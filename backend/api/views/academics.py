@@ -175,6 +175,20 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
 
 
 
+class AcademicSessionViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    /api/v1/academic-sessions/
+
+    Read-only list of `AcademicSession` rows used by the SessionSelect
+    dropdown (P4). Sessions are pre-existing records created by
+    administrative process; this endpoint only exposes them for selection.
+    """
+    queryset = AcademicSession.objects.all()
+    serializer_class = AcademicSessionSerializer
+    permission_classes = [IsAuthenticated]
+    ordering = ['-start_year']
+
+
 class SemesterViewSet(viewsets.ModelViewSet):
     """
     /api/v1/semesters/

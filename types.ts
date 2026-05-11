@@ -148,6 +148,13 @@ export interface CourseOffering {
   gradingType?: 'STANDARD' | 'VACATION_PRACTICAL' | 'PATIENT_FAMILY_CARE';
 }
 
+// ── AcademicSession (AcademicSession model) ────────────────────────────────────
+export interface AcademicSession {
+  id: string;
+  startYear: number;
+  label: string;        // e.g. "2025/2026"
+}
+
 // ── Semester (Semester model) ──────────────────────────────────────────────────
 export interface Semester {
   id: string;

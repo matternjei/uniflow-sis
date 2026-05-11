@@ -7,6 +7,17 @@ from api.models import *  # noqa: F403
 from django.contrib.auth.models import User
 
 
+# ─── Academic Sessions (read-only, P4) ──────────────────────────────────────
+
+class AcademicSessionSerializer(serializers.ModelSerializer):
+    """Read-only projection used by the SessionSelect dropdown."""
+
+    class Meta:
+        model = AcademicSession
+        fields = ['id', 'start_year', 'label']
+        read_only_fields = fields
+
+
 # ─── Semesters ───────────────────────────────────────────────────────────────
 
 class SemesterSerializer(serializers.ModelSerializer):

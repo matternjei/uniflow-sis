@@ -8,6 +8,8 @@ import { fetchAcademicConfig, fetchDebarmentThreshold, saveDebarmentThreshold, s
 import { fetchSemesters, createSemester } from '../services/api';
 import { PageHeader, Card, Badge, Button, Input, HelpHint, EmptyState } from '../components/ui';
 import SetupStepper, { deriveCurrentStep, type SetupStepperState } from '../components/admin/SetupStepper';
+import SessionSelect from '../components/admin/SessionSelect';
+import { useActiveSession } from '../hooks/useActiveSession';
 import {
   SEMESTER_TILES,
   computeTileState,
@@ -56,11 +58,15 @@ const AcademicSetup: React.FC = () => {
   const [semError, setSemError] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
-  // Simplified create form (P2). The four fields the operator used to type are
-  // now auto-derived from `selectedSessionId` + `selectedTile`; the Advanced
-  // disclosure exposes per-field overrides.
-  // TODO(P4): replace `selectedSessionId` + the sessions dropdown with
-  // <SessionSelect> backed by useActiveSession() once those primitives land.
+  // P4 — canonical sessions list + active session detection comes from the
+  // shared useActiveSession hook. Local `selectedSessionId` state still owns
+  // the operator's current choice so a user override survives the hook's
+  // re-fetch (P4 checkpoint).
+  const {
+    sessions: hookSessions,
+    activeSession: hookActiveSession,
+    loading: hookLoading,
+  } = useActiveSession();
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
   const [selectedTile, setSelectedTile] = useState<TileKey | null>(null);
   const [labelOverride, setLabelOverride] = useState<string | null>(null);
@@ -110,7 +116,14 @@ const AcademicSetup: React.FC = () => {
     }
   };
 
-  const sessionsList = useMemo(() => deriveSessions(semesters), [semesters]);
+  // Prefer the hook's canonical sessions list. Fall back to deriving sessions
+  // from the local `semesters` snapshot if the academic-sessions endpoint is
+  // empty or unreachable — this keeps the form usable when the new endpoint
+  // is offline.
+  const sessionsList = useMemo(
+    () => (hookSessions.length > 0 ? hookSessions : deriveSessions(semesters)),
+    [hookSessions, semesters],
+  );
 
   const sessionSemesters = useMemo(
     () => semesters.filter((s) => s.academicSession === selectedSessionId),
@@ -122,14 +135,16 @@ const AcademicSetup: React.FC = () => {
     [sessionSemesters],
   );
 
-  // Pre-select active session once the sessions list resolves.
-  // TODO(P4): swap to useActiveSession() — for now we match the active
-  // config's academicYear label against the derived sessions list.
+  // Pre-select active session once the sessions list resolves. Active session
+  // comes from the hook's match against `AcademicConfig.academicYear`; the
+  // selected id is owned by the page so user overrides persist across
+  // re-fetches.
   useEffect(() => {
     if (selectedSessionId || sessionsList.length === 0) return;
-    const active = sessionsList.find((s) => s.label === currentConfig?.academicYear);
-    setSelectedSessionId(active?.id ?? sessionsList[0].id);
-  }, [sessionsList, currentConfig?.academicYear, selectedSessionId]);
+    const fromHook = hookActiveSession?.id;
+    const fromDerived = sessionsList.find((s) => s.label === currentConfig?.academicYear)?.id;
+    setSelectedSessionId(fromHook ?? fromDerived ?? sessionsList[0].id);
+  }, [sessionsList, hookActiveSession, currentConfig?.academicYear, selectedSessionId]);
 
   // Pre-select the first available tile whenever the underlying state shifts.
   useEffect(() => {
@@ -358,24 +373,16 @@ const AcademicSetup: React.FC = () => {
                   </p>
                 ) : (
                   <>
-                    {/* Session dropdown */}
-                    <div>
-                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
-                        <span className="inline-flex items-center gap-1.5">
-                          Academic Session
-                          <HelpHint content="Pre-selected to the currently active session. Switch to a different session to create historical or future semesters." />
-                        </span>
-                      </label>
-                      <select
-                        value={selectedSessionId}
-                        onChange={(e) => setSelectedSessionId(e.target.value)}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-                      >
-                        {sessionsList.map((s) => (
-                          <option key={s.id} value={s.id}>{s.label}</option>
-                        ))}
-                      </select>
-                    </div>
+                    {/* Session dropdown — P4: backed by useActiveSession +
+                        SessionSelect. The operator's choice in `selectedSessionId`
+                        survives the hook's re-fetch. */}
+                    <SessionSelect
+                      value={selectedSessionId}
+                      onChange={setSelectedSessionId}
+                      sessions={sessionsList}
+                      loading={hookLoading && hookSessions.length === 0}
+                      helpHint="Pre-selected to the currently active session. Switch to a different session to create historical or future semesters."
+                    />
 
                     {/* Tile selector */}
                     <div>

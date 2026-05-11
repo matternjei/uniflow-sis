@@ -50,6 +50,7 @@ import type {
     AuditLog,
     ExamSlot,
     TranscriptResponse,
+    AcademicSession,
     Semester,
     CreateSemesterPayload,
 } from '../../types';
@@ -310,6 +311,10 @@ export async function fetchCourseRegistrationsMap(
 export async function fetchSemesters(params?: { academicSession?: string }): Promise<Semester[]> {
     const q = params?.academicSession ? qs({ academic_session: params.academicSession }) : '';
     return fetchList<Semester>(`/semesters/${q}`);
+}
+
+export async function fetchAcademicSessions(): Promise<AcademicSession[]> {
+    return fetchList<AcademicSession>('/academic-sessions/');
 }
 
 export async function createSemester(payload: CreateSemesterPayload): Promise<Semester> {
