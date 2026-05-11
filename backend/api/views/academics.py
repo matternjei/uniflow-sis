@@ -454,15 +454,18 @@ class AcademicConfigViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='current')
     def current(self, request):
-        """Return the active AcademicConfig (is_open=True, newest by year+semester)."""
-        cfg = (AcademicConfig.objects
-               .filter(is_open=True)
-               .order_by('-academic_year', '-semester')
-               .first())
-        if cfg is None:
+        """Return the single active AcademicConfig."""
+        try:
+            cfg = AcademicConfig.objects.get(is_open=True)
+        except AcademicConfig.DoesNotExist:
             return Response(
                 {'detail': 'No active academic configuration. Ask Admin to open a semester.'},
                 status=status.HTTP_404_NOT_FOUND,
+            )
+        except AcademicConfig.MultipleObjectsReturned:
+            return Response(
+                {'detail': 'Multiple active academic configurations found. Ask Admin to reopen one semester.'},
+                status=status.HTTP_409_CONFLICT,
             )
         return Response(AcademicConfigSerializer(cfg).data)
 

@@ -4,7 +4,7 @@ import { UserRole, Semester, CreateSemesterPayload } from '../types';
 import { Navigate } from 'react-router-dom';
 import AdminAssessmentConfig from '../components/AdminAssessmentConfig';
 import AdminSystemMaintenance from '../components/AdminSystemMaintenance';
-import { fetchLatestAcademicConfig, fetchDebarmentThreshold, saveDebarmentThreshold, saveSessionConfig } from '../services/dataService';
+import { fetchAcademicConfig, fetchDebarmentThreshold, saveDebarmentThreshold, saveSessionConfig } from '../services/dataService';
 import { fetchSemesters, createSemester } from '../services/api';
 import { PageHeader, Card, Badge, Button, Input } from '../components/ui';
 
@@ -68,7 +68,7 @@ const AcademicSetup: React.FC = () => {
   useEffect(() => {
     if (activeTab !== 'SEMESTERS') return;
     setSemLoading(true);
-    Promise.all([fetchSemesters(), fetchLatestAcademicConfig().catch(() => null)])
+    Promise.all([fetchSemesters(), fetchAcademicConfig().catch(() => null)])
       .then(([semesterRows, config]) => {
         setSemesters(semesterRows);
         const cfg = config as typeof currentConfig;
@@ -129,7 +129,7 @@ const AcademicSetup: React.FC = () => {
         registrationCloseAt: gateCloseAt ? new Date(gateCloseAt).toISOString() : null,
         autoGateEnabled: gateEnabled,
       });
-      const fresh = await fetchLatestAcademicConfig();
+      const fresh = await fetchAcademicConfig();
       setCurrentConfig(fresh as typeof currentConfig);
       setGateMessage('Schedule saved. The Celery beat task will enforce it.');
       setTimeout(() => setGateMessage(null), 4000);
@@ -149,7 +149,7 @@ const AcademicSetup: React.FC = () => {
       });
       const [semesterRows, config] = await Promise.all([
         fetchSemesters(),
-        fetchLatestAcademicConfig(),
+        fetchAcademicConfig(),
       ]);
       setSemesters(semesterRows);
       setCurrentConfig(config as typeof currentConfig);

@@ -3,6 +3,7 @@ UniFlow SIS — Academics domain models.
 """
 
 from django.db import models
+from django.db import transaction
 from django.contrib.auth.models import User
 
 
@@ -278,7 +279,23 @@ class AcademicConfig(models.Model):
 
     class Meta:
         unique_together = [['academic_year', 'semester']]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['is_open'],
+                condition=models.Q(is_open=True),
+                name='unique_open_academic_config',
+            ),
+        ]
         ordering = ['-academic_year', '-semester']
+
+    def save(self, *args, **kwargs):
+        if self.is_open:
+            with transaction.atomic():
+                AcademicConfig.objects.select_for_update().filter(
+                    is_open=True
+                ).exclude(pk=self.pk).update(is_open=False)
+                return super().save(*args, **kwargs)
+        return super().save(*args, **kwargs)
 
     def __str__(self):
         return f'{self.academic_year} Sem {self.semester} ({"Open" if self.is_open else "Closed"})'
