@@ -418,6 +418,7 @@ export const fetchStudentPayments = getPayments;
 export const fetchRequestTypes = getRequestTypes;
 export const fetchAcademicConfig = getAcademicConfig;
 export const fetchLatestAcademicConfig = django.getLatestAcademicConfig;
+export { formatActiveSession } from './activeSession';
 export const fetchAssessmentConfig = getAssessmentConfig;
 export const fetchStudentRegistrations = getStudentRegistrations;
 export const fetchStudentRegisteredCourseIds = getStudentRegisteredCourseIds;

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { getGuardianDashboard } from '../services/api';
 import type { GuardianDashboard as GDashboard, GuardianDashboardWard } from '../types';
+import ActiveSessionBanner from '../components/ActiveSessionBanner';
 
 const GuardianDashboardPage: React.FC = () => {
   const [data, setData] = useState<GDashboard | null>(null);
@@ -49,6 +50,9 @@ const GuardianDashboardPage: React.FC = () => {
 
   return (
     <div className="max-w-5xl mx-auto animate-page-in">
+      {/* P3 — active-session strip, mirrors the sidebar pill */}
+      <ActiveSessionBanner className="mb-4" />
+
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
           <i className="fa-solid fa-user-shield mr-2 text-brand-500" />

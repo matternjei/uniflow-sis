@@ -3,7 +3,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { UserRole, Student, AcademicConfig } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { SCHOOL_ASSETS } from '../services/mockData';
-import { fetchLatestAcademicConfig, subscribeToUnreadResultsCount } from '../services/dataService';
+import { fetchLatestAcademicConfig, formatActiveSession, subscribeToUnreadResultsCount } from '../services/dataService';
+import { Badge, HelpHint } from './ui';
 import FeatureGuard from './FeatureGuard';
 
 interface SidebarProps {
@@ -198,17 +199,41 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             </span>
           </div>
 
-          {currentConfig?.academicYear && (
-            <div className="px-6 py-3 border-b border-brand-100/60 dark:border-slate-800 bg-white/70 dark:bg-slate-900/80">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-brand-500/80 dark:text-brand-300/80">Current Semester</p>
-              <p className="mt-1 text-xs font-bold text-slate-700 dark:text-slate-200 leading-snug">
-                {currentConfig.academicYear} - Semester {currentConfig.semester}
-                <span className={currentConfig.isOpen ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
-                  {currentConfig.isOpen ? ' - Open' : ' - Closed'}
-                </span>
-              </p>
-            </div>
-          )}
+          {/* P3 — Active-session pill, visible to every role. Mirrors the
+              ActiveSessionBanner on each role's dashboard so the two surfaces
+              never disagree about what is "current". */}
+          {(() => {
+            const { year, semester, isOpen } = formatActiveSession(currentConfig);
+            const hasConfig = !!currentConfig?.academicYear;
+            return (
+              <div className="px-4 py-2.5 border-b border-brand-100/60 dark:border-slate-800 bg-white/70 dark:bg-slate-900/80">
+                <div className="flex items-center gap-2">
+                  <i
+                    className={`fa-solid fa-calendar-day text-sm ${hasConfig ? 'text-brand-500' : 'text-slate-400'}`}
+                    aria-hidden="true"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-brand-500/80 dark:text-brand-300/80">
+                      Active Session
+                    </p>
+                    <p className="text-xs font-bold text-slate-700 dark:text-slate-200 leading-tight truncate">
+                      {year}
+                      {hasConfig && <span className="text-slate-400 font-medium"> · {semester}</span>}
+                    </p>
+                  </div>
+                  <Badge variant={hasConfig ? (isOpen ? 'success' : 'warning') : 'warning'} dot size="sm">
+                    {hasConfig ? (isOpen ? 'Open' : 'Closed') : 'None'}
+                  </Badge>
+                  <HelpHint
+                    content={hasConfig
+                      ? "The currently active academic session and semester. Set by Admin in Academic Setup → Open Registration."
+                      : "No active academic session yet. An admin must open one in Academic Setup → Semesters."}
+                    side="bottom"
+                  />
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Navigation Links */}
           <nav className="flex-1 px-3 py-6 space-y-1 overflow-y-auto">

@@ -3,6 +3,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, CourseOffering, Announcement, AnnouncementPriority, AcademicResult, ResultStatus, ClassSchedule, ExamSlot } from '../types';
 import StatCard from '../components/StatCard';
+import ActiveSessionBanner from '../components/ActiveSessionBanner';
 import { Button, Card, ProgressRing } from '../components/ui';
 import {
     fetchStudentResults,
@@ -419,6 +420,9 @@ const Dashboard: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {/* P3 — active-session strip, visible to every role above the welcome card */}
+      <ActiveSessionBanner />
+
       {/* Welcome Banner */}
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-brand-600 to-brand-500 dark:from-brand-800 dark:to-brand-700 px-6 py-5 shadow-soft">
         {/* Decorative background circles */}
