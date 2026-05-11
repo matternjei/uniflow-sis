@@ -3,12 +3,16 @@
  *
  * Two-step workflow mandated by Rule 7 (ProgrammeCourse level data is
  * incomplete → always require an explicit level + preview before write).
- * Renders two cards: bulk-mount-by-programme/level, and clone-regular→resit.
+ * Renders four cards: bulk-mount-by-programme/level, clone-regular→resit,
+ * clone-semester-setup, and generate-trail-registrations. P5 swapped every
+ * typed semester_id input + plain <Select> over semesters for the shared
+ * <SemesterSelect> primitive, pre-seeded via useActiveSession.
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Card, Select, Badge, EmptyState } from '../ui';
+import { Button, Card, Select, Badge, EmptyState, HelpHint } from '../ui';
+import SemesterSelect from './SemesterSelect';
 import { getProgrammes, fetchSemesters } from '../../services/api';
 import {
     generateTrailRegistrations,
@@ -27,6 +31,8 @@ import type {
     MountPreviewResponse,
     MountResult,
 } from '../../services/api/orchestration';
+import { useActiveSession } from '../../hooks/useActiveSession';
+import type { Semester } from '../../types';
 
 const LEVEL_OPTIONS = [
     { value: '100', label: 'Level 100' },
@@ -45,43 +51,58 @@ export default function BulkMountPanel() {
         queryFn: () => fetchSemesters(),
     });
 
+    const semesters = semestersQ.data ?? [];
     const regularSemesters = useMemo(
-        () => (semestersQ.data ?? []).filter((s) => s.semesterType === 'REGULAR'),
-        [semestersQ.data],
+        () => semesters.filter((s) => s.semesterType === 'REGULAR'),
+        [semesters],
     );
     const resitSemesters = useMemo(
-        () => (semestersQ.data ?? []).filter((s) => s.semesterType === 'RESIT'),
-        [semestersQ.data],
+        () => semesters.filter((s) => s.semesterType === 'RESIT'),
+        [semesters],
     );
 
     return (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <BulkMountCard
                 programmes={programmesQ.data ?? []}
-                semesters={regularSemesters}
+                regularSemesters={regularSemesters}
             />
             <CloneResitCard
                 regularSemesters={regularSemesters}
                 resitSemesters={resitSemesters}
             />
-            <TrailGenerationCard />
-            <CloneSemesterCard semesters={[...regularSemesters, ...resitSemesters]} />
+            <TrailGenerationCard
+                regularSemesters={regularSemesters}
+                resitSemesters={resitSemesters}
+            />
+            <CloneSemesterCard semesters={semesters} />
         </div>
     );
 }
 
 function BulkMountCard({
     programmes,
-    semesters,
+    regularSemesters,
 }: {
     programmes: Array<{ id: string; name: string }>;
-    semesters: Array<{ id: string; label: string }>;
+    regularSemesters: Semester[];
 }) {
     const [programmeId, setProgrammeId] = useState('');
     const [semesterId, setSemesterId] = useState('');
     const [level, setLevel] = useState<string>('100');
     const [preview, setPreview] = useState<MountPreviewResponse | null>(null);
     const [commitResult, setCommitResult] = useState<MountResult | null>(null);
+
+    const { activeSemester } = useActiveSession();
+
+    // Pre-select the active REGULAR semester once on first non-null read so
+    // the operator's choice survives any re-fetch (P4 contract).
+    useEffect(() => {
+        if (semesterId) return;
+        if (activeSemester && activeSemester.semesterType === 'REGULAR') {
+            setSemesterId(String(activeSemester.id));
+        }
+    }, [activeSemester, semesterId]);
 
     const previewMut = usePreviewBulkMount();
     const mountMut = useBulkMountCourses();
@@ -122,11 +143,11 @@ function BulkMountCard({
     return (
         <Card className="p-6 space-y-4">
             <div>
-                <h3 className="font-bold text-lg">Bulk Mount Courses</h3>
-                <p className="text-sm text-slate-500">
-                    Mount every course defined in <code>ProgrammeCourse</code> for the chosen
-                    programme, semester, and level. Idempotent — existing offerings are skipped.
-                </p>
+                <h3 className="font-bold text-lg inline-flex items-center gap-2">
+                    Bulk Mount Courses
+                    <HelpHint content="Mount every course defined in ProgrammeCourse for the chosen programme, semester and level. Idempotent — existing offerings are skipped." />
+                </h3>
+                <p className="text-sm text-slate-500">Mount a programme's full course list into one semester slot.</p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -137,12 +158,12 @@ function BulkMountCard({
                     placeholder="Select…"
                     options={programmes.map((p) => ({ value: p.id, label: p.name }))}
                 />
-                <Select
+                <SemesterSelect
                     label="Semester"
                     value={semesterId}
-                    onChange={(e) => setSemesterId(e.target.value)}
-                    placeholder="Select…"
-                    options={semesters.map((s) => ({ value: s.id, label: s.label }))}
+                    onChange={setSemesterId}
+                    semesters={regularSemesters}
+                    helpHint="REGULAR semester to mount this programme's courses into. Pre-selected to the currently active REGULAR semester."
                 />
                 <Select
                     label="Level"
@@ -152,7 +173,7 @@ function BulkMountCard({
                 />
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex gap-2 items-center">
                 <Button
                     onClick={onPreview}
                     disabled={!canPreview || previewMut.isPending}
@@ -166,6 +187,7 @@ function BulkMountCard({
                 >
                     {mountMut.isPending ? 'Mounting…' : `Confirm Mount (${preview?.totalToMount ?? 0})`}
                 </Button>
+                <HelpHint content="Preview lists every offering that would be created. Confirm Mount writes them — already-mounted offerings are skipped." />
             </div>
 
             {previewMut.error && (
@@ -221,13 +243,27 @@ function CloneResitCard({
     regularSemesters,
     resitSemesters,
 }: {
-    regularSemesters: Array<{ id: string; label: string }>;
-    resitSemesters: Array<{ id: string; label: string }>;
+    regularSemesters: Semester[];
+    resitSemesters: Semester[];
 }) {
     const [regularId, setRegularId] = useState('');
     const [resitId, setResitId] = useState('');
     const [commitResult, setCommitResult] = useState<MountResult | null>(null);
     const cloneMut = useCloneResitOfferings();
+
+    const { activeSemester } = useActiveSession();
+
+    // Pre-select active REGULAR + its matching RESIT semester.
+    useEffect(() => {
+        if (regularId || !activeSemester || activeSemester.semesterType !== 'REGULAR') return;
+        setRegularId(String(activeSemester.id));
+    }, [activeSemester, regularId]);
+
+    useEffect(() => {
+        if (resitId || !regularId) return;
+        const match = resitSemesters.find((s) => s.parentSemester === regularId);
+        if (match) setResitId(String(match.id));
+    }, [regularId, resitId, resitSemesters]);
 
     const onConfirm = () => {
         if (!regularId || !resitId) return;
@@ -244,36 +280,39 @@ function CloneResitCard({
     return (
         <Card className="p-6 space-y-4">
             <div>
-                <h3 className="font-bold text-lg">Clone Resit Offerings</h3>
-                <p className="text-sm text-slate-500">
-                    Copy every regular CourseOffering into the matching resit semester.
-                    Re-running is a no-op (Rule 8).
-                </p>
+                <h3 className="font-bold text-lg inline-flex items-center gap-2">
+                    Clone Resit Offerings
+                    <HelpHint content="Copy every Regular CourseOffering into the matching Resit semester. Re-running is a no-op (Rule 8)." />
+                </h3>
+                <p className="text-sm text-slate-500">Mirror Regular semester offerings into the corresponding Resit slot.</p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <Select
+                <SemesterSelect
                     label="Regular semester"
                     value={regularId}
-                    onChange={(e) => setRegularId(e.target.value)}
-                    placeholder="Select…"
-                    options={regularSemesters.map((s) => ({ value: s.id, label: s.label }))}
+                    onChange={setRegularId}
+                    semesters={regularSemesters}
+                    helpHint="Source REGULAR semester whose CourseOffering rows will be cloned."
                 />
-                <Select
+                <SemesterSelect
                     label="Resit semester"
                     value={resitId}
-                    onChange={(e) => setResitId(e.target.value)}
-                    placeholder="Select…"
-                    options={resitSemesters.map((s) => ({ value: s.id, label: s.label }))}
+                    onChange={setResitId}
+                    semesters={resitSemesters}
+                    helpHint="Target RESIT semester that will receive the cloned offerings. Pre-selected to the matching child of the chosen Regular semester."
                 />
             </div>
 
-            <Button
-                onClick={onConfirm}
-                disabled={!regularId || !resitId || cloneMut.isPending}
-            >
-                {cloneMut.isPending ? 'Cloning…' : 'Clone Offerings'}
-            </Button>
+            <div className="flex gap-2 items-center">
+                <Button
+                    onClick={onConfirm}
+                    disabled={!regularId || !resitId || cloneMut.isPending}
+                >
+                    {cloneMut.isPending ? 'Cloning…' : 'Clone Offerings'}
+                </Button>
+                <HelpHint content="Copies every regular CourseOffering into the matching resit semester. Re-running is a no-op." />
+            </div>
 
             {cloneMut.error && (
                 <p className="text-sm text-red-600">
@@ -291,7 +330,7 @@ function CloneResitCard({
     );
 }
 
-function CloneSemesterCard({ semesters }: { semesters: Array<{ id: string; label: string }> }) {
+function CloneSemesterCard({ semesters }: { semesters: Semester[] }) {
     const [sourceId, setSourceId] = useState('');
     const [targetId, setTargetId] = useState('');
     const [includeOfferings, setIncludeOfferings] = useState(true);
@@ -345,26 +384,26 @@ function CloneSemesterCard({ semesters }: { semesters: Array<{ id: string; label
     return (
         <Card className="p-6 space-y-4">
             <div>
-                <h3 className="font-bold text-lg">Clone Semester Setup</h3>
-                <p className="text-sm text-slate-500">
-                    Copy course offerings, fee items, and academic config from a previous
-                    semester into a new one. Existing rows in the target are never overwritten.
-                </p>
+                <h3 className="font-bold text-lg inline-flex items-center gap-2">
+                    Clone Semester Setup
+                    <HelpHint content="Copy course offerings, fee items and academic config from a previous semester into a new one. Existing rows in the target are never overwritten." />
+                </h3>
+                <p className="text-sm text-slate-500">Bring forward a whole semester's setup to bootstrap a new period.</p>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <Select
+                <SemesterSelect
                     label="Source semester"
                     value={sourceId}
-                    onChange={(e) => setSourceId(e.target.value)}
-                    placeholder="Select…"
-                    options={semesters.map((s) => ({ value: s.id, label: s.label }))}
+                    onChange={setSourceId}
+                    semesters={semesters}
+                    helpHint="Semester to copy offerings, fee items and config from."
                 />
-                <Select
+                <SemesterSelect
                     label="Target semester"
                     value={targetId}
-                    onChange={(e) => setTargetId(e.target.value)}
-                    placeholder="Select…"
-                    options={semesters.map((s) => ({ value: s.id, label: s.label }))}
+                    onChange={setTargetId}
+                    semesters={semesters}
+                    helpHint="Semester to copy into. Existing rows are never overwritten."
                 />
             </div>
             <div className="flex flex-wrap gap-4 text-xs">
@@ -377,14 +416,16 @@ function CloneSemesterCard({ semesters }: { semesters: Array<{ id: string; label
                 <label className="flex items-center gap-1">
                     <input type="checkbox" checked={includeConfig} onChange={(e) => setIncludeConfig(e.target.checked)} className="accent-brand-600" /> Academic config
                 </label>
+                <HelpHint content="Pick which categories of data to copy from source → target. Defaults to all three." />
             </div>
-            <div className="flex gap-2">
+            <div className="flex gap-2 items-center">
                 <Button variant="secondary" disabled={!canRun || busy} onClick={onPreview}>
                     {busy && !preview ? 'Previewing…' : 'Preview'}
                 </Button>
                 <Button disabled={!preview || busy} onClick={onConfirm}>
                     {busy && !!preview ? 'Cloning…' : 'Clone'}
                 </Button>
+                <HelpHint content="Preview lists what would be created in the target. Clone executes the copy — existing rows are never overwritten." />
             </div>
             {error && <p className="text-sm text-red-600">{error}</p>}
             {preview && (
@@ -404,7 +445,13 @@ function CloneSemesterCard({ semesters }: { semesters: Array<{ id: string; label
     );
 }
 
-function TrailGenerationCard() {
+function TrailGenerationCard({
+    regularSemesters,
+    resitSemesters,
+}: {
+    regularSemesters: Semester[];
+    resitSemesters: Semester[];
+}) {
     const [sourceSemId, setSourceSemId] = useState('');
     const [targetSemId, setTargetSemId] = useState('');
     const [venue, setVenue] = useState('TBD');
@@ -412,6 +459,20 @@ function TrailGenerationCard() {
     const [commitResult, setCommitResult] = useState<TrailGenerationResponse | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+
+    const { activeSemester } = useActiveSession();
+
+    // Pre-select active REGULAR as source + matching RESIT as target.
+    useEffect(() => {
+        if (sourceSemId || !activeSemester || activeSemester.semesterType !== 'REGULAR') return;
+        setSourceSemId(String(activeSemester.id));
+    }, [activeSemester, sourceSemId]);
+
+    useEffect(() => {
+        if (targetSemId || !sourceSemId) return;
+        const match = resitSemesters.find((s) => s.parentSemester === sourceSemId);
+        if (match) setTargetSemId(String(match.id));
+    }, [sourceSemId, targetSemId, resitSemesters]);
 
     const canRun = !!sourceSemId.trim() && !!targetSemId.trim();
 
@@ -456,47 +517,49 @@ function TrailGenerationCard() {
     return (
         <Card className="p-6 space-y-4">
             <div>
-                <h3 className="font-bold text-lg">Generate Trail Registrations</h3>
-                <p className="text-sm text-slate-500">
-                    Identifies PUBLISHED failed results (grade E/F) in the source semester and pre-mounts
-                    a resit + registers each failing student into the target semester. Idempotent.
-                </p>
+                <h3 className="font-bold text-lg inline-flex items-center gap-2">
+                    Generate Trail Registrations
+                    <HelpHint content="Identifies PUBLISHED failed results (grade E/F) in the source REGULAR semester and pre-mounts a resit + registers each failing student into the target RESIT semester. Idempotent." />
+                </h3>
+                <p className="text-sm text-slate-500">Auto-enrol students with failed grades into their resit semester.</p>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <label className="text-xs">
-                    <span className="block text-slate-500 mb-1">Source semester_id</span>
-                    <input
-                        value={sourceSemId}
-                        onChange={(e) => setSourceSemId(e.target.value)}
-                        placeholder="e.g. 2024_2025_1"
-                        className="w-full px-3 py-2 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
-                    />
-                </label>
-                <label className="text-xs">
-                    <span className="block text-slate-500 mb-1">Target semester_id</span>
-                    <input
-                        value={targetSemId}
-                        onChange={(e) => setTargetSemId(e.target.value)}
-                        placeholder="e.g. 2024_2025_1_RESIT"
-                        className="w-full px-3 py-2 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
-                    />
-                </label>
-                <label className="text-xs">
-                    <span className="block text-slate-500 mb-1">Venue</span>
+                <SemesterSelect
+                    label="Source (Regular)"
+                    value={sourceSemId}
+                    onChange={setSourceSemId}
+                    semesters={regularSemesters}
+                    helpHint="REGULAR semester whose PUBLISHED failed results will be promoted to trails."
+                />
+                <SemesterSelect
+                    label="Target (Resit)"
+                    value={targetSemId}
+                    onChange={setTargetSemId}
+                    semesters={resitSemesters}
+                    helpHint="RESIT semester that will receive the trail registrations + mounts."
+                />
+                <div>
+                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
+                        <span className="inline-flex items-center gap-1.5">
+                            Venue
+                            <HelpHint content="Free-text venue label stored on each generated trail registration. Defaults to TBD." />
+                        </span>
+                    </label>
                     <input
                         value={venue}
                         onChange={(e) => setVenue(e.target.value)}
-                        className="w-full px-3 py-2 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
                     />
-                </label>
+                </div>
             </div>
-            <div className="flex gap-2">
+            <div className="flex gap-2 items-center">
                 <Button variant="secondary" disabled={!canRun || busy} onClick={onPreview}>
                     {busy && !preview ? 'Previewing…' : 'Preview'}
                 </Button>
                 <Button disabled={!preview || preview.registrationsToCreate === 0 || busy} onClick={onConfirm}>
                     {busy && !!preview ? 'Generating…' : `Generate (${preview?.registrationsToCreate ?? 0})`}
                 </Button>
+                <HelpHint content="Preview lists every failed result + the registrations that would be created. Generate writes them — idempotent on re-run." />
             </div>
             {error && <p className="text-sm text-red-600">{error}</p>}
             {preview && (

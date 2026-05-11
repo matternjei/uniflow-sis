@@ -10,7 +10,7 @@ import {
     seedAssessmentQuestions
 } from '../services/dataService';
 import { useToast } from './Toast';
-import { ConfirmDialog } from './ui';
+import { ConfirmDialog, HelpHint } from './ui';
 
 const AdminAssessmentConfig: React.FC = () => {
   const { showToast } = useToast();
@@ -152,9 +152,12 @@ const AdminAssessmentConfig: React.FC = () => {
       {/* SECTION A: STATUS CONTROL */}
       <div className="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-col md:flex-row justify-between items-center gap-4">
           <div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Global Assessment Gate</h3>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
+                  Global Assessment Gate
+                  <HelpHint content="When enabled, students are blocked from viewing academic results until they complete evaluations for all registered courses." />
+              </h3>
               <p className="text-sm text-slate-500 max-w-md mt-1">
-                  When enabled, students are blocked from viewing academic results until they complete evaluations for all registered courses.
+                  Tutor-evaluation enforcement before students can view results.
               </p>
           </div>
           
@@ -201,17 +204,21 @@ const AdminAssessmentConfig: React.FC = () => {
       <div>
           <div className="flex flex-col md:flex-row justify-between items-end md:items-center mb-4 gap-4">
               <div>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-white">Evaluation Questions ({questions.length})</h3>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
+                  Evaluation Questions ({questions.length})
+                  <HelpHint content="The survey shown to students after each course. Questions are sorted by Display Order. RATING_5_STAR items contribute to tutor effectiveness scores; TEXT items are stored verbatim for HOD review." />
+                </h3>
                 <p className="text-xs text-slate-500">Manage the survey content presented to students.</p>
               </div>
-              <div className="flex gap-2">
-                  <button 
+              <div className="flex gap-2 items-center">
+                  <button
                       type="button"
                       onClick={handleSeedClick}
                       className="px-4 py-2 bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-600 text-xs font-bold uppercase tracking-wider transition"
                   >
                       <i className="fa-solid fa-rotate mr-2"></i> Reset Defaults
                   </button>
+                  <HelpHint content="Deletes every custom question and reloads the 21-item NMC standard. Destructive — confirms before running." />
                   <button 
                       type="button"
                       onClick={openAddModal}

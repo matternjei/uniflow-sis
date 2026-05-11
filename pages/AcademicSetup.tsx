@@ -295,14 +295,22 @@ const AcademicSetup: React.FC = () => {
         {activeTab === 'ASSESSMENT' ? <AdminAssessmentConfig /> :
          activeTab === 'ATTENDANCE' ? (
           <div className="max-w-xl">
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Absence Debarment Threshold</h2>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-1 inline-flex items-center gap-2">
+              Absence Debarment Threshold
+              <HelpHint content="Students who accumulate this many absences in a course are automatically marked DEBARRED when the debarment check runs from the Attendance Summary tab. Debarred students cannot have results entered." />
+            </h2>
             <p className="text-sm text-slate-500 mb-6">
-              Students who accumulate this many absences in a course will be automatically marked as <Badge variant="danger" size="sm">DEBARRED</Badge> when the debarment check is run from the Attendance Summary tab.
+              Auto-debar trigger for the Attendance Summary tab.
             </p>
 
             <div className="flex items-end gap-4">
               <div className="flex-1">
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Maximum Absences Before Debarment</label>
+                <label className="block text-xs font-bold text-slate-500 uppercase mb-2">
+                  <span className="inline-flex items-center gap-1.5">
+                    Maximum Absences Before Debarment
+                    <HelpHint content={`Warning badge shows at ${Math.floor((parseInt(thresholdInput, 10) || 21) * 0.75)} absences (75% of this threshold) to flag students approaching the cap.`} />
+                  </span>
+                </label>
                 <div className="flex items-center gap-2">
                   <input
                     type="number"
@@ -313,7 +321,6 @@ const AcademicSetup: React.FC = () => {
                   />
                   <span className="text-slate-500 font-medium">days absent</span>
                 </div>
-                <p className="text-xs text-slate-400 mt-2">Warning badge shows at {Math.floor((parseInt(thresholdInput, 10) || 21) * 0.75)} absences (75% of threshold)</p>
               </div>
             </div>
 
@@ -327,6 +334,7 @@ const AcademicSetup: React.FC = () => {
               >
                 Save Threshold
               </Button>
+              <HelpHint content="Updates the debarment cap. Existing debarred students are not retroactively unmarked." />
               {thresholdSaved && (
                 <Badge variant="success"><i className="fa-solid fa-check-circle mr-1"></i> Saved successfully</Badge>
               )}

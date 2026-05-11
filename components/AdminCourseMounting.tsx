@@ -2,7 +2,9 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Course, CourseOffering, CourseType, Programme, User, UserRole } from '../types';
 import { fetchCourses, fetchStaffUsers, fetchMountedCourses, fetchAcademicConfig, fetchProgrammes } from '../services/dataService';
 import { mountCourseInstance, assignTutorToMountedCourse, unmountCourseInstance, fetchMountedInstances } from '../services/courseService';
-import { Badge, Button, Card, Input, ConfirmDialog } from './ui';
+import { Badge, Button, Card, Input, ConfirmDialog, HelpHint } from './ui';
+import SessionSelect from './admin/SessionSelect';
+import { useActiveSession } from '../hooks/useActiveSession';
 import { useToast } from './Toast';
 
 type Stage = 'VIEW' | 'SELECT' | 'ASSIGN';
@@ -64,6 +66,15 @@ const AdminCourseMounting: React.FC = () => {
   const [programmes, setProgrammes] = useState<Programme[]>([]);
   const [academicYear, setAcademicYear] = useState('');
   const [semester, setSemester] = useState('');
+  // P5 — canonical session list comes from useActiveSession. `selectedSessionId`
+  // owns the dropdown choice so a user override survives the hook's re-fetch.
+  const [selectedSessionId, setSelectedSessionId] = useState('');
+  const {
+    sessions: hookSessions,
+    activeSession: hookActiveSession,
+    activeSemester: hookActiveSemester,
+    loading: hookSessionLoading,
+  } = useActiveSession();
   const [level, setLevel] = useState('100');
   const [programmeId, setProgrammeId] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -79,11 +90,24 @@ const AdminCourseMounting: React.FC = () => {
     : selectedProgramme?.name || 'All programmes';
   const canMountForProgramme = !!programmeId && programmeId !== LEGACY_PROGRAMME_FILTER;
   const catalogById = useMemo(() => new Map(catalog.map(c => [String((c as any).id), c as any])), [catalog]);
-  const ACADEMIC_YEARS = useMemo(() => {
-    const years = new Set<string>(mounted.map(m => m.academicYear).filter(Boolean));
-    if (academicYear) years.add(academicYear);
-    return Array.from(years).sort().reverse();
-  }, [mounted, academicYear]);
+
+  // Pre-select the active session on first non-null read.
+  useEffect(() => {
+    if (selectedSessionId || !hookActiveSession) return;
+    setSelectedSessionId(hookActiveSession.id);
+  }, [hookActiveSession, selectedSessionId]);
+
+  // Keep the existing `academicYear` state in sync with the SessionSelect.
+  useEffect(() => {
+    const sess = hookSessions.find(s => s.id === selectedSessionId);
+    if (sess) setAcademicYear(sess.label);
+  }, [selectedSessionId, hookSessions]);
+
+  // Pre-populate the semester filter from the active config once.
+  useEffect(() => {
+    if (semester || !hookActiveSemester) return;
+    setSemester(String(hookActiveSemester.semesterNumber));
+  }, [hookActiveSemester, semester]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -369,12 +393,13 @@ const AdminCourseMounting: React.FC = () => {
         <Card>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
                 <i className="fa-solid fa-list-check mr-2 text-brand-500" />
                 Select Courses to Mount
+                <HelpHint content={`Choose courses from the catalog for ${academicYear} Semester ${semester} — Level ${level}. Selecting courses queues them for tutor assignment on the next screen.`} />
               </h2>
               <p className="text-sm text-slate-500 mt-1">
-                Choose courses from the catalog for <strong>{academicYear} Semester {semester} — Level {level}</strong>.
+                Tick the courses to mount, then move on to assign tutors.
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -467,13 +492,13 @@ const AdminCourseMounting: React.FC = () => {
         <Card>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
                 <i className="fa-solid fa-user-tie mr-2 text-brand-500" />
                 Assign Tutors
+                <HelpHint content={`Assign a tutor to each course for ${academicYear} Semester ${semester} — Level ${level}. All courses must have a tutor before saving.`} />
               </h2>
               <p className="text-sm text-slate-500 mt-1">
-                Assign a tutor to each course for <strong>{academicYear} Semester {semester} — Level {level}</strong>.
-                All courses must have a tutor before saving.
+                Pick a tutor for every staged course.
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -594,17 +619,16 @@ const AdminCourseMounting: React.FC = () => {
       {/* Year/Semester selector */}
       <Card>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Academic Year</label>
-              <select
-                value={academicYear}
-                onChange={e => setAcademicYear(e.target.value)}
-                className="px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
-              >
-                {ACADEMIC_YEARS.map(y => <option key={y} value={y}>{y}</option>)}
-              </select>
-            </div>
+          <div className="flex items-center gap-4 flex-wrap">
+            <SessionSelect
+              value={selectedSessionId}
+              onChange={setSelectedSessionId}
+              sessions={hookSessions}
+              loading={hookSessionLoading && hookSessions.length === 0}
+              label="Academic Year"
+              helpHint="Pre-selected to the currently active session. Switch to a different session to browse historical mounts."
+              className="min-w-[180px]"
+            />
             <div>
               <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Semester</label>
               <select
@@ -695,7 +719,10 @@ const AdminCourseMounting: React.FC = () => {
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div className="max-w-lg">
                   <div className="flex items-center gap-3 mb-1">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Batch Registration Controls</h3>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
+                      Batch Registration Controls
+                      <HelpHint content="Apply a single deadline and access state to every active course shown below. These per-course gates are independent of the semester-wide registration switch in Academic Setup — both must be open for students to register." />
+                    </h3>
                     {isAllOpen ? (
                       <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 shadow-[0_0_15px_rgba(16,185,129,0.15)] relative overflow-hidden">
                         <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.8)]"></div>
@@ -713,11 +740,7 @@ const AdminCourseMounting: React.FC = () => {
                       </div>
                     )}
                   </div>
-                  <p className="text-xs text-slate-500">Apply a single deadline and access state to all {currentMounted.length} active courses simultaneously.</p>
-                  <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
-                    <i className="fa-solid fa-triangle-exclamation mr-1"></i>
-                    These per-course gates are independent from the semester-wide registration switch in Academic Setup. Both must be open for students to register.
-                  </p>
+                  <p className="text-xs text-slate-500">Set the deadline and toggle access for all {currentMounted.length} active courses at once.</p>
                 </div>
                 <div className="flex items-center gap-3">
                   <input
