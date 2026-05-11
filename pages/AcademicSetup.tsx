@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, Semester, CreateSemesterPayload } from '../types';
 import { Navigate } from 'react-router-dom';
@@ -6,8 +6,15 @@ import AdminAssessmentConfig from '../components/AdminAssessmentConfig';
 import AdminSystemMaintenance from '../components/AdminSystemMaintenance';
 import { fetchAcademicConfig, fetchDebarmentThreshold, saveDebarmentThreshold, saveSessionConfig } from '../services/dataService';
 import { fetchSemesters, createSemester } from '../services/api';
-import { PageHeader, Card, Badge, Button, Input, HelpHint } from '../components/ui';
-import SetupStepper from '../components/admin/SetupStepper';
+import { PageHeader, Card, Badge, Button, Input, HelpHint, EmptyState } from '../components/ui';
+import SetupStepper, { deriveCurrentStep, type SetupStepperState } from '../components/admin/SetupStepper';
+import {
+  SEMESTER_TILES,
+  computeTileState,
+  deriveSemesterDefaults,
+  deriveSessions,
+  type TileKey,
+} from './AcademicSetup.helpers';
 
 // Convert an ISO string from the server into a value the native datetime-local
 // input accepts (YYYY-MM-DDTHH:MM in the user's local timezone).
@@ -48,14 +55,18 @@ const AcademicSetup: React.FC = () => {
   const [semSaving, setSemSaving] = useState(false);
   const [semError, setSemError] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
-  const [semForm, setSemForm] = useState<CreateSemesterPayload>({
-    academicSession: '',
-    label: '',
-    semesterType: 'REGULAR',
-    sequence: 1,
-    semesterNumber: 1,
-    parentSemester: null,
-  });
+
+  // Simplified create form (P2). The four fields the operator used to type are
+  // now auto-derived from `selectedSessionId` + `selectedTile`; the Advanced
+  // disclosure exposes per-field overrides.
+  // TODO(P4): replace `selectedSessionId` + the sessions dropdown with
+  // <SessionSelect> backed by useActiveSession() once those primitives land.
+  const [selectedSessionId, setSelectedSessionId] = useState<string>('');
+  const [selectedTile, setSelectedTile] = useState<TileKey | null>(null);
+  const [labelOverride, setLabelOverride] = useState<string | null>(null);
+  const [sequenceOverride, setSequenceOverride] = useState<number | null>(null);
+  const [parentOverride, setParentOverride] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
 
   useEffect(() => {
     const loadThreshold = async () => {
@@ -99,17 +110,67 @@ const AcademicSetup: React.FC = () => {
     }
   };
 
+  const sessionsList = useMemo(() => deriveSessions(semesters), [semesters]);
+
+  const sessionSemesters = useMemo(
+    () => semesters.filter((s) => s.academicSession === selectedSessionId),
+    [semesters, selectedSessionId],
+  );
+
+  const tileStates = useMemo(
+    () => SEMESTER_TILES.map((t) => ({ tile: t, state: computeTileState(t, sessionSemesters) })),
+    [sessionSemesters],
+  );
+
+  // Pre-select active session once the sessions list resolves.
+  // TODO(P4): swap to useActiveSession() — for now we match the active
+  // config's academicYear label against the derived sessions list.
+  useEffect(() => {
+    if (selectedSessionId || sessionsList.length === 0) return;
+    const active = sessionsList.find((s) => s.label === currentConfig?.academicYear);
+    setSelectedSessionId(active?.id ?? sessionsList[0].id);
+  }, [sessionsList, currentConfig?.academicYear, selectedSessionId]);
+
+  // Pre-select the first available tile whenever the underlying state shifts.
+  useEffect(() => {
+    const current = tileStates.find((ts) => ts.tile.key === selectedTile);
+    if (current && current.state.kind === 'available') return;
+    const firstAvailable = tileStates.find((ts) => ts.state.kind === 'available');
+    setSelectedTile(firstAvailable?.tile.key ?? null);
+  }, [tileStates, selectedTile]);
+
+  // Reset Advanced overrides whenever the operator switches tiles.
+  useEffect(() => {
+    setLabelOverride(null);
+    setSequenceOverride(null);
+    setParentOverride(null);
+  }, [selectedTile]);
+
+  const derivedDefaults = useMemo(() => {
+    if (!selectedSessionId || !selectedTile) return null;
+    return deriveSemesterDefaults(selectedSessionId, selectedTile, sessionSemesters);
+  }, [selectedSessionId, selectedTile, sessionSemesters]);
+
   const handleCreateSemester = async () => {
-    if (!semForm.academicSession || !semForm.label) {
-      setSemError('Session ID and Label are required.');
+    if (!derivedDefaults) {
+      setSemError('Select a session and a semester tile first.');
       return;
     }
+    const payload: CreateSemesterPayload = {
+      ...derivedDefaults,
+      label: labelOverride ?? derivedDefaults.label,
+      sequence: sequenceOverride ?? derivedDefaults.sequence,
+      parentSemester:
+        derivedDefaults.semesterType === 'RESIT'
+          ? (parentOverride ?? derivedDefaults.parentSemester)
+          : null,
+    };
     setSemSaving(true);
     setSemError(null);
     try {
-      const created = await createSemester(semForm);
-      setSemesters(prev => [...prev, created].sort((a, b) => a.sequence - b.sequence));
-      setSemForm({ academicSession: '', label: '', semesterType: 'REGULAR', sequence: 1, semesterNumber: 1, parentSemester: null });
+      const created = await createSemester(payload);
+      setSemesters((prev) => [...prev, created].sort((a, b) => a.sequence - b.sequence));
+      setAdvancedOpen(false);
     } catch (e: any) {
       setSemError(e?.message || 'Failed to create semester.');
     } finally {
@@ -168,6 +229,19 @@ const AcademicSetup: React.FC = () => {
 
   const isAdmin = user?.role === UserRole.ADMIN;
 
+  // Workflow stepper state. Mount/assign/open-registration completion is
+  // populated by later phases that own the CourseOffering data.
+  const stepperState: SetupStepperState = {
+    hasActiveConfig: !!currentConfig?.academicYear,
+    gatesConfigured:
+      !!currentConfig?.autoGateEnabled
+      || (!!currentConfig?.registrationOpenAt && !!currentConfig?.registrationCloseAt),
+    hasMountedCourses: false,
+    allTutorsAssigned: false,
+    registrationFullyOpen: !!currentConfig?.isOpen,
+  };
+  const currentStep = deriveCurrentStep(stepperState);
+
   const tabCls = (t: string, danger = false) => {
     const active = activeTab === t;
     const base = 'px-6 py-3 text-sm font-bold uppercase tracking-wide rounded-none border-b-2';
@@ -183,16 +257,6 @@ const AcademicSetup: React.FC = () => {
         subtitle="Configure system parameters and manage academic cycles."
         icon="fa-solid fa-gear"
       />
-
-      {/* P1 demo — temporary mount proof for HelpHint + SetupStepper.
-          Will be replaced by the real Semesters-tab workflow stepper in P2. */}
-      <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-4 space-y-3">
-        <div className="flex items-center gap-2 text-xs uppercase tracking-wide font-semibold text-slate-500">
-          <span>P1 components</span>
-          <HelpHint content="Demo render. The HelpHint primitive and SetupStepper component are wired up here to verify they mount; the real workflow integration ships in P2." />
-        </div>
-        <SetupStepper currentStep="semester" />
-      </div>
 
       {/* Tabs */}
       <div className="flex border-b border-slate-200 dark:border-slate-700 overflow-x-auto">
@@ -264,222 +328,308 @@ const AcademicSetup: React.FC = () => {
             </div>
           </div>
          ) : activeTab === 'SEMESTERS' ? (
-          <div className="space-y-8 max-w-2xl">
-            {/* Scheduled gates (PR 4 / B1) */}
-            <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl p-5 border border-slate-200 dark:border-slate-700 space-y-4">
-              <div className="flex items-start justify-between">
+          <div className="space-y-8 max-w-3xl">
+            {/* Workflow stepper */}
+            <SetupStepper currentStep={currentStep} />
+
+            {/* Step 1 — Manage Semesters (with simplified create form) */}
+            <section className="space-y-4">
+              <header>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
+                  Manage Semesters
+                  <HelpHint content="Create REGULAR and RESIT semesters for each academic session. Each tile pre-fills the label, sequence and parent semester — open Advanced to override." />
+                </h2>
+                <p className="text-sm text-slate-500 mt-1">
+                  Create the academic period students will register against.
+                </p>
+              </header>
+
+              <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl p-5 border border-slate-200 dark:border-slate-700 space-y-5">
+                <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide">New Semester</h3>
+
+                {semLoading ? (
+                  <p className="text-sm text-slate-400">
+                    <i className="fa-solid fa-spinner fa-spin mr-2"></i>Loading sessions…
+                  </p>
+                ) : sessionsList.length === 0 ? (
+                  <p className="text-sm text-amber-600 dark:text-amber-400">
+                    <i className="fa-solid fa-triangle-exclamation mr-1"></i>
+                    No academic sessions found yet. An admin needs to create one before semesters can be added.
+                  </p>
+                ) : (
+                  <>
+                    {/* Session dropdown */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
+                        <span className="inline-flex items-center gap-1.5">
+                          Academic Session
+                          <HelpHint content="Pre-selected to the currently active session. Switch to a different session to create historical or future semesters." />
+                        </span>
+                      </label>
+                      <select
+                        value={selectedSessionId}
+                        onChange={(e) => setSelectedSessionId(e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      >
+                        {sessionsList.map((s) => (
+                          <option key={s.id} value={s.id}>{s.label}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Tile selector */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-2">
+                        <span className="inline-flex items-center gap-1.5">
+                          Which semester?
+                          <HelpHint content="Pick the semester slot to create. Slots that already exist show an 'Exists' badge with an inline open/close toggle." />
+                        </span>
+                      </label>
+                      <div role="radiogroup" aria-label="Semester slot" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                        {tileStates.map(({ tile, state }) => {
+                          const isAvailable = state.kind === 'available';
+                          const isBlocked = state.kind === 'blocked';
+                          const isExists = state.kind === 'exists';
+                          const isSelected = selectedTile === tile.key;
+                          const sem = isExists ? state.semester : null;
+                          const isCurrentlyActive =
+                            !!sem
+                            && sem.academicSessionLabel === currentConfig?.academicYear
+                            && String(sem.semesterNumber) === String(currentConfig?.semester);
+                          const isOpen = isCurrentlyActive && !!currentConfig?.isOpen;
+
+                          const tileBase = 'relative rounded-lg border-2 p-3 transition-all flex flex-col gap-2 min-h-[6.5rem] text-left';
+                          const tileColour = isAvailable
+                            ? (isSelected
+                                ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20 shadow-sm cursor-pointer'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-brand-300 cursor-pointer')
+                            : isExists
+                              ? 'border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/40'
+                              : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 opacity-60';
+
+                          return (
+                            <div
+                              key={tile.key}
+                              role={isAvailable ? 'radio' : 'presentation'}
+                              aria-checked={isAvailable ? isSelected : undefined}
+                              aria-disabled={isBlocked || undefined}
+                              tabIndex={isAvailable ? 0 : -1}
+                              onClick={isAvailable ? () => setSelectedTile(tile.key) : undefined}
+                              onKeyDown={isAvailable ? (e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setSelectedTile(tile.key);
+                                }
+                              } : undefined}
+                              className={`${tileBase} ${tileColour}`}
+                            >
+                              <div className="flex items-start justify-between gap-1">
+                                <div>
+                                  <p className={`text-sm font-bold ${tile.type === 'RESIT' ? 'text-amber-700 dark:text-amber-300' : 'text-slate-900 dark:text-white'}`}>
+                                    {tile.label}
+                                  </p>
+                                  <p className="text-xs text-slate-500 mt-0.5">{tile.sub}</p>
+                                </div>
+                                {tile.type === 'RESIT' && (
+                                  <span onClick={(e) => e.stopPropagation()}>
+                                    <HelpHint
+                                      content="RESIT semesters only allow students with a published failing grade (E) to register courses."
+                                      side="left"
+                                    />
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2 flex-wrap">
+                                {isExists && <Badge variant="neutral" size="sm">Exists</Badge>}
+                                {isCurrentlyActive && isOpen && <Badge variant="success" size="sm">Open</Badge>}
+                                {isCurrentlyActive && !isOpen && <Badge variant="warning" size="sm">Closed</Badge>}
+                                {isBlocked && (
+                                  <span onClick={(e) => e.stopPropagation()}>
+                                    <HelpHint content={state.reason} />
+                                  </span>
+                                )}
+                              </div>
+
+                              {isExists && isAdmin && sem && (
+                                <div className="flex items-center gap-1.5 mt-auto" onClick={(e) => e.stopPropagation()}>
+                                  <Button
+                                    variant={isOpen ? 'danger' : 'secondary'}
+                                    size="sm"
+                                    onClick={() => handleToggleSemester(sem, !isOpen)}
+                                    loading={togglingId === sem.id}
+                                    icon={isOpen ? 'fa-solid fa-lock' : 'fa-solid fa-lock-open'}
+                                  >
+                                    {isOpen ? 'Close' : 'Open'}
+                                  </Button>
+                                  <HelpHint content="Opening this semester will automatically close any other open semester." />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Advanced disclosure */}
+                    {selectedTile && derivedDefaults && (
+                      <details
+                        open={advancedOpen}
+                        onToggle={(e) => setAdvancedOpen((e.target as HTMLDetailsElement).open)}
+                        className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                      >
+                        <summary className="cursor-pointer px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50 select-none">
+                          <span className="inline-flex items-center gap-2">
+                            <i className="fa-solid fa-chevron-right text-xs transition-transform" style={{ transform: advancedOpen ? 'rotate(90deg)' : 'none' }} aria-hidden="true" />
+                            Advanced (auto-filled — click to override)
+                            <HelpHint content="Override the auto-derived label, sequence or parent. Otherwise the form posts the values shown below." />
+                          </span>
+                        </summary>
+                        <div className="px-4 py-3 space-y-3 border-t border-slate-200 dark:border-slate-700">
+                          <Input
+                            label="Label"
+                            value={labelOverride ?? derivedDefaults.label}
+                            onChange={(e) => setLabelOverride(e.target.value)}
+                            helperText='e.g. "FIRST SEMESTER"'
+                          />
+                          <Input
+                            label="Sequence"
+                            type="number"
+                            min="0"
+                            value={String(sequenceOverride ?? derivedDefaults.sequence)}
+                            onChange={(e) => setSequenceOverride(parseInt(e.target.value, 10) || 0)}
+                            helperText="Lower numbers come first on transcripts."
+                          />
+                          {derivedDefaults.semesterType === 'RESIT' && (
+                            <div>
+                              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
+                                <span className="inline-flex items-center gap-1.5">
+                                  Parent Semester
+                                  <HelpHint content="Auto-resolves to the regular semester with the same number. Override if you need to point this resit at a different parent." />
+                                </span>
+                              </label>
+                              <select
+                                value={parentOverride ?? derivedDefaults.parentSemester ?? ''}
+                                onChange={(e) => setParentOverride(e.target.value || null)}
+                                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                              >
+                                <option value="">— None —</option>
+                                {sessionSemesters
+                                  .filter((s) => s.semesterType === 'REGULAR')
+                                  .map((s) => (
+                                    <option key={s.id} value={s.id}>{s.label}</option>
+                                  ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                      </details>
+                    )}
+
+                    {semError && <p className="text-sm text-red-600 dark:text-red-400">{semError}</p>}
+
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="primary"
+                        onClick={handleCreateSemester}
+                        loading={semSaving}
+                        disabled={!derivedDefaults || semSaving}
+                        icon="fa-solid fa-plus"
+                      >
+                        Create Semester
+                      </Button>
+                      <HelpHint content="Adds a new semester to the selected session. Sequence controls transcript ordering — lower numbers appear first." />
+                      {!derivedDefaults && !semLoading && sessionsList.length > 0 && (
+                        <span className="text-xs text-slate-500">All four slots in this session are already created.</span>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            </section>
+
+            {/* Step 2 — Scheduled Registration Gates */}
+            <section className="space-y-4">
+              <header className="flex items-start justify-between gap-2">
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-white">Scheduled Registration Gates</h2>
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
+                    Schedule Registration Gates
+                    <HelpHint content="When enabled, a periodic Celery task flips the active semester's isOpen / feeGateOpen automatically at the times below. Leave disabled to continue using the manual per-semester open/close toggle on each tile above." />
+                  </h2>
                   <p className="text-sm text-slate-500 mt-1">
-                    When enabled, a periodic Celery task flips the active semester's
-                    <code className="mx-1 font-mono text-xs">isOpen</code> /{' '}
-                    <code className="mx-1 font-mono text-xs">feeGateOpen</code> automatically at the
-                    times below. Leave disabled to continue using the manual per-semester toggle.
+                    Pick when the active semester opens and closes registration.
                   </p>
                 </div>
                 <Badge variant={gateEnabled ? 'success' : 'neutral'}>{gateEnabled ? 'Enabled' : 'Disabled'}</Badge>
-              </div>
-              {currentConfig?.academicYear ? (
-                <p className="text-xs text-slate-500">
-                  Editing schedule for{' '}
-                  <span className="font-mono font-bold">{currentConfig.academicYear} S{currentConfig.semester}</span>.
-                </p>
-              ) : (
-                <p className="text-xs text-amber-600">
-                  No active AcademicConfig yet — toggle a semester open below first.
-                </p>
-              )}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Open at</label>
-                  <input
-                    type="datetime-local"
-                    value={gateOpenAt}
-                    onChange={(e) => setGateOpenAt(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Close at</label>
-                  <input
-                    type="datetime-local"
-                    value={gateCloseAt}
-                    onChange={(e) => setGateCloseAt(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
-              <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={gateEnabled}
-                  onChange={(e) => setGateEnabled(e.target.checked)}
-                  className="accent-brand-600"
+              </header>
+
+              {!currentConfig?.academicYear ? (
+                <EmptyState
+                  icon="fa-solid fa-circle-info"
+                  title="Create a semester first"
+                  description="Schedule editing unlocks once an AcademicConfig exists. Use the tiles above to open one."
                 />
-                Enable scheduled gate enforcement
-              </label>
-              <div className="flex items-center gap-3">
-                <Button
-                  onClick={handleSaveScheduledGates}
-                  loading={gateSaving}
-                  disabled={!currentConfig?.academicYear || gateSaving}
-                  icon="fa-solid fa-clock"
-                >
-                  Save Schedule
-                </Button>
-                {gateMessage && <span className="text-xs text-slate-500">{gateMessage}</span>}
-              </div>
-            </div>
-
-            <div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Manage Semesters</h2>
-              <p className="text-sm text-slate-500 mb-6">
-                Create REGULAR and RESIT semesters for each academic session. The sequence number controls transcript ordering (lower = earlier).
-              </p>
-
-              {/* Create form */}
-              <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl p-5 border border-slate-200 dark:border-slate-700 space-y-4">
-                <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide">New Semester</h3>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Session ID</label>
-                    <Input
-                      value={semForm.academicSession}
-                      onChange={e => setSemForm(f => ({ ...f, academicSession: e.target.value }))}
-                      placeholder="e.g. 1 (session pk)"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Label</label>
-                    <Input
-                      value={semForm.label}
-                      onChange={e => setSemForm(f => ({ ...f, label: e.target.value }))}
-                      placeholder="e.g. FIRST SEMESTER"
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Type</label>
-                    <div className="flex gap-6">
-                      {(['REGULAR', 'RESIT'] as const).map(t => (
-                        <label key={t} className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="radio"
-                            name="semesterType"
-                            value={t}
-                            checked={semForm.semesterType === t}
-                            onChange={() => setSemForm(f => ({ ...f, semesterType: t }))}
-                            className="accent-brand-600"
-                          />
-                          <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{t}</span>
-                          {t === 'RESIT' && <Badge variant="warning" size="sm">RESIT</Badge>}
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Sequence</label>
-                    <Input
-                      type="number" min="0"
-                      value={String(semForm.sequence)}
-                      onChange={e => setSemForm(f => ({ ...f, sequence: parseInt(e.target.value, 10) || 0 }))}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Semester No.</label>
-                    <Input
-                      type="number" min="1"
-                      value={String(semForm.semesterNumber)}
-                      onChange={e => setSemForm(f => ({ ...f, semesterNumber: parseInt(e.target.value, 10) || 1 }))}
-                    />
-                  </div>
-                </div>
-
-                {semForm.semesterType === 'RESIT' && (
-                  <div className="space-y-3">
+              ) : (
+                <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl p-5 border border-slate-200 dark:border-slate-700 space-y-4">
+                  <p className="text-xs text-slate-500">
+                    Editing schedule for{' '}
+                    <span className="font-mono font-bold">{currentConfig.academicYear} S{currentConfig.semester}</span>.
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
-                        Parent Semester <span className="font-normal text-slate-400">(optional — context only)</span>
+                        <span className="inline-flex items-center gap-1.5">
+                          Open at
+                          <HelpHint content="The datetime when the Celery task will flip the active semester's isOpen flag to true." />
+                        </span>
                       </label>
-                      <select
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-                        value={semForm.parentSemester ?? ''}
-                        onChange={e => setSemForm(f => ({ ...f, parentSemester: e.target.value || null }))}
-                      >
-                        <option value="">— None —</option>
-                        {semesters
-                          .filter(s => s.semesterType === 'REGULAR')
-                          .map(s => (
-                            <option key={s.id} value={s.id}>{s.label} ({s.academicSessionLabel})</option>
-                          ))
-                        }
-                      </select>
+                      <input
+                        type="datetime-local"
+                        value={gateOpenAt}
+                        onChange={(e) => setGateOpenAt(e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                      />
                     </div>
-                    <div className="p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg text-xs text-amber-700 dark:text-amber-400">
-                      <i className="fa-solid fa-triangle-exclamation mr-1"></i>
-                      RESIT semesters only allow students with a published failing grade (E) to register courses.
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
+                        <span className="inline-flex items-center gap-1.5">
+                          Close at
+                          <HelpHint content="The datetime when the task will flip isOpen back to false. After this, students can no longer register." />
+                        </span>
+                      </label>
+                      <input
+                        type="datetime-local"
+                        value={gateCloseAt}
+                        onChange={(e) => setGateCloseAt(e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                      />
                     </div>
                   </div>
-                )}
-
-                {semError && <p className="text-sm text-red-600 dark:text-red-400">{semError}</p>}
-
-                <Button variant="primary" onClick={handleCreateSemester} loading={semSaving} icon="fa-solid fa-plus">
-                  Create Semester
-                </Button>
-              </div>
-            </div>
-
-            {/* Existing semesters list */}
-            <div>
-              <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wide mb-3">Existing Semesters</h3>
-              {semLoading ? (
-                <div className="text-center py-8 text-slate-400"><i className="fa-solid fa-spinner fa-spin mr-2"></i>Loading…</div>
-              ) : semesters.length === 0 ? (
-                <p className="text-sm text-slate-400 italic">No semesters created yet.</p>
-              ) : (
-                <>
-                <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
-                  {semesters.map(s => {
-                    const isThisSemester = s.academicSessionLabel === currentConfig?.academicYear &&
-                      String(s.semesterNumber) === String(currentConfig?.semester);
-                    const isCurrentlyOpen = isThisSemester && currentConfig?.isOpen;
-                    return (
-                    <div key={s.id} className="flex items-center justify-between px-4 py-3 bg-white dark:bg-slate-900">
-                      <div>
-                        <p className="text-sm font-bold text-slate-800 dark:text-slate-100">{s.label}</p>
-                        <p className="text-xs text-slate-400">
-                          {s.academicSessionLabel} · Semester {s.semesterNumber} · Seq {s.sequence}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {isAdmin && (
-                          <Button
-                            variant={isCurrentlyOpen ? 'danger' : 'primary'}
-                            size="sm"
-                            onClick={() => handleToggleSemester(s, !isCurrentlyOpen)}
-                            loading={togglingId === s.id}
-                            icon={isCurrentlyOpen ? 'fa-solid fa-lock' : 'fa-solid fa-lock-open'}
-                          >
-                            {isCurrentlyOpen ? 'Close' : 'Open'}
-                          </Button>
-                        )}
-                        {isCurrentlyOpen && <Badge variant="success" size="sm">CURRENT / OPEN</Badge>}
-                        {isThisSemester && !isCurrentlyOpen && <Badge variant="warning" size="sm">CURRENT / CLOSED</Badge>}
-                        <Badge variant={s.semesterType === 'RESIT' ? 'warning' : 'neutral'} size="sm">
-                          {s.semesterType}
-                        </Badge>
-                      </div>
-                    </div>
-                  );})}
+                  <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={gateEnabled}
+                      onChange={(e) => setGateEnabled(e.target.checked)}
+                      className="accent-brand-600"
+                    />
+                    Enable scheduled gate enforcement
+                    <HelpHint content="Without this flag the times above are stored but not enforced. Toggle it on to let the Celery beat task apply them." />
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      onClick={handleSaveScheduledGates}
+                      loading={gateSaving}
+                      disabled={!currentConfig?.academicYear || gateSaving}
+                      icon="fa-solid fa-clock"
+                    >
+                      Save Schedule
+                    </Button>
+                    <HelpHint content="Stores the open/close datetimes. Takes effect only when 'Enable scheduled gate enforcement' is checked." />
+                    {gateMessage && <span className="text-xs text-slate-500">{gateMessage}</span>}
+                  </div>
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-                  <i className="fa-solid fa-circle-info mr-1"></i>
-                  Opening a semester will automatically close any other open semester.
-                </p>
-                </>
               )}
-            </div>
+            </section>
           </div>
          ) : (activeTab === 'MAINTENANCE' && isAdmin ? <AdminSystemMaintenance /> : null)}
       </Card>
