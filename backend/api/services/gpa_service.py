@@ -17,21 +17,37 @@ from api.models.academics import Course
 from api.models.results import AcademicResult, GpaSnapshot
 from api.models.students import StudentProfile
 
+from .academic_completion_service import AcademicCompletionService
 from .base import BaseService
 
 
 class GPAService(BaseService):
     service_name = "GPAService"
 
+    def __init__(self):
+        self.completion_service = AcademicCompletionService()
+
     def update_student_gpa(self, student: StudentProfile, semester_id: str) -> None:
         """
-        Recompute semester GPA (for ``semester_id``) and CGPA (cumulative across all
-        PUBLISHED results), write to ``StudentProfile`` and upsert a ``GpaSnapshot``.
+        Recompute GPA only after the registered semester is complete.
+
+        A semester is complete when every CourseRegistration for that student and
+        offering semester has a matching active PUBLISHED AcademicResult.
         """
+        completion = self.completion_service.semester_completion(student, semester_id)
+        if not completion.is_complete:
+            self.log_warning(
+                f"{student.student_id}: semester {semester_id} incomplete; "
+                f"missing {completion.missing_course_codes}; skipping GPA update."
+            )
+            self._align_profile_to_latest_completed_snapshot(student)
+            return
+
         published = AcademicResult.objects.filter(
             student=student,
             status="PUBLISHED",
             is_active_for_gpa=True,
+            semester_id__in=self._completed_semester_ids_including(student, semester_id),
         )
 
         if not published.exists():
@@ -45,7 +61,23 @@ class GPAService(BaseService):
         semester_gpa = self._compute_gpa(
             [r for r in published if r.semester_id == semester_id], credit_map
         )
-        cgpa, credits_earned = self._compute_gpa_with_credits(list(published), credit_map)
+        completed_results = list(published)
+        semester_results = [r for r in completed_results if r.semester_id == semester_id]
+        if not semester_results:
+            self.log_warning(
+                f"{student.student_id}: semester {semester_id} has no active "
+                "published results; skipping GPA update."
+            )
+            self._align_profile_to_latest_completed_snapshot(student)
+            return
+
+        cgpa_results = [
+            r
+            for r in completed_results
+            if self.completion_service.semester_sort_key(r.semester_id)
+            <= self.completion_service.semester_sort_key(semester_id)
+        ]
+        cgpa, credits_earned = self._compute_gpa_with_credits(cgpa_results, credit_map)
 
         student.gpa = float(semester_gpa)
         student.cgpa = float(cgpa)
@@ -70,6 +102,7 @@ class GPAService(BaseService):
             f"{student.student_id}: GPA={semester_gpa} CGPA={cgpa} "
             f"Credits={credits_earned}"
         )
+        self._align_profile_to_latest_completed_snapshot(student)
 
     # ── helpers ─────────────────────────────────────────────────────────────
 
@@ -109,3 +142,26 @@ class GPAService(BaseService):
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
         return gpa, total_credits
+
+    def _completed_semester_ids_including(
+        self, student: StudentProfile, semester_id: str
+    ) -> list[str]:
+        semester_ids = set(self.completion_service.completed_semester_ids(student))
+        semester_ids.add(semester_id)
+        return sorted(semester_ids, key=self.completion_service.semester_sort_key)
+
+    def _align_profile_to_latest_completed_snapshot(
+        self, student: StudentProfile
+    ) -> None:
+        latest = (
+            GpaSnapshot.objects.filter(student=student)
+            .order_by("-academic_year", "-semester")
+            .first()
+        )
+        if latest is None:
+            return
+        StudentProfile.objects.filter(pk=student.pk).update(
+            gpa=latest.semester_gpa,
+            cgpa=latest.cgpa,
+            credits_earned=latest.credits_attempted,
+        )

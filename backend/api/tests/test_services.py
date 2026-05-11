@@ -39,6 +39,7 @@ from api.models.students import (
 from api.models.system import SystemFeatureFlag
 from api.serializers import CourseOfferingSerializer
 from api.services import (
+    AcademicCompletionService,
     GPAService,
     GradeService,
     MountingService,
@@ -256,6 +257,117 @@ class GPAServiceTests(TestCase):
         )
 
 
+class AcademicCompletionGateTests(TestCase):
+    def setUp(self):
+        StudentProfile.objects.all().delete()
+        User.objects.exclude(is_superuser=True).delete()
+        self.session = _make_session(2024)
+        self.semester = _make_semester(self.session, 1)
+        self.student = _make_student("CG001", programme_year=1)
+        self.c1 = _make_course("CG101", credits=3)
+        self.c2 = _make_course("CG102", credits=2)
+        self.o1 = _make_offering(self.c1, year=2024, semester="1", level=100)
+        self.o2 = _make_offering(self.c2, year=2024, semester="1", level=100)
+        CourseRegistration.objects.create(student=self.student, offering=self.o1)
+        CourseRegistration.objects.create(student=self.student, offering=self.o2)
+
+    def test_completion_reports_counts_and_missing_courses(self):
+        _make_result(
+            self.student, "CG101", "2024_2025_1",
+            status="PUBLISHED", grade_point=Decimal("4.00"), grade_letter="A",
+            mount_id=str(self.o1.id),
+        )
+
+        completion = AcademicCompletionService().semester_completion(
+            self.student, "2024_2025_1"
+        )
+
+        self.assertFalse(completion.is_complete)
+        self.assertEqual(completion.registered_count, 2)
+        self.assertEqual(completion.published_count, 1)
+        self.assertEqual(completion.missing_course_codes, ["CG102"])
+        self.assertEqual(completion.session_label, "2024/2025")
+
+    def test_incomplete_semester_does_not_create_snapshot_or_update_profile(self):
+        self.student.gpa = 3.5
+        self.student.cgpa = 3.5
+        self.student.credits_earned = 3
+        self.student.save(update_fields=["gpa", "cgpa", "credits_earned"])
+        _make_result(
+            self.student, "CG101", "2024_2025_1",
+            status="PUBLISHED", grade_point=Decimal("4.00"), grade_letter="A",
+            mount_id=str(self.o1.id),
+        )
+
+        GPAService().update_student_gpa(self.student, "2024_2025_1")
+        self.student.refresh_from_db()
+
+        self.assertFalse(GpaSnapshot.objects.filter(student=self.student).exists())
+        self.assertAlmostEqual(self.student.gpa, 3.5, places=2)
+        self.assertAlmostEqual(self.student.cgpa, 3.5, places=2)
+        self.assertEqual(self.student.credits_earned, 3)
+
+    def test_snapshot_created_after_final_publish(self):
+        r1 = _make_result(
+            self.student, "CG101", "2024_2025_1",
+            status="DEPT_APPROVED", grade_point=Decimal("4.00"), grade_letter="A",
+            mount_id=str(self.o1.id),
+        )
+        r2 = _make_result(
+            self.student, "CG102", "2024_2025_1",
+            quiz=70, midsem=70, exam=70,
+            status="DEPT_APPROVED", grade_point=Decimal("3.00"), grade_letter="B",
+            mount_id=str(self.o2.id),
+        )
+
+        ResultService().publish_result(r1.id)
+        self.assertFalse(GpaSnapshot.objects.filter(student=self.student).exists())
+
+        ResultService().publish_result(r2.id)
+        snap = GpaSnapshot.objects.get(student=self.student, semester_id="2024_2025_1")
+        self.assertAlmostEqual(snap.semester_gpa, 3.60, places=2)
+        self.student.refresh_from_db()
+        self.assertAlmostEqual(self.student.gpa, 3.60, places=2)
+        self.assertEqual(self.student.credits_earned, 5)
+
+    def test_partial_later_semester_keeps_profile_on_latest_completed_snapshot(self):
+        r1 = _make_result(
+            self.student, "CG101", "2024_2025_1",
+            status="DEPT_APPROVED", grade_point=Decimal("4.00"), grade_letter="A",
+            mount_id=str(self.o1.id),
+        )
+        r2 = _make_result(
+            self.student, "CG102", "2024_2025_1",
+            quiz=70, midsem=70, exam=70,
+            status="DEPT_APPROVED", grade_point=Decimal("3.00"), grade_letter="B",
+            mount_id=str(self.o2.id),
+        )
+        ResultService().publish_result(r1.id)
+        ResultService().publish_result(r2.id)
+
+        c3 = _make_course("CG201", credits=3)
+        c4 = _make_course("CG202", credits=3)
+        o3 = _make_offering(c3, year=2024, semester="2", level=100)
+        o4 = _make_offering(c4, year=2024, semester="2", level=100)
+        CourseRegistration.objects.create(student=self.student, offering=o3)
+        CourseRegistration.objects.create(student=self.student, offering=o4)
+        r3 = _make_result(
+            self.student, "CG201", "2024_2025_2",
+            status="DEPT_APPROVED", grade_point=Decimal("0.00"), grade_letter="E",
+            mount_id=str(o3.id),
+        )
+
+        ResultService().publish_result(r3.id)
+        self.student.refresh_from_db()
+
+        self.assertFalse(
+            GpaSnapshot.objects.filter(student=self.student, semester_id="2024_2025_2").exists()
+        )
+        self.assertAlmostEqual(self.student.gpa, 3.60, places=2)
+        self.assertAlmostEqual(self.student.cgpa, 3.60, places=2)
+        self.assertEqual(self.student.credits_earned, 5)
+
+
 # ─── ResultService.publish_result ───────────────────────────────────────────
 
 class ResultServicePublishTests(TestCase):
@@ -471,6 +583,55 @@ class PromotionServiceTests(TestCase):
         self.assertEqual(self.s2.current_programme_year, 3)
         # And no extra emails went out on the second run.
         self.assertEqual(len(mail.outbox), 2)
+
+    def test_promotion_blocks_students_with_missing_published_results(self):
+        course = _make_course("PROM101", credits=3)
+        missing = _make_course("PROM102", credits=3)
+        offering = _make_offering(course, year=2024, semester="1", level=100)
+        missing_offering = _make_offering(missing, year=2024, semester="1", level=100)
+        CourseRegistration.objects.create(student=self.s1, offering=offering)
+        CourseRegistration.objects.create(student=self.s1, offering=missing_offering)
+        _make_result(
+            self.s1, "PROM101", "2024_2025_1",
+            status="PUBLISHED", grade_point=Decimal("4.00"), grade_letter="A",
+            mount_id=str(offering.id),
+        )
+
+        preview = PromotionService().preview_promotion(self.session.id)
+        skipped = {row["student_id"]: row for row in preview["skipped"]}
+        self.assertEqual(skipped["P001"]["reason"], "incomplete_results")
+        self.assertEqual(
+            skipped["P001"]["completion"]["missing_course_codes"], ["PROM102"]
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            out = PromotionService().promote_students(self.session.id)
+        self.assertIn("P001", out["skipped"])
+        self.s1.refresh_from_db()
+        self.assertEqual(self.s1.current_programme_year, 1)
+
+    def test_promotion_succeeds_after_final_publish_and_stays_idempotent(self):
+        course = _make_course("PROM201", credits=3)
+        offering = _make_offering(course, year=2024, semester="1", level=100)
+        CourseRegistration.objects.create(student=self.s1, offering=offering)
+        _make_result(
+            self.s1, "PROM201", "2024_2025_1",
+            status="PUBLISHED", grade_point=Decimal("4.00"), grade_letter="A",
+            mount_id=str(offering.id),
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            out = PromotionService().promote_students(self.session.id)
+        self.assertIn("P001", out["promoted"])
+        self.s1.refresh_from_db()
+        self.assertEqual(self.s1.current_programme_year, 2)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            second = PromotionService().promote_students(self.session.id)
+        self.assertNotIn("P001", second["promoted"])
+        self.assertIn("P001", second["skipped"])
+        self.s1.refresh_from_db()
+        self.assertEqual(self.s1.current_programme_year, 2)
 
 
 # ─── RegistrationService ────────────────────────────────────────────────────

@@ -237,26 +237,9 @@ def update_attempt_tracking(sender, instance, created, **kwargs):
         grade_point=gp
     )
 
-    # Auto-update student's GPA/CGPA on publish
-    from api.grade_service import compute_semester_gpa, compute_cgpa_at_semester
-    student = instance.student
-    sem_ids = list(
-        AcademicResult.objects.filter(
-            student=student, status='PUBLISHED', is_active_for_gpa=True
-        ).values_list('semester_id', flat=True).distinct().order_by('semester_id')
-    )
-    if sem_ids:
-        latest_sem = sem_ids[-1]
-        sem_results = AcademicResult.objects.filter(
-            student=student, semester_id=latest_sem,
-            status='PUBLISHED', is_active_for_gpa=True
-        )
-        new_gpa = float(compute_semester_gpa(sem_results))
-        cgpa, credits = compute_cgpa_at_semester(student, sem_ids)
-        from api.models.students import StudentProfile
-        StudentProfile.objects.filter(pk=student.pk).update(
-            gpa=new_gpa, cgpa=float(cgpa), credits_earned=credits
-        )
+    if instance.semester_id:
+        from api.services.gpa_service import GPAService
+        GPAService().update_student_gpa(instance.student, instance.semester_id)
 
 
 # ─── Resit System (new — no Firebase equivalent) ─────────────────────────────

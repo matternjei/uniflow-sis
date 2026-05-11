@@ -1,4 +1,5 @@
 from .base import BaseService
+from .academic_completion_service import AcademicCompletionService
 from .email_service import EmailService
 from .grade_service import GradeService
 from .gpa_service import GPAService
@@ -9,6 +10,7 @@ from .result_service import ResultService
 
 __all__ = [
     "BaseService",
+    "AcademicCompletionService",
     "EmailService",
     "GradeService",
     "GPAService",

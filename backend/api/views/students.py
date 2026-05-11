@@ -80,16 +80,34 @@ class StudentViewSet(viewsets.ModelViewSet):
     def promote(self, request, pk=None):
         """Promote student to the next level."""
         student = self.get_object()
+        session = self._promotion_session(request)
+        if session is None:
+            return Response({'detail': 'academic_session_id required.'}, status=status.HTTP_400_BAD_REQUEST)
+        from api.services import AcademicCompletionService
+        completion = AcademicCompletionService().session_completion(student, session)
+        if not completion['is_complete']:
+            return Response({
+                'detail': 'Student has missing published results for this academic session.',
+                'completion': completion,
+            }, status=status.HTTP_400_BAD_REQUEST)
         new_level = student.level + 100
         if new_level > 400:
             return Response({'detail': 'Student is already at the highest level.'}, status=status.HTTP_400_BAD_REQUEST)
         old_level = student.level
+        old_year = student.current_programme_year
         student.level = new_level
-        student.save(update_fields=['level'])
+        student.current_programme_year = old_year + 1
+        student.save(update_fields=['level', 'current_programme_year'])
+        StudentProgrammeYearHistory.objects.get_or_create(
+            student=student,
+            academic_session=session,
+            defaults={'programme_year': student.current_programme_year},
+        )
         AuditLog.objects.create(
             user_id=request.user.username, action='STUDENT_PROMOTED',
             entity_name='users', entity_id=student.student_id,
-            old_value={'level': old_level}, new_value={'level': new_level},
+            old_value={'level': old_level, 'current_programme_year': old_year},
+            new_value={'level': new_level, 'current_programme_year': student.current_programme_year},
             details=f'Promoted from {old_level} to {new_level}',
         )
         return Response(StudentProfileSerializer(student).data)
@@ -200,9 +218,12 @@ class StudentViewSet(viewsets.ModelViewSet):
         from_level = request.data.get('from_level')
         to_level = request.data.get('to_level')
         department = request.data.get('department', '')  # optional filter
+        session = self._promotion_session(request)
 
         if not from_level or not to_level:
             return Response({'detail': 'from_level and to_level required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if session is None:
+            return Response({'detail': 'academic_session_id required.'}, status=status.HTTP_400_BAD_REQUEST)
 
         qs = StudentProfile.objects.filter(
             status='Active', level=from_level,
@@ -211,8 +232,37 @@ class StudentViewSet(viewsets.ModelViewSet):
         if department:
             qs = qs.filter(department__iexact=department)
 
-        count = qs.update(level=to_level)
-        return Response({'promoted': count})
+        from api.services import AcademicCompletionService
+        completion_service = AcademicCompletionService()
+        promoted = []
+        skipped = []
+        to_level_int = int(to_level)
+        for student in qs.select_related('user'):
+            completion = completion_service.session_completion(student, session)
+            if not completion['is_complete']:
+                skipped.append({
+                    'student_id': student.student_id,
+                    'reason': 'incomplete_results',
+                    'completion': completion,
+                })
+                continue
+            old_year = student.current_programme_year
+            student.level = to_level_int
+            student.current_programme_year = old_year + 1
+            student.save(update_fields=['level', 'current_programme_year'])
+            StudentProgrammeYearHistory.objects.get_or_create(
+                student=student,
+                academic_session=session,
+                defaults={'programme_year': student.current_programme_year},
+            )
+            promoted.append(student.student_id)
+        return Response({'promoted': len(promoted), 'promoted_students': promoted, 'skipped': skipped})
+
+    def _promotion_session(self, request):
+        session_id = request.data.get('academic_session_id')
+        if session_id:
+            return AcademicSession.objects.filter(id=session_id).first()
+        return AcademicSession.objects.order_by('-start_year').first()
 
 
 

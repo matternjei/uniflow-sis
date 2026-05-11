@@ -23,6 +23,7 @@ from api.models.academics import AcademicSession, Programme
 from api.models.students import StudentProfile, StudentProgrammeYearHistory
 
 from .automation_service import audit_system
+from .academic_completion_service import AcademicCompletionService
 from .base import BaseService
 from .email_service import send_promotion_email_task
 
@@ -40,47 +41,51 @@ BLOCKED_STANDINGS = [
 class PromotionService(BaseService):
     service_name = "PromotionService"
 
+    def __init__(self):
+        self.completion_service = AcademicCompletionService()
+
     def preview_promotion(self, academic_session_id: int) -> dict:
         session = AcademicSession.objects.get(id=academic_session_id)
-        eligible = self._get_eligible_students()
+        plan = self._promotion_plan(session)
+        promotable = [row for row in plan if row["action"] == "promote"]
         return {
             "academic_session": session.label,
-            "eligible_count": len(eligible),
+            "eligible_count": len(promotable),
+            "skip_count": sum(1 for row in plan if row["action"] == "skip"),
             "students": [
                 {
-                    "student_id": s.student_id,
-                    "name": s.user.get_full_name() if s.user_id else s.student_id,
-                    "current_year": s.current_programme_year,
-                    "new_year": s.current_programme_year + 1,
-                    "new_level": LEVEL_MAP.get(s.current_programme_year + 1),
+                    "student_id": row["student"].student_id,
+                    "name": (
+                        row["student"].user.get_full_name()
+                        if row["student"].user_id
+                        else row["student"].student_id
+                    ),
+                    "current_year": row["student"].current_programme_year,
+                    "new_year": row["new_year"],
+                    "new_level": row["new_level"],
                 }
-                for s in eligible
+                for row in promotable
             ],
+            "skipped": [self._public_skip(row) for row in plan if row["action"] == "skip"],
         }
 
     def promote_students(self, academic_session_id: int) -> dict:
         session = AcademicSession.objects.get(id=academic_session_id)
-        eligible = self._get_eligible_students()
+        plan = self._promotion_plan(session)
         # Idempotence (Rule 8): a student already promoted in this session must
         # not be bumped again. The history table is the source of truth.
-        already_promoted = set(
-            StudentProgrammeYearHistory.objects.filter(academic_session=session)
-            .values_list("student_id", flat=True)
-        )
         promoted, skipped = [], []
         email_tasks: list[tuple[str, str, int]] = []
 
         with transaction.atomic():
-            for student in eligible:
-                if student.id in already_promoted:
+            for row in plan:
+                student = row["student"]
+                if row["action"] != "promote":
                     skipped.append(student.student_id)
                     continue
 
-                new_year = student.current_programme_year + 1
-                new_level = LEVEL_MAP.get(new_year)
-                if new_level is None:
-                    skipped.append(student.student_id)
-                    continue
+                new_year = row["new_year"]
+                new_level = row["new_level"]
 
                 student.current_programme_year = new_year
                 student.level = new_level
@@ -123,40 +128,11 @@ class PromotionService(BaseService):
         Existing endpoints stay unchanged — this is purely additive.
         """
         session = AcademicSession.objects.get(id=academic_session_id)
-        eligible = self._get_eligible_students()
-        already_promoted_ids = set(
-            StudentProgrammeYearHistory.objects.filter(academic_session=session)
-            .values_list("student_id", flat=True)
-        )
-
-        plan: list[dict] = []
-        for student in eligible:
-            new_year = student.current_programme_year + 1
-            new_level = LEVEL_MAP.get(new_year)
-            if student.id in already_promoted_ids:
-                plan.append({
-                    "student_id": student.student_id,
-                    "action": "skip",
-                    "reason": "already_promoted",
-                })
-            elif new_level is None:
-                plan.append({
-                    "student_id": student.student_id,
-                    "action": "skip",
-                    "reason": "level_cap",
-                })
-            else:
-                plan.append({
-                    "student_id": student.student_id,
-                    "action": "promote",
-                    "current_year": student.current_programme_year,
-                    "new_year": new_year,
-                    "new_level": new_level,
-                })
+        plan = [self._public_plan_row(row) for row in self._promotion_plan(session)]
 
         summary: dict = {
             "academic_session": session.label,
-            "eligible_count": len(eligible),
+            "eligible_count": len(plan),
             "promote_count": sum(1 for p in plan if p["action"] == "promote"),
             "skip_count": sum(1 for p in plan if p["action"] == "skip"),
             "plan": plan,
@@ -221,3 +197,63 @@ class PromotionService(BaseService):
             if str(pid) == programme_str:
                 return years
         return 3
+
+    def _promotion_plan(self, session: AcademicSession) -> list[dict]:
+        already_promoted_ids = set(
+            StudentProgrammeYearHistory.objects.filter(academic_session=session)
+            .values_list("student_id", flat=True)
+        )
+        plan: list[dict] = []
+        for student in self._get_eligible_students():
+            new_year = student.current_programme_year + 1
+            new_level = LEVEL_MAP.get(new_year)
+            if student.id in already_promoted_ids:
+                plan.append({
+                    "student": student,
+                    "action": "skip",
+                    "reason": "already_promoted",
+                })
+                continue
+            if new_level is None:
+                plan.append({
+                    "student": student,
+                    "action": "skip",
+                    "reason": "level_cap",
+                })
+                continue
+
+            completion = self.completion_service.session_completion(student, session)
+            if completion["missing_course_codes"]:
+                plan.append({
+                    "student": student,
+                    "action": "skip",
+                    "reason": "incomplete_results",
+                    "completion": completion,
+                })
+                continue
+
+            plan.append({
+                "student": student,
+                "action": "promote",
+                "current_year": student.current_programme_year,
+                "new_year": new_year,
+                "new_level": new_level,
+            })
+        return plan
+
+    def _public_plan_row(self, row: dict) -> dict:
+        out = {
+            key: value
+            for key, value in row.items()
+            if key not in {"student"}
+        }
+        out["student_id"] = row["student"].student_id
+        return out
+
+    def _public_skip(self, row: dict) -> dict:
+        data = self._public_plan_row(row)
+        return {
+            key: value
+            for key, value in data.items()
+            if key not in {"action", "current_year", "new_year", "new_level"}
+        }
