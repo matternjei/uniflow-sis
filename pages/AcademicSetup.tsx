@@ -6,7 +6,8 @@ import AdminAssessmentConfig from '../components/AdminAssessmentConfig';
 import AdminSystemMaintenance from '../components/AdminSystemMaintenance';
 import { fetchAcademicConfig, fetchDebarmentThreshold, saveDebarmentThreshold, saveSessionConfig } from '../services/dataService';
 import { fetchSemesters, createSemester } from '../services/api';
-import { PageHeader, Card, Badge, Button, Input } from '../components/ui';
+import { PageHeader, Card, Badge, Button, Input, HelpHint } from '../components/ui';
+import SetupStepper from '../components/admin/SetupStepper';
 
 // Convert an ISO string from the server into a value the native datetime-local
 // input accepts (YYYY-MM-DDTHH:MM in the user's local timezone).
@@ -182,6 +183,16 @@ const AcademicSetup: React.FC = () => {
         subtitle="Configure system parameters and manage academic cycles."
         icon="fa-solid fa-gear"
       />
+
+      {/* P1 demo — temporary mount proof for HelpHint + SetupStepper.
+          Will be replaced by the real Semesters-tab workflow stepper in P2. */}
+      <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-4 space-y-3">
+        <div className="flex items-center gap-2 text-xs uppercase tracking-wide font-semibold text-slate-500">
+          <span>P1 components</span>
+          <HelpHint content="Demo render. The HelpHint primitive and SetupStepper component are wired up here to verify they mount; the real workflow integration ships in P2." />
+        </div>
+        <SetupStepper currentStep="semester" />
+      </div>
 
       {/* Tabs */}
       <div className="flex border-b border-slate-200 dark:border-slate-700 overflow-x-auto">

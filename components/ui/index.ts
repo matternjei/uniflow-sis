@@ -20,3 +20,4 @@ export { default as Timeline } from './Timeline';
 export { default as ProgressBar } from './ProgressBar';
 export { default as ProgressRing } from './ProgressRing';
 export { default as Calendar } from './Calendar';
+export { default as HelpHint } from './HelpHint';
