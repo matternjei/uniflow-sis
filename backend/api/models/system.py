@@ -117,8 +117,8 @@ class InstitutionSettings(models.Model):
     name = models.CharField(max_length=200, default='NURSING TRAINING COLLEGE')
     address = models.CharField(max_length=255, default='Bolgatanga')
     contact = models.CharField(max_length=100, default='+233382097440')
-    website = models.CharField(max_length=150, default='ntcbolga.edu.gh')
-    email = models.EmailField(default='info@ntcbolga.edu.gh')
+    website = models.CharField(max_length=150, default='ntcbolga.com')
+    email = models.EmailField(default='info@ntcbolga.com')
     head_of_institution = models.CharField(
         max_length=200,
         default='MRS. WINIFRED PORSAA WONDONG',

@@ -140,7 +140,7 @@ describe('OfficialTranscriptPDF', () => {
     const { OfficialTranscriptPDF } = await import('../components/pdf/OfficialTranscriptPDF');
     const element = React.createElement(OfficialTranscriptPDF, { transcript: FIXTURE });
     const rendered = renderToStaticMarkup(element);
-    expect(rendered).toContain('Bolgatanga Nursing Training College');
+    expect(rendered).toContain('BOLGATANGA NURSING TRAINING COLLEGE');
     expect(rendered).toContain('P.O. Box 45, Bolgatanga');
     expect(rendered).toContain('registrar@ntcbolga.edu.gh');
     expect(rendered).toContain('The Principal');
