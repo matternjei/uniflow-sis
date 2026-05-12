@@ -205,11 +205,13 @@ export async function getSemesterResultSummary(semesterId: string): Promise<Seme
     return apiFetch<SemesterResultSummary>(`/results/board-report/${qs({ semester_id: semesterId })}`);
 }
 
-export async function bulkImportPastResults(records: Array<{
-    studentId: string; studentName: string; courseCode: string; quizScore: number; midsemScore: number;
-    examScore: number; totalScore: number; grade: string; academicYear: string; semester: string;
-}>): Promise<{ created: number; students_created: number; errors: string[] }> {
-    return apiFetch('/results/historical-import/', { method: 'POST', body: JSON.stringify({ records }) });
+export type HistoricalImportMode = 'CURRENT_STUDENT' | 'ALUMNI_WITH_SCORES' | 'ALUMNI_SERVICE_ONLY';
+
+export async function bulkImportPastResults(
+    records: Array<Record<string, unknown>>,
+    mode: HistoricalImportMode = 'CURRENT_STUDENT',
+): Promise<{ mode: HistoricalImportMode; created: number; profiles_created: number; students_created: number; errors: string[] }> {
+    return apiFetch('/results/historical-import/', { method: 'POST', body: JSON.stringify({ mode, records }) });
 }
 
 export async function updateStudentGPA(studentId: string): Promise<void> {

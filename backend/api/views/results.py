@@ -783,6 +783,211 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         """
         from django.contrib.auth.models import User as DjangoUser
 
+        mode = (request.data.get('mode') or 'CURRENT_STUDENT').strip().upper()
+        valid_modes = {'CURRENT_STUDENT', 'ALUMNI_WITH_SCORES', 'ALUMNI_SERVICE_ONLY'}
+        if mode not in valid_modes:
+            return Response(
+                {'detail': f'Invalid mode. Expected one of: {", ".join(sorted(valid_modes))}.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not _in_group(request.user, 'Admin'):
+            return Response(
+                {'detail': 'Only admins can import historical records.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        records = request.data.get('records', [])
+        if not records:
+            return Response(
+                {'detail': 'No records provided.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(records) > 500:
+            return Response(
+                {'detail': 'Maximum 500 records allowed per import batch to prevent resource exhaustion.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        results_created = 0
+        profiles_created = 0
+        errors = []
+        student_cache = {}
+
+        def _val(rec, *keys, default=''):
+            for key in keys:
+                value = rec.get(key)
+                if value not in (None, ''):
+                    return value
+            return default
+
+        def _clean_str(rec, *keys, upper=False, default=''):
+            value = str(_val(rec, *keys, default=default)).strip()
+            return value.upper() if upper else value
+
+        def _optional_float(value):
+            if value in (None, ''):
+                return None
+            try:
+                return float(value)
+            except (TypeError, ValueError):
+                raise ValueError(f'Invalid numeric value {value!r}')
+
+        def _profile_defaults(rec, student_id, student_name):
+            parts = student_name.split(' ', 1)
+            status_value = 'Alumni' if mode in {'ALUMNI_WITH_SCORES', 'ALUMNI_SERVICE_ONLY'} else 'Active'
+            level = int(_val(rec, 'level', 'currentLevel', default=(400 if status_value == 'Alumni' else 100)) or 100)
+            programme_year = int(
+                _val(
+                    rec,
+                    'currentProgrammeYear',
+                    'current_programme_year',
+                    default=max(1, min(4, level // 100 if level >= 100 else 1)),
+                ) or 1
+            )
+            return {
+                'email': _clean_str(rec, 'email', default=f'{student_id.lower()}@ntcbolga.edu').lower(),
+                'first_name': parts[0],
+                'last_name': parts[1] if len(parts) > 1 else '',
+                'status': status_value,
+                'level': level,
+                'current_programme_year': programme_year,
+                'department': _clean_str(rec, 'department'),
+                'program': _clean_str(rec, 'programme', 'program'),
+                'admission_year': int(_val(rec, 'admissionYear', 'admission_year', default=0) or 0) or None,
+            }
+
+        def _get_or_create_profile(rec, student_id, student_name):
+            nonlocal profiles_created
+            profile = student_cache.get(student_id) or StudentProfile.objects.filter(student_id=student_id).first()
+            if profile:
+                student_cache[student_id] = profile
+                return profile
+
+            defaults = _profile_defaults(rec, student_id, student_name)
+            dj_user, _ = DjangoUser.objects.get_or_create(
+                username=student_id,
+                defaults={
+                    'email': defaults['email'],
+                    'first_name': defaults['first_name'],
+                    'last_name': defaults['last_name'],
+                },
+            )
+            if not dj_user.has_usable_password():
+                dj_user.set_unusable_password()
+                dj_user.save()
+
+            profile = StudentProfile.objects.create(
+                user=dj_user,
+                firebase_uid=student_id,
+                student_id=student_id,
+                level=defaults['level'],
+                current_programme_year=defaults['current_programme_year'],
+                status=defaults['status'],
+                department=defaults['department'],
+                program=defaults['program'],
+                admission_year=defaults['admission_year'],
+            )
+            profiles_created += 1
+            student_cache[student_id] = profile
+            return profile
+
+        for i, rec in enumerate(records):
+            student_id = _clean_str(rec, 'studentId', 'student_id', upper=True)
+            student_name = _clean_str(rec, 'studentName', 'student_name', default=student_id) or student_id
+            course_code = _clean_str(rec, 'courseCode', 'course_code', upper=True)
+            academic_year = _clean_str(rec, 'academicYear', 'academic_year')
+            semester = _clean_str(rec, 'semester')
+
+            if not student_id:
+                errors.append(f'Row {i + 1}: Missing student ID')
+                continue
+
+            if mode == 'ALUMNI_SERVICE_ONLY':
+                _get_or_create_profile(rec, student_id, student_name)
+                continue
+
+            if not course_code or not academic_year or not semester:
+                errors.append(f'Row {i + 1}: Missing academic field(s): course code, academic year, and semester are required')
+                continue
+
+            try:
+                quiz = _optional_float(_val(rec, 'quizScore', 'quiz_score', default=None))
+                midsem = _optional_float(_val(rec, 'midsemScore', 'midsem_score', default=None))
+                exam = _optional_float(_val(rec, 'examScore', 'exam_score', default=None))
+                provided_total = _optional_float(_val(rec, 'totalScore', 'total_score', 'score', default=None))
+                quiz_max = _optional_float(_val(rec, 'quizMax', 'quiz_max', default=100)) or 100
+                midsem_max = _optional_float(_val(rec, 'midsemMax', 'midsem_max', default=100)) or 100
+                exam_max = _optional_float(_val(rec, 'examMax', 'exam_max', default=100)) or 100
+            except ValueError as exc:
+                errors.append(f'Row {i + 1}: {exc}')
+                continue
+
+            if not any(v is not None for v in (quiz, midsem, exam, provided_total)):
+                errors.append(f'Row {i + 1}: Grade-only historical rows are not accepted; provide total score or component scores')
+                continue
+            if provided_total is None and exam is None:
+                errors.append(f'Row {i + 1}: Missing final score; provide Total Score or Exam Score')
+                continue
+
+            sem_id = academic_year.replace('/', '_') + '_' + semester
+            profile = _get_or_create_profile(rec, student_id, student_name)
+
+            if AcademicResult.objects.filter(
+                student=profile, course_code=course_code, semester_id=sem_id
+            ).exists():
+                errors.append(
+                    f'Row {i + 1}: Result already exists for {student_id} / {course_code} / {sem_id}'
+                )
+                continue
+
+            if provided_total is not None:
+                total = min(provided_total, 100)
+            else:
+                total = min(
+                    _calc_weighted_score(quiz or 0.0, midsem or 0.0, exam, quiz_max, midsem_max, exam_max),
+                    100,
+                )
+
+            grade = _clean_str(rec, 'grade') or _calc_grade(total)
+            exam_to_store = exam if exam is not None else total
+            AcademicResult.objects.create(
+                student=profile,
+                course_code=course_code,
+                quiz_score=quiz,
+                midsem_score=midsem,
+                exam_score=exam_to_store,
+                quiz_max=quiz_max if quiz is not None else None,
+                midsem_max=midsem_max if midsem is not None else None,
+                exam_max=exam_max if exam is not None else None,
+                score=total,
+                grade=grade,
+                status='PUBLISHED',
+                semester_id=sem_id,
+                is_viewed=False,
+            )
+            results_created += 1
+
+        AuditLog.objects.create(
+            user_id=request.user.username,
+            action='HISTORICAL_IMPORT',
+            entity_name='academic_results',
+            entity_id='batch',
+            details=(
+                f'Historical import ({mode}): {results_created} results created, '
+                f'{profiles_created} profiles auto-created, '
+                f'{len(errors)} errors'
+            ),
+        )
+
+        return Response({
+            'mode': mode,
+            'created': results_created,
+            'profiles_created': profiles_created,
+            'students_created': profiles_created,
+            'errors': errors,
+        })
+
         if not _in_group(request.user, 'Admin'):
             return Response(
                 {'detail': 'Only admins can import historical records.'},

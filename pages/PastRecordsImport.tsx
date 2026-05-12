@@ -11,15 +11,21 @@ import { AuditAction } from '../types';
 interface ParsedRecord {
   studentId: string;
   studentName: string;
+  email?: string;
+  programme?: string;
+  level?: number;
+  currentProgrammeYear?: number;
   courseCode: string;
-  quizScore: number;
-  midsemScore: number;
-  examScore: number;
-  totalScore: number;
+  quizScore?: number;
+  midsemScore?: number;
+  examScore?: number;
+  totalScore?: number;
   grade: string;
   academicYear: string;
   semester: string;
 }
+
+type ImportMode = 'CURRENT_STUDENT' | 'ALUMNI_WITH_SCORES' | 'ALUMNI_SERVICE_ONLY';
 
 const GRADE_MAP: Record<string, [number, number]> = {
   'A+': [80, 100], 'A': [75, 79], 'B+': [70, 74], 'B': [65, 69],
@@ -34,20 +40,41 @@ function calculateGrade(score: number): string {
   return score >= 80 ? 'A+' : 'F';
 }
 
-const TEMPLATE_CSV = `Student ID,Student Name,Course Code,Quiz Score,Midsem Score,Exam Score,Total Score,Grade,Academic Year,Semester
-NTCBGRGN250001,John Doe,HAP 111,12,20,45,77,A,2024/2025,1
-NTCBGRGN250002,Jane Smith,HAP 111,10,18,35,63,B-,2024/2025,1`;
+const MODE_COPY: Record<ImportMode, { title: string; note: string; template: string }> = {
+  CURRENT_STUDENT: {
+    title: 'Current Student Joining Portal',
+    note: 'Creates active student profiles when needed and imports published historical scores.',
+    template: `Student ID,Student Name,Email,Programme,Level,Current Programme Year,Course Code,Quiz Score,Midsem Score,Exam Score,Total Score,Grade,Academic Year,Semester
+NTCBGRGN250001,John Doe,john@example.com,RGN,200,2,HAP 111,12,20,45,77,A,2024/2025,1
+NTCBGRGN250002,Jane Smith,jane@example.com,RGN,200,2,HAP 112,,,,63,C+,2024/2025,1`,
+  },
+  ALUMNI_WITH_SCORES: {
+    title: 'Alumni With Score Records',
+    note: 'Creates alumni profiles when needed and imports published historical score records.',
+    template: `Student ID,Student Name,Email,Programme,Course Code,Quiz Score,Midsem Score,Exam Score,Total Score,Grade,Academic Year,Semester
+NTCBGRGN190001,Amina Alumni,amina@example.com,RGN,NUR 301,,,72,72,B,2020/2021,1
+NTCBGRGN190002,Kojo Alumni,kojo@example.com,RGN,NUR 302,,,,68,C+,2020/2021,2`,
+  },
+  ALUMNI_SERVICE_ONLY: {
+    title: 'Alumni Service-Only Profile',
+    note: 'Creates alumni login/profile records only. No academic results are imported.',
+    template: `Student ID,Student Name,Email,Programme
+NTCBGRGN180001,Service Alumni,service@example.com,RGN
+NTCBGRGN180002,Records Request,records@example.com,RM`,
+  },
+};
 
 const PastRecordsImport: React.FC = () => {
   const { user } = useAuth();
   const { showToast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const [mode, setMode] = useState<ImportMode>('CURRENT_STUDENT');
   const [records, setRecords] = useState<ParsedRecord[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [importing, setImporting] = useState(false);
   const [imported, setImported] = useState(false);
-  const [importSummary, setImportSummary] = useState<{ created: number; students_created: number; errors: string[] } | null>(null);
+  const [importSummary, setImportSummary] = useState<{ created: number; profiles_created?: number; students_created: number; errors: string[] } | null>(null);
   const [fileName, setFileName] = useState('');
 
   if (user?.role !== UserRole.ADMIN) {
@@ -55,11 +82,11 @@ const PastRecordsImport: React.FC = () => {
   }
 
   const handleDownloadTemplate = () => {
-    const blob = new Blob([TEMPLATE_CSV], { type: 'text/csv' });
+    const blob = new Blob([MODE_COPY[mode].template], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'past_records_template.csv';
+    a.download = `past_records_${mode.toLowerCase()}_template.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -73,35 +100,70 @@ const PastRecordsImport: React.FC = () => {
 
     const parsed: ParsedRecord[] = [];
     const errs: string[] = [];
+    const headers = lines[0].split(',').map(h => h.trim().toLowerCase().replace(/[^a-z0-9]/g, ''));
+    const get = (cols: string[], names: string[]) => {
+      for (const name of names) {
+        const idx = headers.indexOf(name.toLowerCase().replace(/[^a-z0-9]/g, ''));
+        if (idx >= 0) return (cols[idx] || '').trim().replace(/^"|"$/g, '');
+      }
+      return '';
+    };
+    const toNumber = (value: string): number | undefined => {
+      if (!value) return undefined;
+      const n = parseFloat(value);
+      return Number.isFinite(n) ? n : undefined;
+    };
 
     for (let i = 1; i < lines.length; i++) {
       const cols = lines[i].split(',').map(c => c.trim().replace(/^"|"$/g, ''));
-      if (cols.length < 10) {
-        errs.push(`Row ${i + 1}: Expected 10 columns, got ${cols.length}`);
+      const studentId = get(cols, ['Student ID', 'studentId', 'student_id']).toUpperCase();
+      const studentName = get(cols, ['Student Name', 'studentName', 'student_name']);
+      const email = get(cols, ['Email']);
+      const programme = get(cols, ['Programme', 'Program']);
+      const level = toNumber(get(cols, ['Level', 'Current Level']));
+      const currentProgrammeYear = toNumber(get(cols, ['Current Programme Year', 'currentProgrammeYear']));
+      const courseCode = get(cols, ['Course Code', 'courseCode', 'course_code']).toUpperCase().replace(/\s+/g, ' ');
+      const quiz = toNumber(get(cols, ['Quiz Score', 'quizScore', 'quiz_score']));
+      const midsem = toNumber(get(cols, ['Midsem Score', 'midsemScore', 'midsem_score']));
+      const exam = toNumber(get(cols, ['Exam Score', 'examScore', 'exam_score']));
+      const total = toNumber(get(cols, ['Total Score', 'totalScore', 'total_score', 'Score']));
+      const grade = get(cols, ['Grade']).toUpperCase();
+      const academicYear = get(cols, ['Academic Year', 'academicYear', 'academic_year']);
+      const semester = get(cols, ['Semester']);
+
+      if (!studentId) {
+        errs.push(`Row ${i + 1}: Missing student ID`);
         continue;
       }
 
-      const [studentId, studentName, courseCode, quizStr, midsemStr, examStr, totalStr, grade, academicYear, semester] = cols;
-
-      if (!studentId || !courseCode || !academicYear || !semester) {
-        errs.push(`Row ${i + 1}: Missing required fields (studentId, courseCode, academicYear, semester)`);
-        continue;
+      if (mode !== 'ALUMNI_SERVICE_ONLY') {
+        if (!courseCode || !academicYear || !semester) {
+          errs.push(`Row ${i + 1}: Missing course code, academic year, or semester`);
+          continue;
+        }
+        if ([quiz, midsem, exam, total].every(v => v === undefined)) {
+          errs.push(`Row ${i + 1}: Grade-only rows need a total score or component scores`);
+          continue;
+        }
+        if (total === undefined && exam === undefined) {
+          errs.push(`Row ${i + 1}: Missing final score; provide Total Score or Exam Score`);
+          continue;
+        }
       }
-
-      const quiz = parseFloat(quizStr) || 0;
-      const midsem = parseFloat(midsemStr) || 0;
-      const exam = parseFloat(examStr) || 0;
-      const total = parseFloat(totalStr) || (quiz + midsem + exam);
 
       parsed.push({
-        studentId: studentId.toUpperCase(),
+        studentId,
         studentName: studentName || studentId,
-        courseCode: courseCode.toUpperCase().replace(/\s+/g, ' '),
+        email,
+        programme,
+        level,
+        currentProgrammeYear,
+        courseCode,
         quizScore: quiz,
         midsemScore: midsem,
         examScore: exam,
-        totalScore: Math.min(total, 100),
-        grade: grade || calculateGrade(total),
+        totalScore: total === undefined ? undefined : Math.min(total, 100),
+        grade: grade || (total !== undefined ? calculateGrade(total) : ''),
         academicYear,
         semester,
       });
@@ -131,6 +193,10 @@ const PastRecordsImport: React.FC = () => {
       const result = await bulkImportPastResults(records.map(rec => ({
         studentId: rec.studentId,
         studentName: rec.studentName,
+        email: rec.email,
+        programme: rec.programme,
+        level: rec.level,
+        currentProgrammeYear: rec.currentProgrammeYear,
         courseCode: rec.courseCode,
         quizScore: rec.quizScore,
         midsemScore: rec.midsemScore,
@@ -139,7 +205,7 @@ const PastRecordsImport: React.FC = () => {
         grade: rec.grade,
         academicYear: rec.academicYear,
         semester: rec.semester,
-      })));
+      })), mode);
 
       await logAudit(
         user?.id || 'admin',
@@ -154,8 +220,8 @@ const PastRecordsImport: React.FC = () => {
       setImported(true);
       setImportSummary(result);
       const msg = result.students_created > 0
-        ? `Imported ${result.created} records. ${result.students_created} new student profile(s) auto-created.`
-        : `Successfully imported ${result.created} historical records.`;
+        ? `${MODE_COPY[mode].title}: ${result.created} result(s), ${result.students_created} profile(s) created.`
+        : `${MODE_COPY[mode].title}: ${result.created} result(s) imported.`;
       showToast(msg, 'success');
     } catch (e: any) {
       console.error('Import failed:', e);
@@ -174,20 +240,46 @@ const PastRecordsImport: React.FC = () => {
     if (fileRef.current) fileRef.current.value = '';
   };
 
+  const handleModeChange = (nextMode: ImportMode) => {
+    setMode(nextMode);
+    handleReset();
+  };
+
   return (
     <div className="space-y-6 pb-20">
       <PageHeader
         title="Past Records Import"
-        subtitle="Import historical academic results from CSV files. Admin only."
+        subtitle="Historical intake for current students, alumni transcripts, and alumni services."
         icon="fa-solid fa-clock-rotate-left"
       />
+
+      <div className="grid gap-3 md:grid-cols-3">
+        {(Object.keys(MODE_COPY) as ImportMode[]).map(option => (
+          <button
+            key={option}
+            type="button"
+            onClick={() => handleModeChange(option)}
+            className={`text-left rounded-lg border p-4 transition ${
+              mode === option
+                ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20 shadow-sm'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-brand-300'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-sm font-black text-slate-900 dark:text-white">{MODE_COPY[option].title}</h2>
+              {mode === option && <Badge variant="info" size="sm">Selected</Badge>}
+            </div>
+            <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">{MODE_COPY[option].note}</p>
+          </button>
+        ))}
+      </div>
 
       <Card padding="md">
         <div className="space-y-6">
           {/* Instructions */}
           <div className="bg-blue-50 dark:bg-blue-900/10 border border-blue-200 dark:border-blue-800 rounded-xl p-4">
             <h3 className="text-sm font-bold text-blue-800 dark:text-blue-300 mb-2">
-              <i className="fa-solid fa-circle-info mr-2"></i>How to Import Past Records
+              <i className="fa-solid fa-circle-info mr-2"></i>{MODE_COPY[mode].title}
             </h3>
             <ol className="text-xs text-blue-700 dark:text-blue-400 space-y-1.5 list-decimal pl-4">
               <li>Download the CSV template below</li>
@@ -259,6 +351,7 @@ const PastRecordsImport: React.FC = () => {
                     variant="primary"
                     icon="fa-solid fa-cloud-arrow-up"
                     loading={importing}
+                    disabled={errors.length > 0}
                     onClick={handleImport}
                   >
                     Import {records.length} Records
@@ -284,7 +377,7 @@ const PastRecordsImport: React.FC = () => {
                     </div>
                     <div>
                       <div className="text-2xl font-bold text-blue-700 dark:text-blue-300">{importSummary.students_created}</div>
-                      <div className="text-xs text-blue-600 dark:text-blue-400">Students Auto-Created</div>
+                      <div className="text-xs text-blue-600 dark:text-blue-400">Profiles Created</div>
                     </div>
                     <div>
                       <div className="text-2xl font-bold text-red-700 dark:text-red-300">{importSummary.errors.length}</div>
