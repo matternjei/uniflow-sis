@@ -26,7 +26,9 @@ from __future__ import annotations
 from firebase_admin import auth as firebase_auth
 from rest_framework.authentication import BaseAuthentication
 from rest_framework.exceptions import AuthenticationFailed
+from django.conf import settings
 from django.contrib.auth.models import User, Group
+from django.core import signing
 
 
 # ─── Role → Django Group / staff flag mapping ────────────────────────────────
@@ -42,6 +44,7 @@ _ROLE_TO_GROUP: dict[str, str] = {
 
 _STAFF_ROLES = frozenset({'ADMIN', 'HOD', 'REGISTRAR', 'TUTOR'})
 _FIREBASE_CLOCK_SKEW_SECONDS = 60
+_LOCAL_TOKEN_SALT = 'uniflow.local-password-auth'
 
 
 # ─── Authentication class ─────────────────────────────────────────────────────
@@ -129,6 +132,56 @@ class FirebaseAuthentication(BaseAuthentication):
 
     def authenticate_header(self, request):
         return 'Bearer realm="UniFlow API"'
+
+
+class LocalDevTokenAuthentication(BaseAuthentication):
+    """
+    Development/E2E fallback for local browser testing when Firebase Auth is
+    unreachable. Disabled unless LOCAL_PASSWORD_AUTH_ENABLED is true.
+    """
+
+    def authenticate(self, request):
+        if not getattr(settings, 'LOCAL_PASSWORD_AUTH_ENABLED', False):
+            return None
+
+        auth_header = request.META.get('HTTP_AUTHORIZATION', '')
+        if not auth_header.startswith('Bearer local:'):
+            return None
+
+        token = auth_header[len('Bearer local:'):].strip()
+        if not token:
+            return None
+
+        try:
+            data = signing.loads(
+                token,
+                salt=_LOCAL_TOKEN_SALT,
+                max_age=60 * 60 * 12,
+            )
+        except signing.SignatureExpired:
+            raise AuthenticationFailed('Local session has expired. Please sign in again.')
+        except signing.BadSignature:
+            raise AuthenticationFailed('Invalid local session token.')
+
+        username = data.get('username')
+        if not username:
+            raise AuthenticationFailed('Invalid local session token.')
+
+        try:
+            user = User.objects.get(username=username)
+        except User.DoesNotExist:
+            raise AuthenticationFailed('Local session user no longer exists.')
+
+        role = data.get('role') or _resolve_role_from_db(username, user.email or '', user, 'STUDENT')
+        _assign_role(user, role)
+        return (user, {'local': True, 'role': role})
+
+
+def make_local_dev_token(user: User, role: str) -> str:
+    return signing.dumps(
+        {'username': user.username, 'role': role},
+        salt=_LOCAL_TOKEN_SALT,
+    )
 
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────

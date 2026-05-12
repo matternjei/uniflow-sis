@@ -53,7 +53,7 @@ import type {
     Semester,
     CreateSemesterPayload,
 } from '../../types';
-import { API_BASE_URL, apiFetch, mapStaffUser, mapStudent } from './_shared';
+import { API_BASE_URL, USE_DJANGO_BACKEND, apiFetch, mapStaffUser, mapStudent, setLocalAuthToken } from './_shared';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, updatePassword, type User as FirebaseUser } from 'firebase/auth';
 
 const waitForCurrentFirebaseUser = (timeoutMs = 5_000): Promise<FirebaseUser> => {
@@ -87,6 +87,31 @@ export async function loginUserDjango(identifier: string, password: string): Pro
     const cleanId = identifier.trim().toLowerCase();
     const cleanPw = password.trim();
 
+    const loginWithLocalDjango = async (): Promise<User | null> => {
+        if (!USE_DJANGO_BACKEND) return null;
+        const res = await fetch(`${API_BASE_URL}/auth/local-login/`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ identifier: identifier.trim(), password: cleanPw }),
+        });
+        if (!res.ok) {
+            if (res.status === 404) return null;
+            let detail = 'Local authentication failed.';
+            try {
+                const body = await res.json();
+                detail = body?.detail || detail;
+            } catch {
+                // keep generic detail
+            }
+            throw new Error(detail);
+        }
+        const data = await res.json() as { token: string; user: Record<string, unknown> };
+        setLocalAuthToken(data.token);
+        const raw = data.user;
+        const mapped = raw.role === 'STUDENT' || raw.studentId ? mapStudent(raw) : mapStaffUser(raw);
+        return { ...mapped, authUid: `local:${mapped.id}` } as User;
+    };
+
     // Step 1: Resolve email from identifier
     let email = cleanId.includes('@') ? cleanId : '';
 
@@ -94,7 +119,7 @@ export async function loginUserDjango(identifier: string, password: string): Pro
         email = 'admin@ntcbolga.edu';
     }
 
-    // Try Django local endpoint first (no Firebase dependency)
+    // Try Django identifier resolution first (no Firebase dependency)
     if (!email) {
         try {
             const res = await fetch(
@@ -133,6 +158,8 @@ export async function loginUserDjango(identifier: string, password: string): Pro
     }
 
     if (!email) {
+        const localUser = await loginWithLocalDjango();
+        if (localUser) return localUser;
         throw new Error(`User [${identifier}] not found.`);
     }
 
@@ -154,9 +181,9 @@ export async function loginUserDjango(identifier: string, password: string): Pro
             );
         }
         if (authErr?.code === 'auth/network-request-failed') {
-            throw new Error(
-                'Network error: unable to reach authentication service. Please check your connection.',
-            );
+            const localUser = await loginWithLocalDjango();
+            if (localUser) return localUser;
+            throw new Error('Network error: unable to reach authentication service. Please check your connection.');
         }
         throw new Error(authErr?.message || 'Authentication failed. Please check your credentials and try again.');
     }

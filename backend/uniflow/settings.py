@@ -16,6 +16,13 @@ HUBTEL_SENDER_ID = os.environ.get('HUBTEL_SENDER_ID', 'NTC Bolga')
 
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'INSECURE-DEV-KEY-CHANGE-IN-PRODUCTION')
 DEBUG = os.environ.get('DJANGO_DEBUG', 'False').lower() == 'true'
+ENVIRONMENT = os.environ.get('ENVIRONMENT', 'local')
+LOCAL_PASSWORD_AUTH_ENABLED = (
+    os.environ.get('LOCAL_PASSWORD_AUTH_ENABLED', '').lower() == 'true'
+    or DEBUG
+    or SECRET_KEY.startswith('INSECURE-DEV-KEY')
+) and ENVIRONMENT.lower() != 'production'
+LOCAL_DEV_PASSWORD = os.environ.get('LOCAL_DEV_PASSWORD', '123456')
 # Host-header validation: explicit allowlist. Production sets DJANGO_ALLOWED_HOSTS
 # (comma-separated). Default covers local dev + Cloud Run internal healthchecks.
 ALLOWED_HOSTS = [
@@ -144,6 +151,7 @@ CORS_ALLOW_CREDENTIALS = True
 # --- DRF CONFIGURATION ---
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
+        'authentication.LocalDevTokenAuthentication',
         'authentication.FirebaseAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [

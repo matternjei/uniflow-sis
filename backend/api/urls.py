@@ -110,6 +110,7 @@ urlpatterns = [
     path('me/', views.get_current_user, name='current-user'),
     # ── Pre-login identifier → email resolution (no auth required) ───────────
     path('auth/resolve-email/', views.resolve_user_email, name='resolve-user-email'),
+    path('auth/local-login/', views.local_password_login, name='local-password-login'),
     # ── Admin system reset (iterative testing) ─────────────────────────────────
     path('system/reset/', views.admin_system_reset, name='system-reset'),
     # ── RBAC: Permissions & Roles ─────────────────────────────────────────────

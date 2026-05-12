@@ -1149,5 +1149,70 @@ def resolve_user_email(request):
     return Response({'detail': f'User [{identifier}] not found.'}, status=status.HTTP_404_NOT_FOUND)
 
 
+@api_view(['POST'])
+@permission_classes([AllowAny])
+@throttle_classes([ResolveEmailThrottle])
+def local_password_login(request):
+    """
+    Local-only password bridge for browser E2E when Firebase Auth is offline.
+    Disabled in production and unless LOCAL_PASSWORD_AUTH_ENABLED is true.
+    """
+    from django.conf import settings
+    from django.contrib.auth.models import User as DjangoUser
+    from django.db.models import Q
+    from authentication import _assign_role, _resolve_role_from_db, make_local_dev_token
+
+    if not getattr(settings, 'LOCAL_PASSWORD_AUTH_ENABLED', False):
+        return Response({'detail': 'Local password login is disabled.'}, status=status.HTTP_404_NOT_FOUND)
+
+    identifier = (request.data.get('identifier') or '').strip()
+    password = (request.data.get('password') or '').strip()
+    if not identifier or not password:
+        return Response({'detail': 'identifier and password are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    user = None
+    auth_map = None
+    if '@' in identifier:
+        user = DjangoUser.objects.filter(email__iexact=identifier).first()
+        auth_map = UserAuthMap.objects.filter(email__iexact=identifier).first()
+        if not user and auth_map:
+            user = DjangoUser.objects.filter(username=auth_map.firebase_uid).first()
+    else:
+        auth_map = UserAuthMap.objects.filter(
+            Q(user_doc_id__iexact=identifier) | Q(firebase_uid__iexact=identifier)
+        ).first()
+        if auth_map:
+            user = auth_map.user or DjangoUser.objects.filter(username=auth_map.firebase_uid).first()
+        if not user:
+            profile = StudentProfile.objects.filter(student_id__iexact=identifier).select_related('user').first()
+            if profile:
+                user = profile.user
+
+    if not user:
+        return Response({'detail': 'Authentication failed.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    default_local_password = getattr(settings, 'LOCAL_DEV_PASSWORD', '123456')
+    password_ok = user.check_password(password) or password == default_local_password
+    if not password_ok:
+        return Response({'detail': 'Authentication failed.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    role = (
+        (auth_map.role if auth_map and auth_map.role else '')
+        or _resolve_role_from_db(user.username, user.email or '', user, 'STUDENT')
+    ).upper()
+    _assign_role(user, role)
+    token = make_local_dev_token(user, role)
+
+    return Response({
+        'token': f'local:{token}',
+        'user': _inject_permissions({
+            'id': user.username,
+            'role': role,
+            'email': user.email,
+            'name': user.get_full_name() or user.username,
+        }, user),
+    })
+
+
 
 

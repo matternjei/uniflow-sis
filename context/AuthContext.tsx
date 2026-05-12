@@ -3,6 +3,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
 import { USE_DJANGO_BACKEND } from '../services/api';
+import { clearLocalAuthToken, getLocalAuthToken } from '../services/api/_shared';
 import { User } from '../types';
 
 const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
@@ -33,6 +34,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     idleTimerRef.current = setTimeout(async () => {
       if (userRef.current) {
         try { await signOut(auth); } catch { /* ignore */ }
+        clearLocalAuthToken();
         setUser(null);
         sessionStorage.removeItem('uniflow_active_user');
         sessionStorage.removeItem('uni_role');
@@ -110,10 +112,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           console.error("AuthContext: Failed to resolve user profile:", e);
         }
       } else {
-        // Signed out
-        setUser(null);
-        sessionStorage.removeItem('uniflow_active_user');
-        sessionStorage.removeItem('uni_role');
+        const localToken = USE_DJANGO_BACKEND ? getLocalAuthToken() : null;
+        if (localToken) {
+          try {
+            const { getMe } = await import('../services/api');
+            const profile = await getMe();
+            const userData = { ...profile, authUid: `local:${profile.id}` } as User;
+            setUser(userData);
+            sessionStorage.setItem('uniflow_active_user', JSON.stringify(userData));
+          } catch (e) {
+            console.warn('AuthContext: local Django session could not be restored:', e);
+            clearLocalAuthToken();
+            setUser(null);
+            sessionStorage.removeItem('uniflow_active_user');
+            sessionStorage.removeItem('uni_role');
+          }
+        } else {
+          // Signed out
+          setUser(null);
+          sessionStorage.removeItem('uniflow_active_user');
+          sessionStorage.removeItem('uni_role');
+        }
       }
       setIsLoading(false);
     });
@@ -134,6 +153,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (e) {
       console.error('AuthContext: Logout error', e);
     } finally {
+      clearLocalAuthToken();
       setUser(null);
       sessionStorage.clear();
       localStorage.removeItem('userRole');

@@ -83,6 +83,20 @@ export const API_BASE_URL: string =
 export const USE_DJANGO_BACKEND: boolean =
     (import.meta.env.VITE_USE_DJANGO_BACKEND as string | undefined)?.toLowerCase() === 'true';
 
+const LOCAL_AUTH_TOKEN_KEY = 'uniflow_local_auth_token';
+
+export function setLocalAuthToken(token: string): void {
+    sessionStorage.setItem(LOCAL_AUTH_TOKEN_KEY, token);
+}
+
+export function clearLocalAuthToken(): void {
+    sessionStorage.removeItem(LOCAL_AUTH_TOKEN_KEY);
+}
+
+export function getLocalAuthToken(): string | null {
+    return sessionStorage.getItem(LOCAL_AUTH_TOKEN_KEY);
+}
+
 // ─── Case Conversion Helpers ──────────────────────────────────────────────────
 
 /** Convert a snake_case string to camelCase. */
@@ -158,6 +172,9 @@ function _waitForAuth(): Promise<void> {
  * Throws if no user is authenticated or if the token fetch stalls.
  */
 async function _getIdToken(): Promise<string> {
+    const localToken = getLocalAuthToken();
+    if (localToken) return localToken;
+
     await _waitForAuth();
     const user = getAuth().currentUser;
     if (!user) {
