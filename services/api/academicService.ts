@@ -317,6 +317,16 @@ export async function fetchAcademicSessions(): Promise<AcademicSession[]> {
     return fetchList<AcademicSession>('/academic-sessions/');
 }
 
+export async function createAcademicSession(payload: {
+    startYear: number;
+    label: string;
+}): Promise<AcademicSession> {
+    return apiFetch<AcademicSession>('/academic-sessions/', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+    });
+}
+
 export async function createSemester(payload: CreateSemesterPayload): Promise<Semester> {
     return apiFetch<Semester>('/semesters/', {
         method: 'POST',

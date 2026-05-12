@@ -7,15 +7,17 @@ from api.models import *  # noqa: F403
 from django.contrib.auth.models import User
 
 
-# ─── Academic Sessions (read-only, P4) ──────────────────────────────────────
+# ─── Academic Sessions (P4 read, P2a admin-only create) ─────────────────────
 
 class AcademicSessionSerializer(serializers.ModelSerializer):
-    """Read-only projection used by the SessionSelect dropdown."""
+    """Projection used by SessionSelect (read) and the Academic Years card
+    (admin-only create). `start_year` and `label` are unique on the model, so
+    DRF's auto-generated UniqueValidator returns clean 400 errors on dup."""
 
     class Meta:
         model = AcademicSession
         fields = ['id', 'start_year', 'label']
-        read_only_fields = fields
+        read_only_fields = ['id']
 
 
 # ─── Semesters ───────────────────────────────────────────────────────────────

@@ -175,18 +175,28 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
 
 
 
-class AcademicSessionViewSet(viewsets.ReadOnlyModelViewSet):
+class AcademicSessionViewSet(viewsets.ModelViewSet):
     """
     /api/v1/academic-sessions/
 
-    Read-only list of `AcademicSession` rows used by the SessionSelect
-    dropdown (P4). Sessions are pre-existing records created by
-    administrative process; this endpoint only exposes them for selection.
+    GET (list + retrieve) — any authenticated user. Used by SessionSelect.
+    POST (create) — admin only. P2a Academic Years card surfaces this for
+    in-app session creation; HODs see the list but cannot add new years.
+
+    PUT / PATCH / DELETE are intentionally disabled — edit-by-label is
+    risky given downstream Semester foreign keys, and delete would cascade
+    catastrophically. Sessions are append-only from the SIS app's
+    perspective; legacy-fixup edits still go through Django admin.
     """
     queryset = AcademicSession.objects.all()
     serializer_class = AcademicSessionSerializer
-    permission_classes = [IsAuthenticated]
+    http_method_names = ['get', 'post', 'head', 'options']
     ordering = ['-start_year']
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsAdminGroup()]
 
 
 class SemesterViewSet(viewsets.ModelViewSet):

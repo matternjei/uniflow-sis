@@ -9,7 +9,9 @@ import { fetchSemesters, createSemester } from '../services/api';
 import { PageHeader, Card, Badge, Button, Input, HelpHint, EmptyState } from '../components/ui';
 import SetupStepper, { deriveCompletedSteps, deriveCurrentStep, type SetupStepperState } from '../components/admin/SetupStepper';
 import SessionSelect from '../components/admin/SessionSelect';
+import AcademicYearsCard from '../components/admin/AcademicYearsCard';
 import { useActiveSession } from '../hooks/useActiveSession';
+import type { AcademicSession } from '../types';
 import {
   SEMESTER_TILES,
   computeTileState,
@@ -73,6 +75,7 @@ const AcademicSetup: React.FC = () => {
     sessions: hookSessions,
     activeSession: hookActiveSession,
     loading: hookLoading,
+    refetch: refetchActiveSession,
   } = useActiveSession();
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
   const [selectedTile, setSelectedTile] = useState<TileKey | null>(null);
@@ -249,6 +252,14 @@ const AcademicSetup: React.FC = () => {
     }
   };
 
+  // P2a — when the operator creates a new academic year, refresh the hook's
+  // sessions list and auto-select the new year in the SessionSelect below.
+  const handleAcademicYearCreated = async (newSession: AcademicSession) => {
+    setSelectedSessionId(newSession.id);
+    setSemError(null);
+    await refetchActiveSession();
+  };
+
   const handleToggleSemester = async (s: Semester, targetOpen: boolean) => {
     setTogglingId(s.id);
     setSemError(null);
@@ -390,6 +401,15 @@ const AcademicSetup: React.FC = () => {
             {/* Workflow stepper */}
             <SetupStepper currentStep={currentStep} completedSteps={completedSteps} />
 
+            {/* P2a — Academic Years card. Prerequisite to the workflow steps;
+                deliberately rendered above the stepper-driven cards. */}
+            <AcademicYearsCard
+              sessions={hookSessions}
+              loading={hookLoading}
+              isAdmin={isAdmin}
+              onCreated={handleAcademicYearCreated}
+            />
+
             {/* Step 1 — Manage Semesters (with simplified create form) */}
             <section className="space-y-4">
               <header>
@@ -412,7 +432,7 @@ const AcademicSetup: React.FC = () => {
                 ) : sessionsList.length === 0 ? (
                   <p className="text-sm text-amber-600 dark:text-amber-400">
                     <i className="fa-solid fa-triangle-exclamation mr-1"></i>
-                    No academic sessions found yet. An admin needs to create one before semesters can be added.
+                    No academic years found yet. Create one in the <strong>Academic Years</strong> card above before adding semesters.
                   </p>
                 ) : (
                   <>
