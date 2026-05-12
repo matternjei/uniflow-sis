@@ -20,6 +20,7 @@ interface ThemeContextType {
 const Layout: React.FC = () => {
   const { user } = useAuth();
   const location = useLocation();
+  const isDashboard = location.pathname === '/';
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isDark, setIsDark] = useState(() => {
     return localStorage.getItem('uniflow_theme') === 'dark';
@@ -45,19 +46,21 @@ const Layout: React.FC = () => {
 
   return (
     <ToastProvider>
-      <div className="min-h-screen bg-[#f8f7fc] dark:bg-slate-950 flex print:bg-white print:block">
-        <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <div className={`${isDashboard ? 'min-h-screen bg-[#e0f2f1] dark:bg-slate-950 print:bg-white' : 'min-h-screen bg-[#f8f7fc] dark:bg-slate-950 flex print:bg-white print:block'}`}>
+        {!isDashboard && <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />}
 
-        <div className="flex-1 lg:ml-64 flex flex-col min-h-screen transition-all duration-300 print:ml-0 print:h-auto">
-          <TopBar
-            onMenuClick={() => setSidebarOpen(true)}
-            isDark={isDark}
-            toggleTheme={toggleTheme}
-          />
+        <div className={`${isDashboard ? 'min-h-screen print:h-auto' : 'flex-1 lg:ml-64 flex flex-col min-h-screen transition-all duration-300 print:ml-0 print:h-auto'}`}>
+          {!isDashboard && (
+            <TopBar
+              onMenuClick={() => setSidebarOpen(true)}
+              isDark={isDark}
+              toggleTheme={toggleTheme}
+            />
+          )}
 
-          <main id="main-content" tabIndex={-1} className="flex-1 p-4 lg:p-8 pb-20 lg:pb-8 overflow-y-auto print:p-0 print:overflow-visible outline-none">
-            <div className="max-w-7xl mx-auto print:max-w-none">
-              <Breadcrumbs className="mb-4 print:hidden" />
+          <main id="main-content" tabIndex={-1} className={`${isDashboard ? 'min-h-screen p-3 sm:p-5 outline-none print:p-0' : 'flex-1 p-4 lg:p-8 pb-20 lg:pb-8 overflow-y-auto print:p-0 print:overflow-visible outline-none'}`}>
+            <div className={`${isDashboard ? 'w-full' : 'max-w-7xl mx-auto print:max-w-none'}`}>
+              {!isDashboard && <Breadcrumbs className="mb-4 print:hidden" />}
               {/* key resets the boundary on every navigation so stale errors don't bleed across pages */}
               <ErrorBoundary key={location.pathname}>
                 <PageTransition>
@@ -69,8 +72,8 @@ const Layout: React.FC = () => {
         </div>
 
         <OfflineBanner />
-        <MobileBottomNav />
-        <FloatingActionButton />
+        {!isDashboard && <MobileBottomNav />}
+        {!isDashboard && <FloatingActionButton />}
         <CommandPalette />
       </div>
     </ToastProvider>

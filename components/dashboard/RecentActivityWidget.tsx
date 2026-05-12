@@ -65,8 +65,7 @@ const RecentActivityWidget: React.FC = () => {
       try {
         const entries = await fetchAuditLogs(10);
         setLogs(entries);
-      } catch (e) {
-        console.error('RecentActivityWidget error:', e);
+      } catch {
         setError(true);
       } finally {
         setLoading(false);
