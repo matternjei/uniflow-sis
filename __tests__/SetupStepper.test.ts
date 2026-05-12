@@ -35,9 +35,15 @@ describe('ACADEMIC_SETUP_STEPS', () => {
     }
   });
 
-  it('routes only point at the two existing setup pages', () => {
-    const routes = new Set(ACADEMIC_SETUP_STEPS.map(s => s.route));
-    expect([...routes].sort()).toEqual(['/academic-setup', '/course-manager']);
+  it('routes point at the existing setup pages with workflow hashes', () => {
+    const routes = ACADEMIC_SETUP_STEPS.map(s => s.route);
+    expect(routes).toEqual([
+      '/academic-setup#semesters',
+      '/academic-setup#semesters',
+      '/course-manager#mount',
+      '/course-manager#assign',
+      '/academic-setup#semesters',
+    ]);
   });
 });
 

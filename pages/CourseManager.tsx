@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import AdminCourseMounting from '../components/AdminCourseMounting';
 import BulkMountPanel from '../components/admin/BulkMountPanel';
 import SetupStepper, {
@@ -23,9 +23,28 @@ const TAB_TO_STEP: Record<CourseManagerTab, SetupStepKey> = {
   bulk:   'mount',
 };
 
+function tabFromHash(): CourseManagerTab {
+  if (typeof window === 'undefined') return 'mount';
+  const hash = window.location.hash.replace('#', '').toLowerCase();
+  if (hash === 'assign' || hash === 'bulk') return hash;
+  return 'mount';
+}
+
 const CourseManager: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<CourseManagerTab>('mount');
+  const [activeTab, setActiveTab] = useState<CourseManagerTab>(() => tabFromHash());
   const currentStep = TAB_TO_STEP[activeTab];
+
+  useEffect(() => {
+    const onHashChange = () => setActiveTab(tabFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const handleTabChange = (key: string) => {
+    const next = key as CourseManagerTab;
+    setActiveTab(next);
+    window.history.replaceState(null, '', `#${next}`);
+  };
 
   // Compute completedSteps so the stepper renders Semester / Gates as
   // clickable back-links when they're already done. Mount/Assign/Open
@@ -59,7 +78,7 @@ const CourseManager: React.FC = () => {
       <Tabs
         tabs={[...TABS]}
         activeKey={activeTab}
-        onChange={(k) => setActiveTab(k as CourseManagerTab)}
+        onChange={handleTabChange}
       />
 
       {activeTab === 'bulk' ? (

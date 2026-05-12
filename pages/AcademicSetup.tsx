@@ -20,6 +20,29 @@ import {
   type TileKey,
 } from './AcademicSetup.helpers';
 
+type AcademicSetupTab = 'ASSESSMENT' | 'ATTENDANCE' | 'SEMESTERS' | 'MAINTENANCE';
+
+function tabFromHash(): AcademicSetupTab {
+  if (typeof window === 'undefined') return 'ASSESSMENT';
+  switch (window.location.hash.replace('#', '').toLowerCase()) {
+    case 'attendance':
+      return 'ATTENDANCE';
+    case 'semesters':
+      return 'SEMESTERS';
+    case 'maintenance':
+      return 'MAINTENANCE';
+    default:
+      return 'ASSESSMENT';
+  }
+}
+
+const TAB_HASH: Record<AcademicSetupTab, string> = {
+  ASSESSMENT: '#assessment',
+  ATTENDANCE: '#attendance',
+  SEMESTERS: '#semesters',
+  MAINTENANCE: '#maintenance',
+};
+
 // Convert an ISO string from the server into a value the native datetime-local
 // input accepts (YYYY-MM-DDTHH:MM in the user's local timezone).
 function toLocalInput(iso: string): string {
@@ -31,7 +54,7 @@ function toLocalInput(iso: string): string {
 
 const AcademicSetup: React.FC = () => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<'ASSESSMENT' | 'ATTENDANCE' | 'SEMESTERS' | 'MAINTENANCE'>('ASSESSMENT');
+  const [activeTab, setActiveTab] = useState<AcademicSetupTab>(() => tabFromHash());
 
   // Attendance debarment threshold
   const [threshold, setThreshold] = useState<number>(21);
@@ -92,6 +115,17 @@ const AcademicSetup: React.FC = () => {
     };
     loadThreshold();
   }, []);
+
+  useEffect(() => {
+    const onHashChange = () => setActiveTab(tabFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const handleTabChange = (tab: AcademicSetupTab) => {
+    setActiveTab(tab);
+    window.history.replaceState(null, '', TAB_HASH[tab]);
+  };
 
   useEffect(() => {
     if (activeTab !== 'SEMESTERS') return;
@@ -321,17 +355,17 @@ const AcademicSetup: React.FC = () => {
 
       {/* Tabs */}
       <div className="flex border-b border-slate-200 dark:border-slate-700 overflow-x-auto">
-        <Button variant="ghost" onClick={() => setActiveTab('ASSESSMENT')} icon="fa-solid fa-clipboard-question" className={tabCls('ASSESSMENT')}>
+        <Button variant="ghost" onClick={() => handleTabChange('ASSESSMENT')} icon="fa-solid fa-clipboard-question" className={tabCls('ASSESSMENT')}>
           Assessments
         </Button>
-        <Button variant="ghost" onClick={() => setActiveTab('ATTENDANCE')} icon="fa-solid fa-clipboard-user" className={tabCls('ATTENDANCE')}>
+        <Button variant="ghost" onClick={() => handleTabChange('ATTENDANCE')} icon="fa-solid fa-clipboard-user" className={tabCls('ATTENDANCE')}>
           Attendance
         </Button>
-        <Button variant="ghost" onClick={() => setActiveTab('SEMESTERS')} icon="fa-solid fa-calendar-days" className={tabCls('SEMESTERS')}>
+        <Button variant="ghost" onClick={() => handleTabChange('SEMESTERS')} icon="fa-solid fa-calendar-days" className={tabCls('SEMESTERS')}>
           Semesters
         </Button>
         {isAdmin && (
-          <Button variant="ghost" onClick={() => setActiveTab('MAINTENANCE')} icon="fa-solid fa-screwdriver-wrench" className={tabCls('MAINTENANCE', true)}>
+          <Button variant="ghost" onClick={() => handleTabChange('MAINTENANCE')} icon="fa-solid fa-screwdriver-wrench" className={tabCls('MAINTENANCE', true)}>
             Maintenance
           </Button>
         )}
