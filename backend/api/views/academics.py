@@ -130,6 +130,7 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
             'semester': data.get('semester'),
             'year': data.get('year'),
             'level': data.get('level', 100),
+            'semester_type': data.get('semester_type', data.get('semesterType', 'REGULAR')),
         }
 
         course = Course.objects.filter(pk=lookup['course_id']).first()

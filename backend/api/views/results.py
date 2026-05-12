@@ -249,6 +249,13 @@ def _calc_weighted_score(
     )
 
 
+def _is_resit_attempt(registration_type: str | None) -> bool:
+    return registration_type in ('TRAIL', 'RESIT')
+
+
+def _calc_resit_score(raw_score: float) -> float:
+    return min(min(raw_score, 100.0), 50.0)
+
 
 class AcademicResultViewSet(viewsets.ModelViewSet):
     """
@@ -426,16 +433,19 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             for field, value in patch.items():
                 setattr(row, field, value)
             if row.exam_score is not None:
-                q = float(row.quiz_score or 0.0)
-                m = float(row.midsem_score or 0.0)
-                e = float(row.exam_score)
-                qmax = float(row.quiz_max or 100.0)
-                mmax = float(row.midsem_max or 100.0)
-                emax = float(row.exam_max or 100.0)
-                weighted = _calc_weighted_score(q, m, e, qmax, mmax, emax)
-                if row.registration_type == 'TRAIL':
-                    weighted = min(weighted, 50.0)
-                row.score = min(weighted, 100.0)
+                if _is_resit_attempt(row.registration_type):
+                    row.quiz_score = None
+                    row.midsem_score = None
+                    row.exam_max = 100.0
+                    row.score = _calc_resit_score(float(row.exam_score))
+                else:
+                    q = float(row.quiz_score or 0.0)
+                    m = float(row.midsem_score or 0.0)
+                    e = float(row.exam_score)
+                    qmax = float(row.quiz_max or 100.0)
+                    mmax = float(row.midsem_max or 100.0)
+                    emax = float(row.exam_max or 100.0)
+                    row.score = min(_calc_weighted_score(q, m, e, qmax, mmax, emax), 100.0)
                 row.grade = _calc_grade(row.score)
             row.save()
             edited += 1
@@ -711,16 +721,21 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             # scores are explicitly non-None.  A null exam_score means the exam
             # has not been entered yet; score and grade must not be written.
             if update_fields.get('exam_score') is not None:
-                q = float(update_fields.get('quiz_score') or 0.0)
-                m = float(update_fields.get('midsem_score') or 0.0)
-                e = float(update_fields.get('exam_score'))
-                qmax = float(update_fields.get('quiz_max') or 100.0)
-                mmax = float(update_fields.get('midsem_max') or 100.0)
-                emax = float(update_fields.get('exam_max') or 100.0)
-                calculated = _calc_weighted_score(q, m, e, qmax, mmax, emax)
-                if update_fields.get('registration_type') == 'TRAIL':
-                    calculated = min(calculated, 50.0)
-                update_fields['score'] = min(calculated, 100.0)
+                if _is_resit_attempt(update_fields.get('registration_type')):
+                    update_fields['quiz_score'] = None
+                    update_fields['midsem_score'] = None
+                    update_fields['quiz_max'] = 100.0
+                    update_fields['midsem_max'] = 100.0
+                    update_fields['exam_max'] = 100.0
+                    update_fields['score'] = _calc_resit_score(float(update_fields.get('exam_score')))
+                else:
+                    q = float(update_fields.get('quiz_score') or 0.0)
+                    m = float(update_fields.get('midsem_score') or 0.0)
+                    e = float(update_fields.get('exam_score'))
+                    qmax = float(update_fields.get('quiz_max') or 100.0)
+                    mmax = float(update_fields.get('midsem_max') or 100.0)
+                    emax = float(update_fields.get('exam_max') or 100.0)
+                    update_fields['score'] = min(_calc_weighted_score(q, m, e, qmax, mmax, emax), 100.0)
                 update_fields['grade'] = _calc_grade(update_fields['score'])
             else:
                 update_fields.pop('score', None)

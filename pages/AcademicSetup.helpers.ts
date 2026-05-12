@@ -9,7 +9,7 @@
  * `deriveSemesterDefaults`, which fills in the four fields a human used to
  * type by hand: `label`, `sequence`, `semesterNumber`, `parentSemester`.
  */
-import type { CreateSemesterPayload, Semester } from '../types';
+import type { AcademicSession, CreateSemesterPayload, Semester } from '../types';
 
 export type TileKey = 'sem1-regular' | 'sem2-regular' | 'sem1-resit' | 'sem2-resit';
 
@@ -102,10 +102,7 @@ export function deriveSemesterDefaults(
   };
 }
 
-export interface AvailableSession {
-  id: string;
-  label: string;
-}
+export type AvailableSession = AcademicSession;
 
 /**
  * Derive the distinct list of `AcademicSession`s the operator can target,
@@ -120,6 +117,10 @@ export function deriveSessions(semesters: Semester[]): AvailableSession[] {
     }
   }
   return [...map.entries()]
-    .map(([id, label]) => ({ id, label }))
+    .map(([id, label]) => ({
+      id,
+      label,
+      startYear: Number(label.match(/\d{4}/)?.[0] ?? 0),
+    }))
     .sort((a, b) => b.label.localeCompare(a.label));
 }

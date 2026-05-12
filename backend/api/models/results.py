@@ -125,7 +125,19 @@ class AcademicResult(models.Model):
     ]
 
     def save(self, *args, **kwargs):
-        if self.exam_score is None:
+        if self.registration_type in ('TRAIL', 'RESIT'):
+            raw_score = self.exam_score if self.exam_score is not None else self.score
+            if raw_score is None:
+                self.score = None
+                self.grade = ''
+            else:
+                raw_score = min(float(raw_score), 100)
+                self.exam_score = raw_score
+                self.quiz_score = None
+                self.midsem_score = None
+                self.score = min(raw_score, 50)
+                self.grade = self._grade_for_score(self.score)
+        elif self.exam_score is None:
             self.score = None
             self.grade = ''
         else:
@@ -152,16 +164,17 @@ class AcademicResult(models.Model):
                     (e / emax) * self._WEIGHT_EXAM,
                     2,
                 )
-            if self.registration_type == 'TRAIL':
-                total = min(total, 50)
             self.score = min(total, 100)
-            # Auto-compute grade letter
-            self.grade = 'E'
-            for threshold, letter in self._GRADE_THRESHOLDS:
-                if self.score >= threshold:
-                    self.grade = letter
-                    break
+            self.grade = self._grade_for_score(self.score)
         super().save(*args, **kwargs)
+
+    def _grade_for_score(self, score):
+        grade = 'E'
+        for threshold, letter in self._GRADE_THRESHOLDS:
+            if score >= threshold:
+                grade = letter
+                break
+        return grade
 
     @property
     def is_fail(self) -> bool:

@@ -154,8 +154,8 @@ describe('deriveSessions', () => {
       semester({ academicSession: 's2', academicSessionLabel: '2024/2025', id: 'c' }),
     ];
     expect(deriveSessions(sems)).toEqual([
-      { id: 's1', label: '2025/2026' },
-      { id: 's2', label: '2024/2025' },
+      { id: 's1', label: '2025/2026', startYear: 2025 },
+      { id: 's2', label: '2024/2025', startYear: 2024 },
     ]);
   });
 

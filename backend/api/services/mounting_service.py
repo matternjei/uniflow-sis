@@ -52,7 +52,9 @@ class MountingService(BaseService):
 
         keys = _offering_keys(semester)
         existing_codes = set(
-            CourseOffering.objects.filter(level=level, **keys)
+            CourseOffering.objects.filter(
+                level=level, semester_type=semester.semester_type, **keys
+            )
             .values_list("course__code", flat=True)
         )
 
@@ -102,13 +104,13 @@ class MountingService(BaseService):
                 _, was_created = CourseOffering.objects.get_or_create(
                     course=pc.course,
                     level=level,
+                    semester_type=semester.semester_type,
                     **keys,
                     defaults={
                         "tutor": None,
                         "programme_id": str(programme_id),
                         "is_registration_open": False,
                         "grading_type": "STANDARD",
-                        "semester_type": semester.semester_type,
                     },
                 )
                 if was_created:
@@ -119,6 +121,7 @@ class MountingService(BaseService):
                     course=pc.course,
                     level=level,
                     programme_id="",
+                    semester_type=semester.semester_type,
                     **keys,
                 ).update(programme_id=str(programme_id))
                 skipped.append(pc.course.code)
@@ -158,9 +161,9 @@ class MountingService(BaseService):
         regular_keys = _offering_keys(regular_semester)
         resit_keys = _offering_keys(resit_semester)
 
-        regular_offerings = CourseOffering.objects.filter(**regular_keys).select_related(
-            "course", "tutor"
-        )
+        regular_offerings = CourseOffering.objects.filter(
+            semester_type="REGULAR", **regular_keys
+        ).select_related("course", "tutor")
         created, skipped = [], []
 
         with transaction.atomic():
@@ -168,12 +171,12 @@ class MountingService(BaseService):
                 _, was_created = CourseOffering.objects.get_or_create(
                     course=offering.course,
                     level=offering.level,
+                    semester_type="RESIT",
                     **resit_keys,
                     defaults={
                         "tutor": offering.tutor,
                         "is_registration_open": False,
                         "grading_type": offering.grading_type,
-                        "semester_type": "RESIT",
                     },
                 )
                 (created if was_created else skipped).append(offering.course.code)

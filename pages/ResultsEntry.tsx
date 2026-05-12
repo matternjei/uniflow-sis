@@ -103,6 +103,10 @@ const ResultsEntry: React.FC = () => {
   // Vacation Practicum courses use a single exam score (100% weight, no quiz/midsem)
   const selectedCourseObj = courseList.find(c => c.id === selectedBulkCourseId);
   const isVacationPracticum = selectedCourseObj?.course.code.startsWith('VP ') ?? false;
+  const isSelectedResitCourse = selectedCourseObj?.semesterType === 'RESIT';
+  const usesSingleScore = isVacationPracticum || isSelectedResitCourse;
+  const isResitAttempt = (registrationType?: RegistrationType) =>
+      registrationType === RegistrationType.TRAIL || registrationType === RegistrationType.RESIT;
 
   // --- ACADEMIC YEAR HELPER ---
   const getAcademicYearLabel = (course: CourseOffering) => {
@@ -289,7 +293,10 @@ const ResultsEntry: React.FC = () => {
   const calculateTotalAndGrade = (q: number = 0, m: number = 0, e: number = 0, cfg = courseConfig, vp = false, trail = false) => {
       let total: number;
       let qW = 0, mW = 0, eW = 0;
-      if (vp) {
+      if (trail) {
+          total = Math.min(Math.round(Math.min(e, 100)), 50);
+          eW = total;
+      } else if (vp) {
           // VP: single score, 100% weight on exam field
           total = Math.round((e / (cfg.examMax || 100)) * 100);
           eW = total;
@@ -299,8 +306,6 @@ const ResultsEntry: React.FC = () => {
           eW = (e / (cfg.examMax || 100)) * WEIGHT_EXAM;
           total = Math.round(qW + mW + eW);
       }
-      // TRAIL (resit) registrations are capped at 50 — maximum grade D
-      if (trail) total = Math.min(total, 50);
       let grade = 'F';
       if (total >= 80) grade = 'A';
       else if (total >= 75) grade = 'B+';
@@ -328,7 +333,9 @@ const ResultsEntry: React.FC = () => {
     vp = false
   ): { total: number; grade: string } => {
     let total = 0;
-    if (vp) {
+    if (trail) {
+      total = Math.min(Math.round(Math.min(result.examScore ?? result.score ?? 0, 100)), 50);
+    } else if (vp) {
       total = Math.round(((result.examScore ?? 0) / (courseConfig.examMax || 100)) * 100);
     } else {
       for (const comp of comps) {
@@ -337,7 +344,6 @@ const ResultsEntry: React.FC = () => {
       }
       total = Math.round(total);
     }
-    if (trail) total = Math.min(total, 50);
     let grade = 'F';
     if (total >= 80) grade = 'A';
     else if (total >= 75) grade = 'B+';
@@ -370,13 +376,18 @@ const ResultsEntry: React.FC = () => {
   const handleManualEntry = (studentId: string, componentId: string, valueStr: string) => {
     const comp = assessmentComponents.find(c => c.id === componentId);
     const isExamOnly = comp?.isExamOnly ?? (componentId === 'exam');
-    if (!selectedBulkCourseId || (isTutor && isExamOnly)) return;
+    const isResitSingleScore = isSelectedResitCourse && componentId === 'exam';
+    if (!selectedBulkCourseId || (isTutor && isExamOnly && !isResitSingleScore)) return;
       const course = courseList.find(c => c.id === selectedBulkCourseId);
       if (!course) return;
 
       const numVal = valueStr === '' ? undefined : parseFloat(valueStr);
       if (numVal !== undefined && (isNaN(numVal) || numVal < 0)) return;
-      if (numVal !== undefined && comp && numVal > comp.maxScore) {
+      if (numVal !== undefined && isResitSingleScore && numVal > 100) {
+          showToast('Resit score cannot exceed 100.', 'error');
+          return;
+      }
+      if (numVal !== undefined && comp && !isResitSingleScore && numVal > comp.maxScore) {
           showToast(`${comp.label} score cannot exceed ${comp.maxScore}.`, 'error');
           return;
       }
@@ -405,7 +416,7 @@ const ResultsEntry: React.FC = () => {
       }
 
       const studentMeta = enrolledStudentData.find(r => r.studentId === studentId);
-      const isTrail = studentMeta?.registrationType === RegistrationType.TRAIL;
+      const isTrail = isResitAttempt(studentMeta?.registrationType) || isSelectedResitCourse;
       const { total, grade } = calcComponentTotal(entry, assessmentComponents, isTrail, isVacationPracticum);
       entry.score = total; entry.grade = grade;
       setResults(newResults);
@@ -417,7 +428,7 @@ const ResultsEntry: React.FC = () => {
       if (!selectedCourse) return;
 
       // Validate assessment component weights sum to 100
-      if (!isVacationPracticum) {
+      if (!usesSingleScore) {
           const { valid, error } = validateComponentWeights(assessmentComponents);
           if (!valid) {
               showToast(error || 'Assessment component weights must sum to 100%.', 'error');
@@ -459,6 +470,16 @@ const ResultsEntry: React.FC = () => {
           if (!eligibleStudentIds.has(sId)) continue;
           const existing = results.find(r => r.studentId === sId && r.courseCode === selectedCourse.course.code);
           if (!existing) continue;
+          const studentMeta = enrolledStudentData.find(r => r.studentId === sId);
+          const isTrail = isResitAttempt(studentMeta?.registrationType) || isSelectedResitCourse;
+          if (isTrail) {
+              const rawScore = existing.examScore ?? existing.score;
+              if (rawScore !== undefined && rawScore > 100) {
+                  showToast(`${student.name} Resit Score cannot exceed 100.`, 'error');
+                  return;
+              }
+              continue;
+          }
           for (const comp of assessmentComponents) {
               const score = getScoreForComponent(existing, comp.id);
               if (score !== undefined && score > comp.maxScore) {
@@ -500,8 +521,8 @@ const ResultsEntry: React.FC = () => {
 
                   // Apply TRAIL cap: resit scores must not exceed 50 (grade D)
                   const studentMeta = enrolledStudentData.find(r => r.studentId === sId);
-                  const regType = studentMeta?.registrationType ?? RegistrationType.REGULAR;
-                  const isTrail = regType === RegistrationType.TRAIL;
+                  const regType = studentMeta?.registrationType ?? (isSelectedResitCourse ? RegistrationType.TRAIL : RegistrationType.REGULAR);
+                  const isTrail = isResitAttempt(regType) || isSelectedResitCourse;
                   const { total: cappedScore, grade: cappedGrade } = calcComponentTotal(
                       cleanBase as AcademicResult, assessmentComponents, isTrail, isVacationPracticum
                   );
@@ -524,9 +545,14 @@ const ResultsEntry: React.FC = () => {
                           || effectiveStatus === ResultStatus.PUBLISHED,
                       // Store the max scores so Approvals can recalculate totals
                       // correctly without needing to fetch courseConfig separately.
-                      quizMax: courseConfig.quizMax,
-                      midsemMax: courseConfig.midsemMax,
-                      examMax: courseConfig.examMax,
+                      quizScore: isTrail ? undefined : (cleanBase as AcademicResult).quizScore,
+                      midsemScore: isTrail ? undefined : (cleanBase as AcademicResult).midsemScore,
+                      examScore: isTrail
+                          ? ((cleanBase as AcademicResult).examScore ?? (cleanBase as AcademicResult).score ?? 0)
+                          : (cleanBase as AcademicResult).examScore,
+                      quizMax: isTrail ? 100 : courseConfig.quizMax,
+                      midsemMax: isTrail ? 100 : courseConfig.midsemMax,
+                      examMax: isTrail ? 100 : courseConfig.examMax,
                   };
                   return updated;
               });
@@ -537,7 +563,7 @@ const ResultsEntry: React.FC = () => {
           // course page-load (before any result rows exist) still shows the
           // configured maxes. Best-effort: rows already carry the maxes, so
           // a failure here is recoverable by saving again.
-          if (selectedBulkCourseId) {
+          if (selectedBulkCourseId && !isSelectedResitCourse) {
               try {
                   await saveCourseConfig(selectedBulkCourseId, {
                       quizMax: courseConfig.quizMax,
@@ -656,7 +682,8 @@ const ResultsEntry: React.FC = () => {
               setResults(prev => prev.map(r => {
                   if (r.courseCode === course.course.code) {
                       // Re-calculate using BOTH helpers to ensure consistency across UI columns
-                      const { total, grade } = calculateTotalAndGrade(r.quizScore, r.midsemScore, r.examScore, newConfig, isVacationPracticum);
+                      const isTrail = isSelectedResitCourse || isResitAttempt(r.registrationType);
+                      const { total, grade } = calculateTotalAndGrade(r.quizScore, r.midsemScore, r.examScore, newConfig, isVacationPracticum, isTrail);
                       return { ...r, score: total, grade };
                   }
                   return r;
@@ -757,7 +784,7 @@ const ResultsEntry: React.FC = () => {
       }
 
       const studentMeta = enrolledStudentData.find(r => r.studentId === row.studentId);
-      const isTrail = studentMeta?.registrationType === RegistrationType.TRAIL;
+      const isTrail = isResitAttempt(studentMeta?.registrationType) || isSelectedResitCourse;
       const { total, grade } = calcComponentTotal(entry, assessmentComponents, isTrail, isVacationPracticum);
       entry.score = total;
       entry.grade = grade;
@@ -821,7 +848,7 @@ const ResultsEntry: React.FC = () => {
           const sId = student.studentId || student.id;
           const result = results.find(r => r.studentId === sId && r.courseCode === code);
           const regType = student.registrationType ?? RegistrationType.REGULAR;
-          const isTrail = regType === RegistrationType.TRAIL;
+          const isTrail = isResitAttempt(regType) || isSelectedResitCourse;
           const isDebarred = student.registrationStatus === 'DEBARRED';
           // CA total = sum of weighted non-isExamOnly components
           const caComponents = assessmentComponents.filter(c => !c.isExamOnly);
@@ -1068,20 +1095,26 @@ const ResultsEntry: React.FC = () => {
                                        <span>Student Name / Index No.</span>
                                        <span className="block text-[10px] font-normal text-slate-400 mt-0.5">{enrolledStudents.length} enrolled</span>
                                    </th>
-                                   {isVacationPracticum ? (
+                                   {usesSingleScore ? (
                                         <th className="px-4 py-4 w-40 text-center bg-amber-50/50 dark:bg-amber-900/10 border-x border-slate-100 dark:border-slate-800">
-                                            <div className="font-bold text-slate-700 dark:text-slate-200">Practicum Score (100%)</div>
-                                            <div className="mt-1.5 flex items-center justify-center gap-1.5">
-                                                <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight text-amber-600/70">Total:</span>
-                                                <input 
-                                                    type="number"
-                                                    disabled={!canEditMaxScores}
-                                                    className="w-12 h-6 text-xs text-center border-b border-amber-300 dark:border-amber-700 focus:border-amber-500 focus:outline-none bg-white/50 dark:bg-amber-900/20 rounded font-bold text-slate-700 dark:text-slate-200"
-                                                    value={courseConfig.examMax}
-                                                    onChange={(e) => handleMaxScoreChange('examMax', e.target.value)}
-                                                    title={canEditMaxScores ? 'Set raw total points for Practicum Score' : 'Practicum total is locked for your role'}
-                                                />
+                                            <div className="font-bold text-slate-700 dark:text-slate-200">
+                                                {isSelectedResitCourse ? 'Resit Score (100%)' : 'Practicum Score (100%)'}
                                             </div>
+                                            {isVacationPracticum ? (
+                                                <div className="mt-1.5 flex items-center justify-center gap-1.5">
+                                                    <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight text-amber-600/70">Total:</span>
+                                                    <input 
+                                                        type="number"
+                                                        disabled={!canEditMaxScores}
+                                                        className="w-12 h-6 text-xs text-center border-b border-amber-300 dark:border-amber-700 focus:border-amber-500 focus:outline-none bg-white/50 dark:bg-amber-900/20 rounded font-bold text-slate-700 dark:text-slate-200"
+                                                        value={courseConfig.examMax}
+                                                        onChange={(e) => handleMaxScoreChange('examMax', e.target.value)}
+                                                        title={canEditMaxScores ? 'Set raw total points for Practicum Score' : 'Practicum total is locked for your role'}
+                                                    />
+                                                </div>
+                                            ) : (
+                                                <div className="mt-1.5 text-[10px] font-bold uppercase tracking-tight text-amber-600/70">Raw entry, capped at 50</div>
+                                            )}
                                         </th>
                                    ) : (
                                        [...assessmentComponents].sort((a, b) => a.order - b.order).map(comp => (
@@ -1102,7 +1135,7 @@ const ResultsEntry: React.FC = () => {
                                        ))
                                    )}
                                    <th className="px-4 py-4 w-20 text-center">Total</th>
-                                   {isTutor ? <th className="px-4 py-4 w-24 text-center bg-slate-100 dark:bg-slate-800">Total CA (40%)</th> : <th className="px-4 py-4 w-16 text-center">Grade</th>}
+                                   {isTutor && !isSelectedResitCourse ? <th className="px-4 py-4 w-24 text-center bg-slate-100 dark:bg-slate-800">Total CA (40%)</th> : <th className="px-4 py-4 w-16 text-center">Grade</th>}
                                    <th className="px-4 py-4">Status</th>
                                </tr>
                            </thead>
@@ -1128,14 +1161,14 @@ const ResultsEntry: React.FC = () => {
                                                </div>
                                                <div className="text-xs text-slate-500">{student.studentId}</div>
                                            </td>
-                                           {isVacationPracticum ? (
+                                           {usesSingleScore ? (
                                                <td className="px-4 py-4 text-center bg-amber-50/20">
                                                    <input
-                                                       disabled={isLocked || isTutor}
+                                                       disabled={isLocked || (isTutor && isVacationPracticum)}
                                                        className="w-20 p-1.5 text-center border rounded bg-white dark:bg-slate-900 border-amber-300 dark:border-amber-700 font-bold"
                                                        value={result.examScore ?? ''}
                                                        onChange={(e) => handleManualEntry(student.studentId || student.id, 'exam', e.target.value)}
-                                                       type="number" min="0" max={courseConfig.examMax}
+                                                       type="number" min="0" max={isSelectedResitCourse ? 100 : courseConfig.examMax}
                                                        placeholder="-"
                                                    />
                                                </td>
@@ -1168,7 +1201,7 @@ const ResultsEntry: React.FC = () => {
                                                    </span>
                                                )}
                                            </td>
-                                           {isTutor ? <td className="px-4 py-4 text-center font-bold text-slate-500 bg-slate-50 dark:bg-slate-900/50">{caTotal === '0.0' ? '-' : caTotal}</td> : <td className={`px-4 py-4 text-center font-bold ${result.grade === 'F' && !result.id.startsWith('temp_') ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>{result.id.startsWith('temp_') ? '-' : result.grade}</td>}
+                                           {isTutor && !isSelectedResitCourse ? <td className="px-4 py-4 text-center font-bold text-slate-500 bg-slate-50 dark:bg-slate-900/50">{caTotal === '0.0' ? '-' : caTotal}</td> : <td className={`px-4 py-4 text-center font-bold ${result.grade === 'F' && !result.id.startsWith('temp_') ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>{result.id.startsWith('temp_') ? '-' : result.grade}</td>}
                                            <td className="px-4 py-4">
                                                <Badge variant={[ResultStatus.PUBLISHED, ResultStatus.APPROVED, ResultStatus.DEPT_APPROVED, ResultStatus.PRINCIPAL_APPROVED].includes(result.status) ? 'success' : result.status === ResultStatus.SUBMITTED ? 'info' : 'neutral'} size="sm">{result.status}</Badge>
                                                {result.status === ResultStatus.DRAFT && result.returnReason && (

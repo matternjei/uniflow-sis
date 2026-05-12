@@ -89,16 +89,23 @@ const WEIGHT_QUIZ = 15;
 const WEIGHT_MIDSEM = 25;
 const WEIGHT_EXAM = 60;
 
+const isResitAttempt = (registrationType?: RegistrationType) =>
+    registrationType === RegistrationType.TRAIL || registrationType === RegistrationType.RESIT;
+
 const calculateTotalAndGrade = (
     quiz: number, midsem: number, exam: number,
     quizMax = 100, midsemMax = 100, examMax = 100,
     trail = false
 ) => {
-    const qW = (quiz / (quizMax || 100)) * WEIGHT_QUIZ;
-    const mW = (midsem / (midsemMax || 100)) * WEIGHT_MIDSEM;
-    const eW = (exam / (examMax || 100)) * WEIGHT_EXAM;
-    let roundedTotal = Math.round(qW + mW + eW);
-    if (trail) roundedTotal = Math.min(roundedTotal, 50);
+    let roundedTotal: number;
+    if (trail) {
+        roundedTotal = Math.min(Math.round(Math.min(exam, 100)), 50);
+    } else {
+        const qW = (quiz / (quizMax || 100)) * WEIGHT_QUIZ;
+        const mW = (midsem / (midsemMax || 100)) * WEIGHT_MIDSEM;
+        const eW = (exam / (examMax || 100)) * WEIGHT_EXAM;
+        roundedTotal = Math.round(qW + mW + eW);
+    }
     let grade = 'E';
     if (roundedTotal >= 80) grade = 'A';
     else if (roundedTotal >= 75) grade = 'B+';
@@ -293,7 +300,9 @@ const Approvals: React.FC = () => {
         const errorKey = `${id}_${field}`;
         const result = deptResults.find(r => r.id === id);
         if (!result) return;
-        const maxForField = { quizScore: result.quizMax ?? 100, midsemScore: result.midsemMax ?? 100, examScore: result.examMax ?? 100 }[field];
+        const isTrail = isResitAttempt(result.registrationType);
+        if (isTrail && field !== 'examScore') return;
+        const maxForField = isTrail ? 100 : { quizScore: result.quizMax ?? 100, midsemScore: result.midsemMax ?? 100, examScore: result.examMax ?? 100 }[field];
         if (!isNaN(value) && value > maxForField) {
             setScoreErrors(prev => ({ ...prev, [errorKey]: `Max: ${maxForField}` }));
             return;
@@ -304,7 +313,7 @@ const Approvals: React.FC = () => {
             const q = field === 'quizScore' ? value : (r.quizScore || 0);
             const m = field === 'midsemScore' ? value : (r.midsemScore || 0);
             const e = field === 'examScore' ? value : (r.examScore || 0);
-            const isTrail = r.registrationType === RegistrationType.TRAIL;
+            const isTrail = isResitAttempt(r.registrationType);
             const { total, grade } = calculateTotalAndGrade(q, m, e, r.quizMax ?? 100, r.midsemMax ?? 100, r.examMax ?? 100, isTrail);
             return { ...r, [field]: value, score: total, grade };
         }));
@@ -316,6 +325,10 @@ const Approvals: React.FC = () => {
     const buildEditEntry = (r: AcademicResult): DeptApproveEdit | null => {
         const entry: DeptApproveEdit = { id: r.id };
         let hasField = false;
+        if (isResitAttempt(r.registrationType)) {
+            if (typeof r.examScore === 'number') { entry.exam_score = r.examScore; hasField = true; }
+            return hasField ? entry : null;
+        }
         if (typeof r.quizScore === 'number')   { entry.quiz_score   = r.quizScore;   hasField = true; }
         if (typeof r.midsemScore === 'number') { entry.midsem_score = r.midsemScore; hasField = true; }
         if (typeof r.examScore === 'number')   { entry.exam_score   = r.examScore;   hasField = true; }
@@ -325,10 +338,12 @@ const Approvals: React.FC = () => {
     // Reject approval when a required component is missing. Approving an
     // incomplete result would lock a partial grade — it must be returned or
     // filled first.
-    const isIncomplete = (r: AcademicResult) =>
-        typeof r.quizScore !== 'number' ||
-        typeof r.midsemScore !== 'number' ||
-        typeof r.examScore !== 'number';
+    const isIncomplete = (r: AcademicResult) => {
+        if (isResitAttempt(r.registrationType)) return typeof r.examScore !== 'number';
+        return typeof r.quizScore !== 'number' ||
+            typeof r.midsemScore !== 'number' ||
+            typeof r.examScore !== 'number';
+    };
 
     // --- Dept: approve (single atomic call — edits + status flip in one tx) ---
     const handleDeptApprove = async (id: string) => {
@@ -678,7 +693,7 @@ const Approvals: React.FC = () => {
                                                 </thead>
                                                 <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
                                                     {group.results.map(result => {
-                                                        const isTrail = result.registrationType === RegistrationType.TRAIL;
+                                                        const isTrail = isResitAttempt(result.registrationType);
                                                         return (
                                                             <tr key={result.id} className={`hover:bg-slate-50 dark:hover:bg-slate-800/50 ${isTrail ? 'bg-amber-50/30' : ''}`}>
                                                                 <td className="px-6 py-4">
@@ -688,33 +703,50 @@ const Approvals: React.FC = () => {
                                                                     </div>
                                                                     <div className="text-xs text-slate-500">{result.studentId}</div>
                                                                 </td>
-                                                                <td className="px-4 py-4 text-center">
-                                                                    <input type="number" min="0" max={result.quizMax ?? 100}
-                                                                        value={result.quizScore ?? ''}
-                                                                        onChange={e => handleComponentChange(result.id, 'quizScore', e.target.value)}
-                                                                        className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs ${scoreErrors[`${result.id}_quizScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
-                                                                        placeholder="0" title={scoreErrors[`${result.id}_quizScore`] || `Max: ${result.quizMax ?? 100}`}
-                                                                    />
-                                                                    {scoreErrors[`${result.id}_quizScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_quizScore`]}</p>}
-                                                                </td>
-                                                                <td className="px-4 py-4 text-center">
-                                                                    <input type="number" min="0" max={result.midsemMax ?? 100}
-                                                                        value={result.midsemScore ?? ''}
-                                                                        onChange={e => handleComponentChange(result.id, 'midsemScore', e.target.value)}
-                                                                        className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs ${scoreErrors[`${result.id}_midsemScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
-                                                                        placeholder="0" title={scoreErrors[`${result.id}_midsemScore`] || `Max: ${result.midsemMax ?? 100}`}
-                                                                    />
-                                                                    {scoreErrors[`${result.id}_midsemScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_midsemScore`]}</p>}
-                                                                </td>
-                                                                <td className="px-4 py-4 text-center">
-                                                                    <input type="number" min="0" max={result.examMax ?? 100}
-                                                                        value={result.examScore ?? ''}
-                                                                        onChange={e => handleComponentChange(result.id, 'examScore', e.target.value)}
-                                                                        className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs font-bold ${scoreErrors[`${result.id}_examScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
-                                                                        placeholder="0" title={scoreErrors[`${result.id}_examScore`] || `Max: ${result.examMax ?? 100}`}
-                                                                    />
-                                                                    {scoreErrors[`${result.id}_examScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_examScore`]}</p>}
-                                                                </td>
+                                                                {isTrail ? (
+                                                                    <td className="px-4 py-4 text-center bg-amber-50/50 dark:bg-amber-900/10" colSpan={3}>
+                                                                        <div className="flex flex-col items-center gap-1">
+                                                                            <span className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Resit Score (100%)</span>
+                                                                            <input type="number" min="0" max={100}
+                                                                                value={result.examScore ?? ''}
+                                                                                onChange={e => handleComponentChange(result.id, 'examScore', e.target.value)}
+                                                                                className={`w-20 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs font-bold ${scoreErrors[`${result.id}_examScore`] ? 'border-red-500' : 'border-amber-300 dark:border-amber-700'}`}
+                                                                                placeholder="0" title={scoreErrors[`${result.id}_examScore`] || 'Max: 100'}
+                                                                            />
+                                                                            {scoreErrors[`${result.id}_examScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_examScore`]}</p>}
+                                                                        </div>
+                                                                    </td>
+                                                                ) : (
+                                                                    <>
+                                                                        <td className="px-4 py-4 text-center">
+                                                                            <input type="number" min="0" max={result.quizMax ?? 100}
+                                                                                value={result.quizScore ?? ''}
+                                                                                onChange={e => handleComponentChange(result.id, 'quizScore', e.target.value)}
+                                                                                className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs ${scoreErrors[`${result.id}_quizScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
+                                                                                placeholder="0" title={scoreErrors[`${result.id}_quizScore`] || `Max: ${result.quizMax ?? 100}`}
+                                                                            />
+                                                                            {scoreErrors[`${result.id}_quizScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_quizScore`]}</p>}
+                                                                        </td>
+                                                                        <td className="px-4 py-4 text-center">
+                                                                            <input type="number" min="0" max={result.midsemMax ?? 100}
+                                                                                value={result.midsemScore ?? ''}
+                                                                                onChange={e => handleComponentChange(result.id, 'midsemScore', e.target.value)}
+                                                                                className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs ${scoreErrors[`${result.id}_midsemScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
+                                                                                placeholder="0" title={scoreErrors[`${result.id}_midsemScore`] || `Max: ${result.midsemMax ?? 100}`}
+                                                                            />
+                                                                            {scoreErrors[`${result.id}_midsemScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_midsemScore`]}</p>}
+                                                                        </td>
+                                                                        <td className="px-4 py-4 text-center">
+                                                                            <input type="number" min="0" max={result.examMax ?? 100}
+                                                                                value={result.examScore ?? ''}
+                                                                                onChange={e => handleComponentChange(result.id, 'examScore', e.target.value)}
+                                                                                className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs font-bold ${scoreErrors[`${result.id}_examScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
+                                                                                placeholder="0" title={scoreErrors[`${result.id}_examScore`] || `Max: ${result.examMax ?? 100}`}
+                                                                            />
+                                                                            {scoreErrors[`${result.id}_examScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_examScore`]}</p>}
+                                                                        </td>
+                                                                    </>
+                                                                )}
                                                                 <td className="px-4 py-4 text-center font-bold text-slate-900 dark:text-white">{result.score}</td>
                                                                 <td className="px-4 py-4 text-center">
                                                                     <span className={`font-bold ${result.grade?.startsWith('A') ? 'text-emerald-600' : result.grade?.startsWith('B') ? 'text-blue-600' : result.grade === 'F' ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>

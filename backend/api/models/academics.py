@@ -104,7 +104,7 @@ class CourseOffering(models.Model):
     semester_type = models.CharField(max_length=10, choices=SEMESTER_TYPE_CHOICES, default='REGULAR')
 
     class Meta:
-        unique_together = [['course', 'semester', 'year', 'level']]
+        unique_together = [['course', 'semester', 'year', 'level', 'semester_type']]
         ordering = ['-year', 'semester', 'course__code']
 
     @property

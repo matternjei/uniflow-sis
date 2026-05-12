@@ -90,6 +90,8 @@ class TestCourseOffering:
     def test_unique_together(self):
         course = CourseFactory()
         CourseOfferingFactory(course=course, semester='1', year=2025)
+        resit = CourseOfferingFactory(course=course, semester='1', year=2025, semester_type='RESIT')
+        assert resit.semester_type == 'RESIT'
         with pytest.raises(IntegrityError):
             CourseOfferingFactory(course=course, semester='1', year=2025)
 

@@ -263,7 +263,7 @@ class ScoreComputationEdgeCases(TestCase):
         )
 
     def test_trail_score_capped_at_50(self):
-        """TRAIL registration type caps total score at 50."""
+        """TRAIL registration type uses the raw resit score and caps the result at 50."""
         from api.models.results import AcademicResult
 
         result = AcademicResult.objects.create(
@@ -277,6 +277,65 @@ class ScoreComputationEdgeCases(TestCase):
         result.refresh_from_db()
         self.assertEqual(result.score, 50)
         self.assertEqual(result.grade, 'D')
+        self.assertIsNone(result.quiz_score)
+        self.assertIsNone(result.midsem_score)
+        self.assertEqual(result.exam_score, 90)
+
+    def test_trail_score_below_cap_uses_raw_score(self):
+        """TRAIL scores below 50 are preserved as the final score."""
+        from api.models.results import AcademicResult
+
+        result = AcademicResult.objects.create(
+            student=self.student, course_code='TRAIL_LOW_TEST',
+            quiz_score=90, quiz_max=100,
+            midsem_score=90, midsem_max=100,
+            exam_score=45, exam_max=100,
+            semester_id='2025_2026_1',
+            status='DRAFT', registration_type='TRAIL',
+        )
+        result.refresh_from_db()
+        self.assertEqual(result.score, 45)
+        self.assertEqual(result.grade, 'E')
+        self.assertIsNone(result.quiz_score)
+        self.assertIsNone(result.midsem_score)
+
+    def test_resit_alias_score_capped_at_50(self):
+        """RESIT registration type follows the same single-score cap as TRAIL."""
+        from api.models.results import AcademicResult
+
+        result = AcademicResult.objects.create(
+            student=self.student, course_code='RESIT_TEST',
+            exam_score=80, exam_max=100,
+            semester_id='2025_2026_1_RESIT',
+            status='DRAFT', registration_type='RESIT',
+        )
+        result.refresh_from_db()
+        self.assertEqual(result.score, 50)
+        self.assertEqual(result.grade, 'D')
+
+    def test_published_trail_becomes_active_attempt_for_gpa(self):
+        """A later published TRAIL attempt replaces the failed regular attempt for GPA use."""
+        from api.models.results import AcademicResult
+
+        first = AcademicResult.objects.create(
+            student=self.student, course_code='ACTIVE_TRAIL_TEST',
+            quiz_score=40, midsem_score=40, exam_score=40,
+            semester_id='2025_2026_1',
+            status='PUBLISHED',
+        )
+        trail = AcademicResult.objects.create(
+            student=self.student, course_code='ACTIVE_TRAIL_TEST',
+            exam_score=80, exam_max=100,
+            semester_id='2025_2026_1_RESIT',
+            status='PUBLISHED',
+            registration_type='TRAIL',
+        )
+        first.refresh_from_db()
+        trail.refresh_from_db()
+        self.assertFalse(first.is_active_for_gpa)
+        self.assertTrue(trail.is_active_for_gpa)
+        self.assertEqual(trail.attempt_number, 2)
+        self.assertEqual(trail.score, 50)
 
     def test_null_exam_score_clears_grade(self):
         """When exam_score is None, score and grade should be cleared."""
