@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { getStudentTranscript } from '../services/dataService';
+import { getOfficialStudentTranscript, getStudentTranscript } from '../services/dataService';
 import type { TranscriptResponse } from '../types';
 
 /**
@@ -18,6 +18,19 @@ export function useTranscript(studentId?: string) {
     },
     enabled: !!studentId,
     staleTime: 5 * 60 * 1000, // 5 minutes cache (transcripts don't change often)
+    retry: 1,
+  });
+}
+
+export function useOfficialTranscript(studentId?: string) {
+  return useQuery<TranscriptResponse>({
+    queryKey: ['official-transcript', studentId],
+    queryFn: () => {
+      if (!studentId) throw new Error('Student ID is required');
+      return getOfficialStudentTranscript(studentId);
+    },
+    enabled: !!studentId,
+    staleTime: 5 * 60 * 1000,
     retry: 1,
   });
 }

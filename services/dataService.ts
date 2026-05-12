@@ -96,6 +96,7 @@ export const principalApproveResults = django.principalApproveResults;
 export const publishResults = django.publishResults;
 export const getBoardReport = django.getBoardReport;
 export const getStudentTranscript = django.getStudentTranscript;
+export const getOfficialStudentTranscript = django.getOfficialStudentTranscript;
 
 
 // ─── Academic Config ──────────────────────────────────────────────────────────

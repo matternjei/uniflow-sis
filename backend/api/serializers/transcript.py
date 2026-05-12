@@ -77,6 +77,10 @@ class TranscriptResponseSerializer(serializers.Serializer):
     student_name        = serializers.CharField()
     programme           = serializers.CharField()
     date_of_admission   = serializers.DateField(allow_null=True)
+    date_of_birth       = serializers.DateField(allow_null=True, required=False)
+    gender              = serializers.CharField(allow_blank=True, allow_null=True, required=False)
+    date_of_award       = serializers.DateTimeField(allow_null=True, required=False)
+    period_of_training  = serializers.CharField(allow_blank=True, allow_null=True, required=False)
     generated_at        = serializers.DateTimeField()
 
     years               = TranscriptYearSerializer(many=True)

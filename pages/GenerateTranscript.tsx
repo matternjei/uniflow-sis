@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { useTranscript } from '../hooks/useTranscript';
+import { useOfficialTranscript } from '../hooks/useTranscript';
 import { TranscriptView } from '../components/TranscriptView';
 import { searchStudents, demoteStudent } from '../services/dataService';
 import { downloadOfficialTranscript } from '../services/pdfService';
@@ -24,7 +24,7 @@ const GenerateTranscript: React.FC = () => {
   const [isDownloading, setIsDownloading] = useState(false);
   const { showToast } = useToast();
 
-  const { data: transcript, isLoading: isLoadingTranscript, refetch: refetchTranscript } = useTranscript(selectedStudent?.studentId);
+  const { data: transcript, isLoading: isLoadingTranscript, refetch: refetchTranscript } = useOfficialTranscript(selectedStudent?.studentId);
 
   if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD) {
     return <Navigate to="/" replace />;

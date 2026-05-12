@@ -5,7 +5,7 @@ from rest_framework.test import APIClient
 from api.models import (
     AcademicSession, Semester, Course, CourseOffering, 
     StudentProfile, AcademicResult, StudentProgrammeYearHistory, GradeScale,
-    AcademicConfig
+    AcademicConfig, StaffProfile, InstitutionSettings,
 )
 from django.contrib.auth.models import User, Group
 
@@ -270,6 +270,88 @@ def test_transcript_view_as_staff(api_client, setup_transcript_data):
     
     assert response.status_code == 200
     assert response.data['student_id'] == student.student_id
+
+
+def _role_user(username, group_name, *, department='Nursing', is_staff=True):
+    user = User.objects.create_user(username=username, password="password", email=f"{username}@test.com")
+    user.is_staff = is_staff
+    user.save(update_fields=['is_staff'])
+    group, _ = Group.objects.get_or_create(name=group_name)
+    user.groups.add(group)
+    if group_name in {'Admin', 'HOD', 'Tutor'}:
+        role = {'Admin': 'ADMIN', 'HOD': 'HOD', 'Tutor': 'TUTOR'}[group_name]
+        StaffProfile.objects.create(
+            user=user,
+            firebase_uid=username,
+            role=role,
+            department=department,
+        )
+    return user
+
+
+@pytest.mark.django_db
+def test_official_transcript_admin_only_endpoint_returns_institution_and_biodata(api_client, setup_transcript_data):
+    student = setup_transcript_data
+    student.department = "Nursing"
+    student.sex = "FEMALE"
+    student.save(update_fields=['department', 'sex'])
+    InstitutionSettings.objects.update_or_create(
+        pk=1,
+        defaults={
+            'name': 'Bolgatanga Nursing Training College',
+            'address': 'P.O. Box 45, Bolgatanga',
+            'contact': '+233000000000',
+            'website': 'ntcbolga.edu.gh',
+            'email': 'registrar@ntcbolga.edu.gh',
+            'head_of_institution': 'The Principal',
+        },
+    )
+    admin = _role_user("official_admin", "Admin")
+    api_client.force_authenticate(user=admin)
+
+    response = api_client.get(reverse('student-official-transcript', kwargs={'student_id': student.student_id}))
+
+    assert response.status_code == 200
+    assert response.data['student_id'] == student.student_id
+    assert response.data['gender'] == "FEMALE"
+    assert response.data['institution']['name'] == 'Bolgatanga Nursing Training College'
+    assert response.data['institution']['head_of_institution'] == 'The Principal'
+
+
+@pytest.mark.django_db
+def test_official_transcript_rejects_non_admin_hod_roles(api_client, setup_transcript_data):
+    student = setup_transcript_data
+    url = reverse('student-official-transcript', kwargs={'student_id': student.student_id})
+
+    blocked_users = [
+        student.user,
+        _role_user("official_tutor", "Tutor"),
+        _role_user("official_registrar", "Registrar"),
+        _role_user("official_principal", "Principal"),
+    ]
+
+    for user in blocked_users:
+        api_client.force_authenticate(user=user)
+        response = api_client.get(url)
+        assert response.status_code == 403
+
+
+@pytest.mark.django_db
+def test_official_transcript_hod_department_scope(api_client, setup_transcript_data):
+    student = setup_transcript_data
+    student.department = "Nursing"
+    student.save(update_fields=['department'])
+    url = reverse('student-official-transcript', kwargs={'student_id': student.student_id})
+
+    own_hod = _role_user("hod_nursing", "HOD", department="Nursing")
+    api_client.force_authenticate(user=own_hod)
+    response = api_client.get(url)
+    assert response.status_code == 200
+
+    other_hod = _role_user("hod_midwifery", "HOD", department="Midwifery")
+    api_client.force_authenticate(user=other_hod)
+    response = api_client.get(url)
+    assert response.status_code == 403
 
 @pytest.mark.django_db
 def test_student_demote(api_client, setup_transcript_data):

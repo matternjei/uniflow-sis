@@ -46,6 +46,14 @@ const FIXTURE: TranscriptResponse = {
     { gradingType: 'STANDARD', minScore: 0, maxScore: 49.99, gradeLetter: 'E', gradePoint: 0 },
   ],
   glossary: { CC: 'Cumulative Credit', GPA: 'Grade Point Average' },
+  institution: {
+    name: 'Bolgatanga Nursing Training College',
+    address: 'P.O. Box 45, Bolgatanga',
+    contact: '+233000000000',
+    website: 'ntcbolga.edu.gh',
+    email: 'registrar@ntcbolga.edu.gh',
+    headOfInstitution: 'The Principal',
+  },
   years: [
     {
       programmeYear: 1,
@@ -126,6 +134,16 @@ describe('OfficialTranscriptPDF', () => {
     const element = React.createElement(OfficialTranscriptPDF, { transcript: FIXTURE });
     const rendered = renderToStaticMarkup(element);
     expect(rendered).toContain('*NUR102');
+  });
+
+  it('renders institution settings used on official documents', async () => {
+    const { OfficialTranscriptPDF } = await import('../components/pdf/OfficialTranscriptPDF');
+    const element = React.createElement(OfficialTranscriptPDF, { transcript: FIXTURE });
+    const rendered = renderToStaticMarkup(element);
+    expect(rendered).toContain('Bolgatanga Nursing Training College');
+    expect(rendered).toContain('P.O. Box 45, Bolgatanga');
+    expect(rendered).toContain('registrar@ntcbolga.edu.gh');
+    expect(rendered).toContain('The Principal');
   });
 });
 

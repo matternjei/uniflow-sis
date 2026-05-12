@@ -109,6 +109,10 @@ export async function getStudentTranscript(studentId: string): Promise<Transcrip
     return apiFetch<TranscriptResponse>(`/students/${studentId}/transcript/`);
 }
 
+export async function getOfficialStudentTranscript(studentId: string): Promise<TranscriptResponse> {
+    return apiFetch<TranscriptResponse>(`/students/${studentId}/official-transcript/`);
+}
+
 // ─── Promotions & Graduation ─────────────────────────────────────────────────
 
 export interface EligibilityResult {

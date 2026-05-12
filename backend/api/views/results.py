@@ -1536,12 +1536,29 @@ class StudentTranscriptView(APIView):
     """
 
     permission_classes = [IsAuthenticated]
+    official_transcript = False
+
+    def _user_can_access_official(self, user, student):
+        is_admin = user.is_superuser or _in_group(user, 'Admin')
+        is_hod = _in_group(user, 'HOD')
+        if not (is_admin or is_hod):
+            return False, 'Official transcript generation is limited to Admin and HOD users.'
+        if is_admin:
+            return True, ''
+
+        staff = StaffProfile.objects.filter(user=user).first()
+        hod_dept = (staff.department if staff else '').strip()
+        student_dept = (student.department or '').strip()
+        if not hod_dept or not student_dept or hod_dept.casefold() != student_dept.casefold():
+            return False, 'HODs can only generate official transcripts for students in their department.'
+        return True, ''
 
     def get(self, request, student_id):
         from collections import defaultdict
         from django.db.models import Prefetch
 
         user = request.user
+        official_requested = bool(self.official_transcript)
         
         # --- 1. Consolidated Student Data (3 Queries via Prefetch) ---
         # Query 1: Student + User
@@ -1565,10 +1582,14 @@ class StudentTranscriptView(APIView):
         except StudentProfile.DoesNotExist:
             return Response({'detail': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        # Access check (Consolidated to avoid extra queries)
-        is_staff = user.is_staff or user.is_superuser
-        is_staff_role = is_staff or _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor')
-        if not is_staff:
+        # Access check. Official generation is intentionally narrower than
+        # student result viewing, which still allows student-owner access.
+        is_staff_role = user.is_staff or user.is_superuser or _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor')
+        if official_requested:
+            allowed, reason = self._user_can_access_official(user, student)
+            if not allowed:
+                return Response({'detail': reason}, status=status.HTTP_403_FORBIDDEN)
+        elif not is_staff_role:
             # Identity: studentId passed must belong to the authenticated user's profile
             if student.firebase_uid != user.username:
                 return Response({'detail': 'Access denied.'}, status=status.HTTP_403_FORBIDDEN)
@@ -1770,12 +1791,29 @@ class StudentTranscriptView(APIView):
 
         final_cgpa = (cumulative_gp_sum / Decimal(str(cumulative_credits_active))).quantize(Decimal('0.0001')) if cumulative_credits_active > 0 else Decimal('0.0000')
         institution = InstitutionSettings.objects.filter(pk=1).first() or InstitutionSettings(pk=1)
+        graduation_record = GraduationRecord.objects.filter(student=student).first() if official_requested else None
+        date_of_admission = getattr(student, 'date_of_admission', None)
+        if date_of_admission and graduation_record:
+            period_of_training = f"{date_of_admission.year} - {graduation_record.graduation_year}"
+        elif date_of_admission:
+            period_of_training = str(date_of_admission.year)
+        else:
+            session_labels = [
+                h.academic_session.label
+                for h in student.history_list
+                if getattr(h, 'academic_session', None)
+            ]
+            period_of_training = ' - '.join([session_labels[0], session_labels[-1]]) if session_labels else ''
 
         payload = {
             'student_id':            student.student_id,
             'student_name':          student.user.get_full_name() or student.user.username,
             'programme':             getattr(student, 'program', '') or '',
-            'date_of_admission':     getattr(student, 'date_of_admission', None),
+            'date_of_admission':     date_of_admission,
+            'date_of_birth':         getattr(student, 'date_of_birth', None),
+            'gender':                getattr(student, 'sex', '') or '',
+            'date_of_award':         graduation_record.graduated_at if graduation_record else None,
+            'period_of_training':    period_of_training,
             'generated_at':          timezone.now(),
             'years':                 years_data,
             'final_cgpa':            final_cgpa,
@@ -1794,3 +1832,12 @@ class StudentTranscriptView(APIView):
 
         serializer = TranscriptResponseSerializer(payload)
         return Response(serializer.data)
+
+
+class OfficialStudentTranscriptView(StudentTranscriptView):
+    """
+    Staff-only official transcript payload used before PDF generation.
+    Student-owner result viewing remains on StudentTranscriptView.
+    """
+
+    official_transcript = True

@@ -29,7 +29,7 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
 from . import views
-from .views.results import StudentTranscriptView
+from .views.results import StudentTranscriptView, OfficialStudentTranscriptView
 
 router = DefaultRouter()
 router.register(r'students',              views.StudentViewSet,             basename='student')
@@ -119,6 +119,7 @@ urlpatterns = [
     path('users/<str:user_id>/permissions/', views.user_permissions, name='user-permissions'),
     # ── Phase 2: Transcript ────────────────────────────────────────────────────
     path('students/<str:student_id>/transcript/', StudentTranscriptView.as_view(), name='student-transcript'),
+    path('students/<str:student_id>/official-transcript/', OfficialStudentTranscriptView.as_view(), name='student-official-transcript'),
     path('students/<str:student_id>/demote/', views.results.StudentDemoteView.as_view(), name='student-demote'),
     # ── Phase 2: Mounting orchestration (ADMIN or HOD) ─────────────────────────
     path('mounting/preview/',     views.mounting_preview,     name='mounting-preview'),
