@@ -794,12 +794,34 @@ export async function performDatabaseWriteTest(): Promise<{
     }
 }
 
+export interface SystemIntegrityReport {
+    orphanedResults: string[];
+    ghostRegistrations: number;
+    invalidRegistrations: string[];
+    duplicateStudentIds: string[];
+    duplicateEmails: string[];
+    missingAuthMappings: string[];
+    missingProfileMappings: string[];
+    identityConflicts: string[];
+    counts: Record<string, number>;
+    safePurge: {
+        orphanedResultIds: number[];
+        missingProfileMappingUids: string[];
+    };
+}
+
 export const SystemIntegrity = {
-    runDataIntegrityScan: async () => {
+    runDataIntegrityScan: async (): Promise<SystemIntegrityReport> => {
         // Minimal scan — count orphaned records via Django
-        return { orphanedResults: [], ghostRegistrations: 0 };
+        return apiFetch<SystemIntegrityReport>('/system/integrity/scan/');
     },
-    purgeOrphanedResults: async () => 0,
+    purgeOrphanedResults: async (): Promise<number> => {
+        const result = await apiFetch<{ deletedCount: number }>('/system/integrity/purge/', {
+            method: 'POST',
+            body: JSON.stringify({}),
+        });
+        return result.deletedCount;
+    },
     deleteStudentFullProfile: async (studentId: string) => {
         // Delete the student profile — Django cascades related records
         const students = await getStudents({ search: studentId });

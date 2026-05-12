@@ -301,7 +301,15 @@ const UserManagement: React.FC = () => {
         setIsProcessing(true);
         try {
           const report = await SystemIntegrity.runDataIntegrityScan();
-          let msg = `Scan Complete!\n\nOrphaned Results (Invalid Courses): ${report.orphanedResults.length}\nGhost Registrations (Missing Courses): ${report.ghostRegistrations}`;
+          let msg = [
+            'Scan Complete!',
+            '',
+            `Orphaned Results (Invalid Courses): ${report.orphanedResults.length}`,
+            `Ghost Registrations (Missing Courses): ${report.ghostRegistrations}`,
+            `Duplicate Emails: ${report.duplicateEmails.length}`,
+            `Missing Auth/Profile Mappings: ${report.missingAuthMappings.length + report.missingProfileMappings.length}`,
+            `Identity Conflicts: ${report.identityConflicts.length}`,
+          ].join('\n');
           if (report.orphanedResults.length > 0) {
             msg += `\n\nFirst 5 Orphans:\n${report.orphanedResults.slice(0,5).join('\n')}`;
           }
@@ -316,7 +324,7 @@ const UserManagement: React.FC = () => {
         setIsProcessing(true);
         try {
           const count = await SystemIntegrity.purgeOrphanedResults();
-          showToast(`Cleanup Success! Deleted ${count} ghost records.`, 'success');
+          showToast(`Cleanup Success! Deleted ${count} safe ghost records.`, 'success');
         } catch (e) {
           showToast("Failed to purge records. Check console.", 'error');
         } finally {

@@ -30,6 +30,7 @@ from rest_framework.routers import DefaultRouter
 
 from . import views
 from .views.results import StudentTranscriptView, OfficialStudentTranscriptView
+from .views.system import system_integrity_purge, system_integrity_scan
 
 router = DefaultRouter()
 router.register(r'students',              views.StudentViewSet,             basename='student')
@@ -113,6 +114,8 @@ urlpatterns = [
     path('auth/local-login/', views.local_password_login, name='local-password-login'),
     # ── Admin system reset (iterative testing) ─────────────────────────────────
     path('system/reset/', views.admin_system_reset, name='system-reset'),
+    path('system/integrity/scan/', system_integrity_scan, name='system-integrity-scan'),
+    path('system/integrity/purge/', system_integrity_purge, name='system-integrity-purge'),
     # ── RBAC: Permissions & Roles ─────────────────────────────────────────────
     path('permissions/tree/', views.permission_tree, name='permission-tree'),
     path('roles/', views.role_templates, name='role-templates'),

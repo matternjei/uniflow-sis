@@ -12,7 +12,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.throttling import AnonRateThrottle
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.db import transaction
 from django.contrib.auth.models import User, Group, Permission
 from django.contrib.contenttypes.models import ContentType
@@ -32,6 +32,109 @@ class ResolveEmailThrottle(AnonRateThrottle):
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
 from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsAdminOrReadOnly, IsOwnerOrStaff, _in_group, _student_profile_for_user
+
+
+def _system_integrity_report():
+    course_codes = set(Course.objects.values_list('code', flat=True))
+    student_uids = set(StudentProfile.objects.values_list('firebase_uid', flat=True))
+    staff_uids = set(StaffProfile.objects.values_list('firebase_uid', flat=True))
+    profile_uids = student_uids | staff_uids
+    auth_uids = set(UserAuthMap.objects.values_list('firebase_uid', flat=True))
+
+    orphaned_results = []
+    orphaned_result_ids = []
+    for result in AcademicResult.objects.select_related('student').order_by('student__student_id', 'course_code'):
+        if result.course_code not in course_codes:
+            label = f'{result.student.student_id}:{result.course_code}:{result.semester_id or "NO_SEMESTER"}'
+            orphaned_results.append(label)
+            orphaned_result_ids.append(result.id)
+
+    invalid_registrations = []
+    for registration in CourseRegistration.objects.select_related('student', 'offering__course'):
+        if not registration.student_id or not registration.offering_id or not getattr(registration.offering, 'course_id', None):
+            invalid_registrations.append(str(registration.id))
+
+    duplicate_emails = [
+        row['email']
+        for row in User.objects.exclude(email='').values('email').annotate(count=Count('id')).filter(count__gt=1)
+    ]
+    duplicate_student_ids = [
+        row['student_id']
+        for row in StudentProfile.objects.values('student_id').annotate(count=Count('id')).filter(count__gt=1)
+    ]
+    missing_auth_mappings = sorted(profile_uids - auth_uids)
+    missing_profile_mappings = sorted(auth_uids - profile_uids)
+    identity_conflicts = sorted(student_uids & staff_uids)
+
+    student_user_ids = set(StudentProfile.objects.values_list('user_id', flat=True))
+    staff_user_ids = set(StaffProfile.objects.values_list('user_id', flat=True))
+    shared_user_ids = student_user_ids & staff_user_ids
+    if shared_user_ids:
+        identity_conflicts.extend([f'user:{uid}' for uid in sorted(shared_user_ids)])
+
+    return {
+        'orphaned_results': orphaned_results,
+        'orphaned_result_ids': orphaned_result_ids,
+        'ghost_registrations': len(invalid_registrations),
+        'invalid_registrations': invalid_registrations,
+        'duplicate_student_ids': duplicate_student_ids,
+        'duplicate_emails': duplicate_emails,
+        'missing_auth_mappings': missing_auth_mappings,
+        'missing_profile_mappings': missing_profile_mappings,
+        'identity_conflicts': sorted(set(identity_conflicts)),
+        'safe_purge': {
+            'orphaned_result_ids': orphaned_result_ids,
+            'missing_profile_mapping_uids': missing_profile_mappings,
+        },
+    }
+
+
+@api_view(['GET'])
+@permission_classes([IsAdminGroup])
+def system_integrity_scan(request):
+    report = _system_integrity_report()
+    report['counts'] = {
+        'orphaned_results': len(report['orphaned_results']),
+        'ghost_registrations': report['ghost_registrations'],
+        'duplicate_student_ids': len(report['duplicate_student_ids']),
+        'duplicate_emails': len(report['duplicate_emails']),
+        'missing_auth_mappings': len(report['missing_auth_mappings']),
+        'missing_profile_mappings': len(report['missing_profile_mappings']),
+        'identity_conflicts': len(report['identity_conflicts']),
+    }
+    return Response(report)
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminGroup])
+def system_integrity_purge(request):
+    report = _system_integrity_report()
+    result_ids = report['safe_purge']['orphaned_result_ids']
+    auth_uids = report['safe_purge']['missing_profile_mapping_uids']
+    with transaction.atomic():
+        deleted_results, _ = AcademicResult.objects.filter(id__in=result_ids).delete()
+        deleted_auth_maps, _ = UserAuthMap.objects.filter(firebase_uid__in=auth_uids).delete()
+        AuditLog.objects.create(
+            user_id=request.user.username,
+            action='SYSTEM_INTEGRITY_PURGE',
+            entity_name='system_integrity',
+            entity_id='safe_ghost_records',
+            details=(
+                f'Deleted {deleted_results} orphaned result(s) and '
+                f'{deleted_auth_maps} orphaned auth map(s).'
+            ),
+            new_value={
+                'deleted_results': deleted_results,
+                'deleted_auth_maps': deleted_auth_maps,
+                'result_ids': result_ids,
+                'auth_uids': auth_uids,
+            },
+        )
+    return Response({
+        'deleted_count': deleted_results + deleted_auth_maps,
+        'deleted_results': deleted_results,
+        'deleted_auth_maps': deleted_auth_maps,
+    })
 
 
 
