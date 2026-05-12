@@ -48,12 +48,16 @@ const RevenueWidget: React.FC = () => {
   const [summary, setSummary] = useState<PaymentCollectionSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [needsConfig, setNeedsConfig] = useState(false);
 
   useEffect(() => {
     const load = async () => {
       try {
         const config = await fetchAcademicConfig();
-        if (!config) throw new Error('No academic config available');
+        if (!config) {
+          setNeedsConfig(true);
+          return;
+        }
         const semesterId = `${config.academicYear}-${config.semester}`;
         const data = await getPaymentCollectionSummary(semesterId);
         setSummary(data);
@@ -84,6 +88,10 @@ const RevenueWidget: React.FC = () => {
       ) : error ? (
         <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-8">
           Unable to load fee collection data.
+        </p>
+      ) : needsConfig ? (
+        <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-8">
+          Open an academic session to view fee collection data.
         </p>
       ) : (
         <div className="flex items-center gap-6">
