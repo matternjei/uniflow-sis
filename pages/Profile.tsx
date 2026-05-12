@@ -59,6 +59,8 @@ const Profile: React.FC = () => {
       dateOfBirth: '',
       sex: '' as '' | 'MALE' | 'FEMALE',
       address: '',
+      phone: '',
+      avatarUrl: '',
       admissionNumber: '',
       nationalId: '',
       nmcIndexNumber: '',
@@ -90,6 +92,8 @@ const Profile: React.FC = () => {
             dateOfBirth: student?.dateOfBirth || '',
             sex: student?.sex || '',
             address: student?.address || '',
+            phone: (student as any)?.phone || '',
+            avatarUrl: user.avatarUrl || '',
             admissionNumber: student?.admissionNumber || '',
             nationalId: student?.nationalId || '',
             nmcIndexNumber: student?.nmcIndexNumber || '',
@@ -156,21 +160,23 @@ const Profile: React.FC = () => {
       setSaving(true);
       try {
           const updates: Partial<Student> = {
-              name: editForm.name,
-              email: editForm.email,
           };
           if (isStudent) {
-              // Data integrity locks: only set locked fields if they don't already have values
-              if (editForm.dateOfBirth && !student?.dateOfBirth) updates.dateOfBirth = editForm.dateOfBirth;
-              if (editForm.sex && !student?.sex) updates.sex = editForm.sex as 'MALE' | 'FEMALE';
-              if (editForm.address) updates.address = editForm.address;
-              if (editForm.admissionNumber && !student?.admissionNumber) updates.admissionNumber = editForm.admissionNumber;
-              if (editForm.nationalId) updates.nationalId = editForm.nationalId;
-              if (editForm.nmcIndexNumber && !student?.nmcIndexNumber) updates.nmcIndexNumber = editForm.nmcIndexNumber;
-              if (editForm.sponsorType) updates.sponsorType = editForm.sponsorType as 'GOVERNMENT' | 'PRIVATE' | 'FOREIGN' | 'SELF';
-              if (editForm.nextOfKinName) updates.nextOfKinName = editForm.nextOfKinName;
-              if (editForm.nextOfKinPhone) updates.nextOfKinPhone = editForm.nextOfKinPhone;
-              if (editForm.nextOfKinRelation) updates.nextOfKinRelation = editForm.nextOfKinRelation;
+              Object.assign(updates, {
+                  address: editForm.address,
+                  phone: editForm.phone,
+                  nationalId: editForm.nationalId,
+                  sponsorType: editForm.sponsorType,
+                  nextOfKinName: editForm.nextOfKinName,
+                  nextOfKinPhone: editForm.nextOfKinPhone,
+                  nextOfKinRelation: editForm.nextOfKinRelation,
+                  avatarUrl: editForm.avatarUrl,
+              });
+          } else {
+              Object.assign(updates, {
+                  name: editForm.name,
+                  email: editForm.email,
+              });
           }
           await updateStudentProfile(user.id, updates);
           login({ ...user, ...updates });
@@ -200,6 +206,13 @@ const Profile: React.FC = () => {
         <p className="text-sm font-medium text-slate-900 dark:text-white mt-0.5">{value}</p>
       </div>
     ) : null;
+
+  const readOnlyField = (label: string, value: string | undefined) => (
+    <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-100 dark:border-slate-700">
+      <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wide">{label}</p>
+      <p className="text-sm font-medium text-slate-900 dark:text-white mt-0.5">{value || '-'}</p>
+    </div>
+  );
 
   const roleBadgeVariant = (role?: string) => {
     switch (role) {
@@ -246,11 +259,11 @@ const Profile: React.FC = () => {
                 <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-emerald-500 border-2 border-white dark:border-slate-800 rounded-full" title="Active" />
               </div>
               <div className="pt-4">
-                {isEditing ? (
+                {isEditing && !isStudent ? (
                   <input
                     type="text"
                     value={editForm.name}
-                    onChange={(e) => setEditForm({...editForm, name: e.target.value})}
+                    onChange={(e) => setEditForm(prev => ({...prev, name: e.target.value}))}
                     className="px-3 py-1.5 border border-brand-400 rounded-lg text-lg font-bold text-slate-900 dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none w-full max-w-xs"
                   />
                 ) : (
@@ -302,11 +315,11 @@ const Profile: React.FC = () => {
             )}
             <div className={`p-3 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700 ${!user?.program ? 'sm:col-span-2' : ''}`}>
               <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wide mb-1">Email Address</p>
-              {isEditing ? (
+              {isEditing && !isStudent ? (
                 <input
                   type="email"
                   value={editForm.email}
-                  onChange={(e) => setEditForm({...editForm, email: e.target.value})}
+                  onChange={(e) => setEditForm(prev => ({...prev, email: e.target.value}))}
                   className="w-full px-2 py-1 border border-slate-300 dark:border-slate-600 rounded text-sm text-slate-900 dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"
                 />
               ) : (
@@ -330,7 +343,13 @@ const Profile: React.FC = () => {
 
           {isEditing ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              <div>
+              <div className="sm:col-span-2 lg:col-span-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {readOnlyField('Date of Birth', student?.dateOfBirth)}
+                {readOnlyField('Sex', student?.sex)}
+                {readOnlyField('Admission Number', student?.admissionNumber)}
+                {readOnlyField('NMC Index Number', student?.nmcIndexNumber)}
+              </div>
+              <div className="hidden">
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1 flex items-center gap-1">
                   Date of Birth
                   {student?.dateOfBirth && (
@@ -341,12 +360,12 @@ const Profile: React.FC = () => {
                     </span>
                   )}
                 </label>
-                <input type="date" value={editForm.dateOfBirth} onChange={e => setEditForm({...editForm, dateOfBirth: e.target.value})}
+                <input type="date" value={editForm.dateOfBirth} onChange={e => setEditForm(prev => ({...prev, dateOfBirth: e.target.value}))}
                   disabled={!!student?.dateOfBirth}
                   className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.dateOfBirth ? 'opacity-60 cursor-not-allowed' : ''}`} />
                 {student?.dateOfBirth && <p className="text-[10px] text-slate-400 mt-0.5">Locked after initial setup</p>}
               </div>
-              <div>
+              <div className="hidden">
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1 flex items-center gap-1">
                   Sex
                   {student?.sex && (
@@ -357,7 +376,7 @@ const Profile: React.FC = () => {
                     </span>
                   )}
                 </label>
-                <select value={editForm.sex} onChange={e => setEditForm({...editForm, sex: e.target.value as Student['sex']})}
+                <select value={editForm.sex} onChange={e => setEditForm(prev => ({...prev, sex: e.target.value as Student['sex']}))}
                   disabled={!!student?.sex}
                   className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.sex ? 'opacity-60 cursor-not-allowed' : ''}`}>
                   <option value="">Select...</option>
@@ -366,7 +385,7 @@ const Profile: React.FC = () => {
                 </select>
                 {student?.sex && <p className="text-[10px] text-slate-400 mt-0.5">Locked after initial setup</p>}
               </div>
-              <div>
+              <div className="hidden">
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1 flex items-center gap-1">
                   Admission Number
                   {student?.admissionNumber && (
@@ -377,17 +396,22 @@ const Profile: React.FC = () => {
                     </span>
                   )}
                 </label>
-                <input type="text" value={editForm.admissionNumber} onChange={e => setEditForm({...editForm, admissionNumber: e.target.value})}
+                <input type="text" value={editForm.admissionNumber} onChange={e => setEditForm(prev => ({...prev, admissionNumber: e.target.value}))}
                   disabled={!!student?.admissionNumber}
                   className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.admissionNumber ? 'opacity-60 cursor-not-allowed' : ''}`} />
                 {student?.admissionNumber && <p className="text-[10px] text-slate-400 mt-0.5">Locked after initial setup</p>}
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">National ID</label>
-                <input type="text" value={editForm.nationalId} onChange={e => setEditForm({...editForm, nationalId: e.target.value})}
+                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Phone</label>
+                <input type="text" value={editForm.phone} onChange={e => setEditForm(prev => ({...prev, phone: e.target.value}))}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
               </div>
               <div>
+                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">National ID</label>
+                <input type="text" value={editForm.nationalId} onChange={e => setEditForm(prev => ({...prev, nationalId: e.target.value}))}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
+              </div>
+              <div className="hidden">
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1 flex items-center gap-1">
                   NMC Index Number
                   {student?.nmcIndexNumber && (
@@ -398,14 +422,14 @@ const Profile: React.FC = () => {
                     </span>
                   )}
                 </label>
-                <input type="text" value={editForm.nmcIndexNumber} onChange={e => setEditForm({...editForm, nmcIndexNumber: e.target.value})}
+                <input type="text" value={editForm.nmcIndexNumber} onChange={e => setEditForm(prev => ({...prev, nmcIndexNumber: e.target.value}))}
                   disabled={!!student?.nmcIndexNumber}
                   className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.nmcIndexNumber ? 'opacity-60 cursor-not-allowed' : ''}`} />
                 {student?.nmcIndexNumber && <p className="text-[10px] text-slate-400 mt-0.5">Locked after initial setup</p>}
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Sponsor Type</label>
-                <select value={editForm.sponsorType} onChange={e => setEditForm({...editForm, sponsorType: e.target.value as Student['sponsorType']})}
+                <select value={editForm.sponsorType} onChange={e => setEditForm(prev => ({...prev, sponsorType: e.target.value as Student['sponsorType']}))}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm">
                   <option value="">Select...</option>
                   <option value="GOVERNMENT">Government</option>
@@ -416,22 +440,27 @@ const Profile: React.FC = () => {
               </div>
               <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Address</label>
-                <input type="text" value={editForm.address} onChange={e => setEditForm({...editForm, address: e.target.value})}
+                <input type="text" value={editForm.address} onChange={e => setEditForm(prev => ({...prev, address: e.target.value}))}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Avatar URL</label>
+                <input type="url" value={editForm.avatarUrl} onChange={e => setEditForm(prev => ({...prev, avatarUrl: e.target.value}))}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Next of Kin Name</label>
-                <input type="text" value={editForm.nextOfKinName} onChange={e => setEditForm({...editForm, nextOfKinName: e.target.value})}
+                <input type="text" value={editForm.nextOfKinName} onChange={e => setEditForm(prev => ({...prev, nextOfKinName: e.target.value}))}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Next of Kin Phone</label>
-                <input type="text" value={editForm.nextOfKinPhone} onChange={e => setEditForm({...editForm, nextOfKinPhone: e.target.value})}
+                <input type="text" value={editForm.nextOfKinPhone} onChange={e => setEditForm(prev => ({...prev, nextOfKinPhone: e.target.value}))}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Next of Kin Relation</label>
-                <input type="text" value={editForm.nextOfKinRelation} onChange={e => setEditForm({...editForm, nextOfKinRelation: e.target.value})}
+                <input type="text" value={editForm.nextOfKinRelation} onChange={e => setEditForm(prev => ({...prev, nextOfKinRelation: e.target.value}))}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
               </div>
             </div>
@@ -440,6 +469,7 @@ const Profile: React.FC = () => {
               {field('Date of Birth', student?.dateOfBirth)}
               {field('Sex', student?.sex)}
               {field('Admission Number', student?.admissionNumber)}
+              {field('Phone', (student as any)?.phone)}
               {field('National ID', student?.nationalId)}
               {field('NMC Index Number', student?.nmcIndexNumber)}
               {field('Sponsor Type', student?.sponsorType)}
@@ -447,7 +477,7 @@ const Profile: React.FC = () => {
               {field('Next of Kin', student?.nextOfKinName)}
               {field('Next of Kin Phone', student?.nextOfKinPhone)}
               {field('Relationship', student?.nextOfKinRelation)}
-              {!student?.dateOfBirth && !student?.admissionNumber && !student?.sex && (
+              {!student?.dateOfBirth && !student?.admissionNumber && !student?.sex && !(student as any)?.phone && !student?.nationalId && !student?.nmcIndexNumber && !student?.sponsorType && !student?.address && !student?.nextOfKinName && !student?.nextOfKinPhone && !student?.nextOfKinRelation && (
                 <p className="col-span-full text-sm text-slate-400 italic">No additional information on file. Click Edit Profile to add details.</p>
               )}
             </div>

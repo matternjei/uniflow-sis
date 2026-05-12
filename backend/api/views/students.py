@@ -7,6 +7,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
+from django.shortcuts import get_object_or_404
 from django.db.models import Q
 from django.db import transaction
 from django.contrib.auth.models import User, Group, Permission
@@ -33,6 +34,27 @@ class StudentViewSet(viewsets.ModelViewSet):
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['student_id', 'user__email', 'user__first_name', 'user__last_name']
     ordering_fields = ['student_id', 'level', 'gpa', 'cgpa']
+    STUDENT_EDITABLE_FIELDS = {
+        'address',
+        'phone',
+        'national_id',
+        'sponsor_type',
+        'next_of_kin_name',
+        'next_of_kin_phone',
+        'next_of_kin_relation',
+        'avatar_url',
+    }
+
+    def get_object(self):
+        lookup = self.kwargs.get(self.lookup_url_kwarg or self.lookup_field)
+        queryset = self.filter_queryset(self.get_queryset())
+        obj = None
+        if lookup is not None and str(lookup).isdigit():
+            obj = queryset.filter(pk=lookup).first()
+        if obj is None:
+            obj = get_object_or_404(queryset, student_id=lookup)
+        self.check_object_permissions(self.request, obj)
+        return obj
 
     def filter_queryset(self, queryset):
         queryset = super().filter_queryset(queryset)
@@ -64,7 +86,9 @@ class StudentViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated(), IsOwnerOrStaff()]
-        # create / update / partial_update / destroy
+        if self.action == 'partial_update':
+            return [IsAuthenticated()]
+        # create / update / destroy
         return [IsAdminGroup()]
 
     def check_object_permissions(self, request, obj):
@@ -72,6 +96,36 @@ class StudentViewSet(viewsets.ModelViewSet):
         if not _in_group(request.user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
             if obj.firebase_uid != request.user.username:
                 self.permission_denied(request, message='You may only access your own profile.')
+
+    def partial_update(self, request, *args, **kwargs):
+        if _in_group(request.user, 'Admin'):
+            return super().partial_update(request, *args, **kwargs)
+
+        lookup = kwargs.get(self.lookup_url_kwarg or self.lookup_field)
+        lookup_filter = Q(student_id=lookup)
+        if lookup is not None and str(lookup).isdigit():
+            lookup_filter |= Q(pk=lookup)
+        student = StudentProfile.objects.filter(lookup_filter).select_related('user').first()
+        if student is None:
+            return Response({'detail': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if student.firebase_uid != request.user.username:
+            return Response({'detail': 'You may only update your own profile.'}, status=status.HTTP_403_FORBIDDEN)
+
+        blocked_fields = sorted(set(request.data.keys()) - self.STUDENT_EDITABLE_FIELDS)
+        if blocked_fields:
+            return Response(
+                {
+                    'detail': 'Students may only update editable contact/profile fields.',
+                    'blocked_fields': blocked_fields,
+                    'allowed_fields': sorted(self.STUDENT_EDITABLE_FIELDS),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = self.get_serializer(student, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
 
     # ── Custom business-logic actions ────────────────────────────────────────
 
