@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useState } from 'react';
 
 type Side = 'top' | 'bottom' | 'left' | 'right';
 
@@ -34,7 +34,6 @@ const HelpHint: React.FC<HelpHintProps> = ({
   const rawId = useId();
   const tooltipId = `helphint-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
 
   const show = useCallback(() => setOpen(true), []);
   const hide = useCallback(() => setOpen(false), []);
@@ -44,7 +43,6 @@ const HelpHint: React.FC<HelpHintProps> = ({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setOpen(false);
-        triggerRef.current?.blur();
       }
     };
     document.addEventListener('keydown', onKey);
@@ -56,7 +54,6 @@ const HelpHint: React.FC<HelpHintProps> = ({
   return (
     <span className={`relative inline-flex items-center align-middle ${className}`}>
       <button
-        ref={triggerRef}
         type="button"
         aria-label={label}
         aria-describedby={tooltipId}
