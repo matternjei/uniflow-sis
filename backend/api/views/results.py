@@ -988,149 +988,6 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             'errors': errors,
         })
 
-        if not _in_group(request.user, 'Admin'):
-            return Response(
-                {'detail': 'Only admins can import historical records.'},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
-        records = request.data.get('records', [])
-        if not records:
-            return Response(
-                {'detail': 'No records provided.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-            
-        if len(records) > 500:
-            return Response(
-                {'detail': 'Maximum 500 records allowed per import batch to prevent resource exhaustion.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        results_created = 0
-        students_created = 0
-        errors = []
-        student_cache = {}  # student_id -> StudentProfile
-
-        for i, rec in enumerate(records):
-            student_id = (rec.get('studentId') or '').strip().upper()
-            student_name = (rec.get('studentName') or student_id).strip()
-            course_code = (rec.get('courseCode') or '').strip().upper()
-            academic_year = (rec.get('academicYear') or '').strip()
-            semester = (rec.get('semester') or '').strip()
-
-            if not student_id or not course_code or not academic_year or not semester:
-                errors.append(f'Row {i + 1}: Missing required field(s)')
-                continue
-
-            # Build semester_id: "2024/2025" + "1" -> "2024_2025_1"
-            sem_id = academic_year.replace('/', '_') + '_' + semester
-
-            # Look up or auto-create student profile
-            profile = student_cache.get(student_id)
-            if not profile:
-                profile = StudentProfile.objects.filter(student_id=student_id).first()
-
-            if not profile:
-                # Auto-create student
-                email = f'{student_id.lower()}@ntcbolga.edu'
-                parts = student_name.split(' ', 1)
-                first_name = parts[0]
-                last_name = parts[1] if len(parts) > 1 else ''
-                firebase_uid = student_id  # placeholder until real auth
-
-                dj_user, _ = DjangoUser.objects.get_or_create(
-                    username=firebase_uid,
-                    defaults={
-                        'email': email,
-                        'first_name': first_name,
-                        'last_name': last_name,
-                    },
-                )
-                dj_user.set_unusable_password()
-                dj_user.save()
-
-                profile = StudentProfile.objects.create(
-                    user=dj_user,
-                    firebase_uid=firebase_uid,
-                    student_id=student_id,
-                    level=100,
-                    status='Active',
-                )
-                students_created += 1
-
-            student_cache[student_id] = profile
-
-            # Check for duplicate (same student + course + semester)
-            if AcademicResult.objects.filter(
-                student=profile, course_code=course_code, semester_id=sem_id
-            ).exists():
-                errors.append(
-                    f'Row {i + 1}: Result already exists for {student_id} / {course_code} / {sem_id}'
-                )
-                continue
-
-            quiz_raw = rec.get('quizScore')
-            quiz = float(quiz_raw) if quiz_raw not in (None, '') else None
-
-            midsem_raw = rec.get('midsemScore')
-            midsem = float(midsem_raw) if midsem_raw not in (None, '') else None
-
-            exam_raw = rec.get('examScore')
-            exam = float(exam_raw) if exam_raw not in (None, '') else None
-
-            quiz_max   = float(rec.get('quizMax',   100) or 100)
-            midsem_max = float(rec.get('midsemMax', 100) or 100)
-            exam_max   = float(rec.get('examMax',   100) or 100)
-            
-            provided_total = float(rec.get('totalScore', 0) or 0)
-            if provided_total:
-                total = min(provided_total, 100)
-            elif exam is not None:
-                q_safe = quiz or 0.0
-                m_safe = midsem or 0.0
-                total = min(_calc_weighted_score(q_safe, m_safe, exam, quiz_max, midsem_max, exam_max), 100)
-            else:
-                total = None
-            
-            grade = rec.get('grade', '')
-            if total is not None and not grade:
-                grade = _calc_grade(total)
-            elif exam is None:
-                grade = ''
-
-            AcademicResult.objects.create(
-                student=profile,
-                course_code=course_code,
-                quiz_score=quiz,
-                midsem_score=midsem,
-                exam_score=exam,
-                score=total,
-                grade=grade,
-                status='PUBLISHED',
-                semester_id=sem_id,
-                is_viewed=False,
-            )
-            results_created += 1
-
-        AuditLog.objects.create(
-            user_id=request.user.username,
-            action='HISTORICAL_IMPORT',
-            entity_name='academic_results',
-            entity_id='batch',
-            details=(
-                f'Historical import: {results_created} results created, '
-                f'{students_created} students auto-created, '
-                f'{len(errors)} errors'
-            ),
-        )
-
-        return Response({
-            'created': results_created,
-            'students_created': students_created,
-            'errors': errors,
-        })
-
     @action(detail=False, methods=['post'], url_path='mark-viewed')
     def mark_viewed(self, request):
         """Mark all results as viewed for a student."""
@@ -1680,8 +1537,6 @@ class StudentTranscriptView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    permission_classes = [IsAuthenticated]
-
     def get(self, request, student_id):
         from collections import defaultdict
         from django.db.models import Prefetch
@@ -1759,10 +1614,64 @@ class StudentTranscriptView(APIView):
             title_map[code]  = off['course__title']
             grading_type_map[code] = off['grading_type']
 
-        # Query 6 REMOVED: Semesters
-        # We infer labels and types from registration_type and sequence in semester_id
+        # Query 6: Semester metadata. This gives transcript labels and RESIT
+        # ordering from Academic Setup when available, with a legacy
+        # semester_id parser below for imported or pre-setup rows.
+        needs_semester_meta = any(
+            ('RESIT' in str(r.semester_id or '').upper()) or r.registration_type in {'TRAIL', 'RESIT'}
+            for r in student.published_results
+        )
+        semester_meta = {}
+        if needs_semester_meta:
+            for sem in Semester.objects.select_related('academic_session').all():
+                sid = f'{sem.academic_session.start_year}_{sem.academic_session.start_year + 1}_{sem.semester_number}'
+                if sem.semester_type == 'RESIT':
+                    sid = f'{sid}_RESIT'
+                semester_meta[sid] = {
+                    'label': sem.label,
+                    'type': sem.semester_type,
+                    'sequence': sem.sequence,
+                    'session_label': sem.academic_session.label,
+                }
 
         # --- 3. Processing Logic (Memory Only) ---
+        def parse_semester_id(sid):
+            parts = str(sid or '').split('_')
+            is_resit = any(p.upper() == 'RESIT' for p in parts)
+            sequence = 99
+            for part in parts[2:]:
+                if part.isdigit():
+                    sequence = int(part)
+                    break
+            if sid in semester_meta:
+                meta = semester_meta[sid]
+                return {
+                    'label': meta['label'],
+                    'type': meta['type'],
+                    'sequence': meta['sequence'],
+                    'session_label': meta['session_label'],
+                    'sort_key': (meta['sequence'], 1 if meta['type'] == 'RESIT' else 0),
+                }
+            label = (
+                'RESIT'
+                if is_resit
+                else 'FIRST SEMESTER'
+                if sequence == 1
+                else 'SECOND SEMESTER'
+                if sequence == 2
+                else f'SEMESTER {sequence}'
+            )
+            session_label = 'Unknown Session'
+            if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                session_label = f'{parts[0]}/{parts[1]}'
+            return {
+                'label': label,
+                'type': 'RESIT' if is_resit else 'REGULAR',
+                'sequence': sequence,
+                'session_label': session_label,
+                'sort_key': (sequence, 1 if is_resit else 0),
+            }
+
         year_sem_results = defaultdict(lambda: defaultdict(list))
         for result in student.published_results:
             sem_id  = result.semester_id or ''
@@ -1791,29 +1700,20 @@ class StudentTranscriptView(APIView):
                     break
             if session_label_for_year == 'Unknown Session':
                 for sem_id in sem_dict.keys():
-                    parts = str(sem_id or '').split('_')
-                    if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
-                        session_label_for_year = f"{parts[0]}/{parts[1]}"
+                    parsed = parse_semester_id(sem_id)
+                    if parsed['session_label'] != 'Unknown Session':
+                        session_label_for_year = parsed['session_label']
                         break
 
             semesters_data = []
-            def sem_sort_key(sid):
-                # Infer sequence from last char: "2024_2025_1" -> 1
-                try: return int(sid.split('_')[-1])
-                except: return 99
 
-            for sem_id in sorted(sem_dict.keys(), key=sem_sort_key):
+            for sem_id in sorted(sem_dict.keys(), key=lambda sid: parse_semester_id(sid)['sort_key']):
                 results_in_sem = sem_dict[sem_id]
-                
-                # Infer semester label from sequence
-                seq = sem_sort_key(sem_id)
-                sem_label = "FIRST SEMESTER" if seq == 1 else "SECOND SEMESTER" if seq == 2 else f"SEMESTER {seq}"
-                
-                # Check results for vacation/practical types
+                parsed_semester = parse_semester_id(sem_id)
+                seq = parsed_semester['sequence']
+                sem_label = parsed_semester['label']
                 reg_types = {r.registration_type for r in results_in_sem}
-                sem_type = 'REGULAR'
-                if 'VACATION_PRACTICAL' in reg_types: sem_type = 'VACATION'
-                elif 'RESIT' in reg_types: sem_type = 'RESIT'
+                sem_type = 'RESIT' if parsed_semester['type'] == 'RESIT' or {'TRAIL', 'RESIT'} & reg_types else 'REGULAR'
                 
                 result_rows        = []
                 s_gp_sum         = Decimal('0.0000')
@@ -1874,7 +1774,7 @@ class StudentTranscriptView(APIView):
         payload = {
             'student_id':            student.student_id,
             'student_name':          student.user.get_full_name() or student.user.username,
-            'programme':             getattr(student, 'programme', '') or '',
+            'programme':             getattr(student, 'program', '') or '',
             'date_of_admission':     getattr(student, 'date_of_admission', None),
             'generated_at':          timezone.now(),
             'years':                 years_data,

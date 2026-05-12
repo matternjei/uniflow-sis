@@ -39,7 +39,7 @@ def setup_transcript_data():
     # Note: _student_profile_for_user expects user.username == student.firebase_uid
     username = "student1"
     user = User.objects.create_user(username=username, password="password")
-    student = StudentProfile.objects.create(user=user, student_id="STU100", firebase_uid=username)
+    student = StudentProfile.objects.create(user=user, student_id="STU100", firebase_uid=username, program="RGN")
     
     # 5. Programme History
     StudentProgrammeYearHistory.objects.create(student=student, academic_session=session1, programme_year=1)
@@ -90,6 +90,7 @@ def test_transcript_view_as_student(api_client, setup_transcript_data):
     data = response.data
     
     assert data['student_id'] == student.student_id
+    assert data['programme'] == "RGN"
     assert len(data['years']) == 2
     
     # Assert fields: grading_scales and glossary
@@ -150,6 +151,59 @@ def test_transcript_view_derives_session_label_without_programme_history(api_cli
 
     assert response.status_code == 200
     assert response.data['years'][0]['academic_session_label'] == "2025/2026"
+
+@pytest.mark.django_db
+def test_transcript_view_labels_resit_semester_from_metadata(api_client):
+    session = AcademicSession.objects.create(start_year=2024, label="2024/2025")
+    Semester.objects.create(
+        academic_session=session,
+        sequence=1,
+        semester_number=1,
+        label="FIRST SEMESTER",
+        semester_type='REGULAR',
+    )
+    Semester.objects.create(
+        academic_session=session,
+        sequence=3,
+        semester_number=1,
+        label="FIRST SEMESTER RESIT",
+        semester_type='RESIT',
+    )
+    course = Course.objects.create(code="NUR155", title="Resit Course", credits=3)
+    offering = CourseOffering.objects.create(
+        course=course,
+        semester='1',
+        year=2024,
+        grading_type='STANDARD',
+        semester_type='RESIT',
+    )
+    user = User.objects.create_user(username="resit-student", password="password")
+    student = StudentProfile.objects.create(user=user, student_id="STU-RS", firebase_uid=user.username, program="RM")
+    StudentProgrammeYearHistory.objects.create(student=student, academic_session=session, programme_year=1)
+    AcademicResult.objects.create(
+        student=student,
+        course_code="NUR155",
+        score=50.0,
+        exam_score=80.0,
+        status='PUBLISHED',
+        semester_id="2024_2025_1_RESIT",
+        mount_id=offering.id,
+        registration_type='TRAIL',
+        grade_letter='D',
+        grade_point=Decimal('1.00'),
+        attempt_number=2,
+        is_active_for_gpa=True,
+    )
+    api_client.force_authenticate(user=student.user)
+
+    response = api_client.get(reverse('student-transcript', kwargs={'student_id': student.student_id}))
+
+    assert response.status_code == 200
+    semester = response.data['years'][0]['semesters'][0]
+    assert semester['semester_label'] == "FIRST SEMESTER RESIT"
+    assert semester['semester_type'] == "RESIT"
+    assert semester['sequence'] == 3
+    assert response.data['programme'] == "RM"
 
 @pytest.mark.django_db
 def test_transcript_view_unauthorized(api_client, setup_transcript_data):
