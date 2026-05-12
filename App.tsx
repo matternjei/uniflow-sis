@@ -4,11 +4,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Student } from './types';
-import { FeatureProvider } from './context/FeatureContext';
+import { FeatureProvider, useFeatures } from './context/FeatureContext';
 import ErrorBoundary from './components/ErrorBoundary';
 import { ToastProvider } from './components/Toast';
 import Layout from './Layout';
 import { PageLoader as BrandedPageLoader } from './components/ui';
+import { canAccessClinicalSkills } from './utils/clinicalFeatureGate';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -114,6 +115,18 @@ const AlumniRoute = ({ children }: { children: ReactNode }) => {
   return <>{children}</>;
 };
 
+const ClinicalSkillsRoute = ({ children }: { children: ReactNode }) => {
+  const { user } = useAuth();
+  const { flags, isLoading } = useFeatures();
+
+  if (isLoading) return <PageLoader />;
+  if (!canAccessClinicalSkills(user?.role, flags)) {
+    return <Navigate to="/clinical/portal" replace />;
+  }
+
+  return <>{children}</>;
+};
+
 const AppRoutes = () => {
   return (
     <Suspense fallback={<PageLoader />}>
@@ -155,7 +168,7 @@ const AppRoutes = () => {
           <Route path="clinical/facilities" element={<ClinicalFacilities />} />
           <Route path="clinical/portal" element={<ClinicalPortal />} />
           <Route path="clinical/attendance" element={<ClinicalAttendance />} />
-          <Route path="clinical/skills" element={<SkillsLogbook />} />
+          <Route path="clinical/skills" element={<ClinicalSkillsRoute><SkillsLogbook /></ClinicalSkillsRoute>} />
           <Route path="clinical/osce" element={<OsceEntry />} />
           <Route path="evaluation" element={<TutorEvaluation />} />
           <Route path="timetable" element={<Timetable />} />
@@ -180,7 +193,7 @@ const AppRoutes = () => {
           <Route path="early-warning" element={<EarlyWarning />} />
           <Route path="gpa-predictor" element={<GpaPredictor />} />
           <Route path="degree-audit" element={<DegreeAudit />} />
-          <Route path="clinical/dashboard" element={<ClinicalDashboard />} />
+          <Route path="clinical/dashboard" element={<ClinicalSkillsRoute><ClinicalDashboard /></ClinicalSkillsRoute>} />
           {/* Phase 11-12 — Academic Calendar + Export Center */}
           <Route path="calendar" element={<AcademicCalendar />} />
           <Route path="exports" element={<ExportCenter />} />

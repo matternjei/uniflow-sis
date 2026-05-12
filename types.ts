@@ -481,6 +481,7 @@ export interface SystemFeatureFlags {
   student_course_registration: boolean;
   student_results_viewing: boolean;
   student_lecturer_assessment: boolean;
+  clinical_skills_logbook: boolean;
   
   // Staff Modules
   staff_result_entry: boolean;
@@ -608,6 +609,7 @@ export const DEFAULT_FEATURE_FLAGS: SystemFeatureFlags = {
   // Off by default: tutor-evaluation surfaces must stay hidden until admin
   // explicitly enables the feature in Admin → Feature Control.
   student_lecturer_assessment: false,
+  clinical_skills_logbook: false,
   staff_result_entry: true,
   staff_course_mounting: true,
   maintenance_mode: false,

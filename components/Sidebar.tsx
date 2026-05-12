@@ -255,8 +255,12 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                 <NavItem to="/view-result" icon="fa-solid fa-scroll" label="My Transcript" isActive={isActive('/view-result')} onClose={onClose} />
                 <NavItem to="/payments" icon="fa-solid fa-credit-card" label="Payments" isActive={isActive('/payments')} onClose={onClose} />
                 <NavItem to="/clinical/portal" icon="fa-solid fa-hospital" label="Clinical Portal" isActive={isActive('/clinical/portal')} onClose={onClose} />
-                <NavItem to="/clinical/skills" icon="fa-solid fa-stethoscope" label="Skills Logbook" isActive={isActive('/clinical/skills')} onClose={onClose} />
-                <NavItem to="/clinical/dashboard" icon="fa-solid fa-chart-area" label="Skills Progress" isActive={isActive('/clinical/dashboard')} onClose={onClose} />
+                <FeatureGuard feature="clinical_skills_logbook">
+                  <NavItem to="/clinical/skills" icon="fa-solid fa-stethoscope" label="Skills Logbook" isActive={isActive('/clinical/skills')} onClose={onClose} />
+                </FeatureGuard>
+                <FeatureGuard feature="clinical_skills_logbook">
+                  <NavItem to="/clinical/dashboard" icon="fa-solid fa-chart-area" label="Skills Progress" isActive={isActive('/clinical/dashboard')} onClose={onClose} />
+                </FeatureGuard>
                 <NavItem to="/timetable" icon="fa-solid fa-calendar-week" label="Timetable" isActive={isActive('/timetable')} onClose={onClose} />
                 <NavItem to="/exam-timetable" icon="fa-solid fa-calendar-check" label="Exam Schedule" isActive={isActive('/exam-timetable')} onClose={onClose} />
                 <NavItem to="/calendar" icon="fa-solid fa-calendar-days" label="Calendar" isActive={isActive('/calendar')} onClose={onClose} />

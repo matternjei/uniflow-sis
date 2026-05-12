@@ -12,6 +12,7 @@ const FLAG_LABELS: Partial<Record<keyof SystemFeatureFlags, string>> = {
   student_course_registration: 'Course Registration',
   student_results_viewing: 'Result Checking',
   student_lecturer_assessment: 'Lecturer Assessment',
+  clinical_skills_logbook: 'Clinical Skills Tracking',
   staff_result_entry: 'Result Entry',
   staff_course_mounting: 'Course Mounting',
 };
@@ -326,6 +327,11 @@ const AdminFeatureControl: React.FC = () => {
               flagKey="student_lecturer_assessment"
               label="Lecturer Assessment"
               description="Enable the student assessment gate before viewing results."
+            />
+            <ToggleSwitch
+              flagKey="clinical_skills_logbook"
+              label="Clinical Skills Tracking"
+              description="Show student skills logbook and skills-progress pages inside the Clinical Portal."
             />
           </div>
         </section>

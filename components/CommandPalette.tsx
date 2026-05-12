@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, Student } from '../types';
 import { fetchStudents } from '../services/dataService';
+import { useFeatures } from '../context/FeatureContext';
 
 interface CommandItem {
   id: string;
@@ -23,6 +24,7 @@ const CommandPalette: React.FC = () => {
   const listRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { flags } = useFeatures();
 
   const isAdmin = user?.role === UserRole.ADMIN;
   const isHOD = user?.role === UserRole.HOD;
@@ -111,12 +113,17 @@ const CommandPalette: React.FC = () => {
       { id: 'payments', label: 'Payments', icon: 'fa-solid fa-credit-card', category: 'Pages', action: () => go('/payments') },
       { id: 'evaluation', label: 'Rate My Tutors', icon: 'fa-solid fa-star', category: 'Pages', action: () => go('/evaluation') },
       { id: 'clinical-portal', label: 'Clinical Portal', icon: 'fa-solid fa-hospital', category: 'Pages', action: () => go('/clinical/portal') },
-      { id: 'skills-logbook', label: 'Skills Logbook', icon: 'fa-solid fa-stethoscope', category: 'Pages', action: () => go('/clinical/skills') },
       { id: 'timetable', label: 'Timetable', icon: 'fa-solid fa-calendar-week', category: 'Pages', action: () => go('/timetable') },
       { id: 'exam-timetable', label: 'Exam Schedule', icon: 'fa-solid fa-calendar-check', category: 'Pages', action: () => go('/exam-timetable') },
       { id: 'gpa-predictor', label: 'GPA Predictor', icon: 'fa-solid fa-calculator', category: 'Pages', action: () => go('/gpa-predictor'), keywords: 'grade predict' },
       { id: 'degree-audit', label: 'Degree Audit', icon: 'fa-solid fa-list-check', category: 'Pages', action: () => go('/degree-audit'), keywords: 'progress tracker' },
     );
+    if (flags.clinical_skills_logbook) {
+      items.push(
+        { id: 'skills-logbook', label: 'Skills Logbook', icon: 'fa-solid fa-stethoscope', category: 'Pages', action: () => go('/clinical/skills') },
+        { id: 'skills-progress', label: 'Skills Progress', icon: 'fa-solid fa-chart-area', category: 'Pages', action: () => go('/clinical/dashboard') },
+      );
+    }
   }
 
   // Tutor pages
