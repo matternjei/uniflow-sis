@@ -370,6 +370,188 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
 
     # ── Custom business-logic actions ────────────────────────────────────────
 
+    @action(detail=False, methods=['post'], url_path='correct', permission_classes=[IsAdminOrHOD])
+    @transaction.atomic
+    def correct(self, request):
+        """Admin/HOD student-directory correction flow.
+
+        Corrections always land back in SUBMITTED so normal department,
+        principal, and publish approvals must happen again.
+        """
+        student_id = str(request.data.get('student_id') or request.data.get('studentId') or '').strip()
+        offering_id = request.data.get('offering_id') or request.data.get('offeringId')
+        semester_id = str(request.data.get('semester_id') or request.data.get('semesterId') or '').strip()
+        if not student_id or not offering_id:
+            return Response(
+                {'detail': 'student_id and offering_id are required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        student = StudentProfile.objects.filter(student_id=student_id).select_related('user').first()
+        if student is None:
+            return Response({'detail': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if _in_group(request.user, 'HOD') and not _in_group(request.user, 'Admin'):
+            staff = StaffProfile.objects.filter(user=request.user).first()
+            hod_dept = (staff.department if staff else '').strip()
+            if not hod_dept or (student.department or '').strip().lower() != hod_dept.lower():
+                return Response(
+                    {'detail': 'HODs may correct only students in their department.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        registration = (
+            CourseRegistration.objects
+            .select_related('offering__course', 'student')
+            .filter(student=student, offering_id=offering_id)
+            .first()
+        )
+        if registration is None:
+            return Response(
+                {'detail': 'Student is not registered for this course offering.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        offering = registration.offering
+        derived_semester_id = offering.standard_semester_id
+        if semester_id and semester_id != derived_semester_id:
+            return Response(
+                {'detail': 'Selected course is not registered in the requested semester.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        semester_id = derived_semester_id
+        registration_type = 'RESIT' if offering.semester_type == 'RESIT' else registration.registration_type
+
+        existing_results = (
+            AcademicResult.objects.select_for_update()
+            .filter(student=student, course_code=offering.course.code, semester_id=semester_id)
+            .order_by('-updated_at', '-id')
+        )
+        result = existing_results.filter(mount_id=str(offering.id)).first()
+        if result is None:
+            if _is_resit_attempt(registration_type):
+                result = existing_results.filter(registration_type__in=('TRAIL', 'RESIT')).first()
+            else:
+                result = existing_results.exclude(registration_type__in=('TRAIL', 'RESIT')).first()
+        created = result is None
+        if result is None:
+            result = AcademicResult(
+                student=student,
+                course_code=offering.course.code,
+                semester_id=semester_id,
+                mount_id=str(offering.id),
+            )
+
+        def numeric(name, default=None):
+            raw = request.data.get(name)
+            if raw is None and '_' in name:
+                head, tail = name.split('_', 1)
+                raw = request.data.get(f'{head}{tail.title().replace("_", "")}')
+            if raw in (None, ''):
+                return default
+            try:
+                return float(raw)
+            except (TypeError, ValueError):
+                raise ValidationError({name: 'Must be a number.'})
+
+        old_status = result.status
+        is_resit = _is_resit_attempt(registration_type)
+        if is_resit:
+            exam_score = numeric('exam_score')
+            if exam_score is None:
+                return Response({'detail': 'Resit/trail score is required.'}, status=status.HTTP_400_BAD_REQUEST)
+            if exam_score < 0 or exam_score > 100:
+                return Response({'detail': 'Resit/trail score must be between 0 and 100.'}, status=status.HTTP_400_BAD_REQUEST)
+            result.quiz_score = None
+            result.midsem_score = None
+            result.quiz_max = 100.0
+            result.midsem_max = 100.0
+            result.exam_max = 100.0
+            result.exam_score = exam_score
+            result.score = _calc_resit_score(exam_score)
+        else:
+            quiz_score = numeric('quiz_score')
+            midsem_score = numeric('midsem_score')
+            exam_score = numeric('exam_score')
+            quiz_max = numeric('quiz_max', 100.0)
+            midsem_max = numeric('midsem_max', 100.0)
+            exam_max = numeric('exam_max', 100.0)
+            required = {
+                'quiz_score': quiz_score,
+                'midsem_score': midsem_score,
+                'exam_score': exam_score,
+            }
+            missing = [key for key, value in required.items() if value is None]
+            if missing:
+                return Response(
+                    {'detail': f'Missing required scores: {", ".join(missing)}.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            for label, value, max_value in (
+                ('quiz_score', quiz_score, quiz_max),
+                ('midsem_score', midsem_score, midsem_max),
+                ('exam_score', exam_score, exam_max),
+            ):
+                if max_value is None or max_value <= 0 or max_value > 100:
+                    return Response({'detail': f'{label.replace("_score", "_max")} must be between 1 and 100.'}, status=status.HTTP_400_BAD_REQUEST)
+                if value < 0 or value > max_value:
+                    return Response({'detail': f'{label} must be between 0 and {max_value:g}.'}, status=status.HTTP_400_BAD_REQUEST)
+            result.quiz_score = quiz_score
+            result.midsem_score = midsem_score
+            result.exam_score = exam_score
+            result.quiz_max = quiz_max
+            result.midsem_max = midsem_max
+            result.exam_max = exam_max
+            result.score = min(_calc_weighted_score(quiz_score, midsem_score, exam_score, quiz_max, midsem_max, exam_max), 100.0)
+
+        result.registration_type = registration_type
+        result.grade = _calc_grade(result.score)
+        try:
+            grade_letter, grade_point = compute_grade(Decimal(str(result.score)), offering.grading_type)
+            result.grade_letter = grade_letter
+            result.grade_point = grade_point
+        except Exception:
+            result.grade_letter = result.grade
+            result.grade_point = Decimal('0.00')
+        result.status = 'SUBMITTED'
+        result.is_ca_published = False
+        result.is_viewed = False
+        result.is_active_for_gpa = False
+        result.exam_entered = True
+        result.return_reason = ''
+        result.returned_at = None
+        result.returned_by = ''
+        result.returned_by_tier = ''
+        result.submitted_at = timezone.now()
+        result.submitted_by = request.user.username
+        result.mount_id = str(offering.id)
+        result.save()
+
+        if old_status == 'PUBLISHED':
+            GpaSnapshot.objects.filter(student=student, semester_id=semester_id).delete()
+            from api.services import GPAService
+            GPAService().update_student_gpa(student, semester_id)
+            if not GpaSnapshot.objects.filter(student=student).exists():
+                StudentProfile.objects.filter(pk=student.pk).update(
+                    gpa=0.0,
+                    cgpa=0.0,
+                    credits_earned=0,
+                )
+
+        AuditLog.objects.create(
+            user_id=request.user.username,
+            action='RESULT_CORRECTED',
+            entity_name='academic_results',
+            entity_id=str(result.id),
+            old_value={'status': old_status},
+            new_value={'status': result.status, 'score': result.score, 'grade': result.grade},
+            details=f'Corrected {student.student_id} {result.course_code}; reset to SUBMITTED',
+        )
+        return Response({
+            'created': created,
+            'result': AcademicResultSerializer(result, context={'request': request}).data,
+        })
+
     @action(detail=False, methods=['post'], url_path='dept-approve', permission_classes=[IsAdminOrHOD])
     @transaction.atomic
     def dept_approve(self, request):

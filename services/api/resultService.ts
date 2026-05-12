@@ -92,6 +92,31 @@ export async function updateResult(
 
 // ─── Result Approval Workflow ────────────────────────────────────────────────
 
+export interface CorrectStudentResultPayload {
+    studentId: string;
+    offeringId: string | number;
+    semesterId?: string;
+    quizScore?: number;
+    midsemScore?: number;
+    examScore: number;
+    quizMax?: number;
+    midsemMax?: number;
+    examMax?: number;
+}
+
+export async function correctStudentResult(
+    payload: CorrectStudentResultPayload,
+): Promise<{ created: boolean; result: AcademicResult }> {
+    const raw = await apiFetch<{ created: boolean; result: Record<string, unknown> }>('/results/correct/', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+    });
+    return {
+        created: raw.created,
+        result: mapResult(raw.result),
+    };
+}
+
 export async function getDeptPendingResults(semesterId?: string): Promise<AcademicResult[]> {
     const raw = await fetchList<Record<string, unknown>>(`/results/${qs({ status: 'SUBMITTED', semester_id: semesterId })}`);
     return raw.map(mapResult);

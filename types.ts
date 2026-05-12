@@ -146,6 +146,7 @@ export interface CourseOffering {
   isRegistrationOpen?: boolean;
   semesterType?: 'REGULAR' | 'RESIT';
   gradingType?: 'STANDARD' | 'VACATION_PRACTICAL' | 'PATIENT_FAMILY_CARE';
+  registrationType?: RegistrationType | string;
 }
 
 // ── AcademicSession (AcademicSession model) ────────────────────────────────────
