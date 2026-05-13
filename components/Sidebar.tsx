@@ -334,7 +334,9 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                 <div className="my-4 border-t border-[#bec9c5]/60 dark:border-slate-800 mx-4"></div>
                 
                 <NavGroup title="Academics" icon="fa-solid fa-school" isExpanded={openGroup === 'academics'} onToggle={() => toggleGroup('academics')}>
-                    <NavItem to="/academic-setup" icon="fa-solid fa-screwdriver-wrench" label="Academic Setup" isActive={isActive('/academic-setup')} onClose={onClose} />
+                    {isAdmin && (
+                      <NavItem to="/academic-setup" icon="fa-solid fa-screwdriver-wrench" label="Academic Setup" isActive={isActive('/academic-setup')} onClose={onClose} />
+                    )}
                     <FeatureGuard feature="staff_course_mounting">
                       <NavItem to="/course-manager" icon="fa-solid fa-chalkboard-user" label="Course Manager" isActive={isActive('/course-manager')} onClose={onClose} />
                     </FeatureGuard>
@@ -378,12 +380,14 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                     <NavItem to="/clinical/osce" icon="fa-solid fa-notes-medical" label="OSCE Scores" isActive={isActive('/clinical/osce')} onClose={onClose} />
                 </NavGroup>
 
-                <NavGroup title="Finance" icon="fa-solid fa-sack-dollar" isExpanded={openGroup === 'finance'} onToggle={() => toggleGroup('finance')}>
-                    <NavItem to="/admin/fees" icon="fa-solid fa-tags" label="Fee Management" isActive={isActive('/admin/fees')} onClose={onClose} />
-                    <NavItem to="/admin/holds" icon="fa-solid fa-lock" label="Holds Management" isActive={isActive('/admin/holds')} onClose={onClose} />
-                    <NavItem to="/admin/payments" icon="fa-solid fa-money-bill-wave" label="Payment Records" isActive={isActive('/admin/payments')} onClose={onClose} />
-                    <NavItem to="/finance/report" icon="fa-solid fa-chart-pie" label="Finance Report" isActive={isActive('/finance/report')} onClose={onClose} />
-                </NavGroup>
+                {isAdmin && (
+                  <NavGroup title="Finance" icon="fa-solid fa-sack-dollar" isExpanded={openGroup === 'finance'} onToggle={() => toggleGroup('finance')}>
+                      <NavItem to="/admin/fees" icon="fa-solid fa-tags" label="Fee Management" isActive={isActive('/admin/fees')} onClose={onClose} />
+                      <NavItem to="/admin/holds" icon="fa-solid fa-lock" label="Holds Management" isActive={isActive('/admin/holds')} onClose={onClose} />
+                      <NavItem to="/admin/payments" icon="fa-solid fa-money-bill-wave" label="Payment Records" isActive={isActive('/admin/payments')} onClose={onClose} />
+                      <NavItem to="/finance/report" icon="fa-solid fa-chart-pie" label="Finance Report" isActive={isActive('/finance/report')} onClose={onClose} />
+                  </NavGroup>
+                )}
 
                 <NavGroup title="Administration" icon="fa-solid fa-shield-halved" isExpanded={openGroup === 'admin'} onToggle={() => toggleGroup('admin')}>
                     <NavItem to="/early-warning" icon="fa-solid fa-triangle-exclamation" label="Early Warning" isActive={isActive('/early-warning')} onClose={onClose} />
