@@ -31,6 +31,11 @@ const BILL_STATUS_COLORS: Record<string, string> = {
     UNPAID: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
 };
 
+const money = (value: unknown): number => {
+    const n = Number(value ?? 0);
+    return Number.isFinite(n) ? n : 0;
+};
+
 function formatTimestamp(ts: any): string {
     if (!ts) return '—';
     try {
@@ -204,7 +209,7 @@ const PaymentManagement: React.FC = () => {
                                 <Card variant="panel">
                                     <p className="text-xs font-bold uppercase text-slate-400 mb-1">Total Billed</p>
                                     <p className="text-2xl font-black text-slate-900 dark:text-white">
-                                        GH₵{bill ? bill.totalAmount.toFixed(2) : '—'}
+                                        GH₵{bill ? money(bill.totalAmount).toFixed(2) : '—'}
                                     </p>
                                     {bill && (
                                         <Badge variant={bill.status === 'PAID' ? 'success' : bill.status === 'PARTIAL' ? 'warning' : 'danger'} className="mt-2">
@@ -216,14 +221,14 @@ const PaymentManagement: React.FC = () => {
                                 <Card variant="subtle" className="bg-emerald-50 dark:bg-emerald-900/20 border-emerald-100 dark:border-emerald-900/30">
                                     <p className="text-xs font-bold uppercase text-emerald-600 mb-1">Total Paid</p>
                                     <p className="text-2xl font-black text-emerald-700 dark:text-emerald-400">
-                                        GH₵{bill ? bill.paidAmount.toFixed(2) : '0.00'}
+                                        GH₵{bill ? money(bill.paidAmount).toFixed(2) : '0.00'}
                                     </p>
                                     <p className="text-xs text-emerald-600/70 mt-1">{payments.length} payment(s)</p>
                                 </Card>
                                 <Card variant="danger" className="bg-red-50 dark:bg-red-900/20 border-red-100 dark:border-red-900/30">
                                     <p className="text-xs font-bold uppercase text-red-600 mb-1">Outstanding</p>
                                     <p className="text-2xl font-black text-red-700 dark:text-red-400">
-                                        GH₵{bill ? bill.outstandingAmount.toFixed(2) : '—'}
+                                        GH₵{bill ? money(bill.outstandingAmount).toFixed(2) : '—'}
                                     </p>
                                 </Card>
                             </div>
@@ -254,13 +259,13 @@ const PaymentManagement: React.FC = () => {
                                             {billItems.map(item => (
                                                 <div key={item.id} className="px-5 py-3 flex justify-between items-center">
                                                     <span className="text-sm text-slate-700 dark:text-slate-300">{item.feeName}</span>
-                                                    <span className="text-sm font-bold text-slate-900 dark:text-white">GH₵{item.amount.toFixed(2)}</span>
+                                                    <span className="text-sm font-bold text-slate-900 dark:text-white">GH₵{money(item.amount).toFixed(2)}</span>
                                                 </div>
                                             ))}
                                             {bill && (
                                                 <div className="px-5 py-3 flex justify-between items-center bg-[#f1f8f7] dark:bg-slate-900/50 font-bold">
                                                     <span className="text-slate-900 dark:text-white">Total</span>
-                                                    <span className="text-brand-600">GH₵{bill.totalAmount.toFixed(2)}</span>
+                                                    <span className="text-brand-600">GH₵{money(bill.totalAmount).toFixed(2)}</span>
                                                 </div>
                                             )}
                                         </div>
@@ -277,19 +282,19 @@ const PaymentManagement: React.FC = () => {
                                                 type="number"
                                                 value={payAmount}
                                                 onChange={e => setPayAmount(e.target.value)}
-                                                placeholder={bill && bill.outstandingAmount > 0 ? bill.outstandingAmount.toFixed(2) : '0.00'}
+                                                placeholder={bill && money(bill.outstandingAmount) > 0 ? money(bill.outstandingAmount).toFixed(2) : '0.00'}
                                                 min="0.01"
                                                 step="0.01"
                                                 required
                                                 className="w-full px-4 py-2.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-600/20"
                                             />
-                                            {bill && bill.outstandingAmount > 0 && (
+                                            {bill && money(bill.outstandingAmount) > 0 && (
                                                 <button
                                                     type="button"
-                                                    onClick={() => setPayAmount(bill.outstandingAmount.toFixed(2))}
+                                                    onClick={() => setPayAmount(money(bill.outstandingAmount).toFixed(2))}
                                                     className="mt-1 text-xs text-brand-600 hover:underline"
                                                 >
-                                                    Fill outstanding balance (GH₵{bill.outstandingAmount.toFixed(2)})
+                                                    Fill outstanding balance (GH₵{money(bill.outstandingAmount).toFixed(2)})
                                                 </button>
                                             )}
                                         </div>
@@ -351,7 +356,7 @@ const PaymentManagement: React.FC = () => {
                                         { key: 'channel', header: 'Channel', render: (p: PaymentRecord) => <Badge variant="neutral" size="sm">{p.channel ? CHANNEL_LABELS[p.channel as PaymentChannel] : 'Paystack'}</Badge> },
                                         { key: 'description', header: 'Description' },
                                         { key: 'reference', header: 'Reference', className: 'text-slate-400 font-mono text-xs' },
-                                        { key: 'amount', header: 'Amount', headerClassName: 'text-right', className: 'text-right font-bold text-slate-900 dark:text-white', render: (p: PaymentRecord) => `GH₵${p.amount.toFixed(2)}` },
+                                        { key: 'amount', header: 'Amount', headerClassName: 'text-right', className: 'text-right font-bold text-slate-900 dark:text-white', render: (p: PaymentRecord) => `GH₵${money(p.amount).toFixed(2)}` },
                                     ]}
                                     data={payments}
                                     rowKey={(p: PaymentRecord) => p.id}

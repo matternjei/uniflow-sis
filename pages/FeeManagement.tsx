@@ -15,6 +15,11 @@ import {
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Card, Modal, DataTable, Input, EmptyState } from '../components/ui';
 
+const money = (value: unknown): number => {
+    const n = Number(value ?? 0);
+    return Number.isFinite(n) ? n : 0;
+};
+
 const FeeManagement: React.FC = () => {
     const { user } = useAuth();
     const { showToast } = useToast();
@@ -169,7 +174,7 @@ const FeeManagement: React.FC = () => {
 
     const activeItems = feeItems.filter(f => f.isActive);
     const inactiveItems = feeItems.filter(f => !f.isActive);
-    const total = activeItems.reduce((sum, f) => sum + f.amount, 0);
+    const total = activeItems.reduce((sum, f) => sum + money(f.amount), 0);
 
     return (
         <div className="space-y-5 pb-20">
@@ -215,7 +220,7 @@ const FeeManagement: React.FC = () => {
                     columns={[
                         { key: 'name', header: 'Fee Name', sortable: true, render: (item: FeeItem) => <span className="font-medium text-slate-900 dark:text-white">{item.name}</span> },
                         { key: 'description', header: 'Description', render: (item: FeeItem) => <span className="text-slate-500">{item.description || '—'}</span> },
-                        { key: 'amount', header: 'Amount (GH₵)', sortable: true, headerClassName: 'text-right', className: 'text-right font-bold text-slate-900 dark:text-white', render: (item: FeeItem) => item.amount.toFixed(2) },
+                        { key: 'amount', header: 'Amount (GH₵)', sortable: true, headerClassName: 'text-right', className: 'text-right font-bold text-slate-900 dark:text-white', render: (item: FeeItem) => money(item.amount).toFixed(2) },
                         {
                             key: 'actions', header: 'Actions', headerClassName: 'text-right', className: 'text-right',
                             render: (item: FeeItem) => (
@@ -256,7 +261,7 @@ const FeeManagement: React.FC = () => {
                                     <tr key={item.id} className="opacity-60 hover:opacity-100 transition-opacity">
                                         <td className="px-6 py-3 text-slate-500 line-through">{item.name}</td>
                                         <td className="px-6 py-3 text-slate-400">{item.description || '—'}</td>
-                                        <td className="px-6 py-3 text-right text-slate-500">{item.amount.toFixed(2)}</td>
+                                        <td className="px-6 py-3 text-right text-slate-500">{money(item.amount).toFixed(2)}</td>
                                         <td className="px-6 py-3 text-right">
                                             <Button variant="primary" size="sm" onClick={() => handleReactivate(item)} className="bg-emerald-600 hover:bg-emerald-700">
                                                 Reactivate

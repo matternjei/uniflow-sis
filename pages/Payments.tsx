@@ -9,6 +9,7 @@ import {
     getStudentBill,
     getStudentBillItems,
     checkHoldsForAction,
+    getActiveHolds,
     fetchSessionConfig,
     updateBillPayment,
 } from '../services/dataService';
@@ -17,6 +18,14 @@ import { SCHOOL_ASSETS } from '../services/mockData';
 
 const PAYSTACK_KEY = import.meta.env.VITE_PAYSTACK_PUBLIC_KEY as string;
 const paystackMisconfigured = !PAYSTACK_KEY || PAYSTACK_KEY === 'your_key_here';
+
+const money = (value: unknown): number => {
+    const n = Number(value ?? 0);
+    return Number.isFinite(n) ? n : 0;
+};
+
+const holdStudentId = (user: Student | null | undefined): string =>
+    user?.studentId || user?.id || '';
 
 /** Format a Firestore Timestamp or ISO string into a readable date. */
 function formatTimestamp(ts: any): string {
@@ -100,10 +109,10 @@ const Payments: React.FC = () => {
     useEffect(() => {
         if (!user || !semesterId) return;
         const checkHolds = async () => {
-            await checkHoldsForAction(user.id, 'REGISTRATION');
+            const studentId = holdStudentId(user as Student);
+            await checkHoldsForAction(studentId, 'REGISTRATION');
             // For the payments page we specifically surface finance holds
-            const { getActiveHolds } = await import('../services/firebaseService');
-            const holds = await getActiveHolds(user.id);
+            const holds = await getActiveHolds(studentId);
             setFinanceHoldActive(holds.some(h => h.type === 'FINANCE'));
         };
         checkHolds();
@@ -129,9 +138,13 @@ const Payments: React.FC = () => {
     }, [loadTransactions]);
 
     // Derive display values from bill (with graceful fallback)
-    const totalBilled = bill?.totalAmount ?? null;
-    const totalPaid = Number(bill?.paidAmount ?? transactions.reduce((sum, tx) => sum + tx.amount, 0));
-    const outstanding = bill?.outstandingAmount ?? (totalBilled !== null ? Math.max(0, totalBilled - totalPaid) : null);
+    const totalBilled = bill?.totalAmount !== undefined && bill?.totalAmount !== null ? money(bill.totalAmount) : null;
+    const totalPaid = bill?.paidAmount !== undefined && bill?.paidAmount !== null
+        ? money(bill.paidAmount)
+        : transactions.reduce((sum, tx) => sum + money(tx.amount), 0);
+    const outstanding = bill?.outstandingAmount !== undefined && bill?.outstandingAmount !== null
+        ? money(bill.outstandingAmount)
+        : (totalBilled !== null ? Math.max(0, totalBilled - totalPaid) : null);
     const lastPayment = transactions[0] ?? null;
 
     // Fee structure display: bill items if available, else nothing (no hardcoded fallback)
@@ -189,8 +202,7 @@ const Payments: React.FC = () => {
                     setShowPayModal(false);
                     setAmount('');
                     // Refresh hold status
-                    const { getActiveHolds } = await import('../services/firebaseService');
-                    const holds = await getActiveHolds(user.id);
+                    const holds = await getActiveHolds(holdStudentId(user as Student));
                     setFinanceHoldActive(holds.some(h => h.type === 'FINANCE'));
                 } catch (err) {
                     console.error('Failed to record payment:', err);
@@ -329,7 +341,7 @@ const Payments: React.FC = () => {
                             {feeStructure.map((fee, idx) => (
                                 <div key={idx} className="flex justify-between items-center py-2 border-b border-[#bec9c5]/50 dark:border-slate-700 last:border-0">
                                     <span className="text-slate-600 dark:text-slate-300">{fee.feeName}</span>
-                                    <span className="font-medium text-slate-900 dark:text-white">GH₵{fee.amount.toFixed(2)}</span>
+                                    <span className="font-medium text-slate-900 dark:text-white">GH₵{money(fee.amount).toFixed(2)}</span>
                                 </div>
                             ))}
                             {totalBilled !== null && (
@@ -386,7 +398,7 @@ const Payments: React.FC = () => {
                                 sortable: true,
                                 render: (tx) => (
                                     <span className="font-medium text-slate-900 dark:text-white whitespace-nowrap">
-                                        GH₵{tx.amount.toFixed(2)}
+                                        GH₵{money(tx.amount).toFixed(2)}
                                     </span>
                                 ),
                             },
@@ -423,7 +435,7 @@ const Payments: React.FC = () => {
                                                     level={stu?.level ? `Level ${stu.level}00` : undefined}
                                                     transactionRef={tx.reference}
                                                     date={formatTimestamp(tx.timestamp)}
-                                                    amount={tx.amount}
+                                                    amount={money(tx.amount)}
                                                     description={tx.description}
                                                     method={tx.method}
                                                 />
