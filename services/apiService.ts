@@ -13,7 +13,7 @@ export const checkBackendHealth = async (): Promise<{ status: 'ONLINE' | 'OFFLIN
   
   // Create a timeout to prevent UI hang on connectivity failure
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 3000); // Increased to 3s
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
 
   try {
     const response = await fetch(`${API_BASE_URL}/health/`, {
