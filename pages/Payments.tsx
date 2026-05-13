@@ -460,10 +460,10 @@ const Payments: React.FC = () => {
                 closeOnEscape={!processing}
                 size="md"
             >
-                <div className="bg-brand-800 -mx-6 -mt-4 mb-6 p-6 text-white text-center">
-                    <i className="fa-solid fa-wallet text-4xl mb-3 opacity-80"></i>
-                    <h3 className="text-xl font-bold">Secure Payment</h3>
-                    <p className="text-brand-100 text-sm">Powered by Paystack</p>
+                <div className="bg-[#f1f8f7] dark:bg-slate-800 -mx-6 -mt-4 mb-6 p-6 text-center border-b border-[#bec9c5]/70 dark:border-slate-700">
+                    <i className="fa-solid fa-wallet text-4xl mb-3 text-brand-600 dark:text-brand-400"></i>
+                    <h3 className="text-xl font-bold text-slate-900 dark:text-white">Secure Payment</h3>
+                    <p className="text-slate-500 dark:text-slate-400 text-sm">Powered by Paystack</p>
                 </div>
 
                 <form onSubmit={handlePaystackPayment} className="space-y-4">

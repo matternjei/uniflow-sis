@@ -92,7 +92,7 @@ const CourseMounting: React.FC<CourseMountingProps> = ({
             <button
               onClick={() => onMount()}
               disabled={checklistCount === 0 || processing || !targetYear}
-              className="w-full px-6 py-4 bg-brand-600 text-white rounded-2xl font-black uppercase tracking-widest shadow-xl shadow-brand-500/20 hover:bg-brand-700 transition-all disabled:opacity-50 disabled:grayscale flex items-center justify-center gap-3 transform active:scale-95"
+              className="w-full px-6 py-4 bg-brand-600 text-white rounded-xl font-black uppercase tracking-widest shadow-soft hover:bg-brand-700 transition-all disabled:opacity-50 disabled:grayscale flex items-center justify-center gap-3 active:scale-[0.99]"
             >
               {processing ? <i className="fa-solid fa-spinner fa-spin"></i> : <i className="fa-solid fa-cloud-arrow-up"></i>}
               Mount {checklistCount} Courses

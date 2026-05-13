@@ -259,7 +259,7 @@ const NmcManagement: React.FC = () => {
 
     // ── Render ──
     return (
-        <div className="space-y-8">
+        <div className="space-y-5 pb-20">
             {/* Header */}
             <PageHeader
                 title="NMC Management"
@@ -268,7 +268,7 @@ const NmcManagement: React.FC = () => {
             />
 
             {/* ── Section 1: Student Search & Record Entry ── */}
-            <Card padding="md" header={
+            <Card padding="md" variant="panel" header={
                 <h2 className="text-lg font-semibold text-slate-800 dark:text-white flex items-center gap-2">
                     <i className="fa-solid fa-user-nurse text-brand-600"></i>
                     Student NMC Record

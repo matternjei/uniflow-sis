@@ -148,9 +148,9 @@ const AdminAssessmentConfig: React.FC = () => {
   const isCompliant = questions.length === 21;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       {/* SECTION A: STATUS CONTROL */}
-      <div className="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-col md:flex-row justify-between items-center gap-4">
+      <div className="bg-white/95 dark:bg-slate-800 p-5 rounded-[24px] border border-[#bec9c5]/70 dark:border-slate-700 shadow-soft flex flex-col md:flex-row justify-between items-center gap-4">
           <div>
               <h3 className="text-lg font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
                   Global Assessment Gate
@@ -161,7 +161,7 @@ const AdminAssessmentConfig: React.FC = () => {
               </p>
           </div>
           
-          <div className="flex items-center gap-4 bg-white dark:bg-slate-800 p-4 rounded-lg shadow-sm border border-slate-100 dark:border-slate-700">
+          <div className="flex items-center gap-4 bg-[#f1f8f7] dark:bg-slate-900/60 p-4 rounded-xl border border-[#bec9c5]/70 dark:border-slate-700">
               <div className={`text-right ${isActive ? 'opacity-100' : 'opacity-50'}`}>
                   <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Current Status</p>
                   <p className={`font-bold ${isActive ? 'text-emerald-600' : 'text-slate-500'}`}>

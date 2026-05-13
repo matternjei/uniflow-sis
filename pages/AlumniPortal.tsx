@@ -108,18 +108,18 @@ const AlumniPortal: React.FC = () => {
         : '—';
 
     return (
-        <div className="space-y-8 max-w-5xl">
+        <div className="space-y-5 max-w-5xl">
             {/* Welcome banner */}
-            <div className="bg-gradient-to-r from-brand-600 to-brand-700 rounded-2xl p-6 text-white shadow-lg">
+            <div className="rounded-[24px] border border-[#bec9c5]/70 bg-white/95 p-6 shadow-soft dark:border-slate-700 dark:bg-slate-800">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
-                        <p className="text-brand-200 text-sm font-medium uppercase tracking-wider mb-1">Alumni Portal</p>
-                        <h1 className="text-3xl font-black">{student.name}</h1>
-                        <p className="text-brand-200 mt-1">{student.program || 'Graduate'} · Class of {graduationRecord?.graduationYear || '—'}</p>
+                        <p className="text-brand-700 dark:text-brand-300 text-sm font-medium uppercase tracking-wider mb-1">Alumni Portal</p>
+                        <h1 className="text-3xl font-black text-slate-900 dark:text-white">{student.name}</h1>
+                        <p className="text-slate-500 dark:text-slate-400 mt-1">{student.program || 'Graduate'} · Class of {graduationRecord?.graduationYear || '—'}</p>
                     </div>
                     <div className="text-right">
-                        <p className="text-brand-200 text-sm">CGPA</p>
-                        <p className="text-4xl font-black">{(student.cgpa ?? 0).toFixed(2)}</p>
+                        <p className="text-slate-500 dark:text-slate-400 text-sm">CGPA</p>
+                        <p className="text-4xl font-black text-brand-700 dark:text-brand-300">{(student.cgpa ?? 0).toFixed(2)}</p>
                         {graduationRecord && (
                             <Badge size="sm" className={`mt-1 ${AWARD_STYLES[graduationRecord.award] || ''}`}>
                                 {graduationRecord.award}

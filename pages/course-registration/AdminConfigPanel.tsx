@@ -28,8 +28,8 @@ export const AdminConfigPanel: React.FC<AdminConfigPanelProps> = ({
     handleConfigSaveAndExit,
 }) => {
     return (
-        <div className="bg-slate-100 dark:bg-slate-900/50 p-6 md:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-8 animate-slide-up shadow-inner">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
+        <div className="bg-white/95 dark:bg-slate-800 p-5 md:p-6 rounded-[24px] border border-[#bec9c5]/70 dark:border-slate-700 space-y-5 animate-slide-up shadow-soft">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                 <CourseMounting
                     targetYear={targetYear}
                     setTargetYear={setTargetYear}
@@ -45,8 +45,8 @@ export const AdminConfigPanel: React.FC<AdminConfigPanelProps> = ({
                     checklistCount={adminChecklist.length}
                 />
 
-                <div className="space-y-6">
-                    <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-50 dark:border-slate-700">
+                <div className="space-y-4">
+                    <div className="space-y-3 bg-[#f1f8f7] dark:bg-slate-900/60 p-5 rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700">
                         <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">2. Target Session Deadline</label>
                         <div className="flex flex-col gap-3 mt-2">
                             <input
@@ -57,7 +57,7 @@ export const AdminConfigPanel: React.FC<AdminConfigPanelProps> = ({
                             />
                         </div>
                     </div>
-                    <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-50 dark:border-slate-700">
+                    <div className="space-y-3 bg-[#f1f8f7] dark:bg-slate-900/60 p-5 rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700">
                         <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">3. Portal Visibility</label>
                         <div className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-900 rounded-xl mt-2">
                             <span className={`text-xs font-black uppercase ${targetIsOpen ? 'text-emerald-500' : 'text-slate-400'}`}>
@@ -73,7 +73,7 @@ export const AdminConfigPanel: React.FC<AdminConfigPanelProps> = ({
                     </div>
                 </div>
 
-                <div className="space-y-2 bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-sm border border-slate-50 dark:border-slate-700">
+                <div className="space-y-2 bg-[#f1f8f7] dark:bg-slate-900/60 p-4 rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700">
                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">4. Assignment Summary</label>
                     <div className="mt-2 space-y-2">
                         <div className="flex justify-between items-center p-2 bg-slate-50 dark:bg-slate-900 rounded-lg">
@@ -100,9 +100,9 @@ export const AdminConfigPanel: React.FC<AdminConfigPanelProps> = ({
                 </div>
             </div>
 
-            <div className="pt-8 border-t border-slate-200 dark:border-slate-800 flex flex-col md:flex-row justify-between items-center gap-4">
+            <div className="pt-5 border-t border-[#bec9c5]/60 dark:border-slate-700 flex flex-col md:flex-row justify-between items-center gap-4">
                 <div className="flex items-center gap-3 flex-wrap">
-                    <div className="flex gap-2 bg-white dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <div className="flex gap-2 bg-[#f1f8f7] dark:bg-slate-900/60 p-1 rounded-xl border border-[#bec9c5]/70 dark:border-slate-700">
                         <button
                             onClick={() => setAdminFilterType('ALL')}
                             className={`px-4 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${adminFilterType === 'ALL' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-400 hover:text-slate-600'}`}

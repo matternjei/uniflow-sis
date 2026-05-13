@@ -414,7 +414,7 @@ const StudentProfile: React.FC = () => {
 
             <div className="rounded-[24px] border border-[#bec9c5]/70 bg-white p-5 shadow-soft dark:border-slate-700 dark:bg-slate-800 md:p-6">
                 {activeTab === 'PROFILE' && (
-                    <div className="space-y-8 animate-slide-up">
+                    <div className="space-y-5 animate-slide-up">
                         <form onSubmit={handleUpdateProfile} className="space-y-5">
                             <div className="flex items-center justify-between gap-4 border-b border-[#bec9c5]/60 dark:border-slate-700 pb-3">
                                 <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200">Identity</h3>
