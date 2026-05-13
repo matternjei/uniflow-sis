@@ -88,12 +88,20 @@ export async function loginUserDjango(identifier: string, password: string): Pro
     const cleanPw = password.trim();
 
     const loginWithLocalDjango = async (): Promise<User | null> => {
-        if (!USE_DJANGO_BACKEND) return null;
-        const res = await fetch(`${API_BASE_URL}/auth/local-login/`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({ identifier: identifier.trim(), password: cleanPw }),
-        });
+        let res: Response;
+        try {
+            res = await fetch(`${API_BASE_URL}/auth/local-login/`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({ identifier: identifier.trim(), password: cleanPw }),
+            });
+        } catch (e) {
+            if (USE_DJANGO_BACKEND) {
+                throw new Error('Network error: unable to reach authentication service. Please check your connection.');
+            }
+            console.warn('Django local login failed, trying Firebase fallback:', e);
+            return null;
+        }
         if (!res.ok) {
             if (res.status === 404) return null;
             let detail = 'Local authentication failed.';
@@ -111,6 +119,9 @@ export async function loginUserDjango(identifier: string, password: string): Pro
         const mapped = raw.role === 'STUDENT' || raw.studentId ? mapStudent(raw) : mapStaffUser(raw);
         return { ...mapped, authUid: `local:${mapped.id}` } as User;
     };
+
+    const localUser = await loginWithLocalDjango();
+    if (localUser) return localUser;
 
     // Step 1: Resolve email from identifier
     let email = cleanId.includes('@') ? cleanId : '';
@@ -158,8 +169,6 @@ export async function loginUserDjango(identifier: string, password: string): Pro
     }
 
     if (!email) {
-        const localUser = await loginWithLocalDjango();
-        if (localUser) return localUser;
         throw new Error(`User [${identifier}] not found.`);
     }
 
