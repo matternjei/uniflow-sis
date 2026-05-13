@@ -2,6 +2,7 @@ export enum UserRole {
   STUDENT = 'STUDENT',
   TUTOR = 'TUTOR',
   HOD = 'HOD', // Head of Department
+  PRINCIPAL = 'PRINCIPAL',
   ADMIN = 'ADMIN',
   GUARDIAN = 'GUARDIAN',
 }

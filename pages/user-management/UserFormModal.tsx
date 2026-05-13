@@ -121,7 +121,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
                 value={formData.role}
                 onChange={(e) => onFormDataChange({...formData, role: e.target.value as UserRole})}
                 disabled={isEditing && formData.role === UserRole.STUDENT}
-                options={[UserRole.TUTOR, UserRole.HOD, UserRole.ADMIN].map(r => ({ value: r, label: r }))}
+                options={[UserRole.TUTOR, UserRole.HOD, UserRole.PRINCIPAL, UserRole.ADMIN].map(r => ({ value: r, label: r }))}
               />
             )}
           </div>

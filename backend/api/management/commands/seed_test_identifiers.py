@@ -18,6 +18,22 @@ from django.db import transaction
 
 STAFF_ACCOUNTS = [
     {
+        'firebase_uid': 'qNrS8cpllFeNVcFa8TL5l3vY3LB2',
+        'user_doc_id': 'admin',
+        'email': 'admin@ntcbolga.edu',
+        'role': 'ADMIN',
+        'first_name': 'System',
+        'last_name': 'Administrator',
+    },
+    {
+        'firebase_uid': 'xaFpRNIAMZRYM58pGNpvBiHtHeh2',
+        'user_doc_id': 'principal',
+        'email': 'principal@ntcbolga.edu',
+        'role': 'PRINCIPAL',
+        'first_name': 'College',
+        'last_name': 'Principal',
+    },
+    {
         'firebase_uid': '5Qf1Ydhnd1N7av63ilSfVIpjwSo1',
         'user_doc_id': 'u2',
         'email': 's.smith@ntcbolga.edu',
@@ -77,6 +93,8 @@ class Command(BaseCommand):
                 transaction.set_rollback(True)
 
         self.stdout.write(self.style.SUCCESS('\nDone. Test accounts are ready:'))
+        self.stdout.write('  Admin   - admin@ntcbolga.edu     (login: admin or email)')
+        self.stdout.write('  Principal - principal@ntcbolga.edu (login: principal or email)')
         self.stdout.write('  Tutor   - s.smith@ntcbolga.edu    (login: u2 or email)')
         self.stdout.write('  HOD     - j.oconnell@ntcbolga.edu (login: u3 or email)')
         self.stdout.write('  Student - alex@ntcbolga.edu        (login: S1001 or email)')
@@ -92,32 +110,57 @@ class Command(BaseCommand):
                     'email': acc['email'],
                     'first_name': acc['first_name'],
                     'last_name': acc['last_name'],
+                    'is_staff': True,
+                    'is_superuser': acc['role'] == 'ADMIN',
                 },
             )
+            updates = []
+            for field in ('email', 'first_name', 'last_name'):
+                if getattr(user, field) != acc[field]:
+                    setattr(user, field, acc[field])
+                    updates.append(field)
+            if not user.is_staff:
+                user.is_staff = True
+                updates.append('is_staff')
+            expected_superuser = acc['role'] == 'ADMIN'
+            if user.is_superuser != expected_superuser:
+                user.is_superuser = expected_superuser
+                updates.append('is_superuser')
             if created and not dry_run:
                 user.set_unusable_password()
                 user.save(update_fields=['password'])
+            elif updates and not dry_run:
+                user.save(update_fields=updates)
             self.stdout.write(f"  Django User [{acc['email']}] - {'created' if created else 'exists'}")
 
-            group_name = acc['role'].capitalize() if acc['role'] != 'HOD' else 'HOD'
+            group_name = {
+                'HOD': 'HOD',
+                'PRINCIPAL': 'Principal',
+            }.get(acc['role'], acc['role'].capitalize())
             group, _ = Group.objects.get_or_create(name=group_name)
             if not dry_run and not user.groups.filter(name=group.name).exists():
                 user.groups.add(group)
 
             if not dry_run:
-                StaffProfile.objects.get_or_create(
+                StaffProfile.objects.update_or_create(
                     firebase_uid=uid,
                     defaults={'user': user, 'role': acc['role']},
                 )
 
             existing = UserAuthMap.objects.filter(firebase_uid=uid).first()
             if existing:
-                if existing.user_doc_id != acc['user_doc_id'] or not existing.email:
+                if (
+                    existing.user_doc_id != acc['user_doc_id']
+                    or existing.email != acc['email']
+                    or existing.role != acc['role']
+                    or existing.user_id is None
+                ):
                     if not dry_run:
                         existing.user_doc_id = acc['user_doc_id']
-                        existing.email = existing.email or acc['email']
-                        existing.user = existing.user or user
-                        existing.save(update_fields=['user_doc_id', 'email', 'user'])
+                        existing.email = acc['email']
+                        existing.user = user
+                        existing.role = acc['role']
+                        existing.save(update_fields=['user_doc_id', 'email', 'user', 'role'])
                     self.stdout.write(
                         f"  UserAuthMap [{uid[:15]}...] - updated user_doc_id={acc['user_doc_id']}"
                     )
@@ -149,9 +192,22 @@ class Command(BaseCommand):
                     'last_name': parts[1] if len(parts) > 1 else '',
                 },
             )
+            updates = []
+            if user.email != acc['email']:
+                user.email = acc['email']
+                updates.append('email')
+            if user.first_name != parts[0]:
+                user.first_name = parts[0]
+                updates.append('first_name')
+            expected_last_name = parts[1] if len(parts) > 1 else ''
+            if user.last_name != expected_last_name:
+                user.last_name = expected_last_name
+                updates.append('last_name')
             if created and not dry_run:
                 user.set_unusable_password()
                 user.save(update_fields=['password'])
+            elif updates and not dry_run:
+                user.save(update_fields=updates)
             self.stdout.write(f"  Django User [{acc['email']}] - {'created' if created else 'exists'}")
 
             sp, sp_created = StudentProfile.objects.get_or_create(
@@ -172,7 +228,7 @@ class Command(BaseCommand):
                 )
 
             if not dry_run:
-                UserAuthMap.objects.get_or_create(
+                UserAuthMap.objects.update_or_create(
                     firebase_uid=uid,
                     defaults={
                         'user': user,

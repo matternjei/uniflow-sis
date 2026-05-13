@@ -207,7 +207,9 @@ export async function loginUserDjango(identifier: string, password: string): Pro
 
     // Step 4: Get user profile from Django REST API (with Firestore fallback)
     try {
-        return await getMe();
+        const profile = await getMe();
+        const uid = fbAuth.currentUser?.uid;
+        return uid ? ({ ...profile, authUid: uid } as User) : profile;
     } catch (djangoErr) {
         console.warn('[loginUserDjango] getMe() failed, falling back to Firestore:', djangoErr);
         // Fallback: resolve profile from Firestore via user_auth_map

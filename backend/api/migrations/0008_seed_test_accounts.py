@@ -23,6 +23,7 @@ from django.db import migrations
 
 ROLE_TO_GROUP = {
     'ADMIN': 'Admin',
+    'PRINCIPAL': 'Principal',
     'HOD': 'HOD',
     'TUTOR': 'Tutor',
 }
@@ -30,9 +31,10 @@ ROLE_TO_GROUP = {
 
 AUTH_MAP_DATA = [
     {'firebase_uid': 'qNrS8cpllFeNVcFa8TL5l3vY3LB2', 'user_doc_id': 'admin',          'role': 'ADMIN',   'email': 'admin@ntcbolga.edu'},
+    {'firebase_uid': 'xaFpRNIAMZRYM58pGNpvBiHtHeh2', 'user_doc_id': 'principal',      'role': 'PRINCIPAL', 'email': 'principal@ntcbolga.edu'},
     {'firebase_uid': '5Qf1Ydhnd1N7av63ilSfVIpjwSo1', 'user_doc_id': 'u2',             'role': 'TUTOR',   'email': 's.smith@ntcbolga.edu'},
     {'firebase_uid': 'd2ROjenQDqYiQnIKklCirBbFoFs1', 'user_doc_id': 'u3',             'role': 'HOD',     'email': 'j.oconnell@ntcbolga.edu'},
-    {'firebase_uid': 'Abf3XQEIwAZXD4qxXlTRxrIrH323', 'user_doc_id': 'S1001',          'role': 'STUDENT', 'email': 'alex.j@ntcbolga.edu'},
+    {'firebase_uid': 'Abf3XQEIwAZXD4qxXlTRxrIrH323', 'user_doc_id': 'S1001',          'role': 'STUDENT', 'email': 'alex@ntcbolga.edu'},
     {'firebase_uid': 'dxK0GC3M8GW9ZR8wGfhVe7xAqRr1', 'user_doc_id': 'S1002',          'role': 'STUDENT', 'email': 'maria@ntcbolga.edu'},
     {'firebase_uid': '7vCrLo386NOIKmmRQp1xi8eW49S2', 'user_doc_id': 'NTCBGRGN250108', 'role': 'STUDENT', 'email': ''},
     {'firebase_uid': 'E1V5P7zKtBPlPSPOIU038Jv1ekx2', 'user_doc_id': 'NTCBGRGN240026', 'role': 'STUDENT', 'email': ''},
@@ -43,12 +45,13 @@ AUTH_MAP_DATA = [
 
 STAFF_DATA = [
     {'firebase_uid': 'qNrS8cpllFeNVcFa8TL5l3vY3LB2', 'email': 'admin@ntcbolga.edu',     'first_name': 'System', 'last_name': 'Administrator', 'role': 'ADMIN'},
+    {'firebase_uid': 'xaFpRNIAMZRYM58pGNpvBiHtHeh2', 'email': 'principal@ntcbolga.edu', 'first_name': 'College', 'last_name': 'Principal', 'role': 'PRINCIPAL'},
     {'firebase_uid': '5Qf1Ydhnd1N7av63ilSfVIpjwSo1', 'email': 's.smith@ntcbolga.edu',   'first_name': 'Sarah',  'last_name': 'Smith',         'role': 'TUTOR'},
     {'firebase_uid': 'd2ROjenQDqYiQnIKklCirBbFoFs1', 'email': 'j.oconnell@ntcbolga.edu','first_name': 'James',  'last_name': 'Oconnell',      'role': 'HOD'},
 ]
 
 STUDENT_DATA = [
-    {'firebase_uid': 'Abf3XQEIwAZXD4qxXlTRxrIrH323', 'student_id': 'S1001', 'email': 'alex.j@ntcbolga.edu', 'full_name': 'Alex Johnson'},
+    {'firebase_uid': 'Abf3XQEIwAZXD4qxXlTRxrIrH323', 'student_id': 'S1001', 'email': 'alex@ntcbolga.edu', 'full_name': 'Alex Johnson'},
     {'firebase_uid': 'dxK0GC3M8GW9ZR8wGfhVe7xAqRr1', 'student_id': 'S1002', 'email': 'maria@ntcbolga.edu', 'full_name': 'Maria Garcia'},
 ]
 

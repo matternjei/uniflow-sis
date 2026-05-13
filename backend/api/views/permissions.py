@@ -48,6 +48,17 @@ class IsAdminOrHOD(BasePermission):
         )
 
 
+class IsAdminOrPrincipal(BasePermission):
+    """Write access for Admin and Principal groups."""
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and _in_group(request.user, 'Admin', 'Principal')
+        )
+
+
 
 class IsAdminOrHODOrRegistrar(BasePermission):
     """Write access for Admin, HOD, and Registrar groups."""
@@ -82,7 +93,7 @@ class IsOwnerOrStaff(BasePermission):
     def has_object_permission(self, request, view, obj):
         if not request.user or not request.user.is_authenticated:
             return False
-        if _in_group(request.user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+        if _in_group(request.user, 'Admin', 'HOD', 'Principal', 'Registrar', 'Tutor'):
             return True
         # StudentProfile
         uid = getattr(obj, 'firebase_uid', None)

@@ -17,6 +17,7 @@ from django.dispatch import receiver
 ROLE_TO_GROUP = {
     'ADMIN': 'Admin',
     'HOD': 'HOD',
+    'PRINCIPAL': 'Principal',
     'TUTOR': 'Tutor',
 }
 

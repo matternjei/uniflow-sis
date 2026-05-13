@@ -19,7 +19,7 @@ from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
 from api.serializers.transcript import TranscriptResponseSerializer
 from api.grade_service import compute_grade, compute_semester_gpa, compute_cgpa_at_semester
-from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
+from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrPrincipal, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
 
 
 # ── Nursing-standard assessment weights ──────────────────────────────────────
@@ -273,7 +273,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         user = self.request.user
         qs = AcademicResult.objects.select_related('student')
 
-        if not _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+        if not _in_group(user, 'Admin', 'HOD', 'Principal', 'Registrar', 'Tutor'):
             # Students see only their own results in specific visible statuses
             profile = _student_profile_for_user(user)
             if not profile:
@@ -322,7 +322,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         if student_filter:
             qs = qs.filter(student__student_id=student_filter)
 
-        if _in_group(user, 'HOD') and not _in_group(user, 'Admin', 'Registrar'):
+        if _in_group(user, 'HOD') and not _in_group(user, 'Admin', 'Principal', 'Registrar'):
             staff = StaffProfile.objects.filter(user=user).first()
             hod_dept = (staff.department if staff else '').strip()
             if hod_dept:
@@ -334,7 +334,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             else:
                 return AcademicResult.objects.none()
 
-        if _in_group(user, 'Tutor') and not _in_group(user, 'Admin', 'HOD', 'Registrar'):
+        if _in_group(user, 'Tutor') and not _in_group(user, 'Admin', 'HOD', 'Principal', 'Registrar'):
             tutor_codes = set(
                 CourseOffering.objects.filter(tutor=user)
                 .values_list('course__code', flat=True)
@@ -348,6 +348,10 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         if self.action in ('bulk_upload',):
             return [IsStaffRole()]
+        if self.action in ('principal_approve',):
+            return [IsAdminOrPrincipal()]
+        if self.action in ('publish', 'historical_import'):
+            return [IsAdminGroup()]
         return [IsAdminOrHOD()]  # destroy, create, update, partial_update
 
     def create(self, request, *args, **kwargs):
@@ -671,7 +675,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         _notify_dept_return(returned_result_ids, reason, request.user)
         return Response({'returned': count})
 
-    @action(detail=False, methods=['post'], url_path='principal-approve', permission_classes=[IsAdminGroup])
+    @action(detail=False, methods=['post'], url_path='principal-approve', permission_classes=[IsAdminOrPrincipal])
     @transaction.atomic
     def principal_approve(self, request):
         """Principal/Admin final approval.

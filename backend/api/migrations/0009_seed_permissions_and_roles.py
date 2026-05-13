@@ -166,6 +166,17 @@ ROLE_TEMPLATES = {
         'reports.view_analytics', 'reports.export',
         'requests.view_own', 'requests.create', 'requests.manage',
     ],
+    'Principal': [
+        'students.view', 'students.view_directory',
+        'results.view', 'results.approve_principal',
+        'courses.view',
+        'registrations.view',
+        'fees.view',
+        'clearance.view',
+        'announcements.view', 'announcements.create',
+        'reports.view_analytics', 'reports.export',
+        'requests.view_own',
+    ],
     'Admin': [
         # Admin gets ALL permissions
     ],

@@ -101,6 +101,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
   const isAdmin = user?.role === UserRole.ADMIN;
   const isHOD = user?.role === UserRole.HOD;
+  const isPrincipal = user?.role === UserRole.PRINCIPAL;
   const isTutor = user?.role === UserRole.TUTOR;
   const isStudent = user?.role === UserRole.STUDENT;
   const isGuardian = user?.role === UserRole.GUARDIAN;
@@ -288,6 +289,19 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                 </div>
                 <NavItem to="/guardian" icon="fa-solid fa-user-shield" label="My Wards" isActive={isActive('/guardian')} onClose={onClose} />
                 <NavItem to="/announcements" icon="fa-solid fa-bullhorn" label="Notice Board" isActive={isActive('/announcements')} onClose={onClose} />
+              </>
+            )}
+
+            {/* PRINCIPAL MENU */}
+            {isPrincipal && (
+              <>
+                <div className="px-4 py-2 mt-4 text-[10px] font-bold text-brand-400/70 uppercase tracking-widest">
+                  Principal Portal
+                </div>
+                <NavItem to="/approvals" icon="fa-solid fa-gavel" label="Principal Approvals" isActive={isActive('/approvals')} onClose={onClose} />
+                <NavItem to="/reports/results" icon="fa-solid fa-file-contract" label="Result Reports" isActive={isActive('/reports/results')} onClose={onClose} />
+                <NavItem to="/reports/academic-board" icon="fa-solid fa-landmark" label="Board Report" isActive={isActive('/reports/academic-board')} onClose={onClose} />
+                <NavItem to="/calendar" icon="fa-solid fa-calendar-days" label="Calendar" isActive={isActive('/calendar')} onClose={onClose} />
               </>
             )}
 

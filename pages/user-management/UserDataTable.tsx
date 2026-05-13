@@ -126,6 +126,7 @@ export const UserDataTable: React.FC<UserDataTableProps> = ({
                           <Badge variant={
                             u.role === UserRole.ADMIN ? 'danger' :
                             u.role === UserRole.HOD ? 'default' :
+                            u.role === UserRole.PRINCIPAL ? 'warning' :
                             u.role === UserRole.TUTOR ? 'info' :
                             u.role === UserRole.STUDENT ? 'success' : 'neutral'
                           }>

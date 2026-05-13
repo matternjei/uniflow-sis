@@ -1,4 +1,4 @@
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -61,3 +61,40 @@ class LocalPasswordAuthTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 401)
+
+    @override_settings(LOCAL_PASSWORD_AUTH_ENABLED=True, LOCAL_DEV_PASSWORD='123456')
+    def test_local_login_supports_principal_account(self):
+        principal = User.objects.create_user(
+            username='xaFpRNIAMZRYM58pGNpvBiHtHeh2',
+            email='principal@ntcbolga.edu',
+            password='not-the-public-test-password',
+            first_name='College',
+            last_name='Principal',
+        )
+        principal.groups.add(Group.objects.get_or_create(name='Principal')[0])
+        StaffProfile.objects.create(
+            user=principal,
+            firebase_uid=principal.username,
+            role='PRINCIPAL',
+        )
+        UserAuthMap.objects.create(
+            user=principal,
+            firebase_uid=principal.username,
+            user_doc_id='principal',
+            email=principal.email,
+            role='PRINCIPAL',
+        )
+
+        response = self.client.post(
+            '/api/v1/auth/local-login/',
+            {'identifier': 'principal@ntcbolga.edu', 'password': '123456'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['user']['role'], 'PRINCIPAL')
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['token']}")
+        me = self.client.get('/api/v1/me/')
+        self.assertEqual(me.status_code, 200)
+        self.assertEqual(me.data['role'], 'PRINCIPAL')

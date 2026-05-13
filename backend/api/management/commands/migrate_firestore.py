@@ -530,7 +530,7 @@ class Command(BaseCommand):
             )
             # Sync role → Django auth Group
             from django.contrib.auth.models import Group
-            role_to_group = {'ADMIN': 'Admin', 'HOD': 'HOD', 'TUTOR': 'Tutor'}
+            role_to_group = {'ADMIN': 'Admin', 'HOD': 'HOD', 'PRINCIPAL': 'Principal', 'TUTOR': 'Tutor'}
             group_name = role_to_group.get(role)
             if group_name:
                 grp, _ = Group.objects.get_or_create(name=group_name)

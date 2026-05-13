@@ -441,7 +441,7 @@ class StaffProfileViewSet(viewsets.ModelViewSet):
         records = request.data.get('users', request.data.get('staff', []))
         created = 0
         skipped = []
-        role_to_group = {'TUTOR': 'Tutor', 'HOD': 'HOD', 'ADMIN': 'Admin'}
+        role_to_group = {'TUTOR': 'Tutor', 'HOD': 'HOD', 'PRINCIPAL': 'Principal', 'ADMIN': 'Admin'}
         for i, rec in enumerate(records):
             staff_id = rec.get('id', '')
             if not staff_id:
@@ -1181,6 +1181,8 @@ def get_current_user(request):
         fallback_role = 'ADMIN'
     elif 'HOD' in group_names:
         fallback_role = 'HOD'
+    elif 'Principal' in group_names:
+        fallback_role = 'PRINCIPAL'
     elif 'Registrar' in group_names:
         fallback_role = 'REGISTRAR'
     elif 'Tutor' in group_names:

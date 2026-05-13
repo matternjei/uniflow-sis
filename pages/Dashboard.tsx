@@ -50,9 +50,9 @@ type PortalTone = 'teal' | 'amber' | 'red' | 'green' | 'indigo';
 const roleLabels: Record<string, string> = {
   [UserRole.ADMIN]: 'System Administrator',
   [UserRole.HOD]: 'Head of Department',
+  [UserRole.PRINCIPAL]: 'Principal',
   [UserRole.TUTOR]: 'Tutor',
   [UserRole.STUDENT]: 'Student',
-  PRINCIPAL: 'Principal',
 };
 
 const quickLinks = [
@@ -62,10 +62,9 @@ const quickLinks = [
   { label: 'Transcript', icon: 'fa-solid fa-file-lines', path: '/view-result', roles: ['STUDENT'] },
   { label: 'Exams', icon: 'fa-solid fa-calendar-check', path: '/exam-timetable' },
   { label: 'Approvals', icon: 'fa-solid fa-check-double', path: '/approvals', roles: ['ADMIN', 'HOD', 'PRINCIPAL'] },
-  { label: 'Students', icon: 'fa-solid fa-user-graduate', path: '/student-directory', roles: ['ADMIN', 'HOD', 'PRINCIPAL'] },
+  { label: 'Students', icon: 'fa-solid fa-user-graduate', path: '/student-directory', roles: ['ADMIN', 'HOD'] },
   { label: 'Reports', icon: 'fa-solid fa-chart-column', path: '/reports/results', roles: ['ADMIN', 'HOD', 'PRINCIPAL'] },
   { label: 'Result Entry', icon: 'fa-solid fa-pen-to-square', path: '/results-entry', roles: ['TUTOR', 'ADMIN', 'HOD'] },
-  { label: 'Finance', icon: 'fa-solid fa-sack-dollar', path: '/finance/report', roles: ['ADMIN', 'HOD', 'PRINCIPAL'] },
   { label: 'Profile', icon: 'fa-solid fa-circle-user', path: '/profile' },
 ];
 

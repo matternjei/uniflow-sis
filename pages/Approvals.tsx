@@ -230,12 +230,16 @@ const Approvals: React.FC = () => {
 
     const isAdmin = user?.role === UserRole.ADMIN;
     const isHOD = user?.role === UserRole.HOD;
+    const isPrincipal = user?.role === UserRole.PRINCIPAL;
+    const canPublish = isAdmin;
 
     // Determine visible tabs based on role
     const visibleTabs: ResultTab[] = isAdmin
         ? ['dept', 'principal', 'requests']
         : isHOD
         ? ['dept', 'requests']
+        : isPrincipal
+        ? ['principal']
         : ['requests'];
 
     const [activeTab, setActiveTab] = useState<ResultTab>(visibleTabs[0]);
@@ -269,8 +273,8 @@ const Approvals: React.FC = () => {
     // --- Load data when tab changes ---
     useEffect(() => {
         if (activeTab === 'dept' && (isAdmin || isHOD)) loadDept();
-        if (activeTab === 'principal' && isAdmin) loadPrincipal();
-    }, [activeTab]);
+        if (activeTab === 'principal' && (isAdmin || isPrincipal)) loadPrincipal();
+    }, [activeTab, isAdmin, isHOD, isPrincipal]);
 
     useEffect(() => {
         if (activeTab !== 'requests') return;
@@ -567,7 +571,7 @@ const Approvals: React.FC = () => {
                 icon="fa-solid fa-clipboard-check"
                 actions={
                     <>
-                        {activeTab === 'principal' && principalApproved.length > 0 && (
+                        {activeTab === 'principal' && canPublish && principalApproved.length > 0 && (
                             <Button
                                 variant="primary"
                                 onClick={() => initiatePublish('all')}
@@ -806,7 +810,7 @@ const Approvals: React.FC = () => {
                                                 >
                                                     Approve all {group.courseCode} results
                                                 </Button>
-                                                {principalApprovedIds.length > 0 && (
+                                                {canPublish && principalApprovedIds.length > 0 && (
                                                     <Button
                                                         variant="primary" size="sm"
                                                         icon="fa-solid fa-globe"
@@ -853,10 +857,14 @@ const Approvals: React.FC = () => {
                                                                         <Button variant="primary" size="sm" onClick={() => handlePrincipalApprove(result.id)} icon="fa-solid fa-gavel" className="bg-indigo-600 hover:bg-indigo-700">
                                                                             Principal Approve
                                                                         </Button>
-                                                                    ) : (
+                                                                    ) : canPublish ? (
                                                                         <Button variant="primary" size="sm" onClick={() => initiatePublish(result)} icon="fa-solid fa-globe">
                                                                             Publish
                                                                         </Button>
+                                                                    ) : (
+                                                                        <span className="text-xs text-emerald-600 font-medium flex items-center gap-1">
+                                                                            <i className="fa-solid fa-circle-check"></i> Principal approved
+                                                                        </span>
                                                                     )}
                                                                 </div>
                                                             </td>

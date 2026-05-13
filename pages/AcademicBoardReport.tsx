@@ -31,7 +31,7 @@ const RECOMMEND_COLORS: Record<string, string> = {
 
 const AcademicBoardReport: React.FC = () => {
     const { user } = useAuth();
-    if (!user || (user.role !== UserRole.ADMIN && user.role !== UserRole.HOD)) {
+    if (!user || (user.role !== UserRole.ADMIN && user.role !== UserRole.HOD && user.role !== UserRole.PRINCIPAL)) {
         return <Navigate to="/" replace />;
     }
 

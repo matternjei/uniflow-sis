@@ -37,12 +37,13 @@ _ROLE_TO_GROUP: dict[str, str] = {
     'STUDENT':   'Student',
     'TUTOR':     'Tutor',
     'HOD':       'HOD',
+    'PRINCIPAL': 'Principal',
     'REGISTRAR': 'Registrar',
     'ADMIN':     'Admin',
     'PARENT':    'Parent',   # read-only parent/guardian access
 }
 
-_STAFF_ROLES = frozenset({'ADMIN', 'HOD', 'REGISTRAR', 'TUTOR'})
+_STAFF_ROLES = frozenset({'ADMIN', 'HOD', 'PRINCIPAL', 'REGISTRAR', 'TUTOR'})
 _FIREBASE_CLOCK_SKEW_SECONDS = 60
 _LOCAL_TOKEN_SALT = 'uniflow.local-password-auth'
 

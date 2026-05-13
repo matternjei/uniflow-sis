@@ -26,7 +26,7 @@ class StudentViewSet(viewsets.ModelViewSet):
     /api/students/
     CRUD for student profiles.
     - ADMIN: full CRUD
-    - HOD / REGISTRAR / TUTOR: read-only (all students)
+    - HOD / PRINCIPAL / REGISTRAR / TUTOR: read-only
     - STUDENT: own profile only (read-only)
     """
 
@@ -66,7 +66,7 @@ class StudentViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        if _in_group(user, 'Admin', 'Registrar'):
+        if _in_group(user, 'Admin', 'Principal', 'Registrar'):
             return StudentProfile.objects.select_related('user').all()
         if _in_group(user, 'HOD', 'Tutor'):
             try:
@@ -93,7 +93,7 @@ class StudentViewSet(viewsets.ModelViewSet):
 
     def check_object_permissions(self, request, obj):
         super().check_object_permissions(request, obj)
-        if not _in_group(request.user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
+        if not _in_group(request.user, 'Admin', 'HOD', 'Principal', 'Registrar', 'Tutor'):
             if obj.firebase_uid != request.user.username:
                 self.permission_denied(request, message='You may only access your own profile.')
 

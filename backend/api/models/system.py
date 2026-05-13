@@ -242,6 +242,7 @@ class StaffProfile(models.Model):
     ROLE_CHOICES = [
         ('TUTOR', 'Tutor'),
         ('HOD', 'Head of Department'),
+        ('PRINCIPAL', 'Principal'),
         ('ADMIN', 'Administrator'),
     ]
     SEX_CHOICES = [

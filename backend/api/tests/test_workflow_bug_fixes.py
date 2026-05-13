@@ -107,6 +107,8 @@ class TestPrincipalApprovePartial(TestCase):
     def setUp(self):
         self.admin = User.objects.create_user(username='adm_pa', password='x', is_staff=True)
         self.admin.groups.add(Group.objects.get_or_create(name='Admin')[0])
+        self.principal = User.objects.create_user(username='principal_pa', password='x', is_staff=True)
+        self.principal.groups.add(Group.objects.get_or_create(name='Principal')[0])
         student_user = User.objects.create_user(username='s_pa', password='x')
         self.student = StudentProfile.objects.create(
             user=student_user, firebase_uid='s_pa',
@@ -133,6 +135,19 @@ class TestPrincipalApprovePartial(TestCase):
         self.assertEqual(body['approved'], 1)
         self.assertEqual(body['approved_ids'], [self.r1.id])
         self.assertEqual(body['skipped_ids'], [self.r2.id])
+
+    def test_principal_group_can_principal_approve(self):
+        self.r1.status = 'DEPT_APPROVED'
+        self.r1.save(update_fields=['status'])
+        self.client.force_authenticate(user=self.principal)
+
+        r = self.client.post('/api/v1/results/principal-approve/',
+                             data=json.dumps({'ids': [self.r1.id]}),
+                             content_type='application/json')
+
+        self.assertEqual(r.status_code, 200, r.content)
+        self.r1.refresh_from_db()
+        self.assertEqual(self.r1.status, 'PRINCIPAL_APPROVED')
 
 
 @override_settings(

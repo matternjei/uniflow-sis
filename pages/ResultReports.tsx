@@ -26,7 +26,7 @@ const GRADE_COLORS: Record<string, string> = {
 
 const ResultReports: React.FC = () => {
     const { user } = useAuth();
-    const allowed = [UserRole.HOD, UserRole.ADMIN];
+    const allowed = [UserRole.HOD, UserRole.PRINCIPAL, UserRole.ADMIN];
     if (!user || !allowed.includes(user.role)) return <Navigate to="/" replace />;
 
     const [semesterId, setSemesterId] = useState('');
