@@ -453,7 +453,7 @@ const NotificationLog: React.FC = () => {
 
             {/* ── Email disabled banner ── */}
             {!emailEnabled && (
-                <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded-xl p-4 flex items-start gap-3">
+                <div className="bg-brand-50 dark:bg-brand-900/20 border border-[#bec9c5]/70 dark:border-brand-700 rounded-2xl p-4 flex items-start gap-3">
                     <i className="fa-solid fa-circle-info text-blue-500 mt-0.5"></i>
                     <div>
                         <p className="text-sm font-semibold text-blue-800 dark:text-blue-300">Email notifications are currently disabled</p>
@@ -809,7 +809,7 @@ const NotificationLog: React.FC = () => {
                                 <Card padding="none">
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-sm">
-                                            <thead className="bg-slate-50/80 dark:bg-slate-800/50">
+                                            <thead className="bg-[#f1f8f7] dark:bg-slate-800/50">
                                                 <tr>
                                                     <th className="px-4 py-3 text-left w-10">
                                                         <input
@@ -859,7 +859,7 @@ const NotificationLog: React.FC = () => {
 
                                                     return (
                                                         <React.Fragment key={entry.id}>
-                                                            <tr className={`hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors ${selectedIds.has(entry.id) ? 'bg-brand-50/30 dark:bg-brand-900/10' : ''}`}>
+                                                            <tr className={`hover:bg-[#f1f8f7]/80 dark:hover:bg-slate-800/50 transition-colors ${selectedIds.has(entry.id) ? 'bg-brand-50/30 dark:bg-brand-900/10' : ''}`}>
                                                                 <td className="px-4 py-3">
                                                                     <input
                                                                         type="checkbox"
@@ -962,7 +962,7 @@ const NotificationLog: React.FC = () => {
 
                                     {/* ── Pagination ── */}
                                     {totalPages > 1 && (
-                                        <div className="flex items-center justify-between px-6 py-3 border-t border-slate-100 dark:border-slate-700">
+                                        <div className="flex items-center justify-between px-6 py-3 border-t border-[#bec9c5]/60 dark:border-slate-700">
                                             <span className="text-sm text-slate-500 dark:text-slate-400">
                                                 Showing {currentPage * pageSize + 1}\u2013{Math.min((currentPage + 1) * pageSize, filtered.length)} of {filtered.length}
                                             </span>
@@ -970,7 +970,7 @@ const NotificationLog: React.FC = () => {
                                                 <button
                                                     onClick={() => setCurrentPage(p => Math.max(0, p - 1))}
                                                     disabled={currentPage === 0}
-                                                    className="px-3 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                                                    className="px-3 py-1.5 text-sm rounded-xl border border-[#bec9c5] dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-[#f1f8f7] dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
                                                 >
                                                     <i className="fa-solid fa-chevron-left text-xs" />
                                                 </button>
@@ -992,7 +992,7 @@ const NotificationLog: React.FC = () => {
                                                             className={`px-3 py-1.5 text-sm rounded-xl transition ${
                                                                 pageNum === currentPage
                                                                     ? 'bg-brand-600 text-white'
-                                                                    : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                                                    : 'border border-[#bec9c5] dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-[#f1f8f7] dark:hover:bg-slate-800'
                                                             }`}
                                                         >
                                                             {pageNum + 1}
@@ -1002,7 +1002,7 @@ const NotificationLog: React.FC = () => {
                                                 <button
                                                     onClick={() => setCurrentPage(p => Math.min(totalPages - 1, p + 1))}
                                                     disabled={currentPage >= totalPages - 1}
-                                                    className="px-3 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                                                    className="px-3 py-1.5 text-sm rounded-xl border border-[#bec9c5] dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-[#f1f8f7] dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
                                                 >
                                                     <i className="fa-solid fa-chevron-right text-xs" />
                                                 </button>

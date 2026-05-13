@@ -165,19 +165,19 @@ const PaymentManagement: React.FC = () => {
                         value={searchQuery}
                         onChange={e => setSearchQuery(e.target.value)}
                         placeholder="Search by name, student ID, or email…"
-                        className="flex-1 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
+                        className="flex-1 px-4 py-2.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-600/20 text-sm"
                     />
                     <Button type="submit" loading={searching} icon="fa-solid fa-search">
                         Search
                     </Button>
                 </form>
                 {searchResults.length > 0 && (
-                    <div className="mt-2 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-lg">
+                    <div className="mt-2 border border-[#bec9c5] dark:border-slate-700 rounded-2xl overflow-hidden shadow-soft-lg">
                         {searchResults.map(s => (
                             <button
                                 key={s.id}
                                 onClick={() => selectStudent(s)}
-                                className="w-full text-left px-5 py-3.5 hover:bg-brand-50 dark:hover:bg-slate-700 transition flex items-center justify-between border-b border-slate-100 dark:border-slate-700 last:border-0"
+                                className="w-full text-left px-5 py-3.5 hover:bg-brand-50 dark:hover:bg-slate-700 transition flex items-center justify-between border-b border-[#bec9c5]/60 dark:border-slate-700 last:border-0"
                             >
                                 <div>
                                     <p className="font-medium text-slate-900 dark:text-white text-sm">{s.name}</p>
@@ -257,7 +257,7 @@ const PaymentManagement: React.FC = () => {
                                                 </div>
                                             ))}
                                             {bill && (
-                                                <div className="px-5 py-3 flex justify-between items-center bg-slate-50 dark:bg-slate-900/50 font-bold">
+                                                <div className="px-5 py-3 flex justify-between items-center bg-[#f1f8f7] dark:bg-slate-900/50 font-bold">
                                                     <span className="text-slate-900 dark:text-white">Total</span>
                                                     <span className="text-brand-600">GH₵{bill.totalAmount.toFixed(2)}</span>
                                                 </div>
@@ -280,7 +280,7 @@ const PaymentManagement: React.FC = () => {
                                                 min="0.01"
                                                 step="0.01"
                                                 required
-                                                className="w-full px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                                                className="w-full px-4 py-2.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-600/20"
                                             />
                                             {bill && bill.outstandingAmount > 0 && (
                                                 <button
@@ -297,7 +297,7 @@ const PaymentManagement: React.FC = () => {
                                             <select
                                                 value={payChannel}
                                                 onChange={e => setPayChannel(e.target.value as PaymentChannel)}
-                                                className="w-full px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                                                className="w-full px-4 py-2.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-600/20"
                                             >
                                                 {(Object.keys(CHANNEL_LABELS) as PaymentChannel[]).map(c => (
                                                     <option key={c} value={c}>{CHANNEL_LABELS[c]}</option>
@@ -311,7 +311,7 @@ const PaymentManagement: React.FC = () => {
                                                 value={payReference}
                                                 onChange={e => setPayReference(e.target.value)}
                                                 placeholder="Receipt / transaction number"
-                                                className="w-full px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500 font-mono text-sm"
+                                                className="w-full px-4 py-2.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-600/20 font-mono text-sm"
                                             />
                                         </div>
                                         <div>
@@ -321,7 +321,7 @@ const PaymentManagement: React.FC = () => {
                                                 value={payDescription}
                                                 onChange={e => setPayDescription(e.target.value)}
                                                 placeholder="e.g. Partial payment for Semester 1"
-                                                className="w-full px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                                                className="w-full px-4 py-2.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-600/20"
                                             />
                                         </div>
                                         <Button

@@ -234,7 +234,7 @@ const FeeManagement: React.FC = () => {
                     pageSize={50}
                 />
                 {!loading && activeItems.length > 0 && (
-                    <div className="px-6 py-3 bg-slate-50 dark:bg-slate-900/50 flex justify-between font-bold border-t border-slate-100 dark:border-slate-700">
+                    <div className="px-6 py-3 bg-[#f1f8f7] dark:bg-slate-900/50 flex justify-between font-bold border-t border-[#bec9c5]/60 dark:border-slate-700">
                         <span className="text-slate-900 dark:text-white">Total</span>
                         <span className="text-brand-600">GH₵{total.toFixed(2)}</span>
                     </div>
@@ -243,12 +243,12 @@ const FeeManagement: React.FC = () => {
 
             {/* Inactive Items (collapsed) */}
             {inactiveItems.length > 0 && (
-                <details className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
+                <details className="bg-white dark:bg-slate-800 rounded-2xl border border-[#bec9c5] dark:border-slate-700 shadow-soft">
                     <summary className="px-6 py-4 cursor-pointer text-sm font-medium text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
                         <i className="fa-solid fa-eye-slash mr-2"></i>
                         {inactiveItems.length} inactive fee item(s)
                     </summary>
-                    <div className="overflow-x-auto border-t border-slate-100 dark:border-slate-700">
+                    <div className="overflow-x-auto border-t border-[#bec9c5]/60 dark:border-slate-700">
                         <table className="w-full text-sm text-left">
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
                                 {inactiveItems.map(item => (

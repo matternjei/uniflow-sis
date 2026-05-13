@@ -127,11 +127,11 @@ const AdminSettings: React.FC = () => {
               <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Portal Configuration</h3>
               <div className="space-y-4">
                   {/* MFA info card */}
-                  <div className="flex gap-3 p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-100 dark:border-blue-800">
-                      <i className="fa-solid fa-shield-halved text-blue-600 dark:text-blue-400 mt-0.5 flex-shrink-0"></i>
+                  <div className="flex gap-3 p-4 bg-brand-50 dark:bg-brand-900/20 rounded-2xl border border-[#bec9c5]/70 dark:border-brand-800">
+                      <i className="fa-solid fa-shield-halved text-brand-600 dark:text-brand-400 mt-0.5 flex-shrink-0"></i>
                       <div>
-                          <p className="text-sm font-semibold text-blue-900 dark:text-blue-300">Multi-Factor Authentication</p>
-                          <p className="text-xs text-blue-700 dark:text-blue-400 mt-1">
+                          <p className="text-sm font-semibold text-brand-900 dark:text-brand-300">Multi-Factor Authentication</p>
+                          <p className="text-xs text-brand-700 dark:text-brand-400 mt-1">
                               MFA enforcement is configured in the Firebase Console under
                               <span className="font-mono bg-blue-100 dark:bg-blue-900 px-1 rounded mx-1">Authentication › Sign-in method › Multi-factor authentication</span>.
                               It cannot be toggled programmatically from the client SDK.
@@ -139,7 +139,7 @@ const AdminSettings: React.FC = () => {
                       </div>
                   </div>
                   {/* Automated backups info card */}
-                  <div className="flex gap-3 p-4 bg-emerald-50 dark:bg-emerald-900/20 rounded-lg border border-emerald-100 dark:border-emerald-800">
+                  <div className="flex gap-3 p-4 bg-emerald-50 dark:bg-emerald-900/20 rounded-2xl border border-emerald-200 dark:border-emerald-800">
                       <i className="fa-solid fa-database text-emerald-600 dark:text-emerald-400 mt-0.5 flex-shrink-0"></i>
                       <div>
                           <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-300">Automated Grade Backups</p>
@@ -157,13 +157,13 @@ const AdminSettings: React.FC = () => {
           <Card padding="lg">
               <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Cloud Statistics</h3>
               <div className="grid grid-cols-2 gap-4">
-                  <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
+                  <div className="p-4 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700">
                       <p className="text-[10px] uppercase font-bold text-slate-400">Status</p>
                       <p className={`text-lg font-bold ${dbHealth === null ? 'text-slate-400' : dbHealth.status === 'ONLINE' ? 'text-emerald-600' : 'text-red-500'}`}>
                           {dbHealth === null ? 'Checking…' : dbHealth.status === 'ONLINE' ? 'Online' : 'Offline'}
                       </p>
                   </div>
-                  <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
+                  <div className="p-4 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700">
                       <p className="text-[10px] uppercase font-bold text-slate-400">Latency</p>
                       <p className="text-lg font-bold text-slate-700 dark:text-white">
                           {dbHealth === null ? '—' : `${dbHealth.latency}ms`}
@@ -183,22 +183,22 @@ const AdminSettings: React.FC = () => {
               </div>
               {academicConfig ? (
                   <div className="space-y-3">
-                      <div className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
+                      <div className="flex justify-between items-center p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/60 dark:border-slate-700">
                           <span className="text-xs font-bold text-slate-400 uppercase">Academic Year</span>
                           <span className="text-sm font-bold text-slate-900 dark:text-white">{academicConfig.academicYear || '—'}</span>
                       </div>
-                      <div className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
+                      <div className="flex justify-between items-center p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/60 dark:border-slate-700">
                           <span className="text-xs font-bold text-slate-400 uppercase">Current Semester</span>
                           <span className="text-sm font-bold text-slate-900 dark:text-white">Semester {academicConfig.semester || '—'}</span>
                       </div>
-                      <div className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
+                      <div className="flex justify-between items-center p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/60 dark:border-slate-700">
                           <span className="text-xs font-bold text-slate-400 uppercase">Registration</span>
                           <Badge size="sm" variant={academicConfig.isOpen ? 'success' : 'danger'}>
                               {academicConfig.isOpen ? 'OPEN' : 'CLOSED'}
                           </Badge>
                       </div>
                       {academicConfig.registrationCloseDate && (
-                          <div className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
+                          <div className="flex justify-between items-center p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/60 dark:border-slate-700">
                               <span className="text-xs font-bold text-slate-400 uppercase">Closes On</span>
                               <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{new Date(academicConfig.registrationCloseDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                           </div>
@@ -234,7 +234,7 @@ const AdminSettings: React.FC = () => {
                                       type={key === 'email' ? 'email' : 'text'}
                                       value={String(institution[key as keyof InstitutionSettings] ?? '')}
                                       onChange={event => updateInstitutionField(key as keyof InstitutionSettings, event.target.value)}
-                                      className="w-full px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                                      className="w-full px-3 py-2.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-600/20"
                                   />
                               </label>
                           ))}
@@ -255,7 +255,7 @@ const AdminSettings: React.FC = () => {
               )}
               {false && (
               <div className="space-y-3">
-                  <div className="flex items-center gap-4 p-4 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
+                  <div className="flex items-center gap-4 p-4 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700">
                       <div className="w-12 h-12 bg-brand-100 dark:bg-brand-900/30 text-brand-600 rounded-full flex items-center justify-center text-lg">
                           <i className="fa-solid fa-graduation-cap"></i>
                       </div>
@@ -264,11 +264,11 @@ const AdminSettings: React.FC = () => {
                           <p className="text-xs text-slate-500">NTC Bolga · UniFlow SIS v1.0</p>
                       </div>
                   </div>
-                  <div className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
+                  <div className="flex justify-between items-center p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/60 dark:border-slate-700">
                       <span className="text-xs font-bold text-slate-400 uppercase">Contact Email</span>
                       <span className="text-sm text-slate-700 dark:text-slate-300">admin@ntcbolga.edu</span>
                   </div>
-                  <div className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
+                  <div className="flex justify-between items-center p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/60 dark:border-slate-700">
                       <span className="text-xs font-bold text-slate-400 uppercase">Firebase Project</span>
                       <span className="text-xs font-mono text-slate-500">gen-lang-client-0681402585</span>
                   </div>
@@ -287,11 +287,11 @@ const AdminSettings: React.FC = () => {
               </div>
               {recentActivity ? (
                   <div className="space-y-3">
-                      <div className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
+                      <div className="flex justify-between items-center p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/60 dark:border-slate-700">
                           <span className="text-xs font-bold text-slate-400 uppercase">Latest Action</span>
                           <span className="text-xs font-mono text-slate-700 dark:text-slate-300">{recentActivity.latestAction || '—'}</span>
                       </div>
-                      <div className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
+                      <div className="flex justify-between items-center p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/60 dark:border-slate-700">
                           <span className="text-xs font-bold text-slate-400 uppercase">At</span>
                           <span className="text-sm text-slate-700 dark:text-slate-300">{recentActivity.latestTime || '—'}</span>
                       </div>
@@ -348,7 +348,7 @@ const AdminSettings: React.FC = () => {
                           <p className="text-[10px] text-slate-400">Download recent audit entries as CSV.</p>
                       </div>
                   </Button>
-                  <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center gap-3">
+                  <div className="p-3 rounded-2xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900/50 flex items-center gap-3">
                       <i className="fa-solid fa-cloud-arrow-up text-slate-400"></i>
                       <div>
                           <p className="text-sm font-bold text-slate-900 dark:text-white">Cloud Backups</p>
@@ -375,7 +375,7 @@ const AdminSettings: React.FC = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Option A */}
-              <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border-2 border-red-50 dark:border-red-900/20 shadow-sm hover:shadow-md transition-shadow">
+              <div className="bg-white dark:bg-slate-800 p-6 rounded-[24px] border-2 border-red-100 dark:border-red-900/20 shadow-soft hover:shadow-soft-lg transition-shadow">
                   <h4 className="font-bold text-slate-900 dark:text-white mb-2">Reset Student Activity</h4>
                   <p className="text-xs text-slate-500 mb-6 leading-relaxed">
                       Wipes all <strong>Registrations, Grades, and Assessments</strong>. Resets student profiles to 'Unregistered'. Keeps Course Catalog and User Accounts intact. Use for Iterative Testing.
@@ -435,7 +435,7 @@ const AdminSettings: React.FC = () => {
                 value={confirmText}
                 onChange={(e) => setConfirmText(e.target.value)}
                 placeholder="Enter confirmation phrase"
-                className="w-full p-4 bg-slate-100 dark:bg-slate-800 rounded-xl border-2 border-slate-200 dark:border-slate-700 text-center font-bold tracking-widest text-slate-900 dark:text-white focus:border-red-500 outline-none mb-6"
+                className="w-full p-4 bg-[#f1f8f7] dark:bg-slate-800 rounded-xl border-2 border-[#bec9c5] dark:border-slate-700 text-center font-bold tracking-widest text-slate-900 dark:text-white focus:border-red-500 outline-none mb-6"
               />
 
               <div className="flex gap-4">

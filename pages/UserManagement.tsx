@@ -761,14 +761,14 @@ const UserManagement: React.FC = () => {
           onDragLeave={handleDragLeave}
           onClick={handleBulkUploadClick}
           className={`
-            relative cursor-pointer rounded-xl border-2 border-dashed p-6 text-center transition-all duration-200
+            relative cursor-pointer rounded-[24px] border-2 border-dashed bg-white dark:bg-slate-800 p-6 text-center shadow-soft transition-all duration-200
             ${isDragging
               ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20 scale-[1.01]'
-              : 'border-slate-200 dark:border-slate-700 hover:border-brand-400 hover:bg-slate-50 dark:hover:bg-slate-800/50'}
+              : 'border-[#bec9c5] dark:border-slate-700 hover:border-brand-400 hover:bg-[#f1f8f7] dark:hover:bg-slate-800/50'}
           `}
         >
           <div className="flex flex-col items-center gap-2">
-            <div className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${isDragging ? 'bg-brand-100 dark:bg-brand-900/40 text-brand-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
+            <div className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-colors ${isDragging ? 'bg-brand-100 dark:bg-brand-900/40 text-brand-600' : 'bg-[#f1f8f7] dark:bg-slate-800 text-slate-400'}`}>
               <i className="fa-solid fa-cloud-arrow-up text-xl"></i>
             </div>
             <div>
@@ -779,7 +779,7 @@ const UserManagement: React.FC = () => {
             </div>
           </div>
           {isProcessing && (
-            <div className="absolute inset-0 bg-white/80 dark:bg-slate-900/80 rounded-xl flex items-center justify-center">
+            <div className="absolute inset-0 bg-white/85 dark:bg-slate-900/80 rounded-[24px] flex items-center justify-center">
               <i className="fa-solid fa-spinner animate-spin text-brand-600 text-xl mr-2"></i>
               <span className="text-sm font-medium text-slate-600 dark:text-slate-300">Processing...</span>
             </div>
@@ -805,13 +805,13 @@ const UserManagement: React.FC = () => {
                     </Button>
 
                     {showTemplateMenu && (
-                        <div className="absolute right-0 mt-2 w-72 bg-white dark:bg-slate-800 rounded-lg shadow-xl border border-slate-100 dark:border-slate-700 z-50 overflow-hidden">
+                        <div className="absolute right-0 mt-2 w-72 bg-white dark:bg-slate-800 rounded-2xl shadow-soft-lg border border-[#bec9c5]/70 dark:border-slate-700 z-50 overflow-hidden">
                             <div className="py-1">
-                            <div className="px-4 py-2 text-xs font-bold text-slate-400 uppercase tracking-wider bg-slate-50 dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800">
+                            <div className="px-4 py-2 text-xs font-bold text-slate-400 uppercase tracking-wider bg-[#f1f8f7] dark:bg-slate-900 border-b border-[#bec9c5]/60 dark:border-slate-800">
                                 Data Integrity Mode
                             </div>
 
-                            <div className="p-3 border-b border-slate-100 dark:border-slate-800">
+                            <div className="p-3 border-b border-[#bec9c5]/60 dark:border-slate-800">
                                 <Select
                                     label="Select Target Program (Required)"
                                     value={selectedProgramForTemplate}
@@ -823,7 +823,7 @@ const UserManagement: React.FC = () => {
 
                             <button
                                 onClick={() => downloadTemplate('STUDENT')}
-                                className="w-full text-left px-4 py-3 text-sm flex items-center transition hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300"
+                                className="w-full text-left px-4 py-3 text-sm flex items-center transition hover:bg-[#f1f8f7] dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300"
                             >
                                 <i className="fa-solid fa-graduation-cap w-5 text-center mr-2 text-emerald-600"></i>
                                 <div>
@@ -832,13 +832,13 @@ const UserManagement: React.FC = () => {
                                 </div>
                             </button>
 
-                            <div className="border-t border-slate-100 dark:border-slate-800 my-1"></div>
+                            <div className="border-t border-[#bec9c5]/60 dark:border-slate-800 my-1"></div>
 
-                            <button onClick={() => downloadTemplate('TUTOR')} className="w-full text-left px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center">
+                            <button onClick={() => downloadTemplate('TUTOR')} className="w-full text-left px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-[#f1f8f7] dark:hover:bg-slate-700 flex items-center">
                                 <i className="fa-solid fa-chalkboard-user w-5 text-center mr-2 text-blue-600"></i>
                                 Tutor Template
                             </button>
-                            <button onClick={() => downloadTemplate('HOD')} className="w-full text-left px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center">
+                            <button onClick={() => downloadTemplate('HOD')} className="w-full text-left px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-[#f1f8f7] dark:hover:bg-slate-700 flex items-center">
                                 <i className="fa-solid fa-user-tie w-5 text-center mr-2 text-purple-600"></i>
                                 HOD Template
                             </button>
@@ -872,8 +872,8 @@ const UserManagement: React.FC = () => {
       />
 
       {importStep === 'PREVIEW' && (
-          <Card padding="none" className="shadow-lg animate-slide-up">
-              <div className="p-4 bg-brand-50 dark:bg-brand-900/20 border-b border-brand-100 dark:border-brand-800 flex justify-between items-center">
+          <Card padding="none" className="shadow-soft-lg animate-slide-up">
+              <div className="p-4 bg-[#f1f8f7] dark:bg-brand-900/20 border-b border-[#bec9c5]/70 dark:border-brand-800 flex justify-between items-center">
                   <div>
                       <h3 className="font-bold text-brand-800 dark:text-brand-300">Import Preview</h3>
                       <p className="text-xs text-brand-600 dark:text-brand-400">
@@ -900,11 +900,11 @@ const UserManagement: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2">
-                  <div className="p-4 border-r border-slate-200 dark:border-slate-700 max-h-60 overflow-y-auto">
+                  <div className="p-4 border-r border-[#bec9c5]/70 dark:border-slate-700 max-h-60 overflow-y-auto">
                       <h4 className="text-xs font-bold uppercase text-slate-500 mb-2">Valid Records ({importPreview.length})</h4>
                       <table className="w-full text-xs text-left">
                           <thead>
-                              <tr className="text-slate-400 border-b border-slate-100 dark:border-slate-800">
+                              <tr className="text-slate-400 border-b border-[#bec9c5]/60 dark:border-slate-800">
                                   <th className="py-1">Name</th>
                                   <th className="py-1">Program</th>
                                   <th className="py-1">DOB</th>
@@ -945,13 +945,13 @@ const UserManagement: React.FC = () => {
 
       {/* TABS & SEARCH */}
       <div className="space-y-4">
-          <div className="flex max-w-full overflow-x-auto border-b border-slate-200 dark:border-slate-700">
+          <div className="flex max-w-full overflow-x-auto rounded-2xl border border-[#bec9c5]/70 bg-white p-1 shadow-soft dark:border-slate-700 dark:bg-slate-800">
               <button
                   onClick={() => setActiveTab('STUDENTS')}
                   className={`shrink-0 px-4 sm:px-6 py-3 text-sm font-bold uppercase tracking-wide transition-all border-b-2 ${
                       activeTab === 'STUDENTS'
-                      ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400 dark:border-emerald-500'
-                      : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 dark:text-slate-400'
+                      ? 'border-transparent rounded-xl bg-brand-600 text-white shadow-soft dark:text-white'
+                      : 'border-transparent text-slate-500 hover:text-slate-700 hover:bg-[#f1f8f7] dark:text-slate-400 dark:hover:bg-slate-700'
                   }`}
               >
                   <i className="fa-solid fa-user-graduate mr-2"></i> Student Management
@@ -960,8 +960,8 @@ const UserManagement: React.FC = () => {
                   onClick={() => setActiveTab('STAFF')}
                   className={`shrink-0 px-4 sm:px-6 py-3 text-sm font-bold uppercase tracking-wide transition-all border-b-2 ${
                       activeTab === 'STAFF'
-                      ? 'border-blue-600 text-blue-700 dark:text-blue-400 dark:border-blue-500'
-                      : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 dark:text-slate-400'
+                      ? 'border-transparent rounded-xl bg-brand-600 text-white shadow-soft dark:text-white'
+                      : 'border-transparent text-slate-500 hover:text-slate-700 hover:bg-[#f1f8f7] dark:text-slate-400 dark:hover:bg-slate-700'
                   }`}
               >
                   <i className="fa-solid fa-chalkboard-user mr-2"></i> Staff Management
@@ -980,7 +980,7 @@ const UserManagement: React.FC = () => {
                       />
                   </div>
                   {activeTab === 'STUDENTS' && (
-                      <label className="flex items-center gap-2 cursor-pointer bg-slate-50 dark:bg-slate-900 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700">
+                      <label className="flex items-center gap-2 cursor-pointer bg-[#f1f8f7] dark:bg-slate-900 px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700">
                           <input
                             type="checkbox"
                             checked={showUnregisteredOnly}
@@ -1000,7 +1000,7 @@ const UserManagement: React.FC = () => {
       <Card padding="none">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
+            <thead className="bg-[#f1f8f7] dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
               <tr>
                 {activeTab === 'STUDENTS' ? (
                     <>
@@ -1020,7 +1020,7 @@ const UserManagement: React.FC = () => {
                 <th className="px-6 py-4 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+            <tbody className="divide-y divide-[#bec9c5]/50 dark:divide-slate-700">
               {filteredUsers.length === 0 ? (
                   <tr>
                       <td colSpan={6}>
@@ -1036,7 +1036,7 @@ const UserManagement: React.FC = () => {
                     const isRegistered = registeredIds.includes((u as Student).studentId || u.id);
 
                     return (
-                        <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
+                        <tr key={u.id} className="hover:bg-[#f1f8f7]/80 dark:hover:bg-slate-800/50 transition">
                         {activeTab === 'STUDENTS' ? (
                             <>
                                 <td className="px-6 py-4 font-mono font-bold text-slate-700 dark:text-slate-300">
@@ -1120,7 +1120,7 @@ const UserManagement: React.FC = () => {
 
         {/* Pagination */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between px-6 py-3 border-t border-slate-100 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30">
+          <div className="flex items-center justify-between px-6 py-3 border-t border-[#bec9c5]/60 dark:border-slate-700 bg-[#f1f8f7]/70 dark:bg-slate-900/30">
             <p className="text-xs text-slate-500">
               Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredUsers.length)} of {filteredUsers.length}
             </p>
@@ -1128,7 +1128,7 @@ const UserManagement: React.FC = () => {
               <button
                 onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                 disabled={currentPage === 1}
-                className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="px-2.5 py-1.5 text-xs rounded-xl border border-[#bec9c5] dark:border-slate-700 disabled:opacity-40 hover:bg-[#f1f8f7] dark:hover:bg-slate-800 transition-colors"
               >
                 <i className="fa-solid fa-chevron-left"></i>
               </button>
@@ -1145,7 +1145,7 @@ const UserManagement: React.FC = () => {
                     className={`px-3 py-1.5 text-xs rounded-lg border transition-colors ${
                       currentPage === page
                         ? 'bg-brand-600 text-white border-brand-600'
-                        : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        : 'border-[#bec9c5] dark:border-slate-700 hover:bg-[#f1f8f7] dark:hover:bg-slate-800'
                     }`}
                   >
                     {page}
@@ -1155,7 +1155,7 @@ const UserManagement: React.FC = () => {
               <button
                 onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                 disabled={currentPage === totalPages}
-                className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="px-2.5 py-1.5 text-xs rounded-xl border border-[#bec9c5] dark:border-slate-700 disabled:opacity-40 hover:bg-[#f1f8f7] dark:hover:bg-slate-800 transition-colors"
               >
                 <i className="fa-solid fa-chevron-right"></i>
               </button>
@@ -1369,7 +1369,7 @@ const UserManagement: React.FC = () => {
         }
       >
         <div className="space-y-4">
-          <div className="flex items-center gap-3 p-3 bg-slate-50 dark:bg-slate-800 rounded-lg">
+          <div className="flex items-center gap-3 p-3 bg-[#f1f8f7] dark:bg-slate-800 rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700">
             <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-600 flex items-center justify-center">
               <i className="fa-solid fa-user"></i>
             </div>

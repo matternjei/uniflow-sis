@@ -182,13 +182,13 @@ const AdminAuditLog: React.FC = () => {
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search user, entity, details..."
-              className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-600/20 focus:outline-none"
             />
           </div>
           <select
             value={actionFilter}
             onChange={e => setActionFilter(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
+            className="px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-600/20 focus:outline-none"
           >
             <option value="">All Actions</option>
             {Object.values(AuditAction).map(a => (
@@ -200,18 +200,18 @@ const AdminAuditLog: React.FC = () => {
             value={dateFrom}
             onChange={e => setDateFrom(e.target.value)}
             placeholder="From date"
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
+            className="px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-600/20 focus:outline-none"
           />
           <input
             type="date"
             value={dateTo}
             onChange={e => setDateTo(e.target.value)}
             placeholder="To date"
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
+            className="px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-600/20 focus:outline-none"
           />
         </div>
         {hasActiveFilters && (
-          <div className="flex items-center justify-between mt-3 pt-3 border-t border-slate-100 dark:border-slate-700">
+          <div className="flex items-center justify-between mt-3 pt-3 border-t border-[#bec9c5]/60 dark:border-slate-700">
             <span className="text-xs text-slate-500">{filtered.length} of {logs.length} entries</span>
             <Button
               variant="ghost"

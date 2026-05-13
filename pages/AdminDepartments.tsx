@@ -247,7 +247,7 @@ const AdminDepartments: React.FC = () => {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
+                <thead className="bg-[#f1f8f7] dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
                   <tr>
                     <th className="px-6 py-4">Code</th>
                     <th className="px-6 py-4">Department Name</th>
@@ -255,9 +255,9 @@ const AdminDepartments: React.FC = () => {
                     <th className="px-6 py-4 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                <tbody className="divide-y divide-[#bec9c5]/50 dark:divide-slate-700">
                   {departments.map((dept) => (
-                    <tr key={dept.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
+                    <tr key={dept.id} className="hover:bg-[#f1f8f7]/80 dark:hover:bg-slate-800/50 transition">
                       <td className="px-6 py-4 font-mono font-medium text-slate-600 dark:text-slate-400">{dept.code}</td>
                       <td className="px-6 py-4 font-semibold text-slate-900 dark:text-white">{dept.name}</td>
                       <td className="px-6 py-4">
@@ -331,7 +331,7 @@ const AdminDepartments: React.FC = () => {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
+                <thead className="bg-[#f1f8f7] dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
                   <tr>
                     <th className="px-6 py-4">Name</th>
                     <th className="px-6 py-4">Award</th>
@@ -341,11 +341,11 @@ const AdminDepartments: React.FC = () => {
                     <th className="px-6 py-4 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                <tbody className="divide-y divide-[#bec9c5]/50 dark:divide-slate-700">
                   {programmes.map(prog => {
                     const dept = departments.find(d => d.id === prog.departmentId);
                     return (
-                      <tr key={prog.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                      <tr key={prog.id} className="hover:bg-[#f1f8f7]/80 dark:hover:bg-slate-800/50">
                         <td className="px-6 py-4 font-semibold text-slate-900 dark:text-white">{prog.name}</td>
                         <td className="px-6 py-4">
                           <Badge variant="default">{prog.awardType}</Badge>
@@ -379,7 +379,7 @@ const AdminDepartments: React.FC = () => {
             <select
               value={curriculumProgId}
               onChange={e => setCurriculumProgId(e.target.value)}
-              className="w-full max-w-md px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm"
+              className="w-full max-w-md px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm"
             >
               <option value="">-- Choose a programme --</option>
               {programmes.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -404,20 +404,20 @@ const AdminDepartments: React.FC = () => {
                 <div className="p-6 space-y-6">
                   {/* Add course row */}
                   {addingCourse && (
-                    <div className="flex flex-wrap gap-3 items-center p-4 bg-brand-50 dark:bg-brand-900/20 rounded-lg border border-brand-200 dark:border-brand-800">
+                    <div className="flex flex-wrap gap-3 items-center p-4 bg-brand-50 dark:bg-brand-900/20 rounded-2xl border border-brand-200 dark:border-brand-800">
                       <select value={newPcForm.courseId} onChange={e => setNewPcForm({...newPcForm, courseId: e.target.value})}
-                        className="flex-1 min-w-48 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm">
+                        className="flex-1 min-w-48 px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm">
                         <option value="">-- Select Course --</option>
                         {courseCatalog.map(c => (
                           <option key={c.id} value={c.id}>{c.course.code} — {c.course.title}</option>
                         ))}
                       </select>
                       <select value={newPcForm.levelId} onChange={e => setNewPcForm({...newPcForm, levelId: parseInt(e.target.value)})}
-                        className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm">
+                        className="px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm">
                         {[100, 200, 300, 400].map(l => <option key={l} value={l}>Level {l}</option>)}
                       </select>
                       <select value={newPcForm.semesterNumber} onChange={e => setNewPcForm({...newPcForm, semesterNumber: parseInt(e.target.value)})}
-                        className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm">
+                        className="px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm">
                         <option value={1}>Semester 1</option>
                         <option value={2}>Semester 2</option>
                       </select>
@@ -496,7 +496,7 @@ const AdminDepartments: React.FC = () => {
             <div>
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Award Type</label>
               <select value={progForm.awardType} onChange={e => setProgForm({...progForm, awardType: e.target.value as Programme['awardType']})}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm">
+                className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm">
                 <option value="DIPLOMA">Diploma</option>
                 <option value="BSC">BSc</option>
                 <option value="CERTIFICATE">Certificate</option>
@@ -507,7 +507,7 @@ const AdminDepartments: React.FC = () => {
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Department</label>
             <select value={progForm.departmentId} onChange={e => setProgForm({...progForm, departmentId: e.target.value})}
-              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm">
+              className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white text-sm">
               <option value="">-- Select Department --</option>
               {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>

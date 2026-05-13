@@ -159,13 +159,13 @@ const CourseCatalog: React.FC = () => {
       />
 
       <Card padding="none">
-        <div className="p-4 border-b border-slate-100 dark:border-slate-700">
+        <div className="p-4 border-b border-[#bec9c5]/60 dark:border-slate-700">
           <input
             type="text"
             placeholder="Search by code, title, or department..."
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="w-full max-w-sm px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm"
+            className="w-full max-w-sm px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm"
           />
         </div>
 
@@ -176,7 +176,7 @@ const CourseCatalog: React.FC = () => {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
+              <thead className="bg-[#f1f8f7] dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
                 <tr>
                   <th className="px-6 py-4">Code</th>
                   <th className="px-6 py-4">Title</th>
@@ -186,9 +186,9 @@ const CourseCatalog: React.FC = () => {
                   <th className="px-6 py-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                <tbody className="divide-y divide-[#bec9c5]/50 dark:divide-slate-700">
                 {filtered.map(course => (
-                  <tr key={course.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                  <tr key={course.id} className="hover:bg-[#f1f8f7]/80 dark:hover:bg-slate-800/50">
                     <td className="px-6 py-4 font-mono font-bold text-slate-700 dark:text-slate-300">{course.course.code}</td>
                     <td className="px-6 py-4 text-slate-900 dark:text-white">{course.course.title}</td>
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{course.course.department}</td>
@@ -232,7 +232,7 @@ const CourseCatalog: React.FC = () => {
                   <input
                     value={form.code}
                     onChange={e => setForm({ ...form, code: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-mono"
+                    className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-mono"
                     placeholder="e.g. NSG 101"
                   />
                 </div>
@@ -242,7 +242,7 @@ const CourseCatalog: React.FC = () => {
                     type="number" min={1} max={6}
                     value={form.credits}
                     onChange={e => setForm({ ...form, credits: parseInt(e.target.value) || 1 })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
+                    className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
                   />
                 </div>
               </div>
@@ -251,7 +251,7 @@ const CourseCatalog: React.FC = () => {
                 <input
                   value={form.title}
                   onChange={e => setForm({ ...form, title: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
                   placeholder="Full course title"
                 />
               </div>
@@ -261,7 +261,7 @@ const CourseCatalog: React.FC = () => {
                   <select
                     value={form.department}
                     onChange={e => setForm({ ...form, department: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
+                    className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
                   >
                     <option value="">-- Select Department --</option>
                     {departments.map(d => (
@@ -274,7 +274,7 @@ const CourseCatalog: React.FC = () => {
                   <select
                     value={form.type}
                     onChange={e => setForm({ ...form, type: e.target.value as CourseType })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
+                    className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
                   >
                     <option value="CORE">Core</option>
                     <option value="ELECTIVE">Elective</option>
@@ -287,7 +287,7 @@ const CourseCatalog: React.FC = () => {
                   value={form.description}
                   onChange={e => setForm({ ...form, description: e.target.value })}
                   rows={2}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm resize-none"
+                  className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 text-slate-900 dark:text-white text-sm resize-none"
                 />
               </div>
             </div>

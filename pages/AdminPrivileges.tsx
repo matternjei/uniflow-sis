@@ -269,7 +269,7 @@ const AdminPrivileges: React.FC = () => {
                   <button
                     key={u.id}
                     onClick={() => setSelectedUserId(u.id)}
-                    className={`w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition ${
+                    className={`w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-[#f1f8f7] dark:hover:bg-slate-800/50 transition ${
                       selectedUserId === u.id ? 'bg-brand-50 dark:bg-brand-900/20 border-l-4 border-brand-500' : ''
                     }`}
                   >
@@ -373,7 +373,7 @@ const AdminPrivileges: React.FC = () => {
                   </div>
                 </div>
                 {/* Stats bar */}
-                <div className="flex items-center gap-4 mt-4 pt-4 border-t border-slate-100 dark:border-slate-700 text-xs text-slate-500">
+                <div className="flex items-center gap-4 mt-4 pt-4 border-t border-[#bec9c5]/60 dark:border-slate-700 text-xs text-slate-500">
                   <span>
                     <i className="fa-solid fa-check-double text-emerald-500 mr-1"></i>
                     {checkedPerms.size}/{allPermCodes.length} permissions active
@@ -406,7 +406,7 @@ const AdminPrivileges: React.FC = () => {
                     <Card key={module.module} padding="none">
                       {/* Module Header */}
                       <div
-                        className="flex items-center gap-3 px-5 py-3.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition"
+                        className="flex items-center gap-3 px-5 py-3.5 cursor-pointer hover:bg-[#f1f8f7] dark:hover:bg-slate-800/50 transition"
                         onClick={() => toggleExpanded(module.module)}
                       >
                         {/* Module Checkbox */}
@@ -434,7 +434,7 @@ const AdminPrivileges: React.FC = () => {
 
                       {/* Permissions Grid */}
                       {isExpanded && (
-                        <div className="px-5 pb-4 pt-1 border-t border-slate-100 dark:border-slate-700">
+                        <div className="px-5 pb-4 pt-1 border-t border-[#bec9c5]/60 dark:border-slate-700">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
                             {module.permissions.map(perm => {
                               const isChecked = checkedPerms.has(perm.codename);
@@ -448,7 +448,7 @@ const AdminPrivileges: React.FC = () => {
                                   className={`flex items-center gap-3 p-2.5 rounded-lg transition-all ${
                                     isFromRole && !isOverride
                                       ? 'cursor-not-allowed opacity-70'
-                                      : 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                                      : 'cursor-pointer hover:bg-[#f1f8f7] dark:hover:bg-slate-800/50'
                                   } ${isChecked ? 'bg-brand-50/50 dark:bg-brand-900/10' : ''}`}
                                 >
                                   <input
