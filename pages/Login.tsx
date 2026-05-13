@@ -173,12 +173,12 @@ const Login: React.FC = () => {
     <div className="min-h-screen flex gap-4 bg-[#e0f2f1] dark:bg-slate-950 overflow-hidden p-4 sm:p-6">
 
       {/* ── Brand Panel (desktop) ──────────────────────────────────────────── */}
-      <div className="hidden lg:flex lg:w-[46%] relative overflow-hidden bg-brand-800 rounded-[32px] flex-col items-center justify-center p-12 text-white shadow-soft-lg">
+      <div className="hidden lg:flex lg:w-[42%] relative overflow-hidden bg-white/95 dark:bg-slate-900 rounded-[28px] flex-col items-center justify-center p-12 text-slate-900 dark:text-white shadow-soft-lg border border-[#bec9c5]/70 dark:border-slate-700">
 
         <div className="relative z-10 flex flex-col items-center text-center max-w-md">
           {/* Logo with pulse ring */}
           <div className="relative mb-8 login-stagger-1">
-            <div className="w-28 h-28 bg-white/15 backdrop-blur-sm rounded-[24px] flex items-center justify-center border border-white/20 shadow-2xl relative">
+            <div className="w-28 h-28 bg-[#f1f8f7] dark:bg-slate-800 rounded-[24px] flex items-center justify-center border border-[#bec9c5]/70 dark:border-slate-700 shadow-soft relative">
               <img
                 src={SCHOOL_ASSETS.logoUrl}
                 onError={(e) => { e.currentTarget.src = SCHOOL_ASSETS.logoFallback }}
@@ -189,7 +189,7 @@ const Login: React.FC = () => {
           </div>
 
           <h1 className="text-3xl font-bold mb-2 login-stagger-2">{SCHOOL_ASSETS.name}</h1>
-          <p className="text-brand-100 font-medium mb-6 login-stagger-2">{SCHOOL_ASSETS.schoolName}</p>
+          <p className="text-brand-700 dark:text-brand-300 font-medium mb-6 login-stagger-2">{SCHOOL_ASSETS.schoolName}</p>
 
           {/* Feature pills */}
           <div className="flex flex-wrap gap-2 justify-center login-stagger-4">
@@ -199,7 +199,7 @@ const Login: React.FC = () => {
               { icon: 'fa-solid fa-credit-card', text: 'Payments' },
               { icon: 'fa-solid fa-hospital', text: 'Clinical' },
             ].map((f) => (
-              <div key={f.text} className="flex items-center gap-2 px-3 py-1.5 bg-white/10 backdrop-blur-sm rounded-full border border-white/10 text-xs font-medium text-brand-100 transition-all hover:bg-white/20 hover:scale-105">
+              <div key={f.text} className="flex items-center gap-2 px-3 py-1.5 bg-[#f1f8f7] dark:bg-slate-800 rounded-full border border-[#bec9c5]/70 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 transition-all hover:border-brand-300">
                 <i className={`${f.icon} text-[10px]`} />
                 <span>{f.text}</span>
               </div>
@@ -207,7 +207,7 @@ const Login: React.FC = () => {
           </div>
         </div>
 
-        <p className="absolute bottom-6 text-xs text-brand-200/60 login-stagger-6">
+        <p className="absolute bottom-6 text-xs text-slate-400 login-stagger-6">
           &copy; {new Date().getFullYear()} {SCHOOL_ASSETS.schoolName}
         </p>
       </div>
@@ -298,7 +298,7 @@ const Login: React.FC = () => {
               <button
                 type="submit"
                 disabled={loading || authLoading}
-                className="group w-full py-3.5 bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white rounded-xl font-bold shadow-lg shadow-brand-500/25 hover:shadow-xl hover:shadow-brand-500/30 transition-all duration-300 flex items-center justify-center gap-2.5 disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:shadow-lg transform hover:-translate-y-0.5 active:translate-y-0"
+                className="group w-full py-3.5 bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white rounded-xl font-bold shadow-soft transition-all duration-200 flex items-center justify-center gap-2.5 disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:shadow-soft"
               >
                 {authLoading ? (
                   <><i className="fa-solid fa-circle-notch fa-spin"></i> Preparing Session...</>
@@ -323,7 +323,7 @@ const Login: React.FC = () => {
                 type="button"
                 onClick={handlePasskeyLogin}
                 disabled={passkeyLoading || awaitingPasskeyAuth}
-                className="w-full py-3.5 bg-white dark:bg-slate-800 hover:bg-[#f1f8f7] dark:hover:bg-slate-700 text-slate-800 dark:text-white rounded-xl font-bold transition-all duration-300 flex items-center justify-center gap-2.5 disabled:opacity-70 disabled:cursor-not-allowed border border-[#bec9c5] dark:border-slate-700 hover:border-brand-300 dark:hover:border-slate-600 shadow-soft hover:shadow-soft-lg transform hover:-translate-y-0.5 active:translate-y-0"
+                className="w-full py-3.5 bg-white dark:bg-slate-800 hover:bg-[#f1f8f7] dark:hover:bg-slate-700 text-slate-800 dark:text-white rounded-xl font-bold transition-all duration-200 flex items-center justify-center gap-2.5 disabled:opacity-70 disabled:cursor-not-allowed border border-[#bec9c5] dark:border-slate-700 hover:border-brand-300 dark:hover:border-slate-600 shadow-soft"
               >
                 {passkeyLoading || awaitingPasskeyAuth
                   ? <><i className="fa-solid fa-circle-notch fa-spin"></i> Verifying...</>

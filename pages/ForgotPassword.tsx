@@ -36,8 +36,8 @@ const ForgotPassword: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#e0f2f1] dark:bg-slate-950 p-4">
-      <div className="w-full max-w-md relative z-10 bg-white dark:bg-slate-900 rounded-[28px] border border-[#bec9c5]/70 dark:border-slate-700 shadow-soft-lg p-6 sm:p-8">
+    <div className="min-h-screen flex items-center justify-center bg-[#e0f2f1] dark:bg-slate-950 p-4 sm:p-6">
+      <div className="w-full max-w-md relative z-10 bg-white/95 dark:bg-slate-900 rounded-[28px] border border-[#bec9c5]/70 dark:border-slate-700 shadow-soft-lg p-6 sm:p-8">
         {/* Logo */}
         <div className="text-center mb-8">
           <div className="w-16 h-16 bg-white dark:bg-slate-800 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-soft p-2 border border-[#bec9c5]/70 dark:border-slate-700">
@@ -48,11 +48,11 @@ const ForgotPassword: React.FC = () => {
               className="w-full h-full object-contain"
             />
           </div>
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Reset Your Password</h2>
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Reset password</h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             {submitted
-              ? 'Check your email for instructions'
-              : 'Enter your User ID or email to receive a reset link'}
+              ? 'Check your email for instructions.'
+              : 'Enter your user ID or email to receive a reset link.'}
           </p>
         </div>
 
@@ -62,7 +62,7 @@ const ForgotPassword: React.FC = () => {
             <div className="w-16 h-16 rounded-2xl bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 flex items-center justify-center mx-auto">
               <i className="fa-solid fa-envelope-circle-check text-2xl"></i>
             </div>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Email Sent</h3>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Email sent</h3>
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
               If an account with that identifier exists, a password reset link has been sent to the associated email address. Please check your inbox and spam folder.
             </p>
@@ -75,7 +75,7 @@ const ForgotPassword: React.FC = () => {
               </button>
               <Link
                 to="/login"
-                className="block w-full py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-lg shadow-brand-500/25 transition-all text-sm text-center"
+                className="block w-full py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-soft transition-all text-sm text-center"
               >
                 <i className="fa-solid fa-arrow-left mr-2"></i>Back to Login
               </Link>
@@ -115,7 +115,7 @@ const ForgotPassword: React.FC = () => {
               <button
                 type="submit"
                 disabled={loading || !identifier.trim()}
-                className="w-full py-3.5 bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white rounded-xl font-bold shadow-lg shadow-brand-500/25 hover:shadow-xl transition-all duration-300 flex items-center justify-center gap-2.5 disabled:opacity-70 disabled:cursor-not-allowed text-sm"
+                className="w-full py-3.5 bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white rounded-xl font-bold shadow-soft transition-all duration-200 flex items-center justify-center gap-2.5 disabled:opacity-70 disabled:cursor-not-allowed text-sm"
               >
                 {loading ? (
                   <><i className="fa-solid fa-circle-notch fa-spin"></i> Sending...</>
