@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTranscript } from '../hooks/useTranscript';
 import { TranscriptView } from '../components/TranscriptView';
-import { Button, PageHeader, EmptyState } from '../components/ui';
+import { Button, PageHeader, EmptyState, Card } from '../components/ui';
 import { downloadResultSlip } from '../services/pdfService';
 import type { TranscriptResponse, TranscriptYear, TranscriptSemester } from '../types';
 import { UserRole } from '../types';
@@ -130,14 +130,15 @@ const ViewResult: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
+    <div className="mx-auto max-w-6xl space-y-5 pb-20">
       <PageHeader
         title="My Results"
-        subtitle="View your academic results by year and semester"
+        subtitle="View published results by year and semester."
+        icon="fa-solid fa-file-lines"
       />
 
       {/* Filter bar */}
-      <div className="ui-surface p-5 sm:p-6">
+      <Card variant="panel">
         <div className="flex flex-wrap gap-4 items-end">
           {/* Year dropdown */}
           <div className="flex flex-col gap-1 min-w-[220px]">
@@ -202,7 +203,7 @@ const ViewResult: React.FC = () => {
             </Button>
           )}
         </div>
-      </div>
+      </Card>
 
       {/* Results panel */}
       {isLoading && <TranscriptView transcript={EMPTY_TRANSCRIPT} isLoading />}

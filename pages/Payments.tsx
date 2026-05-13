@@ -209,11 +209,11 @@ const Payments: React.FC = () => {
     };
 
     return (
-        <div className="space-y-6 pb-20">
+        <div className="space-y-5 pb-20">
             {/* Header */}
             <PageHeader
-                title="Financial Portal"
-                subtitle="Manage tuition fees and view transaction history."
+                title="Payments"
+                subtitle="Review fees, balances, and receipts."
                 icon="fa-solid fa-wallet"
                 actions={
                     paystackMisconfigured ? (
@@ -265,23 +265,23 @@ const Payments: React.FC = () => {
             )}
 
             {/* Balance Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="bg-brand-800 rounded-[24px] p-6 text-white shadow-soft-lg">
-                    <p className="text-brand-100 text-sm font-medium mb-1">Outstanding Balance</p>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                <div className="rounded-[24px] border border-[#bec9c5]/70 bg-white p-5 shadow-soft dark:border-slate-700 dark:bg-slate-800">
+                    <p className="mb-1 text-sm font-medium text-slate-500 dark:text-slate-400">Outstanding Balance</p>
                     {loadingTx || loadingBill ? (
-                        <div className="h-9 w-32 bg-white/20 rounded animate-pulse mt-1" />
+                        <div className="mt-1 h-9 w-32 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
                     ) : (
-                        <h2 className="text-3xl font-bold">
+                        <h2 className="text-3xl font-bold text-brand-800 dark:text-teal-100">
                             {outstanding !== null ? `GH₵${outstanding.toFixed(2)}` : '—'}
                         </h2>
                     )}
-                    <div className="mt-4 flex items-center text-xs text-brand-100">
+                    <div className="mt-4 flex items-center text-xs text-slate-500 dark:text-slate-400">
                         <i className="fa-solid fa-circle-info mr-1"></i>
                         <span>{feeDeadline ? `Due by ${feeDeadline}` : 'Deadline TBA'}</span>
                     </div>
                 </div>
 
-                <Card>
+                <Card variant="panel">
                     <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Total Billed</p>
                     {loadingBill ? (
                         <div className="h-9 w-32 bg-slate-200 dark:bg-slate-700 rounded animate-pulse mt-1" />
@@ -296,7 +296,7 @@ const Payments: React.FC = () => {
                     )}
                 </Card>
 
-                <Card>
+                <Card variant="panel">
                     <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Total Paid</p>
                     {loadingTx ? (
                         <div className="h-9 w-28 bg-slate-200 dark:bg-slate-700 rounded animate-pulse mt-1" />
@@ -314,9 +314,9 @@ const Payments: React.FC = () => {
             </div>
 
             {/* Fee Breakdown + Transaction History */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
                 {/* Fee Breakdown */}
-                <Card className="h-fit">
+                <Card variant="panel" className="h-fit">
                     <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Fee Structure</h3>
                     {loadingBill ? (
                         <div className="space-y-3">

@@ -300,7 +300,7 @@ const StudentResults: React.FC = () => {
   if (loading) return (
       <div className="p-20 text-center flex flex-col items-center gap-4 animate-pulse">
           <i className="fa-solid fa-circle-notch fa-spin text-4xl text-brand-600"></i>
-          <p className="font-bold text-slate-400 uppercase tracking-widest text-xs">Compiling Transcript Data...</p>
+          <p className="text-xs font-bold uppercase tracking-widest text-slate-400">Loading academic records...</p>
       </div>
   );
 
@@ -353,13 +353,13 @@ const StudentResults: React.FC = () => {
         )}
         {/* Django API error banner — only visible when VITE_USE_DJANGO_BACKEND=true and a request fails */}
         <ApiErrorBanner error={apiError} onDismiss={() => setApiError(null)} />
-        <div className="space-y-8 pb-20">
+        <div className="space-y-5 pb-20">
             <PageHeader
                 title="Academic Records"
                 icon="fa-solid fa-scroll"
-                subtitle={isManagement ? `Viewing: ${effectiveStudentName}` : 'Your complete academic history.'}
+                subtitle={isManagement ? `Viewing: ${effectiveStudentName}` : 'Published results and academic history.'}
                 actions={sessionKeys.length > 0 ? (
-                    <div className="bg-white dark:bg-slate-800 px-6 py-3 rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700 shadow-soft flex items-center gap-4">
+                    <div className="flex items-center gap-4 rounded-2xl border border-[#bec9c5]/70 bg-white/90 px-4 py-3 shadow-soft dark:border-slate-700 dark:bg-slate-800">
                         <div className="text-right border-r border-[#bec9c5]/60 dark:border-slate-700 pr-4">
                             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Cumulative GPA</p>
                             <p className="text-2xl font-black text-brand-600">{cumulativeGPA}</p>
@@ -452,7 +452,7 @@ const StudentResults: React.FC = () => {
 
             {/* GPA TREND HISTORY */}
             {gpaHistory.length > 0 && (
-                <Card className="p-6">
+                <Card variant="panel" className="p-5">
                     <div className="flex items-center gap-2 mb-4">
                         <i className="fa-solid fa-chart-line text-brand-600"></i>
                         <h3 className="text-sm font-bold text-slate-500 uppercase tracking-widest">GPA Trend</h3>
@@ -477,8 +477,8 @@ const StudentResults: React.FC = () => {
 
             {/* SPLASH SCREEN FOR CURRENT SESSION IF NO RESULTS PUBLISHED */}
             {!hasReleasedResultsInActiveSession && !hasCAVisibleInActiveSession && !isManagement && allRegistrations.some(r => (r as HydratedCourseOffering).academicYear === activeConfig?.academicYear) && (
-                <div className="bg-brand-800 p-1 rounded-[28px] shadow-soft-lg">
-                    <div className="bg-white dark:bg-slate-900 rounded-[calc(1.5rem-2px)] p-8 md:p-12 text-center overflow-hidden relative">
+                <div className="rounded-[28px] border border-[#bec9c5]/70 bg-white p-8 text-center shadow-soft dark:border-slate-700 dark:bg-slate-800 md:p-12">
+                    <div className="relative overflow-hidden">
                         <div className="absolute top-0 right-0 p-8 opacity-5">
                             <i className="fa-solid fa-hourglass-start text-[120px] rotate-12"></i>
                         </div>
@@ -545,7 +545,7 @@ const StudentResults: React.FC = () => {
                     );
 
                     return (
-                        <Card key={sessionName} className="overflow-hidden animate-slide-up !p-0">
+                        <Card key={sessionName} variant="panel" className="overflow-hidden animate-slide-up !p-0">
                             <div className="px-6 py-4 bg-[#f1f8f7] dark:bg-slate-900/50 border-b border-[#bec9c5]/60 dark:border-slate-700 flex flex-wrap justify-between items-center gap-4">
                                 <div className="flex items-center gap-3">
                                     <div className="w-1.5 h-6 bg-brand-500 rounded-full"></div>

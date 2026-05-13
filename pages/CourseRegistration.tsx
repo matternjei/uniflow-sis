@@ -465,20 +465,20 @@ const CourseRegistration: React.FC = () => {
         .reduce((sum, c) => sum + c.course.credits, 0);
   }, [selectedCourses, courseCatalog]);
 
-  if (!hasLoaded) return <div className="p-20 text-center animate-pulse font-bold text-slate-400">Initializing Portal...</div>;
+  if (!hasLoaded) return <div className="p-20 text-center animate-pulse font-bold text-slate-400">Loading courses...</div>;
 
   const nowTime = Date.now();
   const deadlineTime = currentSessionConfig.registrationCloseDate ? new Date(currentSessionConfig.registrationCloseDate).getTime() : Infinity;
   const isExpired = !isRegisteredInSession && nowTime > deadlineTime;
 
   return (
-    <div className="space-y-8 pb-32">
+    <div className="space-y-5 pb-32">
         {/* Django API error banner — only visible when VITE_USE_DJANGO_BACKEND=true and a request fails */}
         <ApiErrorBanner error={apiError} onDismiss={() => setApiError(null)} />
 
         <PageHeader
             title={configMode ? 'Academic Configuration' : user?.role === UserRole.TUTOR ? 'My Courses' : 'Course Registration'}
-            subtitle={`${masterConfig.academicYear} Session \u2022 Semester ${masterConfig.semester}`}
+            subtitle={`${masterConfig.academicYear} Session · Semester ${masterConfig.semester}`}
             icon={configMode ? 'fa-solid fa-sliders' : user?.role === UserRole.TUTOR ? 'fa-solid fa-chalkboard-user' : 'fa-solid fa-book-open'}
             actions={isAdminOrHod ? (
                 <Button
@@ -498,8 +498,8 @@ const CourseRegistration: React.FC = () => {
         />
 
         {configMode && (
-            <div className="bg-[#f1f8f7] dark:bg-slate-900/50 p-6 md:p-8 rounded-[28px] border border-[#bec9c5] dark:border-slate-800 space-y-8 animate-slide-up shadow-soft">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
+            <div className="space-y-6 rounded-[28px] border border-[#bec9c5]/70 bg-white/95 p-5 shadow-soft animate-slide-up dark:border-slate-700 dark:bg-slate-800 md:p-6">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                     <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-soft border border-[#bec9c5]/70 dark:border-slate-700">
                         <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">1. Active Session</label>
                         <div className="space-y-3 mt-2">
@@ -574,7 +574,7 @@ const CourseRegistration: React.FC = () => {
                     </div>
                 </div>
 
-                <div className="pt-8 border-t border-[#bec9c5] dark:border-slate-800 flex justify-end">
+                <div className="flex justify-end border-t border-[#bec9c5]/70 pt-5 dark:border-slate-700">
                     <Button
                         variant="primary"
                         size="sm"
@@ -606,7 +606,7 @@ const CourseRegistration: React.FC = () => {
         )}
 
         {!configMode && user?.role === UserRole.STUDENT && (isRegisteredInSession || (visibleCourses.length > 0 && currentSessionConfig.isOpen)) && (
-            <div className="space-y-6">
+            <div className="space-y-5">
                 <RegistrationStatus
                     academicYear={masterConfig.academicYear}
                     semester={masterConfig.semester}
@@ -676,7 +676,7 @@ const CourseRegistration: React.FC = () => {
                 )}
 
                 {!isRegisteredInSession && !isExpired && currentSessionConfig.isOpen && (
-                    <div className="bg-white dark:bg-slate-800 p-6 rounded-[24px] border border-[#bec9c5] dark:border-slate-700 shadow-soft flex flex-col md:flex-row justify-between items-center gap-6 animate-slide-up">
+                    <div className="flex flex-col items-center justify-between gap-5 rounded-[24px] border border-[#bec9c5]/70 bg-white p-5 shadow-soft animate-slide-up dark:border-slate-700 dark:bg-slate-800 md:flex-row">
                         <div className="flex items-center gap-8">
                             <div>
                                 <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Selected Courses</p>

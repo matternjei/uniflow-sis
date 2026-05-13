@@ -235,16 +235,16 @@ const Profile: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 pb-20">
+    <div className="space-y-5 pb-20">
       <PageHeader
         title="My Profile"
-        subtitle="Manage your account information, security settings, and preferences."
+        subtitle="Manage account details, security, and preferences."
         icon="fa-solid fa-user-circle"
       />
 
       {/* Header Profile Card */}
-      <Card padding="none" className="overflow-hidden">
-        <div className="h-16 bg-brand-800 dark:bg-brand-950" />
+      <Card padding="none" variant="panel" className="overflow-hidden">
+        <div className="h-12 bg-[#f1f8f7] dark:bg-slate-900" />
         <div className="px-6 pb-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 -mt-8 mb-5">
             <div className="flex items-center gap-4">
@@ -502,7 +502,7 @@ const Profile: React.FC = () => {
         </Card>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {/* Security Settings */}
         <Card padding="md" header={
             <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
