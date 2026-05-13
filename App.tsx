@@ -149,10 +149,10 @@ const AppRoutes = () => {
           <Route path="results" element={<StudentResults />} />
           <Route path="view-result" element={<ViewResult />} />
           <Route path="courses" element={<CourseRegistration />} />
-          <Route path="results-entry" element={<ResultsEntry />} />
+          <Route path="results-entry" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR]}><ResultsEntry /></RoleRoute>} />
           <Route path="attendance" element={<Attendance />} />
           <Route path="requests" element={<TranscriptRequests />} />
-          <Route path="approvals" element={<Approvals />} />
+          <Route path="approvals" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]}><Approvals /></RoleRoute>} />
           <Route path="promotions" element={<StudentPromotions />} />
           <Route path="staff-analytics" element={<StaffAnalytics />} />
           <Route path="tutor-analytics" element={<TutorAnalytics />} />
