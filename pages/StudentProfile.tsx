@@ -55,7 +55,7 @@ const emptyCorrectionForm: CorrectionForm = {
 
 const ProfileSkeleton = () => (
     <div className="space-y-6 animate-pulse">
-        <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-6">
+        <div className="bg-white dark:bg-slate-800 rounded-[24px] border border-[#bec9c5]/70 dark:border-slate-700 p-6 shadow-soft">
             <div className="flex gap-6">
                 <div className="w-24 h-24 rounded-xl bg-slate-200 dark:bg-slate-700" />
                 <div className="flex-1 space-y-3 mt-2">
@@ -69,7 +69,7 @@ const ProfileSkeleton = () => (
 );
 
 const readOnlyField = (label: string, value: React.ReactNode) => (
-    <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 p-3">
+    <div className="rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900/40 p-3">
         <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{label}</p>
         <p className="mt-1 text-sm font-semibold text-slate-900 dark:text-white break-words">{value || 'Not recorded'}</p>
     </div>
@@ -357,13 +357,13 @@ const StudentProfile: React.FC = () => {
                 actions={<Button variant="secondary" size="sm" icon="fa-solid fa-arrow-left" onClick={() => navigate('/student-directory')}>Back to Directory</Button>}
             />
 
-            <div className="bg-slate-900 text-white rounded-xl p-6 flex flex-col lg:flex-row justify-between items-start gap-6">
+            <div className="bg-brand-900 text-white rounded-[28px] p-6 flex flex-col lg:flex-row justify-between items-start gap-6 shadow-soft-lg">
                 <div className="flex flex-col sm:flex-row gap-5">
                     <button type="button" className="relative group cursor-zoom-in text-left" onClick={() => setIsImageZoomed(true)}>
                         <img
                             src={student.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(student.name)}`}
                             alt={student.name}
-                            className="w-24 h-24 rounded-lg border-4 border-slate-800 bg-white object-cover shadow-lg transition-transform duration-300 group-hover:scale-105"
+                            className="w-24 h-24 rounded-2xl border-4 border-brand-800 bg-white object-cover shadow-lg transition-transform duration-300 group-hover:scale-105"
                         />
                         <span className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg">
                             <i className="fa-solid fa-magnifying-glass-plus text-white drop-shadow-md"></i>
@@ -380,44 +380,43 @@ const StudentProfile: React.FC = () => {
                     </div>
                 </div>
                 <div className="grid grid-cols-3 gap-4 text-sm w-full lg:w-auto">
-                    <div className="text-center rounded-lg bg-white/10 px-4 py-3">
+                    <div className="text-center rounded-2xl bg-white/10 px-4 py-3">
                         <p className="text-2xl font-black text-emerald-300">{student.gpa ? student.gpa.toFixed(2) : '0.00'}</p>
                         <p className="text-slate-400 text-xs">GPA</p>
                     </div>
-                    <div className="text-center rounded-lg bg-white/10 px-4 py-3">
+                    <div className="text-center rounded-2xl bg-white/10 px-4 py-3">
                         <p className="text-2xl font-black text-blue-300">{student.cgpa ? student.cgpa.toFixed(2) : '0.00'}</p>
                         <p className="text-slate-400 text-xs">CGPA</p>
                     </div>
-                    <div className="text-center rounded-lg bg-white/10 px-4 py-3">
+                    <div className="text-center rounded-2xl bg-white/10 px-4 py-3">
                         <p className="text-2xl font-black text-white">{student.creditsEarned || 0}</p>
                         <p className="text-slate-400 text-xs">Credits</p>
                     </div>
                 </div>
             </div>
 
-            <div className="flex border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-t-xl overflow-x-auto">
+            <div className="flex gap-2 rounded-t-[24px] border border-b-0 border-[#bec9c5]/70 bg-white p-2 dark:border-slate-700 dark:bg-slate-800 overflow-x-auto">
                 {tabs.map(tab => (
                     <button
                         key={tab.key}
                         type="button"
                         onClick={() => setActiveTab(tab.key)}
-                        className={`min-w-[160px] flex-1 py-4 px-4 text-sm font-bold uppercase tracking-wide transition-all relative ${
+                        className={`min-w-[160px] flex-1 py-3 px-4 text-sm font-bold transition-all relative rounded-2xl ${
                             activeTab === tab.key
-                                ? 'text-brand-600 bg-white dark:bg-slate-900'
-                                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
+                                ? 'text-white bg-brand-700 dark:bg-brand-500/20 dark:text-brand-100'
+                                : 'text-slate-500 hover:text-brand-800 hover:bg-brand-50 dark:text-slate-400 dark:hover:bg-slate-700'
                         }`}
                     >
                         <i className={`${tab.icon} mr-2`}></i>{tab.label}
-                        {activeTab === tab.key && <div className="absolute top-0 left-0 right-0 h-1 bg-brand-600"></div>}
                     </button>
                 ))}
             </div>
 
-            <div className="bg-white dark:bg-slate-800 rounded-b-xl border border-t-0 border-slate-200 dark:border-slate-700 p-5 md:p-8">
+            <div className="bg-white dark:bg-slate-800 rounded-b-[24px] border border-[#bec9c5]/70 dark:border-slate-700 p-5 md:p-8 shadow-soft">
                 {activeTab === 'PROFILE' && (
                     <div className="space-y-8 animate-slide-up">
                         <form onSubmit={handleUpdateProfile} className="space-y-5">
-                            <div className="flex items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-700 pb-3">
+                            <div className="flex items-center justify-between gap-4 border-b border-[#bec9c5]/60 dark:border-slate-700 pb-3">
                                 <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200">Identity</h3>
                                 <Button type="submit" variant="primary" size="sm" loading={savingProfile} icon="fa-solid fa-floppy-disk">
                                     Save Identity
@@ -426,17 +425,17 @@ const StudentProfile: React.FC = () => {
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                                 <label className="block">
                                     <span className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">Full Name</span>
-                                    <input type="text" value={editName} onChange={(e) => setEditName(e.target.value)} className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none shadow-sm transition-all" />
+                                    <input type="text" value={editName} onChange={(e) => setEditName(e.target.value)} className="w-full p-2.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-600/20 outline-none shadow-sm transition-all" />
                                 </label>
                                 <label className="block">
                                     <span className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">Email Address</span>
-                                    <input type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none shadow-sm transition-all" />
+                                    <input type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} className="w-full p-2.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-600/20 outline-none shadow-sm transition-all" />
                                 </label>
                             </div>
                         </form>
 
                         <div>
-                            <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200 border-b border-slate-100 dark:border-slate-700 pb-3 mb-4">Academic And Biodata</h3>
+                            <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200 border-b border-[#bec9c5]/60 dark:border-slate-700 pb-3 mb-4">Academic And Biodata</h3>
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                                 {readOnlyField('Programme', student.program)}
                                 {readOnlyField('Department', student.department)}
@@ -454,15 +453,15 @@ const StudentProfile: React.FC = () => {
                         </div>
 
                         <div>
-                            <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200 border-b border-slate-100 dark:border-slate-700 pb-3 mb-4">Actions</h3>
+                            <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200 border-b border-[#bec9c5]/60 dark:border-slate-700 pb-3 mb-4">Actions</h3>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <button onClick={navigateToTranscript} className="flex items-center gap-4 p-4 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-brand-500 hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-all duration-200 group text-left shadow-sm">
-                                    <span className="w-11 h-11 rounded-full bg-brand-100 text-brand-600 flex items-center justify-center group-hover:bg-brand-600 group-hover:text-white transition-colors duration-300"><i className="fa-solid fa-file-invoice text-lg"></i></span>
+                                <button onClick={navigateToTranscript} className="flex items-center gap-4 p-4 rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700 hover:border-brand-500 hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-all duration-200 group text-left shadow-sm">
+                                    <span className="w-11 h-11 rounded-2xl bg-brand-100 text-brand-600 flex items-center justify-center group-hover:bg-brand-600 group-hover:text-white transition-colors duration-300"><i className="fa-solid fa-file-invoice text-lg"></i></span>
                                     <span className="flex-1"><span className="block font-bold text-slate-900 dark:text-white">Academic Transcript</span><span className="text-xs text-slate-500">Open student results and transcript tools</span></span>
                                     <i className="fa-solid fa-chevron-right ml-auto text-slate-300 group-hover:translate-x-1 transition-transform"></i>
                                 </button>
-                                <button onClick={() => setActiveTab('CORRECTION')} className="flex items-center gap-4 p-4 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-all duration-200 group text-left shadow-sm">
-                                    <span className="w-11 h-11 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center group-hover:bg-amber-600 group-hover:text-white transition-colors duration-300"><i className="fa-solid fa-pen-to-square text-lg"></i></span>
+                                <button onClick={() => setActiveTab('CORRECTION')} className="flex items-center gap-4 p-4 rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700 hover:border-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-all duration-200 group text-left shadow-sm">
+                                    <span className="w-11 h-11 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center group-hover:bg-amber-600 group-hover:text-white transition-colors duration-300"><i className="fa-solid fa-pen-to-square text-lg"></i></span>
                                     <span className="flex-1"><span className="block font-bold text-slate-900 dark:text-white">Correct Result</span><span className="text-xs text-slate-500">Reset a result to Submitted after editing</span></span>
                                     <i className="fa-solid fa-chevron-right ml-auto text-slate-300 group-hover:translate-x-1 transition-transform"></i>
                                 </button>
@@ -473,7 +472,7 @@ const StudentProfile: React.FC = () => {
 
                 {activeTab === 'CORRECTION' && (
                     <div className="space-y-6 animate-slide-up">
-                        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-slate-100 dark:border-slate-700 pb-4">
+                        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-[#bec9c5]/60 dark:border-slate-700 pb-4">
                             <div>
                                 <h3 className="text-lg font-bold text-slate-900 dark:text-white">Result Correction</h3>
                                 <p className="text-sm text-slate-500 mt-1">Corrections save as Submitted and must pass approval and publishing again.</p>
@@ -506,7 +505,7 @@ const StudentProfile: React.FC = () => {
                                         <select
                                             value={correction.sessionLabel}
                                             onChange={(e) => setCorrection(prev => ({ ...prev, sessionLabel: e.target.value, semester: '', offeringId: '' }))}
-                                            className="w-full p-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"
+                                            className="w-full p-3 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-600/20 outline-none"
                                         >
                                             {sessionOptions.map(label => <option key={label} value={label}>{label}</option>)}
                                         </select>
@@ -516,7 +515,7 @@ const StudentProfile: React.FC = () => {
                                         <select
                                             value={correction.semester}
                                             onChange={(e) => setCorrection(prev => ({ ...prev, semester: e.target.value, offeringId: '' }))}
-                                            className="w-full p-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"
+                                            className="w-full p-3 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-600/20 outline-none"
                                         >
                                             {semesterOptions.map(semester => <option key={semester} value={semester}>Semester {semester}</option>)}
                                         </select>
@@ -526,7 +525,7 @@ const StudentProfile: React.FC = () => {
                                         <select
                                             value={correction.offeringId}
                                             onChange={(e) => setCorrection(prev => ({ ...prev, offeringId: e.target.value }))}
-                                            className="w-full p-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"
+                                            className="w-full p-3 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-600/20 outline-none"
                                         >
                                             {courseOptions.map(course => (
                                                 <option key={course.id} value={course.id}>
@@ -560,7 +559,7 @@ const StudentProfile: React.FC = () => {
                                                 value={correction.examScore}
                                                 onChange={(e) => setCorrection(prev => ({ ...prev, examScore: e.target.value }))}
                                                 required
-                                                className="w-full p-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none font-mono font-bold text-lg"
+                                                className="w-full p-3 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-600/20 outline-none font-mono font-bold text-lg"
                                             />
                                         </label>
                                     </div>
@@ -571,7 +570,7 @@ const StudentProfile: React.FC = () => {
                                             ['Midsem', 'midsemScore', 'midsemMax'],
                                             ['Exam', 'examScore', 'examMax'],
                                         ].map(([label, scoreKey, maxKey]) => (
-                                            <div key={label} className="rounded-lg border border-slate-200 dark:border-slate-700 p-4">
+                                            <div key={label} className="rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700 p-4">
                                                 <p className="text-sm font-bold text-slate-800 dark:text-slate-100 mb-3">{label}</p>
                                                 <div className="grid grid-cols-2 gap-3">
                                                     <label className="block">
@@ -583,7 +582,7 @@ const StudentProfile: React.FC = () => {
                                                             value={(correction as any)[scoreKey]}
                                                             onChange={(e) => setCorrection(prev => ({ ...prev, [scoreKey]: e.target.value }))}
                                                             required
-                                                            className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none font-mono"
+                                                            className="w-full p-2.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-600/20 outline-none font-mono"
                                                         />
                                                     </label>
                                                     <label className="block">
@@ -596,7 +595,7 @@ const StudentProfile: React.FC = () => {
                                                             value={(correction as any)[maxKey]}
                                                             onChange={(e) => setCorrection(prev => ({ ...prev, [maxKey]: e.target.value }))}
                                                             required
-                                                            className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none font-mono"
+                                                            className="w-full p-2.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-600/20 outline-none font-mono"
                                                         />
                                                     </label>
                                                 </div>

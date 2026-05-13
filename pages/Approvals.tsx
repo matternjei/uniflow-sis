@@ -147,7 +147,7 @@ const ResultTable: React.FC<{
 }> = ({ results, actionLabel, actionColor, onApprove, onReturn, approvedStatus, onHistory }) => (
     <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
+            <thead className="bg-[#f1f8f7] dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
                 <tr>
                     <th className="px-6 py-4">Student</th>
                     <th className="px-6 py-4">Course</th>
@@ -159,7 +159,7 @@ const ResultTable: React.FC<{
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
                 {results.map(result => (
-                    <tr key={result.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                    <tr key={result.id} className="hover:bg-[#f1f8f7]/70 dark:hover:bg-slate-800/50">
                         <td className="px-6 py-4">
                             <p className="font-medium text-slate-900 dark:text-white">{result.studentName}</p>
                             <p className="text-xs text-slate-500">{result.studentId}</p>
@@ -612,7 +612,7 @@ const Approvals: React.FC = () => {
             </Card>
 
             {/* Tabs + Search */}
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white dark:bg-slate-800 p-2 rounded-xl border border-slate-100 dark:border-slate-700">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white dark:bg-slate-800 p-2 rounded-[24px] border border-[#bec9c5]/70 dark:border-slate-700 shadow-soft">
                 <Tabs
                     tabs={visibleTabs.map(tab => ({
                         key: tab,
@@ -630,13 +630,13 @@ const Approvals: React.FC = () => {
                         placeholder="Search items..."
                         value={searchTerm}
                         onChange={e => setSearchTerm(e.target.value)}
-                        className="w-full pl-9 pr-4 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 dark:text-white"
+                        className="w-full pl-9 pr-4 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-600 bg-[#f1f8f7] dark:bg-slate-900/50 text-sm focus:outline-none focus:ring-2 focus:ring-brand-600/20 dark:text-white"
                     />
                 </div>
             </div>
 
             {/* Content area */}
-            <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
+            <div className="bg-white dark:bg-slate-800 rounded-[24px] shadow-soft border border-[#bec9c5]/70 dark:border-slate-700 overflow-hidden">
                 {loading ? (
                     <div className="p-12 text-center text-slate-500">
                         <i className="fa-solid fa-circle-notch fa-spin text-2xl mb-3 text-brand-600"></i>
@@ -653,9 +653,9 @@ const Approvals: React.FC = () => {
                                     .map(r => r.id);
                                 const allIds = group.results.map(r => r.id);
                                 return (
-                                    <div key={group.courseCode} className="border-b border-slate-100 dark:border-slate-700 last:border-b-0">
+                                    <div key={group.courseCode} className="border-b border-[#bec9c5]/60 dark:border-slate-700 last:border-b-0">
                                         {/* Course header — sticks above this group's table */}
-                                        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 px-6 py-3 bg-slate-50/70 dark:bg-slate-900/30 border-b border-slate-100 dark:border-slate-700">
+                                        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 px-6 py-3 bg-[#f1f8f7] dark:bg-slate-900/30 border-b border-[#bec9c5]/60 dark:border-slate-700">
                                             <div className="flex items-center gap-3">
                                                 <span className="font-mono font-bold text-slate-900 dark:text-white">{group.courseCode}</span>
                                                 <span className="text-xs text-slate-500">
@@ -684,7 +684,7 @@ const Approvals: React.FC = () => {
                                         </div>
                                         <div className="overflow-x-auto">
                                             <table className="w-full text-left text-sm">
-                                                <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
+                                                <thead className="bg-[#f1f8f7] dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
                                                     <tr>
                                                         <th className="px-6 py-4">Student</th>
                                                         <th className="px-4 py-4 w-20 text-center">Quiz (15%)</th>
@@ -699,7 +699,7 @@ const Approvals: React.FC = () => {
                                                     {group.results.map(result => {
                                                         const isTrail = isResitAttempt(result.registrationType);
                                                         return (
-                                                            <tr key={result.id} className={`hover:bg-slate-50 dark:hover:bg-slate-800/50 ${isTrail ? 'bg-amber-50/30' : ''}`}>
+                                                            <tr key={result.id} className={`hover:bg-[#f1f8f7]/70 dark:hover:bg-slate-800/50 ${isTrail ? 'bg-amber-50/30' : ''}`}>
                                                                 <td className="px-6 py-4">
                                                                     <div className="flex items-center gap-2">
                                                                         <span className="font-medium text-slate-900 dark:text-white">{result.studentName}</span>
@@ -714,7 +714,7 @@ const Approvals: React.FC = () => {
                                                                             <input type="number" min="0" max={100}
                                                                                 value={result.examScore ?? ''}
                                                                                 onChange={e => handleComponentChange(result.id, 'examScore', e.target.value)}
-                                                                                className={`w-20 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs font-bold ${scoreErrors[`${result.id}_examScore`] ? 'border-red-500' : 'border-amber-300 dark:border-amber-700'}`}
+                                                                                className={`w-20 px-1 py-1 text-center border rounded-xl bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-600/20 outline-none text-slate-900 dark:text-white no-spinner text-xs font-bold ${scoreErrors[`${result.id}_examScore`] ? 'border-red-500' : 'border-amber-300 dark:border-amber-700'}`}
                                                                                 placeholder="0" title={scoreErrors[`${result.id}_examScore`] || 'Max: 100'}
                                                                             />
                                                                             {scoreErrors[`${result.id}_examScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_examScore`]}</p>}
@@ -726,7 +726,7 @@ const Approvals: React.FC = () => {
                                                                             <input type="number" min="0" max={result.quizMax ?? 100}
                                                                                 value={result.quizScore ?? ''}
                                                                                 onChange={e => handleComponentChange(result.id, 'quizScore', e.target.value)}
-                                                                                className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs ${scoreErrors[`${result.id}_quizScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
+                                                                                className={`w-16 px-1 py-1 text-center border rounded-xl bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-600/20 outline-none text-slate-900 dark:text-white no-spinner text-xs ${scoreErrors[`${result.id}_quizScore`] ? 'border-red-500' : 'border-[#bec9c5] dark:border-slate-600'}`}
                                                                                 placeholder="0" title={scoreErrors[`${result.id}_quizScore`] || `Max: ${result.quizMax ?? 100}`}
                                                                             />
                                                                             {scoreErrors[`${result.id}_quizScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_quizScore`]}</p>}
@@ -735,7 +735,7 @@ const Approvals: React.FC = () => {
                                                                             <input type="number" min="0" max={result.midsemMax ?? 100}
                                                                                 value={result.midsemScore ?? ''}
                                                                                 onChange={e => handleComponentChange(result.id, 'midsemScore', e.target.value)}
-                                                                                className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs ${scoreErrors[`${result.id}_midsemScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
+                                                                                className={`w-16 px-1 py-1 text-center border rounded-xl bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-600/20 outline-none text-slate-900 dark:text-white no-spinner text-xs ${scoreErrors[`${result.id}_midsemScore`] ? 'border-red-500' : 'border-[#bec9c5] dark:border-slate-600'}`}
                                                                                 placeholder="0" title={scoreErrors[`${result.id}_midsemScore`] || `Max: ${result.midsemMax ?? 100}`}
                                                                             />
                                                                             {scoreErrors[`${result.id}_midsemScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_midsemScore`]}</p>}
@@ -744,7 +744,7 @@ const Approvals: React.FC = () => {
                                                                             <input type="number" min="0" max={result.examMax ?? 100}
                                                                                 value={result.examScore ?? ''}
                                                                                 onChange={e => handleComponentChange(result.id, 'examScore', e.target.value)}
-                                                                                className={`w-16 px-1 py-1 text-center border rounded bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-500 outline-none text-slate-900 dark:text-white no-spinner text-xs font-bold ${scoreErrors[`${result.id}_examScore`] ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
+                                                                                className={`w-16 px-1 py-1 text-center border rounded-xl bg-white dark:bg-slate-900 focus:ring-2 focus:ring-brand-600/20 outline-none text-slate-900 dark:text-white no-spinner text-xs font-bold ${scoreErrors[`${result.id}_examScore`] ? 'border-red-500' : 'border-[#bec9c5] dark:border-slate-600'}`}
                                                                                 placeholder="0" title={scoreErrors[`${result.id}_examScore`] || `Max: ${result.examMax ?? 100}`}
                                                                             />
                                                                             {scoreErrors[`${result.id}_examScore`] && <p className="text-red-500 text-[10px]">{scoreErrors[`${result.id}_examScore`]}</p>}
@@ -792,8 +792,8 @@ const Approvals: React.FC = () => {
                                     .filter(r => r.status === ResultStatus.PRINCIPAL_APPROVED)
                                     .map(r => r.id);
                                 return (
-                                    <div key={group.courseCode} className="border-b border-slate-100 dark:border-slate-700 last:border-b-0">
-                                        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 px-6 py-3 bg-slate-50/70 dark:bg-slate-900/30 border-b border-slate-100 dark:border-slate-700">
+                                    <div key={group.courseCode} className="border-b border-[#bec9c5]/60 dark:border-slate-700 last:border-b-0">
+                                        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 px-6 py-3 bg-[#f1f8f7] dark:bg-slate-900/30 border-b border-[#bec9c5]/60 dark:border-slate-700">
                                             <div className="flex items-center gap-3">
                                                 <span className="font-mono font-bold text-slate-900 dark:text-white">{group.courseCode}</span>
                                                 <span className="text-xs text-slate-500">
@@ -823,7 +823,7 @@ const Approvals: React.FC = () => {
                                         </div>
                                         <div className="overflow-x-auto">
                                             <table className="w-full text-left text-sm">
-                                                <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
+                                                <thead className="bg-[#f1f8f7] dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
                                                     <tr>
                                                         <th className="px-6 py-4">Student</th>
                                                         <th className="px-4 py-4 text-center">Score</th>
@@ -834,7 +834,7 @@ const Approvals: React.FC = () => {
                                                 </thead>
                                                 <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
                                                     {group.results.map(result => (
-                                                        <tr key={result.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                                                        <tr key={result.id} className="hover:bg-[#f1f8f7]/70 dark:hover:bg-slate-800/50">
                                                             <td className="px-6 py-4">
                                                                 <p className="font-medium text-slate-900 dark:text-white">{result.studentName}</p>
                                                                 <p className="text-xs text-slate-500">{result.studentId}</p>
@@ -885,7 +885,7 @@ const Approvals: React.FC = () => {
                     ) : (
                         <div className="overflow-x-auto">
                             <table className="w-full text-left text-sm">
-                                <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
+                                <thead className="bg-[#f1f8f7] dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
                                     <tr>
                                         <th className="px-6 py-4">Request ID</th>
                                         <th className="px-6 py-4">Type</th>
@@ -896,7 +896,7 @@ const Approvals: React.FC = () => {
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
                                     {filteredRequests.map(req => (
-                                        <tr key={req.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                                        <tr key={req.id} className="hover:bg-[#f1f8f7]/70 dark:hover:bg-slate-800/50">
                                             <td className="px-6 py-4 font-medium text-slate-900 dark:text-white">{req.id}</td>
                                             <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{req.type.replace('_', ' ')}</td>
                                             <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{req.dateRequested}</td>
@@ -958,7 +958,7 @@ const Approvals: React.FC = () => {
                             key={reason}
                             type="button"
                             onClick={() => setReturnReason(prev => prev ? `${prev}. ${reason}` : reason)}
-                            className="px-3 py-1.5 text-xs rounded-full border border-slate-200 dark:border-slate-700 hover:bg-amber-50 hover:border-amber-300 dark:hover:bg-amber-900/20 dark:hover:border-amber-700 text-slate-600 dark:text-slate-300 transition-colors"
+                            className="px-3 py-1.5 text-xs rounded-full border border-[#bec9c5] dark:border-slate-700 hover:bg-amber-50 hover:border-amber-300 dark:hover:bg-amber-900/20 dark:hover:border-amber-700 text-slate-600 dark:text-slate-300 transition-colors"
                         >
                             {reason}
                         </button>
@@ -966,7 +966,7 @@ const Approvals: React.FC = () => {
                 </div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Reason for Return</label>
                 <textarea
-                    className="w-full p-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none text-sm min-h-[100px]"
+                    className="w-full p-3 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-600/20 outline-none text-sm min-h-[100px]"
                     placeholder="E.g., Scores don't match the marking scheme..."
                     value={returnReason}
                     onChange={e => setReturnReason(e.target.value)}

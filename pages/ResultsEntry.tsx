@@ -886,10 +886,10 @@ const ResultsEntry: React.FC = () => {
                 <p className="text-xs text-slate-500 mb-4">Edit assessment components for this course. Weights must sum to 100.</p>
                 <div className="space-y-3 mb-4">
                   {[...editingComponents].sort((a, b) => a.order - b.order).map((comp, idx) => (
-                    <div key={comp.id} className="flex items-center gap-2 p-3 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+                    <div key={comp.id} className="flex items-center gap-2 p-3 bg-[#f1f8f7] dark:bg-slate-800 rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700">
                       <span className="text-xs text-slate-400 w-5 text-center">{idx + 1}</span>
                       <input
-                        className="flex-1 px-2 py-1 text-sm border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                        className="flex-1 px-2 py-1 text-sm border border-[#bec9c5] dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
                         value={comp.label}
                         placeholder="Label"
                         onChange={e => setEditingComponents(prev => prev.map(c => c.id === comp.id ? { ...c, label: e.target.value } : c))}
@@ -897,7 +897,7 @@ const ResultsEntry: React.FC = () => {
                       <div className="flex items-center gap-1">
                         <input
                           type="number" min="0" max="100"
-                          className="w-16 px-2 py-1 text-sm border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-900 text-center"
+                          className="w-16 px-2 py-1 text-sm border border-[#bec9c5] dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 text-center"
                           value={comp.weight}
                           onChange={e => setEditingComponents(prev => prev.map(c => c.id === comp.id ? { ...c, weight: parseFloat(e.target.value) || 0 } : c))}
                         />
@@ -917,7 +917,7 @@ const ResultsEntry: React.FC = () => {
                       const newId = `comp_${Date.now()}`;
                       setEditingComponents(prev => [...prev, { id: newId, label: 'New Component', weight: 0, maxScore: 100, isExamOnly: false, order: prev.length }]);
                     }}
-                    className="w-full py-2 border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-lg text-sm text-slate-500 hover:border-brand-400 hover:text-brand-600 transition"
+                    className="w-full py-2 border-2 border-dashed border-[#bec9c5] dark:border-slate-600 rounded-2xl text-sm text-slate-500 hover:border-brand-400 hover:text-brand-600 transition"
                   >
                     <i className="fa-solid fa-plus mr-2"></i>Add Component
                   </button>
@@ -1012,7 +1012,7 @@ const ResultsEntry: React.FC = () => {
                       {selectedCourseObj?.semesterType === 'RESIT' && <Badge variant="warning" size="sm">RESIT SEMESTER</Badge>}
                   </label>
                   <div className="relative">
-                      <div className="flex items-center w-full px-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 focus-within:ring-2 focus-within:ring-brand-500" onClick={() => { searchInputRef.current?.focus(); setIsDropdownOpen(true); }}>
+                      <div className="flex items-center w-full px-3 py-2.5 rounded-2xl border border-[#bec9c5] dark:border-slate-600 bg-[#f1f8f7] dark:bg-slate-900 focus-within:ring-2 focus-within:ring-brand-600/20" onClick={() => { searchInputRef.current?.focus(); setIsDropdownOpen(true); }}>
                           <i className="fa-solid fa-magnifying-glass text-slate-400 mr-2 text-sm"></i>
                           <input 
                             ref={searchInputRef} 
@@ -1035,9 +1035,9 @@ const ResultsEntry: React.FC = () => {
                           <i className={`fa-solid fa-chevron-down text-slate-400 text-xs ml-1 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`}></i>
                       </div>
                       {isDropdownOpen && (
-                          <div ref={dropdownRef} className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl max-h-60 overflow-y-auto z-50">
+                          <div ref={dropdownRef} className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-[#bec9c5]/70 dark:border-slate-700 rounded-2xl shadow-soft-lg max-h-60 overflow-y-auto z-50">
                               {filteredCourses.length === 0 ? <div className="p-3 text-center text-sm text-slate-500">No active matches found.</div> : filteredCourses.map(c => (
-                                  <button key={c.id} onClick={() => handleCourseSelect(c)} className={`w-full text-left px-4 py-3 text-sm hover:bg-slate-50 dark:hover:bg-slate-800 transition flex items-center justify-between group ${selectedBulkCourseId === c.id ? 'bg-brand-50 dark:bg-brand-900/20' : ''}`}>
+                                  <button key={c.id} onClick={() => handleCourseSelect(c)} className={`w-full text-left px-4 py-3 text-sm hover:bg-brand-50 dark:hover:bg-slate-800 transition flex items-center justify-between group ${selectedBulkCourseId === c.id ? 'bg-brand-50 dark:bg-brand-900/20' : ''}`}>
                                       <div><span className="font-bold text-slate-900 dark:text-white block group-hover:text-brand-600">{c.course.code}</span><span className="text-xs text-slate-500">{c.course.title}</span></div>
                                       <div className="flex items-center gap-2 shrink-0">
                                           {c.semesterType === 'RESIT' && <Badge variant="warning" size="sm">RESIT</Badge>}
@@ -1089,7 +1089,7 @@ const ResultsEntry: React.FC = () => {
                ) : (
                    <div className="overflow-x-auto">
                        <table className="w-full text-left text-sm">
-                           <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
+                           <thead className="bg-[#f1f8f7] dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
                                <tr>
                                    <th className="px-4 py-4 min-w-[220px]">
                                        <span>Student Name / Index No.</span>
@@ -1148,7 +1148,7 @@ const ResultsEntry: React.FC = () => {
                                        ? [ResultStatus.SUBMITTED, ResultStatus.APPROVED, ResultStatus.DEPT_APPROVED, ResultStatus.PRINCIPAL_APPROVED, ResultStatus.PUBLISHED].includes(result.status)
                                        : result.status === ResultStatus.PUBLISHED);
                                    return (
-                                       <tr key={student.id} className={`hover:bg-slate-50 dark:hover:bg-slate-800/50 ${isTrail ? 'bg-amber-50/30 dark:bg-amber-900/5' : ''}`}>
+                                       <tr key={student.id} className={`hover:bg-[#f1f8f7]/70 dark:hover:bg-slate-800/50 ${isTrail ? 'bg-amber-50/30 dark:bg-amber-900/5' : ''}`}>
                                            <td className="px-4 py-4">
                                                <div className="flex items-center gap-2">
                                                    <span className="font-medium text-slate-900 dark:text-white">{student.name}</span>
@@ -1219,7 +1219,7 @@ const ResultsEntry: React.FC = () => {
                    </div>
                )}
                {tableData.length > 0 && (
-                   <div className="p-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 flex items-center justify-between sticky bottom-0 z-20">
+                   <div className="p-4 border-t border-[#bec9c5]/70 dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900/50 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sticky bottom-0 z-20">
                        {isDirty && (
                            <span className="flex items-center gap-2 text-xs font-medium text-amber-600 dark:text-amber-400">
                                <span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse"></span>
@@ -1227,7 +1227,7 @@ const ResultsEntry: React.FC = () => {
                            </span>
                        )}
                        {!isDirty && <span />}
-                       <div className="flex gap-3">
+                       <div className="flex flex-wrap gap-3">
                        <Button variant="outline" onClick={() => handleBatchSave(ResultStatus.DRAFT)} loading={isSaving} icon="fa-solid fa-floppy-disk" size="lg">
                            {isSaving ? 'Processing...' : 'Save as Draft'}
                        </Button>

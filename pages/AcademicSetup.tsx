@@ -339,10 +339,10 @@ const AcademicSetup: React.FC = () => {
 
   const tabCls = (t: string, danger = false) => {
     const active = activeTab === t;
-    const base = 'px-6 py-3 text-sm font-bold uppercase tracking-wide rounded-none border-b-2';
-    if (active && danger) return `${base} border-red-600 text-red-700 dark:text-red-400 dark:border-red-500`;
-    if (active) return `${base} border-brand-600 text-brand-700 dark:text-brand-400 dark:border-brand-500`;
-    return `${base} border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 dark:text-slate-400`;
+    const base = 'px-4 py-2.5 text-sm font-bold rounded-2xl border';
+    if (active && danger) return `${base} border-red-200 bg-red-50 text-red-700 dark:text-red-400 dark:border-red-900/60 dark:bg-red-950/20`;
+    if (active) return `${base} border-brand-700 bg-brand-700 text-white dark:border-brand-500 dark:bg-brand-500/20 dark:text-brand-100`;
+    return `${base} border-transparent text-slate-500 hover:text-brand-800 hover:bg-brand-50 dark:text-slate-400 dark:hover:bg-slate-800`;
   };
 
   return (
@@ -354,7 +354,7 @@ const AcademicSetup: React.FC = () => {
       />
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 dark:border-slate-700 overflow-x-auto">
+      <div className="flex flex-wrap gap-2 rounded-[24px] border border-[#bec9c5]/70 bg-white/90 p-2 shadow-soft dark:border-slate-700 dark:bg-slate-800">
         <Button variant="ghost" onClick={() => handleTabChange('ASSESSMENT')} icon="fa-solid fa-clipboard-question" className={tabCls('ASSESSMENT')}>
           Assessments
         </Button>
@@ -397,7 +397,7 @@ const AcademicSetup: React.FC = () => {
                     min="1" max="365"
                     value={thresholdInput}
                     onChange={e => setThresholdInput(e.target.value)}
-                    className="w-28 px-4 py-2.5 text-xl font-bold text-center border-2 border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-900 focus:border-brand-500 focus:outline-none"
+                    className="w-28 px-4 py-2.5 text-xl font-bold text-center border-2 border-[#bec9c5] dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 focus:border-brand-600 focus:outline-none"
                   />
                   <span className="text-slate-500 font-medium">days absent</span>
                 </div>
@@ -420,7 +420,7 @@ const AcademicSetup: React.FC = () => {
               )}
             </div>
 
-            <div className="mt-8 p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg">
+            <div className="mt-8 p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl">
               <h3 className="text-sm font-bold text-amber-800 dark:text-amber-300 mb-2"><i className="fa-solid fa-circle-info mr-2"></i>How Debarment Works</h3>
               <ul className="text-xs text-amber-700 dark:text-amber-400 space-y-1.5 list-disc pl-4">
                 <li>Debarment is triggered manually from the Attendance &gt; Summary tab by HOD/Admin.</li>
@@ -456,7 +456,7 @@ const AcademicSetup: React.FC = () => {
                 </p>
               </header>
 
-              <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl p-5 border border-slate-200 dark:border-slate-700 space-y-5">
+              <div className="bg-[#f1f8f7] dark:bg-slate-800/50 rounded-[24px] p-5 border border-[#bec9c5]/70 dark:border-slate-700 space-y-5">
                 <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide">New Semester</h3>
 
                 {semLoading ? (
@@ -502,14 +502,14 @@ const AcademicSetup: React.FC = () => {
                             && String(sem.semesterNumber) === String(currentConfig?.semester);
                           const isOpen = isCurrentlyActive && !!currentConfig?.isOpen;
 
-                          const tileBase = 'relative rounded-lg border-2 p-3 transition-all flex flex-col gap-2 min-h-[6.5rem] text-left';
+                          const tileBase = 'relative rounded-2xl border-2 p-3 transition-all flex flex-col gap-2 min-h-[6.5rem] text-left';
                           const tileColour = isAvailable
                             ? (isSelected
                                 ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20 shadow-sm cursor-pointer'
-                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-brand-300 cursor-pointer')
+                                : 'border-[#bec9c5]/70 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-brand-300 cursor-pointer')
                             : isExists
-                              ? 'border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/40'
-                              : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 opacity-60';
+                              ? 'border-[#bec9c5]/70 dark:border-slate-700 bg-white/70 dark:bg-slate-800/40'
+                              : 'border-[#bec9c5]/50 dark:border-slate-800 bg-white/50 dark:bg-slate-900/40 opacity-60';
 
                           return (
                             <div
@@ -580,16 +580,16 @@ const AcademicSetup: React.FC = () => {
                       <details
                         open={advancedOpen}
                         onToggle={(e) => setAdvancedOpen((e.target as HTMLDetailsElement).open)}
-                        className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                        className="rounded-2xl bg-white dark:bg-slate-900 border border-[#bec9c5]/70 dark:border-slate-700"
                       >
-                        <summary className="cursor-pointer px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50 select-none">
+                        <summary className="cursor-pointer px-4 py-2 text-sm font-medium text-brand-800 dark:text-slate-300 hover:bg-brand-50 dark:hover:bg-slate-800/50 select-none">
                           <span className="inline-flex items-center gap-2">
                             <i className="fa-solid fa-chevron-right text-xs transition-transform" style={{ transform: advancedOpen ? 'rotate(90deg)' : 'none' }} aria-hidden="true" />
                             Advanced (auto-filled — click to override)
                             <HelpHint content="Override the auto-derived label, sequence or parent. Otherwise the form posts the values shown below." />
                           </span>
                         </summary>
-                        <div className="px-4 py-3 space-y-3 border-t border-slate-200 dark:border-slate-700">
+                        <div className="px-4 py-3 space-y-3 border-t border-[#bec9c5]/70 dark:border-slate-700">
                           <Input
                             label="Label"
                             value={labelOverride ?? derivedDefaults.label}
@@ -615,7 +615,7 @@ const AcademicSetup: React.FC = () => {
                               <select
                                 value={parentOverride ?? derivedDefaults.parentSemester ?? ''}
                                 onChange={(e) => setParentOverride(e.target.value || null)}
-                                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                                className="w-full rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-600/20"
                               >
                                 <option value="">— None —</option>
                                 {sessionSemesters
@@ -674,7 +674,7 @@ const AcademicSetup: React.FC = () => {
                   description="Schedule editing unlocks once an AcademicConfig exists. Use the tiles above to open one."
                 />
               ) : (
-                <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl p-5 border border-slate-200 dark:border-slate-700 space-y-4">
+                <div className="bg-[#f1f8f7] dark:bg-slate-800/50 rounded-[24px] p-5 border border-[#bec9c5]/70 dark:border-slate-700 space-y-4">
                   <p className="text-xs text-slate-500">
                     Editing schedule for{' '}
                     <span className="font-mono font-bold">{currentConfig.academicYear} S{currentConfig.semester}</span>.
@@ -691,7 +691,7 @@ const AcademicSetup: React.FC = () => {
                         type="datetime-local"
                         value={gateOpenAt}
                         onChange={(e) => setGateOpenAt(e.target.value)}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                        className="w-full rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
                       />
                     </div>
                     <div>
@@ -705,7 +705,7 @@ const AcademicSetup: React.FC = () => {
                         type="datetime-local"
                         value={gateCloseAt}
                         onChange={(e) => setGateCloseAt(e.target.value)}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                        className="w-full rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
                       />
                     </div>
                   </div>
@@ -755,7 +755,7 @@ const AcademicSetup: React.FC = () => {
                   description="Open a semester via a tile above first; registration switches unlock then."
                 />
               ) : (
-                <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl p-5 border border-slate-200 dark:border-slate-700 space-y-4">
+                <div className="bg-[#f1f8f7] dark:bg-slate-800/50 rounded-[24px] p-5 border border-[#bec9c5]/70 dark:border-slate-700 space-y-4">
                   <p className="text-xs text-slate-500">
                     Editing registration for{' '}
                     <span className="font-mono font-bold">{currentConfig.academicYear} S{currentConfig.semester}</span>.

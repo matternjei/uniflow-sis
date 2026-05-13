@@ -9,7 +9,7 @@ import { PageHeader, Badge, Button, Card, Input, EmptyState } from '../component
 
 // Skeleton Loader Component for a "World Class" UI feel
 const StudentCardSkeleton = () => (
-  <div className="bg-white dark:bg-slate-800 rounded-2xl p-5 border border-slate-100 dark:border-slate-700 animate-pulse">
+  <div className="bg-white dark:bg-slate-800 rounded-[24px] p-5 border border-[#bec9c5]/70 dark:border-slate-700 animate-pulse shadow-soft">
     <div className="flex items-center gap-4 mb-4">
       <div className="w-14 h-14 rounded-full bg-slate-200 dark:bg-slate-700"></div>
       <div className="flex-1 space-y-2">
@@ -17,7 +17,7 @@ const StudentCardSkeleton = () => (
         <div className="h-3 bg-slate-100 dark:bg-slate-700 rounded w-1/2"></div>
       </div>
     </div>
-    <div className="space-y-3 pt-2 border-t border-slate-50 dark:border-slate-700">
+    <div className="space-y-3 pt-2 border-t border-[#bec9c5]/50 dark:border-slate-700">
       <div className="flex justify-between">
         <div className="h-3 bg-slate-100 dark:bg-slate-700 rounded w-1/4"></div>
         <div className="h-3 bg-slate-100 dark:bg-slate-700 rounded w-1/3"></div>
@@ -114,17 +114,17 @@ const StudentDirectory: React.FC = () => {
         subtitle="Search, edit details, and manage individual student records."
         icon="fa-solid fa-users"
         actions={
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 rounded-lg p-1">
+          <div className="flex items-center gap-1 bg-brand-50 dark:bg-slate-800 rounded-2xl p-1 border border-[#bec9c5]/60 dark:border-slate-700">
             <button
               onClick={() => { setViewMode('grid'); localStorage.setItem('uniflow_directory_view', 'grid'); }}
-              className={`p-2 rounded-md transition-all ${viewMode === 'grid' ? 'bg-white dark:bg-slate-700 shadow-sm text-brand-600' : 'text-slate-400 hover:text-slate-600'}`}
+              className={`p-2 rounded-xl transition-all ${viewMode === 'grid' ? 'bg-white dark:bg-slate-700 shadow-sm text-brand-700' : 'text-slate-400 hover:text-slate-600'}`}
               title="Grid View"
             >
               <i className="fa-solid fa-grid-2 text-sm"></i>
             </button>
             <button
               onClick={() => { setViewMode('list'); localStorage.setItem('uniflow_directory_view', 'list'); }}
-              className={`p-2 rounded-md transition-all ${viewMode === 'list' ? 'bg-white dark:bg-slate-700 shadow-sm text-brand-600' : 'text-slate-400 hover:text-slate-600'}`}
+              className={`p-2 rounded-xl transition-all ${viewMode === 'list' ? 'bg-white dark:bg-slate-700 shadow-sm text-brand-700' : 'text-slate-400 hover:text-slate-600'}`}
               title="List View"
             >
               <i className="fa-solid fa-list text-sm"></i>
@@ -176,13 +176,13 @@ const StudentDirectory: React.FC = () => {
               <div
                 key={student.id}
                 onClick={() => openStudentProfile(student)}
-                className="bg-white dark:bg-slate-800 rounded-2xl p-5 border border-slate-200 dark:border-slate-700 hover:border-brand-400 dark:hover:border-brand-500 hover:shadow-md cursor-pointer transition-all duration-300 group relative overflow-hidden hover:-translate-y-1 animate-fade-in"
+                className="bg-white dark:bg-slate-800 rounded-[24px] p-5 border border-[#bec9c5]/70 dark:border-slate-700 hover:border-brand-400 dark:hover:border-brand-500 hover:shadow-soft-hover cursor-pointer transition-all duration-300 group relative overflow-hidden hover:-translate-y-1 animate-fade-in"
               >
                   <div className="absolute top-0 right-0 p-3 opacity-0 group-hover:opacity-100 transition-opacity">
                       <i className="fa-solid fa-pen-to-square text-brand-500"></i>
                   </div>
                   <div className="flex items-center gap-4 mb-4">
-                      <img src={student.avatarUrl || `https://ui-avatars.com/api/?name=${student.name}`} alt={student.name} className="w-14 h-14 rounded-full bg-slate-100 object-cover border border-slate-100 dark:border-slate-700" />
+                      <img src={student.avatarUrl || `https://ui-avatars.com/api/?name=${student.name}`} alt={student.name} className="w-14 h-14 rounded-2xl bg-slate-100 object-cover border border-[#bec9c5]/70 dark:border-slate-700" />
                       <div>
                           <h3 className="font-bold text-slate-900 dark:text-white line-clamp-1 group-hover:text-brand-600 transition-colors">{student.name}</h3>
                           <p className="text-xs font-mono text-slate-500">{student.studentId}</p>
@@ -203,7 +203,7 @@ const StudentDirectory: React.FC = () => {
                               {student.cgpa ? student.cgpa.toFixed(2) : '0.00'}
                           </span>
                       </div>
-                      <div className="flex justify-between text-slate-600 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-700">
+                      <div className="flex justify-between text-slate-600 dark:text-slate-400 pt-1 border-t border-[#bec9c5]/60 dark:border-slate-700">
                           <span>Status:</span>
                           <Badge variant={student.status === 'Active' || student.status === 'Alumni' ? 'success' : 'warning'} size="sm">
                               {student.status}
@@ -218,7 +218,7 @@ const StudentDirectory: React.FC = () => {
         <Card padding="none">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
+              <thead className="bg-[#f1f8f7] dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
                 <tr>
                   <th className="px-6 py-4">Student</th>
                   <th className="px-6 py-4">Index Number</th>
@@ -233,12 +233,12 @@ const StudentDirectory: React.FC = () => {
                 {filteredStudents.map(student => (
                   <tr
                     key={student.id}
-                    className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition cursor-pointer"
+                    className="hover:bg-[#f1f8f7]/70 dark:hover:bg-slate-800/50 transition cursor-pointer"
                     onClick={() => openStudentProfile(student)}
                   >
                     <td className="px-6 py-3">
                       <div className="flex items-center gap-3">
-                        <img src={student.avatarUrl || `https://ui-avatars.com/api/?name=${student.name}`} alt={student.name} className="w-9 h-9 rounded-full bg-slate-100 object-cover border border-slate-100 dark:border-slate-700" />
+                        <img src={student.avatarUrl || `https://ui-avatars.com/api/?name=${student.name}`} alt={student.name} className="w-9 h-9 rounded-xl bg-slate-100 object-cover border border-[#bec9c5]/70 dark:border-slate-700" />
                         <div>
                           <p className="font-bold text-slate-900 dark:text-white">{student.name}</p>
                           <p className="text-xs text-slate-500">{student.email}</p>
