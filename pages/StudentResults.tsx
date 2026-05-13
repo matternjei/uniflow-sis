@@ -72,7 +72,7 @@ const AuditHistoryModal: React.FC<{ resultId: string; onClose: () => void }> = (
                     <p className="text-center text-slate-400 py-8 text-sm">No audit entries found for this result.</p>
                 )}
                 {!loading && logs.map(log => (
-                    <div key={log.id} className="border border-slate-100 dark:border-slate-700 rounded-lg p-3">
+                    <div key={log.id} className="border border-[#bec9c5]/70 dark:border-slate-700 rounded-2xl p-3">
                         <div className="flex items-center justify-between gap-2 mb-1">
                             <Badge variant="neutral" size="sm">{log.action.replace(/_/g, ' ')}</Badge>
                             <span className="text-[10px] text-slate-400 font-mono whitespace-nowrap">{formatTs(log.timestamp)}</span>
@@ -342,7 +342,7 @@ const StudentResults: React.FC = () => {
                 </div>
                 <Link
                     to="/evaluation"
-                    className="flex-shrink-0 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg transition-colors"
+                    className="flex-shrink-0 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-xl transition-colors"
                 >
                     Rate Now
                 </Link>
@@ -359,8 +359,8 @@ const StudentResults: React.FC = () => {
                 icon="fa-solid fa-scroll"
                 subtitle={isManagement ? `Viewing: ${effectiveStudentName}` : 'Your complete academic history.'}
                 actions={sessionKeys.length > 0 ? (
-                    <div className="bg-white dark:bg-slate-800 px-6 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-4">
-                        <div className="text-right border-r border-slate-100 dark:border-slate-700 pr-4">
+                    <div className="bg-white dark:bg-slate-800 px-6 py-3 rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700 shadow-soft flex items-center gap-4">
+                        <div className="text-right border-r border-[#bec9c5]/60 dark:border-slate-700 pr-4">
                             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Cumulative GPA</p>
                             <p className="text-2xl font-black text-brand-600">{cumulativeGPA}</p>
                         </div>
@@ -477,7 +477,7 @@ const StudentResults: React.FC = () => {
 
             {/* SPLASH SCREEN FOR CURRENT SESSION IF NO RESULTS PUBLISHED */}
             {!hasReleasedResultsInActiveSession && !hasCAVisibleInActiveSession && !isManagement && allRegistrations.some(r => (r as HydratedCourseOffering).academicYear === activeConfig?.academicYear) && (
-                <div className="bg-gradient-to-br from-brand-600 to-indigo-700 p-1 rounded-3xl shadow-2xl shadow-brand-500/20">
+                <div className="bg-brand-800 p-1 rounded-[28px] shadow-soft-lg">
                     <div className="bg-white dark:bg-slate-900 rounded-[calc(1.5rem-2px)] p-8 md:p-12 text-center overflow-hidden relative">
                         <div className="absolute top-0 right-0 p-8 opacity-5">
                             <i className="fa-solid fa-hourglass-start text-[120px] rotate-12"></i>
@@ -491,11 +491,11 @@ const StudentResults: React.FC = () => {
                                 Your results for <strong>{activeConfig?.academicYear} (Semester {activeConfig?.semester})</strong> have not been published yet. They will appear here automatically once the Academic Board completes the review and approval process. Check back soon!
                             </p>
                             <div className="mt-8 flex flex-wrap justify-center gap-3">
-                                <span className="px-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-full text-xs font-bold text-slate-500 uppercase tracking-widest flex items-center gap-2">
+                                <span className="px-4 py-2 bg-brand-50 dark:bg-slate-800 border border-[#bec9c5]/70 dark:border-slate-700 rounded-full text-xs font-bold text-slate-500 uppercase tracking-widest flex items-center gap-2">
                                     <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
                                     Administrative Review
                                 </span>
-                                <span className="px-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-full text-xs font-bold text-slate-500 uppercase tracking-widest flex items-center gap-2">
+                                <span className="px-4 py-2 bg-brand-50 dark:bg-slate-800 border border-[#bec9c5]/70 dark:border-slate-700 rounded-full text-xs font-bold text-slate-500 uppercase tracking-widest flex items-center gap-2">
                                     <i className="fa-solid fa-calendar-check text-brand-500"></i>
                                     {activeConfig?.academicYear} Cycle
                                 </span>
@@ -511,7 +511,7 @@ const StudentResults: React.FC = () => {
                     <select
                         value={selectedSessionFilter}
                         onChange={e => setSelectedSessionFilter(e.target.value)}
-                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
+                        className="px-3 py-1.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
                     >
                         <option value="ALL">All Semesters</option>
                         {sessionKeys.map(k => <option key={k} value={k}>{k}</option>)}
@@ -524,7 +524,7 @@ const StudentResults: React.FC = () => {
                     icon="fa-solid fa-graduation-cap"
                     title="No Records Found"
                     description="The academic history is currently empty for this student account. Please ensure course registrations are completed."
-                    className="bg-white dark:bg-slate-800 rounded-3xl border-2 border-dashed border-slate-200 dark:border-slate-700 py-20"
+                    className="bg-white dark:bg-slate-800 rounded-[28px] border-2 border-dashed border-[#bec9c5]/70 dark:border-slate-700 py-20"
                 />
             ) : (
                 filteredSessionKeys.map((sessionName) => {
@@ -546,7 +546,7 @@ const StudentResults: React.FC = () => {
 
                     return (
                         <Card key={sessionName} className="overflow-hidden animate-slide-up !p-0">
-                            <div className="px-6 py-4 bg-slate-50 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-700 flex flex-wrap justify-between items-center gap-4">
+                            <div className="px-6 py-4 bg-[#f1f8f7] dark:bg-slate-900/50 border-b border-[#bec9c5]/60 dark:border-slate-700 flex flex-wrap justify-between items-center gap-4">
                                 <div className="flex items-center gap-3">
                                     <div className="w-1.5 h-6 bg-brand-500 rounded-full"></div>
                                     <h3 className="font-black text-slate-800 dark:text-white uppercase tracking-wider text-sm">{sessionName}</h3>
@@ -560,7 +560,7 @@ const StudentResults: React.FC = () => {
                             </div>
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left text-sm">
-                                    <thead className="text-slate-400 font-bold uppercase text-[10px] tracking-widest bg-slate-50/30 dark:bg-slate-900/10">
+                                    <thead className="text-slate-400 font-bold uppercase text-[10px] tracking-widest bg-[#f1f8f7]/70 dark:bg-slate-900/10">
                                         <tr>
                                             <th className="px-6 py-4">Course Code</th>
                                             <th className="px-6 py-4">Title</th>
@@ -580,7 +580,7 @@ const StudentResults: React.FC = () => {
                                             // isCAVisible now consistently driven by our hydrated data layer
                                             const isCAVisible = rec.isCAVisible;
                                             return (
-                                            <tr key={idx} className={`hover:bg-slate-50/80 dark:hover:bg-slate-700/50 transition-colors group ${isResit ? 'bg-amber-50/40 dark:bg-amber-900/10' : ''}`}>
+                                            <tr key={idx} className={`hover:bg-[#f1f8f7]/80 dark:hover:bg-slate-700/50 transition-colors group ${isResit ? 'bg-amber-50/40 dark:bg-amber-900/10' : ''}`}>
                                                 <td className="px-6 py-4 font-mono font-bold text-slate-900 dark:text-white">
                                                     <div className="flex items-center gap-2">
                                                         <span>{rec.course?.code || 'N/A'}</span>

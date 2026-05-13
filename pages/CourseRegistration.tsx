@@ -498,9 +498,9 @@ const CourseRegistration: React.FC = () => {
         />
 
         {configMode && (
-            <div className="bg-slate-100 dark:bg-slate-900/50 p-6 md:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-8 animate-slide-up shadow-inner">
+            <div className="bg-[#f1f8f7] dark:bg-slate-900/50 p-6 md:p-8 rounded-[28px] border border-[#bec9c5] dark:border-slate-800 space-y-8 animate-slide-up shadow-soft">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
-                    <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-50 dark:border-slate-700">
+                    <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-soft border border-[#bec9c5]/70 dark:border-slate-700">
                         <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">1. Active Session</label>
                         <div className="space-y-3 mt-2">
                             <div>
@@ -510,7 +510,7 @@ const CourseRegistration: React.FC = () => {
                                     value={targetYear}
                                     onChange={(e) => setTargetYear(e.target.value)}
                                     placeholder="e.g. 2025/2026"
-                                    className="w-full p-3 rounded-xl border-none bg-slate-50 dark:bg-slate-900 text-sm focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
+                                    className="w-full p-3 rounded-xl border border-[#bec9c5] bg-[#f1f8f7] dark:bg-slate-900 text-sm focus:ring-2 focus:ring-brand-600/20 text-slate-900 dark:text-white"
                                 />
                             </div>
                             <div>
@@ -518,7 +518,7 @@ const CourseRegistration: React.FC = () => {
                                 <select
                                     value={targetSemester}
                                     onChange={(e) => setTargetSemester(e.target.value)}
-                                    className="w-full p-3 rounded-xl border-none bg-slate-50 dark:bg-slate-900 text-sm focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
+                                    className="w-full p-3 rounded-xl border border-[#bec9c5] bg-[#f1f8f7] dark:bg-slate-900 text-sm focus:ring-2 focus:ring-brand-600/20 text-slate-900 dark:text-white"
                                 >
                                     <option value="1">Semester 1</option>
                                     <option value="2">Semester 2</option>
@@ -528,20 +528,20 @@ const CourseRegistration: React.FC = () => {
                     </div>
 
                     <div className="space-y-6">
-                        <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-50 dark:border-slate-700">
+                        <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-soft border border-[#bec9c5]/70 dark:border-slate-700">
                             <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">2. Registration Deadline</label>
                             <div className="flex flex-col gap-3 mt-2">
                                 <input
                                     type="datetime-local"
                                     value={targetDeadline}
                                     onChange={(e) => setTargetDeadline(e.target.value)}
-                                    className="w-full p-3 rounded-xl border-none bg-slate-50 dark:bg-slate-900 text-sm focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
+                                    className="w-full p-3 rounded-xl border border-[#bec9c5] bg-[#f1f8f7] dark:bg-slate-900 text-sm focus:ring-2 focus:ring-brand-600/20 text-slate-900 dark:text-white"
                                 />
                             </div>
                         </div>
-                        <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-50 dark:border-slate-700">
+                        <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-soft border border-[#bec9c5]/70 dark:border-slate-700">
                             <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">3. Portal Visibility</label>
-                            <div className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-900 rounded-xl mt-2">
+                            <div className="flex items-center justify-between p-4 bg-[#f1f8f7] dark:bg-slate-900 rounded-xl mt-2 border border-[#bec9c5]/60 dark:border-slate-700">
                                 <span className={`text-xs font-black uppercase ${targetIsOpen ? 'text-emerald-500' : 'text-slate-400'}`}>
                                     {targetIsOpen ? 'Public / Open' : 'Private / Closed'}
                                 </span>
@@ -555,7 +555,7 @@ const CourseRegistration: React.FC = () => {
                         </div>
                     </div>
 
-                    <div className="space-y-4 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-50 dark:border-slate-700 flex flex-col justify-between">
+                    <div className="space-y-4 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-soft border border-[#bec9c5]/70 dark:border-slate-700 flex flex-col justify-between">
                         <div>
                             <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">4. Course Mounting</label>
                             <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
@@ -574,7 +574,7 @@ const CourseRegistration: React.FC = () => {
                     </div>
                 </div>
 
-                <div className="pt-8 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+                <div className="pt-8 border-t border-[#bec9c5] dark:border-slate-800 flex justify-end">
                     <Button
                         variant="primary"
                         size="sm"
@@ -676,7 +676,7 @@ const CourseRegistration: React.FC = () => {
                 )}
 
                 {!isRegisteredInSession && !isExpired && currentSessionConfig.isOpen && (
-                    <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col md:flex-row justify-between items-center gap-6 animate-slide-up">
+                    <div className="bg-white dark:bg-slate-800 p-6 rounded-[24px] border border-[#bec9c5] dark:border-slate-700 shadow-soft flex flex-col md:flex-row justify-between items-center gap-6 animate-slide-up">
                         <div className="flex items-center gap-8">
                             <div>
                                 <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Selected Courses</p>
@@ -751,7 +751,7 @@ const CourseRegistration: React.FC = () => {
                                             className={`p-4 rounded-xl border-2 cursor-pointer transition-all ${
                                                 isChosen
                                                     ? 'border-amber-500 bg-amber-50 dark:bg-amber-900/20 shadow-md'
-                                                    : 'border-slate-200 bg-white dark:bg-slate-800 hover:border-amber-300'
+                                                    : 'border-[#bec9c5] bg-white dark:bg-slate-800 hover:border-amber-300'
                                             } ${resitRegistered ? 'pointer-events-none opacity-80' : ''}`}
                                         >
                                             <div className="flex justify-between items-start mb-2">
@@ -870,11 +870,11 @@ const CourseRegistration: React.FC = () => {
                             const studentCount = regCounts[offering.id] || 0;
                             return (
                             <div key={offering.id}
-                                className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-5 hover:shadow-lg hover:border-brand-200 dark:hover:border-brand-700 transition-all cursor-pointer group"
+                                className="bg-white dark:bg-slate-800 rounded-2xl border border-[#bec9c5]/80 dark:border-slate-700 p-5 shadow-soft hover:shadow-soft-lg hover:border-brand-300 dark:hover:border-brand-700 transition-all cursor-pointer group"
                                 onClick={() => navigate('/results-entry', { state: { courseId: offering.id } })}
                             >
                                 <div className="flex items-start justify-between mb-3">
-                                    <div className="w-10 h-10 rounded-xl bg-brand-50 dark:bg-brand-900/30 flex items-center justify-center shrink-0">
+                                    <div className="w-10 h-10 rounded-2xl bg-brand-50 dark:bg-brand-900/30 flex items-center justify-center shrink-0">
                                         <i className={`fa-solid ${offering.type === 'CLINICAL' ? 'fa-stethoscope' : 'fa-book-open'} text-brand-600 dark:text-brand-400`}></i>
                                     </div>
                                     <div className="flex items-center gap-1.5">
@@ -898,7 +898,7 @@ const CourseRegistration: React.FC = () => {
                                         <span className="text-[11px] font-bold">{studentCount} Student{studentCount !== 1 ? 's' : ''}</span>
                                     </div>
                                 </div>
-                                <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700 flex justify-between items-center">
+                                <div className="mt-4 pt-3 border-t border-[#bec9c5]/70 dark:border-slate-700 flex justify-between items-center">
                                     <span className="text-[10px] font-bold text-slate-400 uppercase">{masterConfig.academicYear}</span>
                                     <span className="text-[10px] font-bold text-brand-600 dark:text-brand-400 uppercase tracking-wider group-hover:underline">
                                         Enter Results <i className="fa-solid fa-arrow-right ml-1"></i>
@@ -932,15 +932,13 @@ const CourseRegistration: React.FC = () => {
                       className={`group relative p-6 rounded-2xl border transition-all duration-300 cursor-pointer flex flex-col justify-between backdrop-blur-xl ${
                         isSelected 
                         ? 'border-brand-500 bg-brand-50/70 dark:bg-brand-900/20 shadow-[0_8px_30px_rgb(0,0,0,0.04)] shadow-brand-500/20 scale-[1.02] ring-1 ring-brand-500/50' 
-                        : 'border-slate-200/60 bg-white/80 dark:bg-slate-800/80 hover:border-slate-300 hover:shadow-xl hover:shadow-slate-200/50 dark:hover:shadow-black/50 hover:-translate-y-1'
+                        : 'border-[#bec9c5]/80 bg-white/90 dark:bg-slate-800/80 hover:border-brand-200 hover:shadow-soft-lg dark:hover:shadow-black/50 hover:-translate-y-1'
                       } ${isRegisteredInSession || !currentSessionConfig.isOpen || isExpired ? 'cursor-default pointer-events-none' : ''}`}
                     >
-                        <div className="absolute inset-0 bg-gradient-to-br from-white/40 to-white/10 dark:from-white/5 dark:to-transparent rounded-2xl pointer-events-none" />
-                        
                         <div className="relative z-10">
                             <div className="flex justify-between items-start mb-4">
                                 <span className={`px-2.5 py-1.5 rounded-md text-[10px] font-black uppercase tracking-widest shadow-sm border ${
-                                    isSelected ? 'bg-brand-500 text-white border-brand-400' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-500'
+                                    isSelected ? 'bg-brand-500 text-white border-brand-400' : 'bg-[#f1f8f7] dark:bg-slate-900 border-[#bec9c5] dark:border-slate-700 text-slate-500'
                                 }`}>
                                     {offering.course.code}
                                 </span>
@@ -993,7 +991,7 @@ const CourseRegistration: React.FC = () => {
                                         toggleStudentSelection(offering.id);
                                     }}
                                     className={`rounded-xl font-black text-[10px] uppercase tracking-widest transition-all duration-300 ${
-                                        isSelected ? 'shadow-[0_4px_15px_rgb(59,130,246,0.3)] hover:shadow-[0_6px_20px_rgb(59,130,246,0.4)]' : 'hover:bg-slate-100 dark:hover:bg-slate-700'
+                                        isSelected ? 'shadow-soft hover:shadow-soft-lg' : 'hover:bg-[#f1f8f7] dark:hover:bg-slate-700'
                                     }`}
                                 >
                                     {isSelected ? 'Course Added' : 'Add Course'}

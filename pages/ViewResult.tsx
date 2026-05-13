@@ -130,14 +130,14 @@ const ViewResult: React.FC = () => {
   };
 
   return (
-    <div className="p-4 md:p-8 space-y-6 max-w-6xl mx-auto">
+    <div className="space-y-6 max-w-6xl mx-auto">
       <PageHeader
         title="My Results"
         subtitle="View your academic results by year and semester"
       />
 
       {/* Filter bar */}
-      <div className="ui-surface p-6">
+      <div className="ui-surface p-5 sm:p-6">
         <div className="flex flex-wrap gap-4 items-end">
           {/* Year dropdown */}
           <div className="flex flex-col gap-1 min-w-[220px]">
@@ -145,7 +145,7 @@ const ViewResult: React.FC = () => {
               Programme Year
             </label>
             <select
-              className="ui-select"
+              className="w-full rounded-xl border border-[#bec9c5] bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               value={selectedYearKey}
               onChange={handleYearChange}
               disabled={isLoading || !transcript}
@@ -167,7 +167,7 @@ const ViewResult: React.FC = () => {
                 Semester
               </label>
               <select
-                className="ui-select"
+                className="w-full rounded-xl border border-[#bec9c5] bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 value={selectedSemester}
                 onChange={handleSemesterChange}
                 disabled={isLoading}

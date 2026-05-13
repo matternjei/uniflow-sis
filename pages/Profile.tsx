@@ -201,14 +201,14 @@ const Profile: React.FC = () => {
 
   const field = (label: string, value: string | undefined) =>
     value ? (
-      <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-100 dark:border-slate-700">
+      <div className="p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5] dark:border-slate-700">
         <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wide">{label}</p>
         <p className="text-sm font-medium text-slate-900 dark:text-white mt-0.5">{value}</p>
       </div>
     ) : null;
 
   const readOnlyField = (label: string, value: string | undefined) => (
-    <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-100 dark:border-slate-700">
+    <div className="p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5] dark:border-slate-700">
       <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wide">{label}</p>
       <p className="text-sm font-medium text-slate-900 dark:text-white mt-0.5">{value || '-'}</p>
     </div>
@@ -244,9 +244,7 @@ const Profile: React.FC = () => {
 
       {/* Header Profile Card */}
       <Card padding="none" className="overflow-hidden">
-        <div className="h-16 bg-gradient-to-r from-brand-600/80 to-brand-400/60 dark:from-brand-800/60 dark:to-brand-600/40 relative">
-          <div className="absolute inset-0 opacity-5" style={{ backgroundImage: 'radial-gradient(circle at 20% 50%, white 1px, transparent 1px)', backgroundSize: '20px 20px' }} />
-        </div>
+        <div className="h-16 bg-brand-800 dark:bg-brand-950" />
         <div className="px-6 pb-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 -mt-8 mb-5">
             <div className="flex items-center gap-4">
@@ -264,7 +262,7 @@ const Profile: React.FC = () => {
                     type="text"
                     value={editForm.name}
                     onChange={(e) => setEditForm(prev => ({...prev, name: e.target.value}))}
-                    className="px-3 py-1.5 border border-brand-400 rounded-lg text-lg font-bold text-slate-900 dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none w-full max-w-xs"
+                    className="px-3 py-1.5 border border-[#bec9c5] rounded-xl text-lg font-bold text-slate-900 dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-600/20 outline-none w-full max-w-xs"
                   />
                 ) : (
                   <h1 className="text-lg font-bold text-slate-900 dark:text-white leading-tight">{user?.name}</h1>
@@ -299,28 +297,28 @@ const Profile: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700">
+            <div className="p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5] dark:border-slate-700">
               <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wide mb-1">College ID</p>
               <p className="text-sm font-mono font-semibold text-slate-900 dark:text-white truncate">{user?.id}</p>
             </div>
-            <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700">
+            <div className="p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5] dark:border-slate-700">
               <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wide mb-1">Department</p>
               <p className="text-sm font-medium text-slate-900 dark:text-white">{user?.department || '—'}</p>
             </div>
             {user?.program && (
-              <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700">
+              <div className="p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5] dark:border-slate-700">
                 <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wide mb-1">Programme</p>
                 <p className="text-sm font-medium text-slate-900 dark:text-white">{user.program}</p>
               </div>
             )}
-            <div className={`p-3 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700 ${!user?.program ? 'sm:col-span-2' : ''}`}>
+            <div className={`p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5] dark:border-slate-700 ${!user?.program ? 'sm:col-span-2' : ''}`}>
               <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wide mb-1">Email Address</p>
               {isEditing && !isStudent ? (
                 <input
                   type="email"
                   value={editForm.email}
                   onChange={(e) => setEditForm(prev => ({...prev, email: e.target.value}))}
-                  className="w-full px-2 py-1 border border-slate-300 dark:border-slate-600 rounded text-sm text-slate-900 dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-500 outline-none"
+                  className="w-full px-2 py-1 border border-[#bec9c5] dark:border-slate-600 rounded-xl text-sm text-slate-900 dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-600/20 outline-none"
                 />
               ) : (
                 <div className="flex items-center justify-between gap-2">
@@ -362,7 +360,7 @@ const Profile: React.FC = () => {
                 </label>
                 <input type="date" value={editForm.dateOfBirth} onChange={e => setEditForm(prev => ({...prev, dateOfBirth: e.target.value}))}
                   disabled={!!student?.dateOfBirth}
-                  className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.dateOfBirth ? 'opacity-60 cursor-not-allowed' : ''}`} />
+                  className={`w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.dateOfBirth ? 'opacity-60 cursor-not-allowed' : ''}`} />
                 {student?.dateOfBirth && <p className="text-[10px] text-slate-400 mt-0.5">Locked after initial setup</p>}
               </div>
               <div className="hidden">
@@ -378,7 +376,7 @@ const Profile: React.FC = () => {
                 </label>
                 <select value={editForm.sex} onChange={e => setEditForm(prev => ({...prev, sex: e.target.value as Student['sex']}))}
                   disabled={!!student?.sex}
-                  className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.sex ? 'opacity-60 cursor-not-allowed' : ''}`}>
+                  className={`w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.sex ? 'opacity-60 cursor-not-allowed' : ''}`}>
                   <option value="">Select...</option>
                   <option value="MALE">Male</option>
                   <option value="FEMALE">Female</option>
@@ -398,18 +396,18 @@ const Profile: React.FC = () => {
                 </label>
                 <input type="text" value={editForm.admissionNumber} onChange={e => setEditForm(prev => ({...prev, admissionNumber: e.target.value}))}
                   disabled={!!student?.admissionNumber}
-                  className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.admissionNumber ? 'opacity-60 cursor-not-allowed' : ''}`} />
+                  className={`w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.admissionNumber ? 'opacity-60 cursor-not-allowed' : ''}`} />
                 {student?.admissionNumber && <p className="text-[10px] text-slate-400 mt-0.5">Locked after initial setup</p>}
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Phone</label>
                 <input type="text" value={editForm.phone} onChange={e => setEditForm(prev => ({...prev, phone: e.target.value}))}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
+                  className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-600/20 focus:outline-none" />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">National ID</label>
                 <input type="text" value={editForm.nationalId} onChange={e => setEditForm(prev => ({...prev, nationalId: e.target.value}))}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
+                  className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-600/20 focus:outline-none" />
               </div>
               <div className="hidden">
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1 flex items-center gap-1">
@@ -424,13 +422,13 @@ const Profile: React.FC = () => {
                 </label>
                 <input type="text" value={editForm.nmcIndexNumber} onChange={e => setEditForm(prev => ({...prev, nmcIndexNumber: e.target.value}))}
                   disabled={!!student?.nmcIndexNumber}
-                  className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.nmcIndexNumber ? 'opacity-60 cursor-not-allowed' : ''}`} />
+                  className={`w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm ${student?.nmcIndexNumber ? 'opacity-60 cursor-not-allowed' : ''}`} />
                 {student?.nmcIndexNumber && <p className="text-[10px] text-slate-400 mt-0.5">Locked after initial setup</p>}
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Sponsor Type</label>
                 <select value={editForm.sponsorType} onChange={e => setEditForm(prev => ({...prev, sponsorType: e.target.value as Student['sponsorType']}))}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm">
+                  className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-600/20 focus:outline-none">
                   <option value="">Select...</option>
                   <option value="GOVERNMENT">Government</option>
                   <option value="PRIVATE">Private</option>
@@ -441,27 +439,27 @@ const Profile: React.FC = () => {
               <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Address</label>
                 <input type="text" value={editForm.address} onChange={e => setEditForm(prev => ({...prev, address: e.target.value}))}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
+                  className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-600/20 focus:outline-none" />
               </div>
               <div className="sm:col-span-2 lg:col-span-3">
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Avatar URL</label>
                 <input type="url" value={editForm.avatarUrl} onChange={e => setEditForm(prev => ({...prev, avatarUrl: e.target.value}))}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
+                  className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-600/20 focus:outline-none" />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Next of Kin Name</label>
                 <input type="text" value={editForm.nextOfKinName} onChange={e => setEditForm(prev => ({...prev, nextOfKinName: e.target.value}))}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
+                  className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-600/20 focus:outline-none" />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Next of Kin Phone</label>
                 <input type="text" value={editForm.nextOfKinPhone} onChange={e => setEditForm(prev => ({...prev, nextOfKinPhone: e.target.value}))}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
+                  className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-600/20 focus:outline-none" />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Next of Kin Relation</label>
                 <input type="text" value={editForm.nextOfKinRelation} onChange={e => setEditForm(prev => ({...prev, nextOfKinRelation: e.target.value}))}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm" />
+                  className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-600/20 focus:outline-none" />
               </div>
             </div>
           ) : (
@@ -535,7 +533,7 @@ const Profile: React.FC = () => {
                         onChange={e => setNewDeviceName(e.target.value)}
                         placeholder="Device name (e.g. iPhone)"
                         maxLength={40}
-                        className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                        className="flex-1 px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-600/20 focus:outline-none"
                       />
                       <Button
                         onClick={handleRegisterPasskey}
@@ -550,7 +548,7 @@ const Profile: React.FC = () => {
                     {passkeyLoading ? (
                       <p className="text-xs text-slate-400 italic">Loading passkeys…</p>
                     ) : passkeys.length > 0 ? (
-                      <ul className="divide-y divide-slate-100 dark:divide-slate-700 rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
+                      <ul className="divide-y divide-[#bec9c5]/50 dark:divide-slate-700 rounded-2xl border border-[#bec9c5] dark:border-slate-700 overflow-hidden">
                         {passkeys.map(pk => (
                           <li key={pk.id} className="flex items-center justify-between px-3 py-2.5 bg-white dark:bg-slate-800 text-sm">
                             <div>
@@ -578,7 +576,7 @@ const Profile: React.FC = () => {
                   </div>
                 )}
 
-                <div className={`flex items-center justify-between ${webAuthnSupported ? 'pt-4 border-t border-slate-100 dark:border-slate-700' : ''}`}>
+                <div className={`flex items-center justify-between ${webAuthnSupported ? 'pt-4 border-t border-[#bec9c5]/60 dark:border-slate-700' : ''}`}>
                     <div>
                         <p className="font-medium text-slate-900 dark:text-white">Password</p>
                         <p className="text-xs text-slate-500">Update your account password</p>
@@ -678,7 +676,7 @@ const Profile: React.FC = () => {
                   type="password"
                   value={pwForm[key]}
                   onChange={e => setPwForm(prev => ({ ...prev, [key]: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                  className="w-full px-3 py-2 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-600/20 focus:outline-none"
                   disabled={pwLoading}
                 />
               </div>

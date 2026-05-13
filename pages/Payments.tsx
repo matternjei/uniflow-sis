@@ -218,7 +218,7 @@ const Payments: React.FC = () => {
                 actions={
                     paystackMisconfigured ? (
                         user?.role !== UserRole.ADMIN && (
-                            <p className="text-sm text-slate-500 italic px-4 py-2.5 bg-slate-100 dark:bg-slate-700 rounded-lg">
+                            <p className="text-sm text-slate-500 italic px-4 py-2.5 bg-brand-50 dark:bg-slate-700 rounded-2xl">
                                 <i className="fa-solid fa-circle-pause mr-2"></i>
                                 Payment processing is temporarily unavailable.
                             </p>
@@ -239,7 +239,7 @@ const Payments: React.FC = () => {
 
             {/* Paystack misconfiguration warning — admin only */}
             {paystackMisconfigured && user?.role === UserRole.ADMIN && (
-                <div className="bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-xl p-4 flex items-start gap-3">
+                <div className="bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-2xl p-4 flex items-start gap-3">
                     <i className="fa-solid fa-screwdriver-wrench text-orange-500 mt-0.5"></i>
                     <div>
                         <p className="font-bold text-orange-800 dark:text-orange-400 text-sm">Payment Gateway Not Configured</p>
@@ -253,7 +253,7 @@ const Payments: React.FC = () => {
 
             {/* Finance Hold Banner */}
             {financeHoldActive && (
-                <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl p-4 flex items-start gap-3">
+                <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl p-4 flex items-start gap-3">
                     <i className="fa-solid fa-triangle-exclamation text-amber-500 mt-0.5"></i>
                     <div>
                         <p className="font-bold text-amber-800 dark:text-amber-400 text-sm">Finance Hold Active</p>
@@ -266,8 +266,8 @@ const Payments: React.FC = () => {
 
             {/* Balance Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl p-6 text-white shadow-lg">
-                    <p className="text-blue-100 text-sm font-medium mb-1">Outstanding Balance</p>
+                <div className="bg-brand-800 rounded-[24px] p-6 text-white shadow-soft-lg">
+                    <p className="text-brand-100 text-sm font-medium mb-1">Outstanding Balance</p>
                     {loadingTx || loadingBill ? (
                         <div className="h-9 w-32 bg-white/20 rounded animate-pulse mt-1" />
                     ) : (
@@ -275,7 +275,7 @@ const Payments: React.FC = () => {
                             {outstanding !== null ? `GH₵${outstanding.toFixed(2)}` : '—'}
                         </h2>
                     )}
-                    <div className="mt-4 flex items-center text-xs text-blue-100">
+                    <div className="mt-4 flex items-center text-xs text-brand-100">
                         <i className="fa-solid fa-circle-info mr-1"></i>
                         <span>{feeDeadline ? `Due by ${feeDeadline}` : 'Deadline TBA'}</span>
                     </div>
@@ -327,13 +327,13 @@ const Payments: React.FC = () => {
                     ) : feeStructure.length > 0 ? (
                         <div className="space-y-3">
                             {feeStructure.map((fee, idx) => (
-                                <div key={idx} className="flex justify-between items-center py-2 border-b border-slate-50 dark:border-slate-700 last:border-0">
+                                <div key={idx} className="flex justify-between items-center py-2 border-b border-[#bec9c5]/50 dark:border-slate-700 last:border-0">
                                     <span className="text-slate-600 dark:text-slate-300">{fee.feeName}</span>
                                     <span className="font-medium text-slate-900 dark:text-white">GH₵{fee.amount.toFixed(2)}</span>
                                 </div>
                             ))}
                             {totalBilled !== null && (
-                                <div className="flex justify-between items-center pt-4 mt-2 border-t border-slate-100 dark:border-slate-700 font-bold">
+                                <div className="flex justify-between items-center pt-4 mt-2 border-t border-[#bec9c5]/70 dark:border-slate-700 font-bold">
                                     <span className="text-slate-900 dark:text-white">Total</span>
                                     <span className="text-brand-600">GH₵{totalBilled.toFixed(2)}</span>
                                 </div>
@@ -460,7 +460,7 @@ const Payments: React.FC = () => {
                 closeOnEscape={!processing}
                 size="md"
             >
-                <div className="bg-brand-600 -mx-6 -mt-4 mb-6 p-6 text-white text-center">
+                <div className="bg-brand-800 -mx-6 -mt-4 mb-6 p-6 text-white text-center">
                     <i className="fa-solid fa-wallet text-4xl mb-3 opacity-80"></i>
                     <h3 className="text-xl font-bold">Secure Payment</h3>
                     <p className="text-brand-100 text-sm">Powered by Paystack</p>
@@ -468,7 +468,7 @@ const Payments: React.FC = () => {
 
                 <form onSubmit={handlePaystackPayment} className="space-y-4">
                     {payError && (
-                        <div className="rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 p-3 text-sm text-red-700 dark:text-red-400">
+                        <div className="rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 p-3 text-sm text-red-700 dark:text-red-400">
                             <i className="fa-solid fa-triangle-exclamation mr-2"></i>{payError}
                         </div>
                     )}
@@ -486,7 +486,7 @@ const Payments: React.FC = () => {
                                 placeholder={outstanding !== null && outstanding > 0 ? outstanding.toFixed(2) : '0.00'}
                                 min="0.01"
                                 step="0.01"
-                                className="w-full pl-14 pr-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500 text-lg font-bold text-slate-900 dark:text-white"
+                                className="w-full pl-14 pr-4 py-3 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 text-lg font-bold text-slate-900 dark:text-white"
                                 required
                                 disabled={processing}
                             />
