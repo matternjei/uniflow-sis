@@ -170,25 +170,15 @@ const Login: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 overflow-hidden">
+    <div className="min-h-screen flex gap-4 bg-[#e0f2f1] dark:bg-slate-950 overflow-hidden p-4 sm:p-6">
 
       {/* ── Brand Panel (desktop) ──────────────────────────────────────────── */}
-      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-gradient-to-br from-brand-700 via-brand-600 to-brand-900 login-gradient flex-col items-center justify-center p-12 text-white">
-
-        {/* Animated background blobs */}
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute -top-20 -left-20 w-80 h-80 bg-brand-500/20 login-blob" />
-          <div className="absolute -bottom-32 -right-16 w-96 h-96 bg-white/5 login-blob" style={{ animationDelay: '4s' }} />
-          <div className="absolute top-1/2 left-1/4 w-48 h-48 bg-brand-400/10 rounded-full blur-2xl" style={{ animation: 'loginPulseRing 4s ease-in-out infinite' }} />
-        </div>
-
-        <FloatingElements />
+      <div className="hidden lg:flex lg:w-[46%] relative overflow-hidden bg-brand-800 rounded-[32px] flex-col items-center justify-center p-12 text-white shadow-soft-lg">
 
         <div className="relative z-10 flex flex-col items-center text-center max-w-md">
           {/* Logo with pulse ring */}
           <div className="relative mb-8 login-stagger-1">
-            <div className="absolute inset-0 w-28 h-28 bg-white/10 rounded-2xl" style={{ animation: 'loginPulseRing 3s ease-in-out infinite' }} />
-            <div className="w-28 h-28 bg-white/15 backdrop-blur-sm rounded-2xl flex items-center justify-center border border-white/20 shadow-2xl relative">
+            <div className="w-28 h-28 bg-white/15 backdrop-blur-sm rounded-[24px] flex items-center justify-center border border-white/20 shadow-2xl relative">
               <img
                 src={SCHOOL_ASSETS.logoUrl}
                 onError={(e) => { e.currentTarget.src = SCHOOL_ASSETS.logoFallback }}
@@ -200,11 +190,6 @@ const Login: React.FC = () => {
 
           <h1 className="text-3xl font-bold mb-2 login-stagger-2">{SCHOOL_ASSETS.name}</h1>
           <p className="text-brand-100 font-medium mb-6 login-stagger-2">{SCHOOL_ASSETS.schoolName}</p>
-
-          {/* Nurse illustration */}
-          <div className="login-stagger-3 mb-8">
-            <NurseIllustration />
-          </div>
 
           {/* Feature pills */}
           <div className="flex flex-wrap gap-2 justify-center login-stagger-4">
@@ -228,18 +213,11 @@ const Login: React.FC = () => {
       </div>
 
       {/* ── Form Panel ─────────────────────────────────────────────────────── */}
-      <div className="flex-1 flex items-center justify-center p-4 sm:p-8 relative">
-
-        {/* Decorative background for form panel */}
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute -top-32 -right-32 w-64 h-64 bg-brand-100/30 dark:bg-brand-900/10 rounded-full blur-3xl" />
-          <div className="absolute -bottom-24 -left-24 w-56 h-56 bg-brand-50/50 dark:bg-brand-900/5 rounded-full blur-3xl" />
-        </div>
-
-        <div className="w-full max-w-md relative z-10">
+      <div className="flex-1 flex items-center justify-center relative">
+        <div className="w-full max-w-md relative z-10 bg-white dark:bg-slate-900 rounded-[28px] border border-[#bec9c5]/70 dark:border-slate-700 shadow-soft-lg p-6 sm:p-8">
           {/* Mobile-only logo with animation */}
           <div className="text-center mb-8 lg:hidden login-stagger-1">
-            <div className="w-20 h-20 bg-white dark:bg-slate-800 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-xl shadow-brand-500/10 p-2 border border-slate-100 dark:border-slate-700">
+            <div className="w-20 h-20 bg-white dark:bg-slate-800 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-soft p-2 border border-[#bec9c5]/70 dark:border-slate-700">
               <img
                 src={SCHOOL_ASSETS.logoUrl}
                 onError={(e) => { e.currentTarget.src = SCHOOL_ASSETS.logoFallback }}
@@ -286,7 +264,7 @@ const Login: React.FC = () => {
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="Index Number / Staff ID"
-                  className="w-full pl-11 pr-4 py-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all text-sm"
+                  className="w-full pl-11 pr-4 py-3.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800/80 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition-all text-sm"
                 />
               </div>
             </div>
@@ -305,7 +283,7 @@ const Login: React.FC = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="w-full pl-11 pr-4 py-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all text-sm"
+                  className="w-full pl-11 pr-4 py-3.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800/80 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition-all text-sm"
                 />
               </div>
             </div>
@@ -337,15 +315,15 @@ const Login: React.FC = () => {
           {webAuthnSupported && (
             <div className="mt-6 login-stagger-5">
               <div className="relative flex items-center gap-3 my-5">
-                <div className="flex-1 border-t border-slate-200 dark:border-slate-700"></div>
-                <span className="text-xs text-slate-400 font-medium px-2 bg-slate-50 dark:bg-slate-950">or continue with</span>
-                <div className="flex-1 border-t border-slate-200 dark:border-slate-700"></div>
+                <div className="flex-1 border-t border-[#bec9c5]/70 dark:border-slate-700"></div>
+                <span className="text-xs text-slate-400 font-medium px-2 bg-white dark:bg-slate-900">or continue with</span>
+                <div className="flex-1 border-t border-[#bec9c5]/70 dark:border-slate-700"></div>
               </div>
               <button
                 type="button"
                 onClick={handlePasskeyLogin}
                 disabled={passkeyLoading || awaitingPasskeyAuth}
-                className="w-full py-3.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-white rounded-xl font-bold transition-all duration-300 flex items-center justify-center gap-2.5 disabled:opacity-70 disabled:cursor-not-allowed border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 shadow-sm hover:shadow transform hover:-translate-y-0.5 active:translate-y-0"
+                className="w-full py-3.5 bg-white dark:bg-slate-800 hover:bg-[#f1f8f7] dark:hover:bg-slate-700 text-slate-800 dark:text-white rounded-xl font-bold transition-all duration-300 flex items-center justify-center gap-2.5 disabled:opacity-70 disabled:cursor-not-allowed border border-[#bec9c5] dark:border-slate-700 hover:border-brand-300 dark:hover:border-slate-600 shadow-soft hover:shadow-soft-lg transform hover:-translate-y-0.5 active:translate-y-0"
               >
                 {passkeyLoading || awaitingPasskeyAuth
                   ? <><i className="fa-solid fa-circle-notch fa-spin"></i> Verifying...</>
@@ -356,7 +334,7 @@ const Login: React.FC = () => {
           )}
 
           {/* Footer */}
-          <div className="mt-8 pt-6 border-t border-slate-100 dark:border-slate-800 text-center login-stagger-6">
+          <div className="mt-8 pt-6 border-t border-[#bec9c5]/60 dark:border-slate-800 text-center login-stagger-6">
             <p className="text-[11px] text-slate-400 flex items-center justify-center gap-1.5">
               <i className="fa-solid fa-shield-halved text-brand-500/50 text-[9px]"></i>
               Secured with App Check &amp; WebAuthn

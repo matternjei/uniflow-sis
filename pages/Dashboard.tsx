@@ -556,10 +556,11 @@ const Dashboard: React.FC = () => {
                 await logout();
                 navigate('/login', { replace: true });
               }}
-              className="h-11 w-11 rounded-2xl bg-red-50 text-red-700 lg:hidden"
+              className="inline-flex min-h-11 items-center gap-2 rounded-2xl bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 lg:hidden"
               aria-label="Sign out"
             >
               <i className="fa-solid fa-right-from-bracket" />
+              <span>Sign out</span>
             </button>
           </div>
         </header>
