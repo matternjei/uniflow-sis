@@ -869,7 +869,7 @@ const ResultsEntry: React.FC = () => {
   );
 
   return (
-      <div className="space-y-6 pb-20 relative">
+      <div className="relative space-y-5 pb-20">
           {/* Configure Scoring Modal (P3-T1) */}
           <Modal
             isOpen={showScoringConfig}
@@ -1001,11 +1001,12 @@ const ResultsEntry: React.FC = () => {
 
           <PageHeader
             title="Results Entry"
-            subtitle="Cloud-synchronized grading and publication portal."
+            subtitle="Enter, import, and submit course results."
             icon="fa-solid fa-clipboard-list"
           />
           
-          <Card padding="sm" className="flex flex-col lg:flex-row gap-4 items-start lg:items-center justify-between relative z-20">
+          <Card padding="sm" variant="panel" className="relative z-20">
+            <div className="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-center">
               <div className="w-full lg:w-1/3 relative">
                   <label className="block text-xs font-bold text-slate-500 uppercase mb-1 flex items-center gap-2">
                       Target Course
@@ -1078,9 +1079,10 @@ const ResultsEntry: React.FC = () => {
                   </Button>
                 )}
               </div>
+            </div>
           </Card>
 
-          <Card padding="none" className="overflow-hidden relative z-10">
+          <Card padding="none" variant="panel" className="relative z-10 overflow-hidden">
                {tableData.length === 0 ? (
                    <EmptyState
                        icon="fa-solid fa-clipboard-list"

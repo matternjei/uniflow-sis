@@ -108,10 +108,10 @@ const StudentDirectory: React.FC = () => {
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 pb-20">
       <PageHeader
         title="Student Directory"
-        subtitle="Search, edit details, and manage individual student records."
+        subtitle="Search students and open individual records."
         icon="fa-solid fa-users"
         actions={
           <div className="flex items-center gap-1 bg-brand-50 dark:bg-slate-800 rounded-2xl p-1 border border-[#bec9c5]/60 dark:border-slate-700">
@@ -134,7 +134,7 @@ const StudentDirectory: React.FC = () => {
       />
 
       {/* SEARCH BAR - Remains interactive during load */}
-      <Card>
+      <Card variant="panel">
           <Input
             icon="fa-solid fa-magnifying-glass"
             placeholder="Search by Name, Index Number, Program or Email..."
@@ -160,7 +160,7 @@ const StudentDirectory: React.FC = () => {
 
       {/* CONTENT AREA */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {[...Array(8)].map((_, i) => <StudentCardSkeleton key={i} />)}
         </div>
       ) : filteredStudents.length === 0 ? (
@@ -171,12 +171,12 @@ const StudentDirectory: React.FC = () => {
           onAction={() => setSearchTerm('')}
         />
       ) : viewMode === 'grid' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {filteredStudents.map(student => (
               <div
                 key={student.id}
                 onClick={() => openStudentProfile(student)}
-                className="bg-white dark:bg-slate-800 rounded-[24px] p-5 border border-[#bec9c5]/70 dark:border-slate-700 hover:border-brand-400 dark:hover:border-brand-500 hover:shadow-soft-hover cursor-pointer transition-all duration-300 group relative overflow-hidden hover:-translate-y-1 animate-fade-in"
+                className="group relative cursor-pointer overflow-hidden rounded-[24px] border border-[#bec9c5]/70 bg-white p-4 shadow-soft transition-all duration-300 hover:-translate-y-0.5 hover:border-brand-400 hover:shadow-soft-hover dark:border-slate-700 dark:bg-slate-800 dark:hover:border-brand-500"
               >
                   <div className="absolute top-0 right-0 p-3 opacity-0 group-hover:opacity-100 transition-opacity">
                       <i className="fa-solid fa-pen-to-square text-brand-500"></i>
@@ -215,7 +215,7 @@ const StudentDirectory: React.FC = () => {
         </div>
       ) : (
         /* LIST VIEW */
-        <Card padding="none">
+        <Card padding="none" variant="panel">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="bg-[#f1f8f7] dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">

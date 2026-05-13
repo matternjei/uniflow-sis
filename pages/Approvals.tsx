@@ -556,7 +556,7 @@ const Approvals: React.FC = () => {
     const principalApproved = principalResults.filter(r => r.status === ResultStatus.PRINCIPAL_APPROVED);
 
     return (
-        <div className="space-y-6 relative">
+        <div className="relative space-y-5 pb-20">
             {historyResultId && (
                 <ResultHistoryModal resultId={historyResultId} onClose={() => setHistoryResultId(null)} />
             )}
@@ -567,7 +567,7 @@ const Approvals: React.FC = () => {
             )}
             <PageHeader
                 title="Approvals"
-                subtitle="Two-tier result approval workflow."
+                subtitle="Review results, service requests, and publication readiness."
                 icon="fa-solid fa-clipboard-check"
                 actions={
                     <>
@@ -597,7 +597,7 @@ const Approvals: React.FC = () => {
             />
 
             {/* Approval Pipeline Visualization */}
-            <Card className="p-4">
+            <Card padding="sm" variant="panel">
                 <StatusPipeline
                     steps={[
                         { key: 'draft', label: 'Draft', icon: 'fa-solid fa-pencil' },
@@ -612,7 +612,7 @@ const Approvals: React.FC = () => {
             </Card>
 
             {/* Tabs + Search */}
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white dark:bg-slate-800 p-2 rounded-[24px] border border-[#bec9c5]/70 dark:border-slate-700 shadow-soft">
+            <div className="flex flex-col items-start justify-between gap-4 rounded-[24px] border border-[#bec9c5]/70 bg-white/90 p-2 shadow-soft dark:border-slate-700 dark:bg-slate-800 md:flex-row md:items-center">
                 <Tabs
                     tabs={visibleTabs.map(tab => ({
                         key: tab,
@@ -636,7 +636,7 @@ const Approvals: React.FC = () => {
             </div>
 
             {/* Content area */}
-            <div className="bg-white dark:bg-slate-800 rounded-[24px] shadow-soft border border-[#bec9c5]/70 dark:border-slate-700 overflow-hidden">
+            <div className="overflow-hidden rounded-[24px] border border-[#bec9c5]/70 bg-white shadow-soft dark:border-slate-700 dark:bg-slate-800">
                 {loading ? (
                     <div className="p-12 text-center text-slate-500">
                         <i className="fa-solid fa-circle-notch fa-spin text-2xl mb-3 text-brand-600"></i>

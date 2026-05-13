@@ -18,7 +18,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
   className = '',
 }) => {
   return (
-    <div className={`mb-6 rounded-[28px] border border-[#bec9c5]/70 bg-white/95 p-5 shadow-soft dark:border-slate-700 dark:bg-slate-800 sm:p-6 ${className}`}>
+    <div className={`mb-5 rounded-[28px] border border-[#bec9c5]/70 bg-white/95 p-4 shadow-soft dark:border-slate-700 dark:bg-slate-800 sm:p-5 ${className}`}>
       {breadcrumb && <div className="mb-2">{breadcrumb}</div>}
       <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-3">
@@ -28,7 +28,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
             </div>
           )}
           <div className="min-w-0">
-            <h1 className="text-2xl lg:text-3xl font-bold text-brand-900 dark:text-white tracking-tight">
+            <h1 className="text-2xl font-bold text-brand-900 dark:text-white tracking-tight lg:text-[28px]">
               {title}
             </h1>
             {subtitle && (

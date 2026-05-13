@@ -315,7 +315,7 @@ const StudentProfile: React.FC = () => {
 
     if (loading) {
         return (
-            <div className="space-y-6 pb-20">
+            <div className="space-y-5 pb-20">
                 <PageHeader
                     title="Student Record"
                     subtitle="Loading student details..."
@@ -328,7 +328,7 @@ const StudentProfile: React.FC = () => {
 
     if (error || !student) {
         return (
-            <div className="space-y-6 pb-20">
+            <div className="space-y-5 pb-20">
                 <PageHeader
                     title="Student Record"
                     subtitle="Student not found"
@@ -350,28 +350,28 @@ const StudentProfile: React.FC = () => {
     ];
 
     return (
-        <div className="space-y-6 pb-20">
+        <div className="space-y-5 pb-20">
             <PageHeader
                 title="Student Record"
                 subtitle={`${student.name} - ${student.studentId}`}
                 actions={<Button variant="secondary" size="sm" icon="fa-solid fa-arrow-left" onClick={() => navigate('/student-directory')}>Back to Directory</Button>}
             />
 
-            <div className="bg-brand-900 text-white rounded-[28px] p-6 flex flex-col lg:flex-row justify-between items-start gap-6 shadow-soft-lg">
+            <div className="flex flex-col items-start justify-between gap-5 rounded-[28px] border border-[#bec9c5]/70 bg-white p-5 shadow-soft dark:border-slate-700 dark:bg-slate-800 lg:flex-row">
                 <div className="flex flex-col sm:flex-row gap-5">
                     <button type="button" className="relative group cursor-zoom-in text-left" onClick={() => setIsImageZoomed(true)}>
                         <img
                             src={student.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(student.name)}`}
                             alt={student.name}
-                            className="w-24 h-24 rounded-2xl border-4 border-brand-800 bg-white object-cover shadow-lg transition-transform duration-300 group-hover:scale-105"
+                            className="h-24 w-24 rounded-2xl border border-[#bec9c5]/70 bg-white object-cover shadow-soft transition-transform duration-300 group-hover:scale-105 dark:border-slate-700"
                         />
-                        <span className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg">
-                            <i className="fa-solid fa-magnifying-glass-plus text-white drop-shadow-md"></i>
+                        <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-brand-900/30 opacity-0 transition-opacity group-hover:opacity-100">
+                            <i className="fa-solid fa-magnifying-glass-plus text-white"></i>
                         </span>
                     </button>
                     <div>
-                        <h2 className="text-2xl font-bold leading-tight">{student.name}</h2>
-                        <p className="text-slate-400 font-mono text-base mt-1">{student.studentId}</p>
+                        <h2 className="text-2xl font-bold leading-tight text-brand-900 dark:text-white">{student.name}</h2>
+                        <p className="mt-1 font-mono text-base text-slate-500 dark:text-slate-400">{student.studentId}</p>
                         <div className="flex gap-2 mt-3 flex-wrap">
                             <Badge variant="neutral" size="sm">Level {student.level}</Badge>
                             <Badge variant="default" size="sm">{student.program}</Badge>
@@ -380,22 +380,22 @@ const StudentProfile: React.FC = () => {
                     </div>
                 </div>
                 <div className="grid grid-cols-3 gap-4 text-sm w-full lg:w-auto">
-                    <div className="text-center rounded-2xl bg-white/10 px-4 py-3">
-                        <p className="text-2xl font-black text-emerald-300">{student.gpa ? student.gpa.toFixed(2) : '0.00'}</p>
-                        <p className="text-slate-400 text-xs">GPA</p>
+                    <div className="rounded-2xl bg-[#f1f8f7] px-4 py-3 text-center dark:bg-slate-900/70">
+                        <p className="text-2xl font-black text-brand-800 dark:text-teal-100">{student.gpa ? student.gpa.toFixed(2) : '0.00'}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">GPA</p>
                     </div>
-                    <div className="text-center rounded-2xl bg-white/10 px-4 py-3">
-                        <p className="text-2xl font-black text-blue-300">{student.cgpa ? student.cgpa.toFixed(2) : '0.00'}</p>
-                        <p className="text-slate-400 text-xs">CGPA</p>
+                    <div className="rounded-2xl bg-[#f1f8f7] px-4 py-3 text-center dark:bg-slate-900/70">
+                        <p className="text-2xl font-black text-brand-800 dark:text-teal-100">{student.cgpa ? student.cgpa.toFixed(2) : '0.00'}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">CGPA</p>
                     </div>
-                    <div className="text-center rounded-2xl bg-white/10 px-4 py-3">
-                        <p className="text-2xl font-black text-white">{student.creditsEarned || 0}</p>
-                        <p className="text-slate-400 text-xs">Credits</p>
+                    <div className="rounded-2xl bg-[#f1f8f7] px-4 py-3 text-center dark:bg-slate-900/70">
+                        <p className="text-2xl font-black text-brand-800 dark:text-teal-100">{student.creditsEarned || 0}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">Credits</p>
                     </div>
                 </div>
             </div>
 
-            <div className="flex gap-2 rounded-t-[24px] border border-b-0 border-[#bec9c5]/70 bg-white p-2 dark:border-slate-700 dark:bg-slate-800 overflow-x-auto">
+            <div className="flex gap-2 overflow-x-auto rounded-[24px] border border-[#bec9c5]/70 bg-white p-2 shadow-soft dark:border-slate-700 dark:bg-slate-800">
                 {tabs.map(tab => (
                     <button
                         key={tab.key}
@@ -412,7 +412,7 @@ const StudentProfile: React.FC = () => {
                 ))}
             </div>
 
-            <div className="bg-white dark:bg-slate-800 rounded-b-[24px] border border-[#bec9c5]/70 dark:border-slate-700 p-5 md:p-8 shadow-soft">
+            <div className="rounded-[24px] border border-[#bec9c5]/70 bg-white p-5 shadow-soft dark:border-slate-700 dark:bg-slate-800 md:p-6">
                 {activeTab === 'PROFILE' && (
                     <div className="space-y-8 animate-slide-up">
                         <form onSubmit={handleUpdateProfile} className="space-y-5">

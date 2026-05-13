@@ -346,15 +346,15 @@ const AcademicSetup: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 pb-20">
+    <div className="space-y-5 pb-20">
       <PageHeader
         title="Academic Setup"
-        subtitle="Configure system parameters and manage academic cycles."
+        subtitle="Manage assessment rules, attendance thresholds, and academic periods."
         icon="fa-solid fa-gear"
       />
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-2 rounded-[24px] border border-[#bec9c5]/70 bg-white/90 p-2 shadow-soft dark:border-slate-700 dark:bg-slate-800">
+      <div className="flex flex-wrap gap-2 rounded-[24px] border border-[#bec9c5]/70 bg-white/90 p-1.5 shadow-soft dark:border-slate-700 dark:bg-slate-800">
         <Button variant="ghost" onClick={() => handleTabChange('ASSESSMENT')} icon="fa-solid fa-clipboard-question" className={tabCls('ASSESSMENT')}>
           Assessments
         </Button>
@@ -371,7 +371,7 @@ const AcademicSetup: React.FC = () => {
         )}
       </div>
 
-      <Card padding="md">
+      <Card padding="md" variant="panel" className="overflow-hidden">
         {activeTab === 'ASSESSMENT' ? <AdminAssessmentConfig /> :
          activeTab === 'ATTENDANCE' ? (
           <div className="max-w-xl">
@@ -431,7 +431,7 @@ const AcademicSetup: React.FC = () => {
             </div>
           </div>
          ) : activeTab === 'SEMESTERS' ? (
-          <div className="space-y-8 max-w-3xl">
+          <div className="max-w-3xl space-y-6">
             {/* Workflow stepper */}
             <SetupStepper currentStep={currentStep} completedSteps={completedSteps} />
 
@@ -456,7 +456,7 @@ const AcademicSetup: React.FC = () => {
                 </p>
               </header>
 
-              <div className="bg-[#f1f8f7] dark:bg-slate-800/50 rounded-[24px] p-5 border border-[#bec9c5]/70 dark:border-slate-700 space-y-5">
+              <div className="space-y-5 rounded-[24px] border border-[#bec9c5]/70 bg-[#f1f8f7] p-5 dark:border-slate-700 dark:bg-slate-800/50">
                 <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide">New Semester</h3>
 
                 {semLoading ? (
