@@ -45,6 +45,12 @@ const CommandPalette: React.FC = () => {
     return () => document.removeEventListener('keydown', handler);
   }, []);
 
+  useEffect(() => {
+    const openPalette = () => setIsOpen(true);
+    window.addEventListener('uniflow:open-command-palette', openPalette);
+    return () => window.removeEventListener('uniflow:open-command-palette', openPalette);
+  }, []);
+
   // Focus input when opened
   useEffect(() => {
     if (isOpen) {

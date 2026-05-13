@@ -13,9 +13,10 @@ interface TopBarProps {
   onMenuClick: () => void;
   isDark: boolean;
   toggleTheme: () => void;
+  compact?: boolean;
 }
 
-const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme }) => {
+const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme, compact = false }) => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [showNotifications, setShowNotifications] = useState(false);
@@ -85,7 +86,7 @@ const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme }) => 
   };
 
   return (
-    <header className="sticky top-0 z-30 bg-[#e0f2f1]/85 dark:bg-slate-950/80 backdrop-blur-md h-16 flex min-w-0 items-center justify-between gap-2 px-3 sm:px-5 lg:px-7 print:hidden">
+    <header className={`sticky top-0 z-30 bg-[#e0f2f1]/85 dark:bg-slate-950/80 backdrop-blur-md flex min-w-0 items-center justify-between gap-2 print:hidden ${compact ? 'h-12 px-2 sm:px-3 lg:px-4' : 'h-16 px-3 sm:px-5 lg:px-7'}`}>
       <div className="flex min-w-0 items-center">
         <button
           onClick={onMenuClick}
@@ -96,7 +97,7 @@ const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme }) => 
         </button>
       </div>
 
-      <div className="flex shrink-0 items-center space-x-2 rounded-[24px] border border-[#bec9c5]/70 bg-white/90 px-2 py-2 shadow-soft dark:border-slate-700 dark:bg-slate-900/85">
+      <div className={`flex shrink-0 items-center space-x-2 rounded-[24px] border border-[#bec9c5]/70 bg-white/90 shadow-soft dark:border-slate-700 dark:bg-slate-900/85 ${compact ? 'px-1.5 py-1.5' : 'px-2 py-2'}`}>
         {/* Notifications */}
         <div className="relative" ref={dropdownRef}>
           <button

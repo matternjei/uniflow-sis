@@ -182,20 +182,20 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       <aside
         role="navigation"
         aria-label="Main navigation"
-        className={`fixed top-0 left-0 z-50 h-screen w-64 bg-white/95 dark:bg-slate-900 border-r border-[#bec9c5]/70 dark:border-slate-800 shadow-[12px_0_35px_-28px_rgba(0,77,64,0.45)] transform transition-transform duration-300 ease-in-out lg:translate-x-0 print:hidden ${
+        className={`fixed top-0 left-0 z-50 h-screen w-64 bg-[#f4fbfa]/95 dark:bg-slate-900 border-r border-[#bec9c5]/50 dark:border-slate-800 shadow-[12px_0_35px_-28px_rgba(0,77,64,0.45)] transform transition-transform duration-300 ease-in-out lg:translate-x-0 print:hidden ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <div className="flex flex-col h-full">
           {/* Logo Area */}
-          <div className="p-5 border-b border-[#bec9c5]/60 dark:border-slate-800 flex items-center space-x-3 bg-[#f1f8f7] dark:bg-slate-900">
+          <div className="px-5 pb-3 pt-5 flex items-center gap-3 bg-transparent">
              <img 
                src={SCHOOL_ASSETS.logoUrl} 
                onError={(e) => { e.currentTarget.src = SCHOOL_ASSETS.logoFallback }}
                alt="School Logo"
-               className="w-10 h-10 object-contain"
+               className="w-11 h-11 object-contain"
              />
-            <span className="text-xl font-bold tracking-tight text-brand-900 dark:text-white">
+            <span className="text-2xl font-black leading-none tracking-tight text-brand-900 dark:text-white">
               {SCHOOL_ASSETS.name}
             </span>
           </div>
@@ -207,7 +207,8 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             const { year, semester, isOpen } = formatActiveSession(currentConfig);
             const hasConfig = !!currentConfig?.academicYear;
             return (
-              <div className="px-4 py-3 border-b border-[#bec9c5]/60 dark:border-slate-800 bg-white dark:bg-slate-900/80">
+              <div className="px-3 pb-3">
+                <div className="rounded-2xl border border-[#bec9c5]/45 bg-white/80 px-3 py-3 shadow-[0_10px_26px_rgba(0,77,64,0.05)] dark:border-slate-800 dark:bg-slate-900/70">
                 <div className="flex items-center gap-2">
                   <i
                     className={`fa-solid fa-calendar-day text-sm ${hasConfig ? 'text-brand-500' : 'text-slate-400'}`}
@@ -232,12 +233,13 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                     side="bottom"
                   />
                 </div>
+                </div>
               </div>
             );
           })()}
 
           {/* Navigation Links */}
-          <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto">
+          <nav className="flex-1 px-3 py-2 space-y-1 overflow-y-auto">
             <NavItem to="/" icon="fa-solid fa-gauge-high" label="Dashboard" isActive={isActive('/')} onClose={onClose} />
             <NavItem to="/announcements" icon="fa-solid fa-bullhorn" label="Notice Board" isActive={isActive('/announcements')} onClose={onClose} />
             

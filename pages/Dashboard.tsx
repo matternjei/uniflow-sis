@@ -33,7 +33,6 @@ import {
   subscribeToAllRequests,
 } from '../services/dataService';
 import { checkBackendHealth } from '../services/apiService';
-import { SCHOOL_ASSETS } from '../services/mockData';
 import RegistrationStatus from '../components/dashboard/RegistrationStatus';
 import SystemHealth from '../components/SystemHealth';
 import EarlyWarningWidget from '../components/dashboard/EarlyWarningWidget';
@@ -54,19 +53,6 @@ const roleLabels: Record<string, string> = {
   [UserRole.TUTOR]: 'Tutor',
   [UserRole.STUDENT]: 'Student',
 };
-
-const quickLinks = [
-  { label: 'Home', icon: 'fa-solid fa-table-cells-large', path: '/' },
-  { label: 'Courses', icon: 'fa-solid fa-book-open', path: '/courses', roles: ['STUDENT', 'TUTOR'] },
-  { label: 'Results', icon: 'fa-solid fa-chart-simple', path: '/results', roles: ['STUDENT'] },
-  { label: 'Transcript', icon: 'fa-solid fa-file-lines', path: '/view-result', roles: ['STUDENT'] },
-  { label: 'Exams', icon: 'fa-solid fa-calendar-check', path: '/exam-timetable' },
-  { label: 'Approvals', icon: 'fa-solid fa-check-double', path: '/approvals', roles: ['ADMIN', 'HOD', 'PRINCIPAL'] },
-  { label: 'Students', icon: 'fa-solid fa-user-graduate', path: '/student-directory', roles: ['ADMIN', 'HOD'] },
-  { label: 'Reports', icon: 'fa-solid fa-chart-column', path: '/reports/results', roles: ['ADMIN', 'HOD', 'PRINCIPAL'] },
-  { label: 'Result Entry', icon: 'fa-solid fa-pen-to-square', path: '/results-entry', roles: ['TUTOR', 'ADMIN', 'HOD'] },
-  { label: 'Profile', icon: 'fa-solid fa-circle-user', path: '/profile' },
-];
 
 const Panel: React.FC<{ className?: string; children: React.ReactNode }> = ({ className = '', children }) => (
   <section className={`rounded-[24px] border border-[#bec9c5]/60 bg-white shadow-[0_10px_30px_rgba(0,77,64,0.05)] dark:border-slate-700 dark:bg-slate-900 ${className}`}>
@@ -97,20 +83,20 @@ const KpiCard: React.FC<{
   footer?: React.ReactNode;
   progress?: number;
 }> = ({ label, value, icon, tone = 'teal', footer, progress }) => (
-  <Panel className="min-h-[138px] p-5">
-    <p className="text-[12px] font-semibold tracking-[0.05em] text-[#3e4946] dark:text-slate-400">{label}</p>
-    <div className="mt-3 flex items-center justify-between gap-3">
-      <div className="min-w-0 break-words text-[32px] font-semibold leading-tight text-[#004f45] dark:text-teal-100">
+  <Panel className="min-h-[124px] p-4">
+    <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#3e4946] dark:text-slate-400">{label}</p>
+    <div className="mt-2.5 flex items-center justify-between gap-3">
+      <div className="min-w-0 truncate text-[26px] font-semibold leading-tight text-[#004f45] dark:text-teal-100 sm:text-[28px]">
         {value}
       </div>
       <IconBubble icon={icon} tone={tone} />
     </div>
     {progress !== undefined && (
-      <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-[#e3e2e2]">
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#e3e2e2]">
         <div className="h-full rounded-full bg-[#004f45]" style={{ width: `${Math.max(0, Math.min(100, progress))}%` }} />
       </div>
     )}
-    {footer && <div className="mt-3 text-sm text-[#3e4946] dark:text-slate-400">{footer}</div>}
+    {footer && <div className="mt-2.5 text-xs text-[#3e4946] dark:text-slate-400">{footer}</div>}
   </Panel>
 );
 
@@ -148,7 +134,7 @@ const getDayNumber = (day: string) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday
 const getDayName = (num: number) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][num];
 
 const Dashboard: React.FC = () => {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const { flags: featureFlags } = useFeatures();
   const navigate = useNavigate();
   const [upcomingClasses, setUpcomingClasses] = useState<ClassSchedule[]>([]);
@@ -442,6 +428,9 @@ const Dashboard: React.FC = () => {
   if (!user) return null;
 
   const go = (path: string) => navigate(path);
+  const openDashboardSearch = () => {
+    window.dispatchEvent(new Event('uniflow:open-command-palette'));
+  };
   const getGreeting = () => {
     const h = new Date().getHours();
     if (h < 12) return 'Good morning';
@@ -451,7 +440,6 @@ const Dashboard: React.FC = () => {
 
   const studentUser = isStudent ? (studentProfile || user as Student) : null;
   const displayRole = roleLabels[roleName] || roleName || 'User';
-  const sessionLabel = academicConfig ? `${academicConfig.academicYear} - ${academicConfig.semester}` : 'No active session';
   const sessionOpen = Boolean(sessionConfig?.isOpen ?? academicConfig?.isOpen);
   const studentLevel = studentUser?.level ? `Level ${studentUser.level}` : 'Level not set';
   const studentProgramme = studentUser?.program || user.program || 'Programme not set';
@@ -462,7 +450,6 @@ const Dashboard: React.FC = () => {
   const resultApprovalsCount = pendingApprovals.filter(item => item.type === 'RESULT').length;
   const serviceRequestCount = pendingApprovals.filter(item => item.type === 'REQUEST').length;
   const healthLabel = connectionStatus.api === 'ONLINE' ? 'Online' : connectionStatus.api === 'OFFLINE' ? 'Offline' : 'Checking';
-  const visibleLinks = quickLinks.filter(link => !link.roles || link.roles.includes(roleName));
   const todayItems = [
     ...upcomingClasses.map(item => ({
       id: `class-${item.id}`,
@@ -485,97 +472,41 @@ const Dashboard: React.FC = () => {
   ].slice(0, 4);
 
   return (
-    <div className="flex min-h-[calc(100vh-24px)] flex-col overflow-hidden rounded-[32px] border border-white/70 bg-white font-sans shadow-[0_40px_100px_rgba(0,77,64,0.10)] dark:border-slate-800 dark:bg-slate-950 lg:flex-row">
-      <aside className="flex w-full shrink-0 gap-4 overflow-x-auto border-b border-[#bec9c5]/50 bg-[#f1f8f7] p-4 dark:border-slate-800 dark:bg-slate-900/80 sm:p-6 lg:w-[248px] lg:flex-col lg:overflow-x-visible lg:border-b-0 lg:border-r">
-        <div className="flex min-w-[210px] items-center gap-3 lg:min-w-0">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#004f45] text-white">
-            <i className="fa-solid fa-kit-medical text-2xl" />
-          </div>
-          <div>
-            <p className="text-xl font-semibold leading-tight text-[#004f45] dark:text-teal-100">Nursing Portal</p>
-            <p className="text-xs font-medium text-[#3e4946] dark:text-slate-400">{SCHOOL_ASSETS.name}</p>
-          </div>
-        </div>
-        <nav className="flex min-w-max gap-2 lg:mt-4 lg:min-w-0 lg:flex-col">
-          {visibleLinks.map(link => (
-            <button
-              key={link.label}
-              onClick={() => go(link.path)}
-              className={`flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition-all ${
-                link.path === '/'
-                  ? 'bg-[#004f45] text-white shadow-[0_10px_24px_rgba(0,79,69,0.22)]'
-                  : 'text-[#3e4946] hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
-            >
-              <i className={`${link.icon} w-5 text-center`} />
-              <span>{link.label}</span>
-            </button>
-          ))}
-        </nav>
-        <div className="mt-auto hidden space-y-3 lg:block">
-          <button onClick={() => go('/profile')} className="flex w-full items-center gap-3 rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-[#004f45] dark:bg-slate-800 dark:text-teal-100">
-            <img src={user.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name || 'User')}`} alt="" className="h-9 w-9 rounded-full object-cover" />
-            <span className="truncate">{user.name}</span>
-          </button>
-          <button
-            onClick={async () => {
-              await logout();
-              navigate('/login', { replace: true });
-            }}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-900/20"
-          >
-            <i className="fa-solid fa-right-from-bracket" />
-            Sign out
-          </button>
-        </div>
-      </aside>
-
-      <main className="min-w-0 flex-1 overflow-y-auto bg-[#fbf9f9] p-5 dark:bg-slate-950 sm:p-8">
-        <header className="mb-8 flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
+    <div className="w-full space-y-4 pb-2 font-sans">
+      <div className="rounded-[28px] border border-white/70 bg-white p-4 shadow-[0_28px_70px_rgba(0,77,64,0.09)] dark:border-slate-800 dark:bg-slate-950 sm:p-5">
+        <header className="mb-6 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex items-center gap-4">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#004f45] text-white">
               <i className="fa-solid fa-user-nurse text-2xl" />
             </div>
             <div>
-              <p className="text-sm font-semibold text-[#3e4946] dark:text-slate-400">{sessionLabel}</p>
-              <h1 className="text-[32px] font-bold leading-tight text-[#004f45] dark:text-teal-100 sm:text-[40px]">
-                {isStudent ? 'My Student Portal' : 'Nursing Portal'}
+              <h1 className="text-[28px] font-bold leading-tight text-[#004f45] dark:text-teal-100 sm:text-[34px]">
+                {getGreeting()}, {firstName}
               </h1>
+              <p className="mt-1 text-base text-[#3e4946] dark:text-slate-400">
+                {isStudent ? `${studentProgramme} - ${studentLevel}` : displayRole}
+              </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 rounded-full bg-[#efeded] px-4 py-3 text-sm text-[#3e4946] dark:bg-slate-800 dark:text-slate-300">
+            <button
+              type="button"
+              onClick={openDashboardSearch}
+              className="flex items-center gap-2 rounded-full bg-[#efeded] px-4 py-3 text-sm font-medium text-[#3e4946] transition hover:bg-[#e0f2f1] dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+            >
               <i className="fa-solid fa-magnifying-glass text-[#004f45]" />
-              <span>Search SIS</span>
-            </div>
+              <span>Search dashboard</span>
+            </button>
             <Button variant="primary" icon={isStudent ? 'fa-solid fa-file-lines' : 'fa-solid fa-check-double'} onClick={() => go(isStudent ? '/view-result' : '/approvals')} className="!rounded-2xl !bg-[#004f45]">
               {isStudent ? 'View My Transcript' : 'Review Queue'}
             </Button>
-            <button
-              onClick={async () => {
-                await logout();
-                navigate('/login', { replace: true });
-              }}
-              className="inline-flex min-h-11 items-center gap-2 rounded-2xl bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 lg:hidden"
-              aria-label="Sign out"
-            >
-              <i className="fa-solid fa-right-from-bracket" />
-              <span>Sign out</span>
-            </button>
           </div>
         </header>
 
-        <section className="mb-8">
-          <div className="mb-7 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-            <div>
-              <p className="text-sm font-semibold uppercase tracking-[0.05em] text-[#3e4946] dark:text-slate-400">{displayRole}</p>
-              <h2 className="mt-2 text-[32px] font-bold leading-tight text-[#004f45] dark:text-teal-100 sm:text-[40px]">
-                {getGreeting()}, {firstName}
-              </h2>
-              <p className="mt-2 text-base text-[#3e4946] dark:text-slate-400 sm:text-lg">
-                {isStudent ? `${studentProgramme} - ${studentLevel}` : 'Real-time operational overview for Nursing Training College Bolgatanga.'}
-              </p>
-            </div>
+        <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="min-w-0 space-y-4">
+        <section>
+          <div className="mb-5 flex justify-end">
             <div className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold ${sessionOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
               <span className={`h-2 w-2 rounded-full ${sessionOpen ? 'bg-emerald-600' : 'bg-amber-600'}`} />
               {academicConfig ? (sessionOpen ? 'Registration open' : 'Registration closed') : 'No active session'}
@@ -609,7 +540,7 @@ const Dashboard: React.FC = () => {
                   </div>
                 </Panel>
               )}
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 2xl:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
                 <KpiCard label="Current GPA" value={metrics.gpa} icon="fa-regular fa-star" progress={gpaProgress} footer="Calculated from published results" />
                 <KpiCard label="Attendance" value={attendanceValue} icon="fa-regular fa-calendar" tone="amber" footer="Based on recorded attendance" />
                 <KpiCard label="Fee Balance" value={`GHS ${metrics.feeBalance.toLocaleString()}`} icon="fa-regular fa-credit-card" tone={metrics.feeBalance > 0 ? 'red' : 'green'} footer={metrics.feeBalance > 0 ? <button onClick={() => go('/payments')} className="font-semibold underline">Pay now</button> : 'Cleared'} />
@@ -634,7 +565,7 @@ const Dashboard: React.FC = () => {
                   </div>
                 </Panel>
               )}
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 2xl:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
                 <KpiCard label="My Courses" value={tutorCourses.length} icon="fa-solid fa-chalkboard-user" />
                 <KpiCard label="Returned Results" value={returnedResults.length} icon="fa-solid fa-rotate-left" tone={returnedResults.length ? 'red' : 'green'} />
                 <KpiCard label="Next Classes" value={upcomingClasses.length} icon="fa-solid fa-calendar-day" tone="amber" />
@@ -659,7 +590,7 @@ const Dashboard: React.FC = () => {
                   </div>
                 </Panel>
               )}
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 2xl:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
                 <KpiCard label="Students" value={metrics.totalStudents > 0 ? String(metrics.totalStudents) : '--'} icon="fa-solid fa-graduation-cap" />
                 <KpiCard label="Courses" value={metrics.totalCourses > 0 ? String(metrics.totalCourses) : '--'} icon="fa-solid fa-chalkboard-user" tone="indigo" />
                 <KpiCard label="Approvals" value={resultApprovalsCount} icon="fa-solid fa-user-group" tone={resultApprovalsCount ? 'amber' : 'green'} footer={`${serviceRequestCount} service request${serviceRequestCount === 1 ? '' : 's'}`} />
@@ -669,10 +600,10 @@ const Dashboard: React.FC = () => {
           )}
         </section>
 
-        <section className="grid grid-cols-1 gap-6 2xl:grid-cols-3">
-          <Panel className="p-6 2xl:col-span-2">
-            <div className="mb-5 flex items-center justify-between">
-              <h3 className="text-2xl font-semibold text-[#004f45] dark:text-teal-100">
+        <section className="grid grid-cols-1 gap-4 2xl:grid-cols-3">
+          <Panel className="p-5 2xl:col-span-2">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-xl font-semibold text-[#004f45] dark:text-teal-100">
                 <i className="fa-solid fa-calendar-day mr-2 text-[#004f45]" />
                 {isStudent ? 'Upcoming Classes' : 'Teaching Schedule'}
               </h3>
@@ -704,12 +635,12 @@ const Dashboard: React.FC = () => {
             </div>
           </Panel>
 
-          <Panel className="p-6">
-            <div className="mb-5 flex items-center justify-between">
-              <h3 className="text-2xl font-semibold text-[#004f45] dark:text-teal-100">Notices</h3>
+          <Panel className="p-5">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-xl font-semibold text-[#004f45] dark:text-teal-100">Notices</h3>
               <button onClick={() => go('/announcements')} className="text-sm font-semibold text-[#004f45]">View all</button>
             </div>
-            <div className="space-y-5">
+            <div className="space-y-4">
               {notices.slice(0, 4).map(notice => {
                 const color = notice.priority === AnnouncementPriority.URGENT ? 'bg-red-600' : notice.priority === AnnouncementPriority.HIGH ? 'bg-amber-600' : 'bg-[#00695c]';
                 return (
@@ -730,14 +661,11 @@ const Dashboard: React.FC = () => {
         </section>
 
         {isStudent && (
-          <Panel className="mt-6 p-6">
-            <div className="grid gap-6 lg:grid-cols-[1fr_220px] lg:items-center">
+          <Panel className="mt-4 p-5">
+            <div className="grid gap-4 lg:grid-cols-[1fr_190px] lg:items-center">
               <div>
-                <h3 className="text-2xl font-semibold text-[#004f45] dark:text-teal-100">Academic Progress</h3>
-                <p className="mt-3 max-w-xl text-[#3e4946] dark:text-slate-400">
-                  Your dashboard uses published results, active registration data, attendance, and fee records from the SIS.
-                </p>
-                <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <h3 className="text-xl font-semibold text-[#004f45] dark:text-teal-100">Academic Progress</h3>
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="rounded-2xl bg-[#e0f2f1] p-4">
                     <p className="text-sm font-semibold text-[#004f45]">GPA Progress</p>
                     <p className="mt-1 text-2xl font-semibold text-[#004f45]">{metrics.gpa}/4.00</p>
@@ -749,16 +677,16 @@ const Dashboard: React.FC = () => {
                 </div>
               </div>
               <div className="mx-auto">
-                <ProgressRing value={creditProgress} size={180} strokeWidth={12} color="#004f45" label={`${Math.round(creditProgress)}%`} sublabel="Completed" />
+                <ProgressRing value={creditProgress} size={160} strokeWidth={12} color="#004f45" label={`${Math.round(creditProgress)}%`} sublabel="Completed" />
               </div>
             </div>
           </Panel>
         )}
 
         {isTutor && tutorCourses.length > 0 && (
-          <Panel className="mt-6 p-6">
-            <div className="mb-5 flex items-center justify-between">
-              <h3 className="text-2xl font-semibold text-[#004f45] dark:text-teal-100">Assigned Courses</h3>
+          <Panel className="mt-4 p-5">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-xl font-semibold text-[#004f45] dark:text-teal-100">Assigned Courses</h3>
               <button onClick={() => go('/results-entry')} className="text-sm font-semibold text-[#004f45]">Enter results</button>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -776,15 +704,15 @@ const Dashboard: React.FC = () => {
         )}
 
         {(isAdmin || isHOD || isPrincipal) && (
-          <div className="mt-6 space-y-6">
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <div className="mt-4 space-y-4">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               <div className="lg:col-span-2"><StudentLevelWidget /></div>
               <GenderDemographicsWidget />
             </div>
             <ExamResultsWidget />
             {(isAdmin || isHOD) && <EarlyWarningWidget />}
             {(isAdmin || isHOD) && (
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <SystemHealth />
                 <PassRateTrendWidget />
                 <RevenueWidget />
@@ -794,9 +722,9 @@ const Dashboard: React.FC = () => {
             )}
           </div>
         )}
-      </main>
+          </div>
 
-      <aside className="w-full shrink-0 space-y-7 border-t border-[#bec9c5]/50 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 sm:p-7 lg:w-[300px] lg:border-l lg:border-t-0 2xl:w-[340px]">
+      <aside className="w-full shrink-0 space-y-4 rounded-[24px] border border-[#bec9c5]/50 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5">
         <div className="flex items-center justify-between gap-4">
           <button className="h-12 w-12 rounded-2xl bg-[#efeded] text-[#004f45] dark:bg-slate-800" aria-label="Messages">
             <i className="fa-regular fa-envelope" />
@@ -814,19 +742,19 @@ const Dashboard: React.FC = () => {
           </button>
         </div>
 
-        <Panel className="p-5"><MiniCalendar /></Panel>
+        <Panel className="p-4"><MiniCalendar /></Panel>
 
-        <Panel className="p-5">
-          <div className="mb-5 flex items-center justify-between">
-            <h3 className="text-2xl font-semibold text-[#004f45] dark:text-teal-100">My Today</h3>
+        <Panel className="p-4">
+          <div className="mb-4 flex items-center justify-between">
+            <h3 className="text-xl font-semibold text-[#004f45] dark:text-teal-100">My Today</h3>
             <span className="rounded-full bg-[#e0f2f1] px-3 py-1 text-xs font-semibold text-[#004f45]">{nextClassLabel}</span>
           </div>
-          <div className="space-y-4">
+          <div className="space-y-3">
             {todayItems.map(item => (
               <button
                 key={item.id}
                 onClick={() => go(item.path)}
-                className={`w-full rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 ${
+                className={`w-full rounded-2xl border p-3.5 text-left transition hover:-translate-y-0.5 ${
                   item.tone === 'amber'
                     ? 'border-amber-200 bg-amber-50 text-amber-950'
                     : 'border-[#bec9c5]/50 bg-[#f7fbfa] text-[#1b1c1c] dark:bg-slate-800 dark:text-slate-100'
@@ -848,6 +776,8 @@ const Dashboard: React.FC = () => {
           </div>
         </Panel>
       </aside>
+        </div>
+      </div>
     </div>
   );
 };
