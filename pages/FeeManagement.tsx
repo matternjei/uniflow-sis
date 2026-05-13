@@ -172,7 +172,7 @@ const FeeManagement: React.FC = () => {
     const total = activeItems.reduce((sum, f) => sum + f.amount, 0);
 
     return (
-        <div className="space-y-6 pb-20">
+        <div className="space-y-5 pb-20">
             {/* Header */}
             <PageHeader
                 title="Fee Management"
@@ -203,6 +203,7 @@ const FeeManagement: React.FC = () => {
             {/* Active Fee Items */}
             <Card
                 padding="none"
+                variant="panel"
                 header={
                     <div className="flex items-center justify-between">
                         <h3 className="text-lg font-bold text-slate-900 dark:text-white">Active Fee Items</h3>
@@ -243,7 +244,7 @@ const FeeManagement: React.FC = () => {
 
             {/* Inactive Items (collapsed) */}
             {inactiveItems.length > 0 && (
-                <details className="bg-white dark:bg-slate-800 rounded-2xl border border-[#bec9c5] dark:border-slate-700 shadow-soft">
+                <details className="bg-white/95 dark:bg-slate-800 rounded-[24px] border border-[#bec9c5]/70 dark:border-slate-700 shadow-soft">
                     <summary className="px-6 py-4 cursor-pointer text-sm font-medium text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
                         <i className="fa-solid fa-eye-slash mr-2"></i>
                         {inactiveItems.length} inactive fee item(s)

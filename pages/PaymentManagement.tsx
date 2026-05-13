@@ -149,7 +149,7 @@ const PaymentManagement: React.FC = () => {
     };
 
     return (
-        <div className="space-y-6 pb-20">
+        <div className="space-y-5 pb-20">
             {/* Header */}
             <PageHeader
                 title="Payment Management"
@@ -158,7 +158,7 @@ const PaymentManagement: React.FC = () => {
             />
 
             {/* Student Search */}
-            <Card>
+            <Card variant="panel">
                 <form onSubmit={handleSearch} className="flex gap-3">
                     <input
                         type="text"
@@ -194,14 +194,14 @@ const PaymentManagement: React.FC = () => {
             {selectedStudent && (
                 <>
                     {loadingBill ? (
-                        <Card className="p-10 text-center text-slate-400 text-sm">
+                        <Card variant="panel" className="p-10 text-center text-slate-400 text-sm">
                             <i className="fa-solid fa-circle-notch fa-spin text-2xl mb-3 block"></i>Loading financial data…
                         </Card>
                     ) : (
                         <>
                             {/* Summary Cards */}
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                <Card>
+                                <Card variant="panel">
                                     <p className="text-xs font-bold uppercase text-slate-400 mb-1">Total Billed</p>
                                     <p className="text-2xl font-black text-slate-900 dark:text-white">
                                         GH₵{bill ? bill.totalAmount.toFixed(2) : '—'}
@@ -213,14 +213,14 @@ const PaymentManagement: React.FC = () => {
                                     )}
                                     {!bill && <p className="text-xs text-slate-400 mt-1">No bill generated for current semester.</p>}
                                 </Card>
-                                <Card className="bg-emerald-50 dark:bg-emerald-900/20 border-emerald-100 dark:border-emerald-900/30">
+                                <Card variant="subtle" className="bg-emerald-50 dark:bg-emerald-900/20 border-emerald-100 dark:border-emerald-900/30">
                                     <p className="text-xs font-bold uppercase text-emerald-600 mb-1">Total Paid</p>
                                     <p className="text-2xl font-black text-emerald-700 dark:text-emerald-400">
                                         GH₵{bill ? bill.paidAmount.toFixed(2) : '0.00'}
                                     </p>
                                     <p className="text-xs text-emerald-600/70 mt-1">{payments.length} payment(s)</p>
                                 </Card>
-                                <Card className="bg-red-50 dark:bg-red-900/20 border-red-100 dark:border-red-900/30">
+                                <Card variant="danger" className="bg-red-50 dark:bg-red-900/20 border-red-100 dark:border-red-900/30">
                                     <p className="text-xs font-bold uppercase text-red-600 mb-1">Outstanding</p>
                                     <p className="text-2xl font-black text-red-700 dark:text-red-400">
                                         GH₵{bill ? bill.outstandingAmount.toFixed(2) : '—'}
@@ -233,6 +233,7 @@ const PaymentManagement: React.FC = () => {
                                 {/* Bill Line Items */}
                                 <Card
                                     padding="none"
+                                    variant="panel"
                                     header={
                                         <div className="flex items-center justify-between">
                                             <h3 className="font-bold text-slate-900 dark:text-white">
@@ -267,7 +268,7 @@ const PaymentManagement: React.FC = () => {
                                 </Card>
 
                                 {/* Record Payment Panel */}
-                                <Card>
+                                <Card variant="panel">
                                     <h3 className="font-bold text-slate-900 dark:text-white mb-4">Record Payment</h3>
                                     <form onSubmit={handleRecordPayment} className="space-y-4">
                                         <div>
@@ -341,6 +342,7 @@ const PaymentManagement: React.FC = () => {
                             {/* Payment History */}
                             <Card
                                 padding="none"
+                                variant="panel"
                                 header={<h3 className="font-bold text-slate-900 dark:text-white">Payment History</h3>}
                             >
                                 <DataTable

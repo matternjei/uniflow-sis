@@ -229,11 +229,11 @@ const AdminPrivileges: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="space-y-6">
-        <PageHeader title="Privileges" subtitle="Loading..." icon="fa-solid fa-shield-halved" />
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="space-y-5 pb-20">
+        <PageHeader title="Privileges" subtitle="Loading permissions..." icon="fa-solid fa-shield-halved" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {[1, 2, 3].map(i => (
-            <Card key={i}><div className="h-64 animate-pulse bg-slate-100 dark:bg-slate-800 rounded-lg" /></Card>
+            <Card key={i} variant="panel"><div className="h-64 animate-pulse bg-slate-100 dark:bg-slate-800 rounded-lg" /></Card>
           ))}
         </div>
       </div>
@@ -241,17 +241,17 @@ const AdminPrivileges: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 pb-20">
       <PageHeader
         title="Privileges"
-        subtitle="Manage fine-grained permissions for each user. Assign base roles and customize individual privileges."
+        subtitle="Manage user roles and individual permissions."
         icon="fa-solid fa-shield-halved"
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* ── Left Panel: User List ──────────────────────────────────── */}
         <div className="lg:col-span-1 space-y-4">
-          <Card>
+          <Card variant="panel">
             <Input
               icon="fa-solid fa-magnifying-glass"
               placeholder="Search users..."
@@ -260,7 +260,7 @@ const AdminPrivileges: React.FC = () => {
             />
           </Card>
 
-          <Card padding="none">
+          <Card padding="none" variant="panel">
             <div className="max-h-[60vh] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700">
               {filteredUsers.length === 0 ? (
                 <div className="p-6 text-center text-slate-400 text-sm">No users found</div>
@@ -299,7 +299,7 @@ const AdminPrivileges: React.FC = () => {
           </Card>
 
           {/* Role Templates Summary */}
-          <Card>
+          <Card variant="panel">
             <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-3">
               <i className="fa-solid fa-layer-group mr-2 text-brand-500"></i>Role Templates
             </h3>
@@ -319,7 +319,7 @@ const AdminPrivileges: React.FC = () => {
         {/* ── Right Panel: Permission Tree ────────────────────────────── */}
         <div className="lg:col-span-2 space-y-4">
           {!selectedUserId ? (
-            <Card>
+            <Card variant="panel">
               <div className="flex flex-col items-center justify-center py-16 text-center">
                 <div className="w-16 h-16 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mb-4">
                   <i className="fa-solid fa-arrow-left text-2xl"></i>
@@ -331,7 +331,7 @@ const AdminPrivileges: React.FC = () => {
               </div>
             </Card>
           ) : loadingPerms ? (
-            <Card>
+            <Card variant="panel">
               <div className="flex items-center justify-center py-16">
                 <i className="fa-solid fa-circle-notch fa-spin text-brand-500 text-2xl mr-3"></i>
                 <span className="text-slate-500">Loading permissions...</span>
@@ -340,7 +340,7 @@ const AdminPrivileges: React.FC = () => {
           ) : (
             <>
               {/* User Header + Base Role Selector */}
-              <Card>
+              <Card variant="panel">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
                     <img
@@ -403,7 +403,7 @@ const AdminPrivileges: React.FC = () => {
                   const isExpanded = expandedModules.has(module.module);
 
                   return (
-                    <Card key={module.module} padding="none">
+                    <Card key={module.module} padding="none" variant="panel">
                       {/* Module Header */}
                       <div
                         className="flex items-center gap-3 px-5 py-3.5 cursor-pointer hover:bg-[#f1f8f7] dark:hover:bg-slate-800/50 transition"

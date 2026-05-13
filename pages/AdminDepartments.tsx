@@ -212,7 +212,7 @@ const AdminDepartments: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 pb-20">
       <PageHeader
         title="Academic Structure"
         subtitle="Manage departments, programmes, and curriculum maps."
@@ -229,7 +229,7 @@ const AdminDepartments: React.FC = () => {
 
       {/* ── DEPARTMENTS TAB ── */}
       {activeTab === 'departments' && (
-        <Card padding="none" header={
+        <Card padding="none" variant="panel" header={
           <div className="flex justify-between items-center">
             <h3 className="font-bold text-slate-900 dark:text-white">All Departments</h3>
             <Button
@@ -312,7 +312,7 @@ const AdminDepartments: React.FC = () => {
 
       {/* ── PROGRAMMES TAB ── */}
       {activeTab === 'programmes' && (
-        <Card padding="none" header={
+        <Card padding="none" variant="panel" header={
           <div className="flex justify-between items-center">
             <h3 className="font-bold text-slate-900 dark:text-white">Programmes</h3>
             <Button variant="primary" size="sm" icon="fa-solid fa-plus" onClick={() => openProgModal()}>
@@ -374,7 +374,7 @@ const AdminDepartments: React.FC = () => {
       {/* ── CURRICULUM MAP TAB ── */}
       {activeTab === 'curriculum' && (
         <div className="space-y-4">
-          <Card>
+          <Card variant="panel">
             <h3 className="font-bold text-slate-900 dark:text-white mb-4">Select Programme</h3>
             <select
               value={curriculumProgId}
@@ -387,7 +387,7 @@ const AdminDepartments: React.FC = () => {
           </Card>
 
           {curriculumProgId && (
-            <Card padding="none" header={
+            <Card padding="none" variant="panel" header={
               <div className="flex justify-between items-center">
                 <h3 className="font-bold text-slate-900 dark:text-white">
                   Curriculum: {programmes.find(p => p.id === curriculumProgId)?.name}

@@ -160,11 +160,11 @@ const AdminAuditLog: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-6 pb-20">
+    <div className="space-y-5 pb-20">
       {/* Header */}
       <PageHeader
         title="Audit Log"
-        subtitle="System-wide activity trail — read-only."
+        subtitle="Activity trail and accountability records."
         icon="fa-solid fa-scroll"
         actions={
           <Button variant="outline" size="sm" icon="fa-solid fa-rotate" onClick={loadInitial}>
@@ -174,7 +174,7 @@ const AdminAuditLog: React.FC = () => {
       />
 
       {/* Filters */}
-      <Card padding="sm">
+      <Card padding="sm" variant="panel">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="relative">
             <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>

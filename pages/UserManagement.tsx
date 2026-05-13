@@ -711,10 +711,10 @@ const UserManagement: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 pb-24">
+    <div className="space-y-5 pb-24">
       {/* SYSTEM HEALTH SECTION */}
       {user?.role === UserRole.ADMIN && (
-          <Card>
+          <Card variant="panel">
               <div className="flex flex-col md:flex-row justify-between items-center gap-4">
                   <div>
                       <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -761,7 +761,7 @@ const UserManagement: React.FC = () => {
           onDragLeave={handleDragLeave}
           onClick={handleBulkUploadClick}
           className={`
-            relative cursor-pointer rounded-[24px] border-2 border-dashed bg-white dark:bg-slate-800 p-6 text-center shadow-soft transition-all duration-200
+            relative cursor-pointer rounded-[24px] border-2 border-dashed bg-white/95 dark:bg-slate-800 p-6 text-center shadow-soft transition-all duration-200
             ${isDragging
               ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20 scale-[1.01]'
               : 'border-[#bec9c5] dark:border-slate-700 hover:border-brand-400 hover:bg-[#f1f8f7] dark:hover:bg-slate-800/50'}
@@ -872,7 +872,7 @@ const UserManagement: React.FC = () => {
       />
 
       {importStep === 'PREVIEW' && (
-          <Card padding="none" className="shadow-soft-lg animate-slide-up">
+          <Card padding="none" variant="panel" className="shadow-soft-lg animate-slide-up">
               <div className="p-4 bg-[#f1f8f7] dark:bg-brand-900/20 border-b border-[#bec9c5]/70 dark:border-brand-800 flex justify-between items-center">
                   <div>
                       <h3 className="font-bold text-brand-800 dark:text-brand-300">Import Preview</h3>
@@ -968,7 +968,7 @@ const UserManagement: React.FC = () => {
               </button>
           </div>
 
-          <Card>
+          <Card variant="panel">
               <div className="flex flex-col md:flex-row gap-4 items-center">
                   <div className="flex-1">
                       <Input
@@ -997,7 +997,7 @@ const UserManagement: React.FC = () => {
           </Card>
       </div>
 
-      <Card padding="none">
+      <Card padding="none" variant="panel">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-[#f1f8f7] dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">

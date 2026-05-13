@@ -115,7 +115,7 @@ const AdminSettings: React.FC = () => {
   };
 
   return (
-    <div className="space-y-8 pb-20">
+    <div className="space-y-5 pb-20">
       <PageHeader
         title="System Administration"
         subtitle="Configure core parameters and database maintenance."
@@ -123,7 +123,7 @@ const AdminSettings: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Portal Configuration — Firebase Console settings */}
-          <Card padding="lg">
+          <Card padding="lg" variant="panel">
               <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Portal Configuration</h3>
               <div className="space-y-4">
                   {/* MFA info card */}
@@ -154,7 +154,7 @@ const AdminSettings: React.FC = () => {
               <p className="text-[10px] text-slate-400 mt-4 italic">v1.0.8 Cloud Distribution</p>
           </Card>
 
-          <Card padding="lg">
+          <Card padding="lg" variant="panel">
               <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Cloud Statistics</h3>
               <div className="grid grid-cols-2 gap-4">
                   <div className="p-4 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/70 dark:border-slate-700">
@@ -176,7 +176,7 @@ const AdminSettings: React.FC = () => {
       {/* Academic Calendar & Institution Profile */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Academic Calendar */}
-          <Card padding="lg">
+          <Card padding="lg" variant="panel">
               <div className="flex items-center gap-2 mb-4">
                   <i className="fa-solid fa-calendar-days text-brand-500"></i>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">Academic Calendar</h3>
@@ -212,7 +212,7 @@ const AdminSettings: React.FC = () => {
           </Card>
 
           {/* Institution Profile */}
-          <Card padding="lg">
+          <Card padding="lg" variant="panel">
               <div className="flex items-center gap-2 mb-4">
                   <i className="fa-solid fa-building-columns text-brand-500"></i>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">Institution Profile</h3>
@@ -280,7 +280,7 @@ const AdminSettings: React.FC = () => {
       {/* Session Management & Data Management */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Session Activity */}
-          <Card padding="lg">
+          <Card padding="lg" variant="panel">
               <div className="flex items-center gap-2 mb-4">
                   <i className="fa-solid fa-chart-line text-brand-500"></i>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">Recent Activity</h3>
@@ -305,7 +305,7 @@ const AdminSettings: React.FC = () => {
           </Card>
 
           {/* Data Management */}
-          <Card padding="lg">
+          <Card padding="lg" variant="panel">
               <div className="flex items-center gap-2 mb-4">
                   <i className="fa-solid fa-hard-drive text-brand-500"></i>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">Data Management</h3>

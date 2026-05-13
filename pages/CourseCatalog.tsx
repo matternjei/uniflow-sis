@@ -147,7 +147,7 @@ const CourseCatalog: React.FC = () => {
   if (loading) return <PageLoader />;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 pb-20">
       <PageHeader
         title="Course Catalog"
         subtitle={`${courses.length} course${courses.length !== 1 ? 's' : ''} in the system.`}
@@ -158,7 +158,7 @@ const CourseCatalog: React.FC = () => {
         }
       />
 
-      <Card padding="none">
+      <Card padding="none" variant="panel">
         <div className="p-4 border-b border-[#bec9c5]/60 dark:border-slate-700">
           <input
             type="text"

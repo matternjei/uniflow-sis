@@ -172,7 +172,7 @@ const HoldsManagement: React.FC = () => {
     };
 
     return (
-        <div className="space-y-6 pb-20">
+        <div className="space-y-5 pb-20">
             {/* Header */}
             <PageHeader
                 title="Holds Management"
@@ -181,7 +181,7 @@ const HoldsManagement: React.FC = () => {
             />
 
             {/* Auto-Debarment (A2 — opt-in bulk action) */}
-            <Card>
+            <Card variant="panel">
                 <div className="flex items-start justify-between gap-4 flex-wrap">
                     <div>
                         <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -224,7 +224,7 @@ const HoldsManagement: React.FC = () => {
             </Card>
 
             {/* Student Search */}
-            <Card>
+            <Card variant="panel">
                 <form onSubmit={handleSearch} className="flex gap-3">
                     <input
                         type="text"
@@ -262,6 +262,7 @@ const HoldsManagement: React.FC = () => {
             {selectedStudent && (
                 <Card
                     padding="none"
+                    variant="panel"
                     header={
                         <div className="flex items-center justify-between">
                             <div>

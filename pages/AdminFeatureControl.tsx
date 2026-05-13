@@ -119,7 +119,7 @@ const AdminFeatureControl: React.FC = () => {
     const enabledLabel = flagKey === 'maintenance_mode' ? 'Active' : 'Enabled';
 
     return (
-      <Card hover padding="sm" className={`flex items-center justify-between transition-opacity ${isProcessing ? 'opacity-80' : ''}`}>
+      <Card hover padding="sm" variant="panel" className={`flex items-center justify-between transition-opacity ${isProcessing ? 'opacity-80' : ''}`}>
         <div className="flex-1 pr-4">
           <div className="flex items-center gap-2 mb-1">
             <h4 className="font-bold text-slate-900 dark:text-white">{label}</h4>
@@ -166,10 +166,10 @@ const AdminFeatureControl: React.FC = () => {
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 pb-20">
+    <div className="mx-auto max-w-5xl space-y-5 pb-20">
       <PageHeader
         title="Feature Control"
-        subtitle="Real-time module management and cloud health."
+        subtitle="Control modules, maintenance mode, and system health."
         icon="fa-solid fa-sliders"
         actions={
           <div className="flex items-center gap-3">
@@ -194,7 +194,7 @@ const AdminFeatureControl: React.FC = () => {
         }
       />
 
-      <div className="grid grid-cols-1 gap-8">
+      <div className="grid grid-cols-1 gap-5">
         {/* Connectivity Diagnostics */}
         <section>
           <div className="flex items-center justify-between mb-4">
@@ -233,7 +233,7 @@ const AdminFeatureControl: React.FC = () => {
           </div>
           
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <Card padding="sm" className="flex flex-col gap-2">
+              <Card padding="sm" variant="subtle" className="flex flex-col gap-2">
                   <div className="flex justify-between items-center">
                     <span className="text-xs font-bold text-slate-500">Cloud Firestore</span>
                     <i className={`fa-solid fa-circle text-[8px] ${getStatusColor(diagnostics.db.status)}`}></i>
@@ -245,7 +245,7 @@ const AdminFeatureControl: React.FC = () => {
                   {diagnostics.db.error && <p className="text-[10px] text-red-500 font-medium italic">{diagnostics.db.error}</p>}
               </Card>
 
-              <Card padding="sm" className="flex flex-col gap-2">
+              <Card padding="sm" variant="subtle" className="flex flex-col gap-2">
                   <div className="flex justify-between items-center">
                     <span className="text-xs font-bold text-slate-500">Core API</span>
                     <i className={`fa-solid fa-circle text-[8px] ${getStatusColor(diagnostics.api.status)}`}></i>
@@ -256,7 +256,7 @@ const AdminFeatureControl: React.FC = () => {
                   </div>
               </Card>
 
-              <Card padding="sm" className="flex flex-col gap-2">
+              <Card padding="sm" variant="subtle" className="flex flex-col gap-2">
                   <div className="flex justify-between items-center">
                     <span className="text-xs font-bold text-slate-500">AI Engine</span>
                     <i className={`fa-solid fa-circle text-[8px] ${diagnostics.ai.status === 'CHECKING' ? 'text-slate-300' : getStatusColor(diagnostics.ai.status)}`}></i>

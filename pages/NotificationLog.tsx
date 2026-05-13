@@ -433,11 +433,11 @@ const NotificationLog: React.FC = () => {
     ];
 
     return (
-        <div className="space-y-6 pb-20">
+        <div className="space-y-5 pb-20">
             {/* ── Page Header ── */}
             <PageHeader
                 title="Notification Management"
-                subtitle={<>Email queue and notification management from the <code className="text-xs bg-slate-100 dark:bg-slate-700 px-1 py-0.5 rounded">mail_queue</code> collection.</>}
+                subtitle="Manage queued emails, delivery status, and broadcasts."
                 actions={
                     <div className="flex items-center gap-3">
                         <Badge variant={emailEnabled ? 'success' : 'neutral'}>
@@ -477,7 +477,7 @@ const NotificationLog: React.FC = () => {
             ) : (
                 <>
                     {/* ── Status Dashboard ── */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                         <StatCard
                             title="Total Sent"
                             value={stats.sent}
@@ -512,7 +512,7 @@ const NotificationLog: React.FC = () => {
 
                     {/* ── 7-Day Trend ── */}
                     {entries.length > 0 && (
-                        <Card>
+                        <Card variant="panel">
                             <div className="flex items-center justify-between mb-4">
                                 <div>
                                     <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">Sends Over Last 7 Days</h3>
@@ -555,7 +555,7 @@ const NotificationLog: React.FC = () => {
 
                     {/* ── Compose Tab ── */}
                     {activeTab === 'compose' && (
-                        <Card>
+                        <Card variant="panel">
                             <h3 className="text-base font-semibold text-slate-800 dark:text-white mb-4">
                                 <i className="fa-solid fa-pen-to-square mr-2 text-brand-600"></i>
                                 Compose New Notification
@@ -686,7 +686,7 @@ const NotificationLog: React.FC = () => {
                     {activeTab === 'log' && (
                         <>
                             {/* ── Filters ── */}
-                            <Card>
+                            <Card variant="panel">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                                     <div className="lg:col-span-2">
                                         <Input
@@ -806,7 +806,7 @@ const NotificationLog: React.FC = () => {
                                     }
                                 />
                             ) : (
-                                <Card padding="none">
+                                <Card padding="none" variant="panel">
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-sm">
                                             <thead className="bg-[#f1f8f7] dark:bg-slate-800/50">
