@@ -2,7 +2,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
-import { USE_DJANGO_BACKEND } from '../services/api';
 import { clearLocalAuthToken, getLocalAuthToken } from '../services/api/_shared';
 import { User } from '../types';
 
@@ -91,7 +90,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
 
           let profile: User | null = null;
-          if (USE_DJANGO_BACKEND) {
+          if (getLocalAuthToken()) {
             try {
               const { getMe } = await import('../services/api');
               profile = await getMe();
@@ -112,7 +111,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           console.error("AuthContext: Failed to resolve user profile:", e);
         }
       } else {
-        const localToken = USE_DJANGO_BACKEND ? getLocalAuthToken() : null;
+        const localToken = getLocalAuthToken();
         if (localToken) {
           try {
             const { getMe } = await import('../services/api');
