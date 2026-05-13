@@ -85,18 +85,18 @@ const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme }) => 
   };
 
   return (
-    <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/80 backdrop-blur-md border-b border-brand-100/50 dark:border-slate-800 h-16 flex min-w-0 items-center justify-between gap-2 px-4 lg:px-8 print:hidden">
+    <header className="sticky top-0 z-30 bg-[#e0f2f1]/85 dark:bg-slate-950/80 backdrop-blur-md h-16 flex min-w-0 items-center justify-between gap-2 px-3 sm:px-5 lg:px-7 print:hidden">
       <div className="flex min-w-0 items-center">
         <button
           onClick={onMenuClick}
           aria-label="Open navigation menu"
-          className="lg:hidden p-3 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+          className="lg:hidden p-3 text-brand-800 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 rounded-2xl"
         >
           <i className="fa-solid fa-bars text-xl"></i>
         </button>
       </div>
 
-      <div className="flex shrink-0 items-center space-x-2 sm:space-x-4">
+      <div className="flex shrink-0 items-center space-x-2 rounded-[24px] border border-[#bec9c5]/70 bg-white/90 px-2 py-2 shadow-soft dark:border-slate-700 dark:bg-slate-900/85">
         {/* Notifications */}
         <div className="relative" ref={dropdownRef}>
           <button
@@ -104,7 +104,7 @@ const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme }) => 
             aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
             aria-expanded={showNotifications}
             aria-haspopup="true"
-            className="p-2 relative text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors"
+            className="p-2 relative text-brand-800 hover:bg-brand-50 dark:text-slate-300 dark:hover:bg-slate-800 rounded-2xl transition-colors"
           >
             <i className="fa-regular fa-bell text-lg"></i>
             {unreadCount > 0 && (
@@ -113,9 +113,9 @@ const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme }) => 
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-slate-900 rounded-xl shadow-xl border border-slate-100 dark:border-slate-700 overflow-hidden z-50">
-              <div className="p-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 flex justify-between items-center">
-                <span className="text-sm font-bold text-slate-900 dark:text-white">
+            <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-slate-900 rounded-[24px] shadow-soft-lg border border-[#bec9c5]/70 dark:border-slate-700 overflow-hidden z-50">
+              <div className="p-3 border-b border-[#bec9c5]/60 dark:border-slate-800 bg-[#f1f8f7] dark:bg-slate-900/50 flex justify-between items-center">
+                <span className="text-sm font-bold text-brand-900 dark:text-white">
                   Notifications {unreadCount > 0 && <span className="ml-1 text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded-full font-bold">{unreadCount}</span>}
                 </span>
                 {unreadCount > 0 && (
@@ -136,7 +136,7 @@ const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme }) => 
                     <button
                       key={n.id}
                       onClick={() => handleClickNotification(n)}
-                      className={`w-full text-left p-3 border-b border-slate-50 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors flex gap-3 ${!n.isRead ? 'bg-blue-50/50 dark:bg-blue-900/10' : ''}`}
+                      className={`w-full text-left p-3 border-b border-[#bec9c5]/40 dark:border-slate-800 hover:bg-brand-50 dark:hover:bg-slate-800/50 transition-colors flex gap-3 ${!n.isRead ? 'bg-brand-50/70 dark:bg-brand-900/10' : ''}`}
                     >
                       <div className="mt-1 flex-shrink-0">
                         <i className={`fa-solid ${getIcon(n.type)}`}></i>
@@ -170,7 +170,7 @@ const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme }) => 
         <button
           onClick={toggleTheme}
           aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          className="p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors"
+          className="p-2 text-brand-800 hover:bg-brand-50 dark:text-slate-300 dark:hover:bg-slate-800 rounded-2xl transition-colors"
         >
           {isDark ? (
             <i className="fa-solid fa-sun text-lg text-amber-500"></i>
@@ -186,7 +186,7 @@ const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme }) => 
             navigate('/login', { replace: true });
           }}
           aria-label="Sign out"
-          className="p-2 text-slate-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400 rounded-full transition-colors"
+          className="p-2 text-brand-800 hover:bg-red-50 hover:text-red-600 dark:text-slate-300 dark:hover:bg-red-900/20 dark:hover:text-red-400 rounded-2xl transition-colors"
           title="Sign Out"
         >
           <i className="fa-solid fa-right-from-bracket text-lg"></i>

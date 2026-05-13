@@ -55,7 +55,7 @@ const MobileBottomNav: React.FC = () => {
 
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-40 lg:hidden bg-white/90 dark:bg-slate-900/80 backdrop-blur-md border-t border-brand-100/50 dark:border-slate-800 print:hidden"
+      className="fixed bottom-0 left-0 right-0 z-40 lg:hidden bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border-t border-[#bec9c5]/70 dark:border-slate-800 shadow-[0_-16px_30px_-26px_rgba(0,77,64,0.45)] print:hidden"
       style={{ touchAction: 'manipulation', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
       <div className="flex items-center justify-around h-16">
@@ -67,11 +67,13 @@ const MobileBottomNav: React.FC = () => {
               to={item.to}
               className={`flex flex-col items-center justify-center flex-1 h-full gap-0.5 transition-colors ${
                 active
-                  ? 'text-brand-600 dark:text-brand-400'
+                  ? 'text-brand-800 dark:text-brand-300'
                   : 'text-slate-400 dark:text-slate-500'
               }`}
             >
-              <i className={`${item.icon} text-lg`} />
+              <span className={`flex h-8 w-8 items-center justify-center rounded-2xl ${active ? 'bg-brand-50 dark:bg-brand-900/30' : ''}`}>
+                <i className={`${item.icon} text-lg`} />
+              </span>
               <span className="text-[10px] font-medium">{item.label}</span>
             </Link>
           );

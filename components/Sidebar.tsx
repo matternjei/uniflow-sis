@@ -30,10 +30,10 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon, label, isActive, onClose, o
       onClose();
     }}
     aria-current={isActive ? 'page' : undefined}
-    className={`flex items-center space-x-3 px-4 py-2 rounded-xl transition-all duration-200 text-sm font-medium ${
+    className={`flex items-center space-x-3 px-4 py-2.5 rounded-2xl transition-all duration-200 text-sm font-medium ${
       isActive
-        ? 'bg-brand-50 text-brand-700 dark:bg-brand-400/10 dark:text-brand-300 font-semibold border-l-[3px] border-brand-500 ml-0 pl-[13px]'
-        : 'text-slate-600 dark:text-slate-400 hover:bg-brand-50/60 dark:hover:bg-slate-800 hover:text-brand-700 dark:hover:text-brand-300 hover:translate-x-0.5'
+        ? 'bg-brand-700 text-white dark:bg-brand-500/20 dark:text-brand-100 font-semibold shadow-sm shadow-brand-700/10'
+        : 'text-slate-600 dark:text-slate-400 hover:bg-brand-50 dark:hover:bg-slate-800 hover:text-brand-800 dark:hover:text-brand-300 hover:translate-x-0.5'
     }`}
   >
     <i className={`${icon} w-5 text-center`}></i>
@@ -60,10 +60,10 @@ const NavGroup: React.FC<NavGroupProps> = ({ title, icon, isExpanded, onToggle, 
       <button
         onClick={onToggle}
         aria-expanded={isExpanded}
-        className={`w-full flex items-center justify-between px-4 py-2 rounded-xl transition-all duration-200 text-sm font-medium ${
+        className={`w-full flex items-center justify-between px-4 py-2.5 rounded-2xl transition-all duration-200 text-sm font-medium ${
           isExpanded
-            ? 'text-brand-700 dark:text-white bg-brand-50/70 dark:bg-slate-800'
-            : 'text-slate-600 dark:text-slate-400 hover:bg-brand-50/50 dark:hover:bg-slate-800 hover:text-brand-700 dark:hover:text-brand-300'
+            ? 'text-brand-900 dark:text-white bg-brand-50 dark:bg-slate-800'
+            : 'text-slate-600 dark:text-slate-400 hover:bg-brand-50 dark:hover:bg-slate-800 hover:text-brand-800 dark:hover:text-brand-300'
         }`}
       >
         <div className="flex items-center space-x-3">
@@ -78,7 +78,7 @@ const NavGroup: React.FC<NavGroupProps> = ({ title, icon, isExpanded, onToggle, 
           isExpanded ? 'max-h-[800px] opacity-100 mt-1' : 'max-h-0 opacity-0'
         }`}
       >
-         <div className="pl-4 border-l border-brand-200/50 dark:border-slate-700 ml-4 space-y-1 py-1">
+         <div className="pl-4 border-l border-[#bec9c5]/70 dark:border-slate-700 ml-4 space-y-1 py-1">
            {children}
          </div>
       </div>
@@ -173,7 +173,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       {/* Mobile Backdrop */}
       {isOpen && (
         <div 
-          className="fixed inset-0 bg-black/50 z-40 lg:hidden print:hidden"
+          className="fixed inset-0 bg-brand-950/45 backdrop-blur-sm z-40 lg:hidden print:hidden"
           onClick={onClose}
         />
       )}
@@ -182,20 +182,20 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       <aside
         role="navigation"
         aria-label="Main navigation"
-        className={`fixed top-0 left-0 z-50 h-screen w-64 bg-gradient-to-b from-white via-white to-brand-50/40 dark:from-slate-900 dark:to-slate-950 border-r border-brand-100/60 dark:border-slate-800 transform transition-transform duration-300 ease-in-out lg:translate-x-0 print:hidden ${
+        className={`fixed top-0 left-0 z-50 h-screen w-64 bg-white/95 dark:bg-slate-900 border-r border-[#bec9c5]/70 dark:border-slate-800 shadow-[12px_0_35px_-28px_rgba(0,77,64,0.45)] transform transition-transform duration-300 ease-in-out lg:translate-x-0 print:hidden ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <div className="flex flex-col h-full">
           {/* Logo Area */}
-          <div className="p-6 border-b border-brand-100/60 dark:border-slate-800 flex items-center space-x-3 bg-gradient-to-r from-brand-50/50 to-transparent dark:from-transparent">
+          <div className="p-5 border-b border-[#bec9c5]/60 dark:border-slate-800 flex items-center space-x-3 bg-[#f1f8f7] dark:bg-slate-900">
              <img 
                src={SCHOOL_ASSETS.logoUrl} 
                onError={(e) => { e.currentTarget.src = SCHOOL_ASSETS.logoFallback }}
                alt="School Logo"
                className="w-10 h-10 object-contain"
              />
-            <span className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+            <span className="text-xl font-bold tracking-tight text-brand-900 dark:text-white">
               {SCHOOL_ASSETS.name}
             </span>
           </div>
@@ -207,17 +207,17 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             const { year, semester, isOpen } = formatActiveSession(currentConfig);
             const hasConfig = !!currentConfig?.academicYear;
             return (
-              <div className="px-4 py-2.5 border-b border-brand-100/60 dark:border-slate-800 bg-white/70 dark:bg-slate-900/80">
+              <div className="px-4 py-3 border-b border-[#bec9c5]/60 dark:border-slate-800 bg-white dark:bg-slate-900/80">
                 <div className="flex items-center gap-2">
                   <i
                     className={`fa-solid fa-calendar-day text-sm ${hasConfig ? 'text-brand-500' : 'text-slate-400'}`}
                     aria-hidden="true"
                   />
                   <div className="flex-1 min-w-0">
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-brand-500/80 dark:text-brand-300/80">
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-brand-600 dark:text-brand-300/80">
                       Active Session
                     </p>
-                    <p className="text-xs font-bold text-slate-700 dark:text-slate-200 leading-tight truncate">
+                    <p className="text-xs font-bold text-brand-900 dark:text-slate-200 leading-tight truncate">
                       {year}
                       {hasConfig && <span className="text-slate-400 font-medium"> · {semester}</span>}
                     </p>
@@ -237,7 +237,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           })()}
 
           {/* Navigation Links */}
-          <nav className="flex-1 px-3 py-6 space-y-1 overflow-y-auto">
+          <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto">
             <NavItem to="/" icon="fa-solid fa-gauge-high" label="Dashboard" isActive={isActive('/')} onClose={onClose} />
             <NavItem to="/announcements" icon="fa-solid fa-bullhorn" label="Notice Board" isActive={isActive('/announcements')} onClose={onClose} />
             
@@ -329,7 +329,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             {/* MANAGEMENT MENU */}
             {(isHOD || isAdmin) && (
               <>
-                <div className="my-4 border-t border-brand-100/50 dark:border-slate-800 mx-4"></div>
+                <div className="my-4 border-t border-[#bec9c5]/60 dark:border-slate-800 mx-4"></div>
                 
                 <NavGroup title="Academics" icon="fa-solid fa-school" isExpanded={openGroup === 'academics'} onToggle={() => toggleGroup('academics')}>
                     <NavItem to="/academic-setup" icon="fa-solid fa-screwdriver-wrench" label="Academic Setup" isActive={isActive('/academic-setup')} onClose={onClose} />
@@ -407,21 +407,21 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           </nav>
 
           {/* Pinned bottom section — Profile & User Footer */}
-          <div className="border-t border-brand-100/50 dark:border-slate-800">
+          <div className="border-t border-[#bec9c5]/60 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80">
             <div className="px-3 py-2">
               <NavItem to="/profile" icon="fa-solid fa-user-gear" label="Profile & Settings" isActive={isActive('/profile')} onClose={onClose} />
               <NavItem to="/privacy" icon="fa-solid fa-shield-halved" label="Privacy & Data" isActive={isActive('/privacy')} onClose={onClose} />
             </div>
           </div>
-          <div className="p-4 border-t border-brand-100/50 dark:border-slate-800">
-            <div className="flex items-center p-3 space-x-3 rounded-xl bg-gradient-to-r from-brand-50 to-brand-50/30 dark:bg-slate-800 mb-3 border border-brand-100/40 dark:border-slate-700">
+          <div className="p-4 border-t border-[#bec9c5]/60 dark:border-slate-800 bg-[#f1f8f7] dark:bg-slate-900">
+            <div className="flex items-center p-3 space-x-3 rounded-2xl bg-white dark:bg-slate-800 mb-3 border border-[#bec9c5]/70 dark:border-slate-700 shadow-sm">
               <img 
                 src={user?.avatarUrl || `https://ui-avatars.com/api/?name=${user?.name}`} 
                 alt="User" 
-                className="w-10 h-10 rounded-full bg-slate-200 object-cover border border-slate-200 dark:border-slate-700"
+                className="w-10 h-10 rounded-2xl bg-slate-200 object-cover border border-[#bec9c5]/70 dark:border-slate-700"
               />
               <div className="overflow-hidden">
-                <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                <p className="text-sm font-bold text-brand-900 dark:text-white truncate">
                   {user?.name}
                 </p>
                 <p className="text-sm uppercase font-bold text-slate-500 dark:text-slate-400 truncate tracking-wider">
@@ -436,7 +436,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                 navigate('/login', { replace: true });
               }}
               aria-label="Sign out"
-              className="w-full flex items-center justify-center space-x-2 p-2.5 text-sm font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20 rounded-xl transition-colors"
+              className="w-full flex items-center justify-center space-x-2 p-2.5 text-sm font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20 rounded-2xl transition-colors"
             >
               <i className="fa-solid fa-right-from-bracket"></i>
               <span>Sign Out</span>
