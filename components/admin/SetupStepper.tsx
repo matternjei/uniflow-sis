@@ -62,7 +62,8 @@ const SetupStepper: React.FC<SetupStepperProps> = ({
       : null;
 
   return (
-    <div className={`flex items-start gap-4 ${className}`}>
+    <div className={`max-w-full overflow-x-auto pb-1 ${className}`}>
+      <div className="flex min-w-[620px] items-start gap-4 sm:min-w-0">
       <ol className="flex-1 min-w-0 flex items-start" aria-label="Academic setup workflow">
         {ACADEMIC_SETUP_STEPS.map((step, i) => {
           const isCompleted = completedSet.has(step.key);
@@ -142,6 +143,7 @@ const SetupStepper: React.FC<SetupStepperProps> = ({
           <i className="fa-solid fa-arrow-right ml-1.5" aria-hidden="true" />
         </Link>
       )}
+      </div>
     </div>
   );
 };

@@ -945,10 +945,10 @@ const UserManagement: React.FC = () => {
 
       {/* TABS & SEARCH */}
       <div className="space-y-4">
-          <div className="flex border-b border-slate-200 dark:border-slate-700">
+          <div className="flex max-w-full overflow-x-auto border-b border-slate-200 dark:border-slate-700">
               <button
                   onClick={() => setActiveTab('STUDENTS')}
-                  className={`px-6 py-3 text-sm font-bold uppercase tracking-wide transition-all border-b-2 ${
+                  className={`shrink-0 px-4 sm:px-6 py-3 text-sm font-bold uppercase tracking-wide transition-all border-b-2 ${
                       activeTab === 'STUDENTS'
                       ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400 dark:border-emerald-500'
                       : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 dark:text-slate-400'
@@ -958,7 +958,7 @@ const UserManagement: React.FC = () => {
               </button>
               <button
                   onClick={() => setActiveTab('STAFF')}
-                  className={`px-6 py-3 text-sm font-bold uppercase tracking-wide transition-all border-b-2 ${
+                  className={`shrink-0 px-4 sm:px-6 py-3 text-sm font-bold uppercase tracking-wide transition-all border-b-2 ${
                       activeTab === 'STAFF'
                       ? 'border-blue-600 text-blue-700 dark:text-blue-400 dark:border-blue-500'
                       : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 dark:text-slate-400'

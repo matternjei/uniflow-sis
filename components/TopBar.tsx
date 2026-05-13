@@ -85,8 +85,8 @@ const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme }) => 
   };
 
   return (
-    <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/80 backdrop-blur-md border-b border-brand-100/50 dark:border-slate-800 h-16 flex items-center justify-between px-4 lg:px-8 print:hidden">
-      <div className="flex items-center">
+    <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/80 backdrop-blur-md border-b border-brand-100/50 dark:border-slate-800 h-16 flex min-w-0 items-center justify-between gap-2 px-4 lg:px-8 print:hidden">
+      <div className="flex min-w-0 items-center">
         <button
           onClick={onMenuClick}
           aria-label="Open navigation menu"
@@ -96,7 +96,7 @@ const TopBar: React.FC<TopBarProps> = ({ onMenuClick, isDark, toggleTheme }) => 
         </button>
       </div>
 
-      <div className="flex items-center space-x-4">
+      <div className="flex shrink-0 items-center space-x-2 sm:space-x-4">
         {/* Notifications */}
         <div className="relative" ref={dropdownRef}>
           <button

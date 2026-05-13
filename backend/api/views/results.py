@@ -346,6 +346,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
+        if self.action in ('mark_viewed',):
+            return [IsAuthenticated()]
         if self.action in ('bulk_upload',):
             return [IsStaffRole()]
         if self.action in ('principal_approve',):

@@ -49,7 +49,7 @@ const Layout: React.FC = () => {
       <div className={`${isDashboard ? 'min-h-screen bg-[#e0f2f1] dark:bg-slate-950 print:bg-white' : 'min-h-screen bg-[#f8f7fc] dark:bg-slate-950 flex print:bg-white print:block'}`}>
         {!isDashboard && <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />}
 
-        <div className={`${isDashboard ? 'min-h-screen print:h-auto' : 'flex-1 lg:ml-64 flex flex-col min-h-screen transition-all duration-300 print:ml-0 print:h-auto'}`}>
+        <div className={`${isDashboard ? 'min-h-screen print:h-auto' : 'min-w-0 flex-1 lg:ml-64 flex flex-col min-h-screen transition-all duration-300 print:ml-0 print:h-auto'}`}>
           {!isDashboard && (
             <TopBar
               onMenuClick={() => setSidebarOpen(true)}
@@ -58,8 +58,8 @@ const Layout: React.FC = () => {
             />
           )}
 
-          <main id="main-content" tabIndex={-1} className={`${isDashboard ? 'min-h-screen p-3 sm:p-5 outline-none print:p-0' : 'flex-1 p-4 lg:p-8 pb-20 lg:pb-8 overflow-y-auto print:p-0 print:overflow-visible outline-none'}`}>
-            <div className={`${isDashboard ? 'w-full' : 'max-w-7xl mx-auto print:max-w-none'}`}>
+          <main id="main-content" tabIndex={-1} className={`${isDashboard ? 'min-h-screen p-3 sm:p-5 outline-none print:p-0' : 'min-w-0 flex-1 p-4 lg:p-8 pb-20 lg:pb-8 overflow-y-auto print:p-0 print:overflow-visible outline-none'}`}>
+            <div className={`${isDashboard ? 'w-full' : 'w-full min-w-0 max-w-7xl mx-auto print:max-w-none'}`}>
               {!isDashboard && <Breadcrumbs className="mb-4 print:hidden" />}
               {/* key resets the boundary on every navigation so stale errors don't bleed across pages */}
               <ErrorBoundary key={location.pathname}>

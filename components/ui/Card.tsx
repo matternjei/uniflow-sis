@@ -48,7 +48,7 @@ const Card: React.FC<CardProps> = ({
   return (
     <div
       className={`
-        rounded-xl shadow-soft transition-all duration-200
+        min-w-0 rounded-xl shadow-soft transition-all duration-200
         ${variantClasses[variant]}
         ${hover ? 'hover-lift cursor-pointer' : ''}
         ${onClick ? 'cursor-pointer' : ''}
