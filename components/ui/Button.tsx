@@ -14,15 +14,15 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    'bg-brand-600 text-white hover:bg-brand-700 focus:ring-brand-500 border-transparent shadow-sm shadow-brand-600/20 hover:shadow-md hover:shadow-brand-600/30',
+    'bg-brand-700 text-white hover:bg-brand-800 focus:ring-brand-500 border-transparent shadow-sm shadow-brand-700/20 hover:shadow-md hover:shadow-brand-700/25',
   secondary:
-    'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 focus:ring-slate-400 border-transparent',
+    'bg-brand-50 text-brand-800 hover:bg-brand-100 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 focus:ring-brand-500 border-transparent',
   danger:
     'bg-red-600 text-white hover:bg-red-700 focus:ring-red-500 border-transparent shadow-sm shadow-red-600/20',
   ghost:
-    'bg-transparent text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 focus:ring-slate-400 border-transparent',
+    'bg-transparent text-brand-800 hover:bg-brand-50 dark:text-slate-300 dark:hover:bg-slate-800 focus:ring-brand-500 border-transparent',
   outline:
-    'bg-transparent border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 focus:ring-brand-500',
+    'bg-white/60 dark:bg-transparent border-[#bec9c5] dark:border-slate-700 text-brand-800 dark:text-slate-300 hover:bg-brand-50 dark:hover:bg-slate-800 focus:ring-brand-500',
   accent:
     'bg-accent-500 text-white hover:bg-accent-600 focus:ring-accent-400 border-transparent shadow-sm shadow-accent-500/20 hover:shadow-md hover:shadow-accent-500/30',
   warning:
@@ -52,7 +52,7 @@ const Button: React.FC<ButtonProps> = ({
   return (
     <button
       className={`
-        inline-flex items-center justify-center font-medium rounded-lg border
+        inline-flex items-center justify-center font-medium rounded-xl border
         transition-all duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-offset-1
         hover:-translate-y-0.5 active:translate-y-0
         disabled:opacity-60 disabled:cursor-not-allowed

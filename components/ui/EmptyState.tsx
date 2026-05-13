@@ -22,12 +22,12 @@ const EmptyState: React.FC<EmptyStateProps> = ({
 }) => {
   return (
     <div role="status" className={`flex flex-col items-center justify-center py-12 px-4 text-center ${className}`}>
-      <div className="w-16 h-16 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center mb-4">
+      <div className="w-16 h-16 rounded-2xl bg-brand-50 dark:bg-brand-900/20 flex items-center justify-center mb-4">
         {typeof icon === 'string'
-          ? <i className={`${icon} text-2xl text-slate-400 dark:text-slate-500`} />
+          ? <i className={`${icon} text-2xl text-brand-600 dark:text-brand-300`} />
           : icon}
       </div>
-      <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-1">
+      <h3 className="text-lg font-semibold text-brand-900 dark:text-white mb-1">
         {title}
       </h3>
       {description && (

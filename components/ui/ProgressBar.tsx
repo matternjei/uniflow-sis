@@ -13,8 +13,8 @@ const variantClasses: Record<NonNullable<ProgressBarProps['variant']>, string> =
   success: 'bg-emerald-500',
   warning: 'bg-amber-500',
   danger:  'bg-red-500',
-  info:    'bg-blue-500',
-  default: 'bg-brand-600',
+  info:    'bg-brand-500',
+  default: 'bg-brand-700',
 };
 
 const sizeClasses: Record<NonNullable<ProgressBarProps['size']>, string> = {
@@ -47,7 +47,7 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
           )}
         </div>
       )}
-      <div className={`w-full rounded-full bg-slate-100 dark:bg-slate-700 ${sizeClasses[size]}`}>
+      <div className={`w-full rounded-full bg-brand-50 dark:bg-slate-700 ${sizeClasses[size]}`}>
         <div
           className={`${sizeClasses[size]} rounded-full transition-all duration-500 ease-out ${variantClasses[variant]}`}
           style={{ width: `${clamped}%` }}

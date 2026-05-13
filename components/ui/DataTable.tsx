@@ -254,10 +254,10 @@ function DataTable<T extends Record<string, any>>({
 
   if (loading) {
     return (
-      <div className={`bg-white dark:bg-slate-800 rounded-xl shadow-soft border border-slate-100/80 dark:border-slate-700 overflow-hidden ${className}`}>
+      <div className={`bg-white dark:bg-slate-800 rounded-[24px] shadow-soft border border-[#bec9c5]/70 dark:border-slate-700 overflow-hidden ${className}`}>
         <table className="w-full">
           <thead>
-            <tr className="bg-slate-50/80 dark:bg-slate-800/50">
+            <tr className="bg-[#f1f8f7] dark:bg-slate-800/50">
               {columns.map((col) => (
                 <th key={col.key} className={`${headerPadding} text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400`}>
                   {col.header}
@@ -283,7 +283,7 @@ function DataTable<T extends Record<string, any>>({
 
   if (data.length === 0 && !serverSide) {
     return (
-      <div className={`bg-white dark:bg-slate-800 rounded-xl shadow-soft border border-slate-100/80 dark:border-slate-700 ${className}`}>
+      <div className={`bg-white dark:bg-slate-800 rounded-[24px] shadow-soft border border-[#bec9c5]/70 dark:border-slate-700 ${className}`}>
         <EmptyState
           icon={emptyIcon}
           title={emptyTitle}
@@ -294,10 +294,10 @@ function DataTable<T extends Record<string, any>>({
   }
 
   return (
-    <div className={`bg-white dark:bg-slate-800 rounded-xl shadow-soft border border-slate-100/80 dark:border-slate-700 overflow-hidden ${className}`}>
+    <div className={`bg-white dark:bg-slate-800 rounded-[24px] shadow-soft border border-[#bec9c5]/70 dark:border-slate-700 overflow-hidden ${className}`}>
       {/* Toolbar */}
       {hasToolbar && (
-        <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-slate-100 dark:border-slate-700">
+        <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-[#bec9c5]/50 bg-white dark:border-slate-700 dark:bg-slate-800">
           {/* Selection info + actions */}
           {enableRowSelection && selectedCount > 0 && (
             <div className="flex items-center gap-2 mr-2">
@@ -320,7 +320,7 @@ function DataTable<T extends Record<string, any>>({
                   else setInternalGlobalFilter(e.target.value);
                 }}
                 placeholder="Search all columns..."
-                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none transition"
+                className="w-full pl-9 pr-3 py-2 text-sm bg-[#f1f8f7] dark:bg-slate-900/50 border border-[#bec9c5] dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 outline-none transition"
               />
             </div>
           )}
@@ -344,7 +344,7 @@ function DataTable<T extends Record<string, any>>({
 
       {/* Column filters row */}
       {enableColumnFilters && (
-        <div className="flex flex-wrap items-center gap-2 px-4 py-2 bg-slate-50/50 dark:bg-slate-800/30 border-b border-slate-100 dark:border-slate-700">
+        <div className="flex flex-wrap items-center gap-2 px-4 py-2 bg-[#f1f8f7]/80 dark:bg-slate-800/30 border-b border-[#bec9c5]/50 dark:border-slate-700">
           {table.getAllLeafColumns().filter((col) => col.getCanFilter()).map((column) => {
             const meta = column.columnDef.meta as any;
             const filterType = meta?.filterable;
@@ -354,7 +354,7 @@ function DataTable<T extends Record<string, any>>({
                   key={column.id}
                   value={(column.getFilterValue() as string) ?? ''}
                   onChange={(e) => column.setFilterValue(e.target.value || undefined)}
-                  className="text-xs px-2 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none"
+                  className="text-xs px-2 py-1.5 bg-white dark:bg-slate-800 border border-[#bec9c5] dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-brand-600/20 outline-none"
                 >
                   <option value="">{column.columnDef.header as string}: All</option>
                   {meta.filterOptions.map((opt: { label: string; value: string }) => (
@@ -370,7 +370,7 @@ function DataTable<T extends Record<string, any>>({
                 value={(column.getFilterValue() as string) ?? ''}
                 onChange={(e) => column.setFilterValue(e.target.value || undefined)}
                 placeholder={`Filter ${column.columnDef.header as string}...`}
-                className="text-xs px-2 py-1.5 w-32 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none"
+                className="text-xs px-2 py-1.5 w-32 bg-white dark:bg-slate-800 border border-[#bec9c5] dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-brand-600/20 outline-none"
               />
             );
           })}
@@ -390,7 +390,7 @@ function DataTable<T extends Record<string, any>>({
         <table className="w-full">
           <thead>
             {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id} className="bg-slate-50/80 dark:bg-slate-800/50">
+              <tr key={headerGroup.id} className="bg-[#f1f8f7] dark:bg-slate-800/50">
                 {headerGroup.headers.map((header) => {
                   const meta = header.column.columnDef.meta as any;
                   const canSort = header.column.getCanSort();
@@ -428,7 +428,7 @@ function DataTable<T extends Record<string, any>>({
                 className={`
                   transition-all duration-200 ease-in-out
                   ${row.getIsSelected() ? 'bg-brand-50/30 dark:bg-brand-900/20' : ''}
-                  ${onRowClick ? 'cursor-pointer hover:bg-brand-50/50 dark:hover:bg-brand-900/10' : 'hover:bg-slate-50/50 dark:hover:bg-slate-800/50'}
+                  ${onRowClick ? 'cursor-pointer hover:bg-brand-50/70 dark:hover:bg-brand-900/10' : 'hover:bg-[#f1f8f7]/70 dark:hover:bg-slate-800/50'}
                 `.trim()}
                 onClick={onRowClick ? () => onRowClick(row.original) : undefined}
               >
@@ -451,7 +451,7 @@ function DataTable<T extends Record<string, any>>({
 
       {/* Pagination */}
       {totalPageCount > 1 && (
-        <div className="flex items-center justify-between px-6 py-3 border-t border-slate-100 dark:border-slate-700">
+        <div className="flex items-center justify-between px-6 py-3 border-t border-[#bec9c5]/50 bg-white dark:border-slate-700 dark:bg-slate-800">
           <span className="text-sm text-slate-500 dark:text-slate-400">
             Showing {currentPage * pagination.pageSize + 1}-{Math.min((currentPage + 1) * pagination.pageSize, totalRowCount)} of {totalRowCount}
           </span>
@@ -459,7 +459,7 @@ function DataTable<T extends Record<string, any>>({
             <button
               onClick={() => table.previousPage()}
               disabled={!table.getCanPreviousPage()}
-              className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="px-3 py-1.5 text-sm rounded-xl border border-[#bec9c5] dark:border-slate-700 text-brand-800 dark:text-slate-300 hover:bg-brand-50 dark:hover:bg-slate-800 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <i className="fa-solid fa-chevron-left text-xs" />
             </button>
@@ -473,8 +473,8 @@ function DataTable<T extends Record<string, any>>({
                   className={`
                     px-3 py-1.5 text-sm rounded-xl transition
                     ${pageNum === currentPage
-                      ? 'bg-brand-600 text-white'
-                      : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}
+                      ? 'bg-brand-700 text-white'
+                      : 'border border-[#bec9c5] dark:border-slate-700 text-brand-800 dark:text-slate-300 hover:bg-brand-50 dark:hover:bg-slate-800'}
                   `.trim()}
                 >
                   {pageNum + 1}
@@ -484,7 +484,7 @@ function DataTable<T extends Record<string, any>>({
             <button
               onClick={() => table.nextPage()}
               disabled={!table.getCanNextPage()}
-              className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="px-3 py-1.5 text-sm rounded-xl border border-[#bec9c5] dark:border-slate-700 text-brand-800 dark:text-slate-300 hover:bg-brand-50 dark:hover:bg-slate-800 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <i className="fa-solid fa-chevron-right text-xs" />
             </button>
@@ -511,14 +511,14 @@ function ColumnVisibilityDropdown<T>({ table, columns }: { table: any; columns: 
     <div className="relative">
       <button
         onClick={() => setOpen(!open)}
-        className="px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+        className="px-3 py-2 text-xs font-medium text-brand-800 dark:text-slate-300 bg-brand-50 dark:bg-slate-900/50 border border-[#bec9c5] dark:border-slate-700 rounded-xl hover:bg-brand-100 dark:hover:bg-slate-800 transition"
       >
         <i className="fa-solid fa-columns mr-1.5" />Columns
       </button>
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full mt-1 z-20 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg py-1 min-w-[180px]">
+          <div className="absolute right-0 top-full mt-1 z-20 bg-white dark:bg-slate-800 border border-[#bec9c5]/70 dark:border-slate-700 rounded-2xl shadow-soft py-1 min-w-[180px]">
             {table.getAllLeafColumns()
               .filter((col: any) => col.id !== '__select')
               .map((column: any) => (
@@ -550,14 +550,14 @@ function ExportDropdown({ onCSV, onExcel }: { onCSV: () => void; onExcel: () => 
     <div className="relative">
       <button
         onClick={() => setOpen(!open)}
-        className="px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+        className="px-3 py-2 text-xs font-medium text-brand-800 dark:text-slate-300 bg-brand-50 dark:bg-slate-900/50 border border-[#bec9c5] dark:border-slate-700 rounded-xl hover:bg-brand-100 dark:hover:bg-slate-800 transition"
       >
         <i className="fa-solid fa-download mr-1.5" />Export
       </button>
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full mt-1 z-20 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg py-1 min-w-[140px]">
+          <div className="absolute right-0 top-full mt-1 z-20 bg-white dark:bg-slate-800 border border-[#bec9c5]/70 dark:border-slate-700 rounded-2xl shadow-soft py-1 min-w-[140px]">
             <button
               onClick={() => { onCSV(); setOpen(false); }}
               className="w-full text-left px-3 py-1.5 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50"

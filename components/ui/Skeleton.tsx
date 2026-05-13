@@ -17,7 +17,7 @@ const Skeleton: React.FC<SkeletonProps> = ({
   className = '',
   lines = 1,
 }) => {
-  const base = 'animate-pulse bg-slate-200 dark:bg-slate-700 rounded';
+  const base = 'animate-pulse bg-brand-100/70 dark:bg-slate-700 rounded';
 
   if (variant === 'text') {
     return (
@@ -48,7 +48,7 @@ const Skeleton: React.FC<SkeletonProps> = ({
   if (variant === 'card') {
     return (
       <div
-        className={`${base} rounded-xl ${className}`}
+        className={`${base} rounded-[24px] ${className}`}
         style={{ width: width || '100%', height: height || '160px' }}
       />
     );
@@ -57,7 +57,7 @@ const Skeleton: React.FC<SkeletonProps> = ({
   // rectangular
   return (
     <div
-      className={`${base} rounded-lg ${className}`}
+      className={`${base} rounded-xl ${className}`}
       style={{ width: width || '100%', height: height || '48px' }}
     />
   );

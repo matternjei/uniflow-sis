@@ -101,7 +101,7 @@ const Modal: React.FC<ModalProps> = ({
 
   return createPortal(
     <div
-      className={`fixed inset-0 z-50 overflow-y-auto transition-colors duration-200 ${closing ? 'bg-black/0' : 'bg-black/50 backdrop-blur-sm'}`}
+      className={`fixed inset-0 z-50 overflow-y-auto transition-colors duration-200 ${closing ? 'bg-black/0' : 'bg-brand-950/45 backdrop-blur-sm'}`}
       onClick={closeOnBackdrop ? handleClose : undefined}
       style={{ animation: closing ? 'none' : 'fadeIn 0.2s ease-out forwards' }}
       role="presentation"
@@ -114,9 +114,10 @@ const Modal: React.FC<ModalProps> = ({
           aria-modal="true"
           aria-labelledby={title ? 'modal-title' : undefined}
           className={`
-            relative bg-white dark:bg-slate-900 rounded-t-xl sm:rounded-xl w-full
+            relative bg-white dark:bg-slate-900 rounded-t-[28px] sm:rounded-[28px] w-full
             max-h-[90vh] flex flex-col
-            shadow-[0_25px_60px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_60px_-12px_rgba(0,0,0,0.5)]
+            border border-[#bec9c5]/70 dark:border-slate-700
+            shadow-[0_30px_70px_-24px_rgba(0,77,64,0.45)] dark:shadow-[0_25px_60px_-12px_rgba(0,0,0,0.5)]
             ${sizeClasses[size]}
           `.trim()}
           onClick={(e) => e.stopPropagation()}
@@ -127,14 +128,14 @@ const Modal: React.FC<ModalProps> = ({
           }}
         >
           {title && (
-            <div className="flex-shrink-0 bg-white dark:bg-slate-900 flex items-center justify-between px-5 sm:px-6 py-4 border-b border-slate-100 dark:border-slate-700 rounded-t-xl">
-              <h3 id="modal-title" className="text-lg font-semibold text-slate-900 dark:text-white">
+            <div className="flex-shrink-0 bg-white dark:bg-slate-900 flex items-center justify-between px-5 sm:px-6 py-4 border-b border-[#bec9c5]/60 dark:border-slate-700 rounded-t-[28px]">
+              <h3 id="modal-title" className="text-lg font-semibold text-brand-900 dark:text-white">
                 {title}
               </h3>
               <button
                 onClick={handleClose}
                 aria-label="Close dialog"
-                className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:text-slate-300 dark:hover:bg-slate-800 transition-all"
+                className="w-8 h-8 flex items-center justify-center rounded-xl text-slate-400 hover:text-brand-800 hover:bg-brand-50 dark:hover:text-slate-300 dark:hover:bg-slate-800 transition-all"
               >
                 <i className="fa-solid fa-xmark text-lg" />
               </button>
@@ -144,7 +145,7 @@ const Modal: React.FC<ModalProps> = ({
           <div className="flex-1 min-h-0 px-5 sm:px-6 py-4 overflow-y-auto overscroll-contain">{children}</div>
 
           {footer && (
-            <div className="flex-shrink-0 bg-white dark:bg-slate-900 px-5 sm:px-6 py-4 border-t border-slate-100 dark:border-slate-700 flex items-center justify-end gap-3 rounded-b-xl">
+            <div className="flex-shrink-0 bg-white dark:bg-slate-900 px-5 sm:px-6 py-4 border-t border-[#bec9c5]/60 dark:border-slate-700 flex flex-wrap items-center justify-end gap-3 rounded-b-[28px]">
               {footer}
             </div>
           )}

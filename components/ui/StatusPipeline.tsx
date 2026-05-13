@@ -39,8 +39,8 @@ const StatusPipeline: React.FC<StatusPipelineProps> = ({
                   ${isCompleted
                     ? 'bg-emerald-500 border-emerald-500 text-white'
                     : isCurrent
-                      ? 'bg-brand-600 border-brand-600 text-white'
-                      : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-400 dark:text-slate-500'}
+                      ? 'bg-brand-700 border-brand-700 text-white'
+                      : 'bg-white dark:bg-slate-800 border-[#bec9c5] dark:border-slate-600 text-slate-400 dark:text-slate-500'}
                 `.trim()}
               >
                 {isCompleted ? (
@@ -75,7 +75,7 @@ const StatusPipeline: React.FC<StatusPipelineProps> = ({
                   ${size === 'sm' ? 'mt-[-1rem]' : 'mt-[-1.25rem]'}
                   ${i < currentIndex
                     ? 'bg-emerald-500'
-                    : 'bg-slate-200 dark:bg-slate-700'}
+                    : 'bg-[#bec9c5] dark:bg-slate-700'}
                 `.trim()}
               />
             )}

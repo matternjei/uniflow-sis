@@ -41,12 +41,12 @@ const Textarea: React.FC<TextareaProps> = ({
           bg-white dark:bg-slate-700
           text-slate-900 dark:text-white
           placeholder-slate-400 dark:placeholder-slate-500
-          focus:ring-2 focus:ring-brand-500/30 focus:border-brand-400 focus:outline-none
+          focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 focus:outline-none
           disabled:opacity-60 disabled:cursor-not-allowed
           transition-colors resize-y
           ${error
             ? 'border-red-400 dark:border-red-500 focus:ring-red-500'
-            : 'border-slate-200 dark:border-slate-600'}
+            : 'border-[#bec9c5] dark:border-slate-600'}
           ${className}
         `.trim()}
         {...props}

@@ -48,16 +48,16 @@ const Input: React.FC<InputProps> = ({
           aria-describedby={describedBy}
           aria-required={props.required || undefined}
           className={`
-            w-full px-3.5 py-2.5 rounded-lg border text-sm
+            w-full px-3.5 py-2.5 rounded-xl border text-sm
             bg-white dark:bg-slate-700
             text-slate-900 dark:text-white
             placeholder-slate-400 dark:placeholder-slate-500
-            focus:ring-2 focus:ring-brand-500/30 focus:border-brand-400 focus:outline-none
+            focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 focus:outline-none
             disabled:opacity-60 disabled:cursor-not-allowed
             transition-all duration-200 ease-in-out
             ${error
               ? 'border-red-400 dark:border-red-500 focus:ring-red-500'
-              : 'border-slate-200 dark:border-slate-600'}
+              : 'border-[#bec9c5] dark:border-slate-600'}
             ${icon ? 'pl-10' : ''}
             ${iconRight ? 'pr-10' : ''}
             ${className}

@@ -51,9 +51,9 @@ const Tabs: React.FC<TabsProps> = ({
       className={`
         inline-flex items-center gap-2 text-sm font-medium transition-all whitespace-nowrap
         ${pillStyle
-          ? `px-4 py-2 rounded-lg ${isActive
-              ? 'bg-brand-600 text-white shadow-sm shadow-brand-600/20'
-              : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`
+          ? `px-4 py-2 rounded-xl ${isActive
+              ? 'bg-brand-700 text-white shadow-sm shadow-brand-700/20'
+              : 'bg-brand-50 text-brand-800 hover:bg-brand-100 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`
           : `px-4 py-3 border-b-2 ${isActive
               ? 'border-brand-600 text-brand-600 dark:text-brand-400 dark:border-brand-400'
               : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'}`
@@ -67,7 +67,7 @@ const Tabs: React.FC<TabsProps> = ({
           className={`
             ml-1 px-2 py-0.5 rounded-full text-xs font-semibold
             ${isActive
-              ? (pillStyle ? 'bg-white/20 text-white' : 'bg-brand-50 text-brand-600 dark:bg-brand-900/20 dark:text-brand-400')
+              ? (pillStyle ? 'bg-white/20 text-white' : 'bg-brand-50 text-brand-700 dark:bg-brand-900/20 dark:text-brand-400')
               : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'}
           `.trim()}
         >
@@ -85,7 +85,7 @@ const Tabs: React.FC<TabsProps> = ({
       {tabList}
     </div>
   ) : (
-    <div className={`border-b border-slate-200 dark:border-slate-700 ${className}`}>
+    <div className={`border-b border-[#bec9c5]/70 dark:border-slate-700 ${className}`}>
       <div role="tablist" className="flex gap-0 -mb-px overflow-x-auto">
         {tabList}
       </div>
