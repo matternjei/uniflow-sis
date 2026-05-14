@@ -366,12 +366,14 @@ export async function checkDjangoBackendHealth(): Promise<BackendHealthResult> {
  * - Injects `role: 'STUDENT'` (not included in Django serializer)
  */
 export function mapStudent(raw: Record<string, unknown>): Student {
+    const studentId = String(raw.studentId || raw.student_id || raw.studentIdNumber || raw.student_id_number || '');
+    const djangoPk = Number(raw.djangoPk || raw.id || 0);
     return {
         ...raw,
-        id: String(raw.studentId || raw.id || ''),
-        studentId: String(raw.studentId || ''),
+        id: String(studentId || raw.id || ''),
+        studentId,
         // djangoPk: the raw integer PK from the DB — used for FK fields in POST requests
-        djangoPk: Number(raw.id || 0),
+        djangoPk,
         role: 'STUDENT' as const,
     } as unknown as Student;
 }

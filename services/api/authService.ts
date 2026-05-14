@@ -115,9 +115,8 @@ export async function loginUserDjango(identifier: string, password: string): Pro
         }
         const data = await res.json() as { token: string; user: Record<string, unknown> };
         setLocalAuthToken(data.token);
-        const raw = data.user;
-        const mapped = raw.role === 'STUDENT' || raw.studentId ? mapStudent(raw) : mapStaffUser(raw);
-        return { ...mapped, authUid: `local:${mapped.id}` } as User;
+        const profile = await getMe();
+        return { ...profile, authUid: `local:${profile.id}` } as User;
     };
 
     const localUser = await loginWithLocalDjango();

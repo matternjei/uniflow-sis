@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Course, CourseOffering, CourseType, Programme, User, UserRole } from '../types';
 import { fetchCourses, fetchStaffUsers, fetchMountedCourses, fetchAcademicConfig, fetchProgrammes } from '../services/dataService';
 import { mountCourseInstance, assignTutorToMountedCourse, unmountCourseInstance, fetchMountedInstances } from '../services/courseService';
+import { updateCourseOffering } from '../services/api';
 import { Badge, Button, Card, Input, ConfirmDialog, HelpHint } from './ui';
 import SessionSelect from './admin/SessionSelect';
 import { useActiveSession } from '../hooks/useActiveSession';
@@ -38,6 +39,14 @@ interface MountedCourse {
 
 const SEMESTERS = ['1', '2'];
 const LEGACY_PROGRAMME_FILTER = '__legacy__';
+
+const defaultRegistrationDeadline = () => {
+  const deadline = new Date();
+  deadline.setFullYear(deadline.getFullYear() + 1);
+  deadline.setHours(23, 59, 0, 0);
+  const offsetMs = deadline.getTimezoneOffset() * 60_000;
+  return new Date(deadline.getTime() - offsetMs).toISOString().slice(0, 16);
+};
 
 const staffAssignmentId = (staffMember: User) =>
   String((staffMember as any).firebaseUid || (staffMember as any).authUid || staffMember.id || '');
@@ -214,6 +223,11 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
     return result.sort((a, b) => a.courseCode.localeCompare(b.courseCode));
   }, [mounted, academicYear, semester, level, programmeId, viewSearch, showOnlyUnassigned]);
 
+  useEffect(() => {
+    if (bulkDeadline || currentMounted.length === 0) return;
+    setBulkDeadline(defaultRegistrationDeadline());
+  }, [bulkDeadline, currentMounted.length]);
+
   // Count unassigned mounts across the full (non-filtered) snapshot so the
   // focus chip stays meaningful when the operator clears the filter.
   const unassignedCount = useMemo(() => {
@@ -389,10 +403,10 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
       setProcessing(true);
       await Promise.all(
         currentMounted.map(m =>
-          import('../services/api').then(api => api.updateCourseOffering(m.id, { 
+          updateCourseOffering(m.id, {
             isRegistrationOpen: open,
             registrationDeadline: bulkDeadline ? new Date(bulkDeadline).toISOString() : null
-          }))
+          })
         )
       );
       const updatedIds = new Set(currentMounted.map(m => m.id));

@@ -345,7 +345,7 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
 
             # Isolation: Tutors only see registrations for their own courses
             if _in_group(user, 'Tutor') and not _in_group(user, 'Admin', 'HOD'):
-                qs = qs.filter(offering__tutor=user)
+                qs = qs.filter(_tutor_user_filter(user, 'offering__tutor'))
                 
             return qs.all()
         profile = _student_profile_for_user(user)

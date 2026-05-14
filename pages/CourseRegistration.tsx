@@ -82,6 +82,22 @@ const RegistrationCountdown: React.FC<{ deadlines: string[] }> = ({ deadlines })
     );
 };
 
+const offeringMatchesStudentProgramme = (inst: any, student: any): boolean => {
+    const offeringProgrammeId = String(inst.programmeId || inst.programme_id || '').trim().toLowerCase();
+    const offeringProgrammeName = String(inst.programmeName || inst.programme_name || '').trim().toLowerCase();
+    const studentProgrammeId = String(student?.programmeId || student?.programme_id || '').trim().toLowerCase();
+    const studentProgrammeName = String(student?.program || '').trim().toLowerCase();
+
+    if (!offeringProgrammeId && !offeringProgrammeName) return true;
+    if (!studentProgrammeId && !studentProgrammeName) return true;
+
+    return (
+        (!!studentProgrammeId && offeringProgrammeId === studentProgrammeId) ||
+        (!!studentProgrammeName && offeringProgrammeName === studentProgrammeName) ||
+        (!!studentProgrammeName && offeringProgrammeId === studentProgrammeName)
+    );
+};
+
 
 const CourseRegistration: React.FC = () => {
   const { user } = useAuth();
@@ -184,6 +200,7 @@ const CourseRegistration: React.FC = () => {
                           inst.semester === activeSem &&
                           (inst.type === 'CORE' || !inst.type) &&
                           inst.level === studentLevel &&
+                          offeringMatchesStudentProgramme(inst, user) &&
                           (inst.is_registration_open === true || inst.isRegistrationOpen === true)
                       )
                       .map(inst => inst.courseId);
@@ -424,7 +441,6 @@ const CourseRegistration: React.FC = () => {
   };
 
   const visibleCourses = useMemo(() => {
-    const studentProgId = user?.role === UserRole.STUDENT ? user.program || '' : '';
     return courseCatalog.filter(c =>
         mountedInstances.some(inst =>
             inst.courseId === c.id &&
@@ -435,7 +451,7 @@ const CourseRegistration: React.FC = () => {
             // For students: filter to their programme and enforce isRegistrationOpen unless they've already registered
             (user?.role !== UserRole.STUDENT ||
                 (
-                    (!inst.programmeId || !studentProgId || inst.programmeId === studentProgId) &&
+                    offeringMatchesStudentProgramme(inst, user) &&
                     (inst.level === ((user as any)?.level || 100)) &&
                     (inst.isRegistrationOpen || inst.is_registration_open || isRegisteredInSession)
                 )

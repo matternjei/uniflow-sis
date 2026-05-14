@@ -278,7 +278,21 @@ export async function deleteCoursePrerequisite(id: string): Promise<void> {
 
 export async function fetchRegisteredStudentIds(offeringId?: string): Promise<string[]> {
     const regs = await fetchList<Record<string, unknown>>('/registrations/' + qs(offeringId ? { offering: offeringId } : {}));
-    return regs.map(r => String((r as any).studentId || (r as any).student || ''));
+    const identifiers = new Set<string>();
+    for (const r of regs) {
+        [
+            (r as any).studentIdNumber,
+            (r as any).student_id_number,
+            (r as any).studentId,
+            (r as any).student_id,
+            (r as any).student,
+        ].forEach(value => {
+            if (value !== undefined && value !== null && String(value) !== '') {
+                identifiers.add(String(value));
+            }
+        });
+    }
+    return Array.from(identifiers);
 }
 
 export async function checkPrerequisitesMet(
@@ -305,9 +319,18 @@ export async function checkPrerequisitesMet(
 export async function fetchCourseRegistrationsMap(
     courseId: string,
 ): Promise<Record<string, unknown>[]> {
-    return fetchList<Record<string, unknown>>(
+    const rows = await fetchList<Record<string, unknown>>(
         '/registrations/' + qs({ course_id: courseId }),
     );
+    return rows.map(row => ({
+        ...row,
+        studentId: row.studentId ?? row.student_id_number ?? row.student,
+        studentIdNumber: row.studentIdNumber ?? row.student_id_number ?? row.student,
+        studentName: row.studentName ?? row.student_name ?? '',
+        offeringId: row.offeringId ?? row.offering,
+        registrationType: row.registrationType ?? row.registration_type,
+        registrationStatus: row.registrationStatus ?? row.registration_status ?? 'REGISTERED',
+    }));
 }
 
 export async function fetchSemesters(params?: { academicSession?: string }): Promise<Semester[]> {
