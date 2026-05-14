@@ -340,6 +340,8 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                     <FeatureGuard feature="staff_course_mounting">
                       <NavItem to="/course-manager" icon="fa-solid fa-chalkboard-user" label="Course Manager" isActive={isActive('/course-manager')} onClose={onClose} />
                     </FeatureGuard>
+                    <NavItem to="/registration-status" icon="fa-solid fa-list-check" label="Registration Status" isActive={isActive('/registration-status')} onClose={onClose} />
+                    <NavItem to="/exam-register" icon="fa-solid fa-file-signature" label="Exam Register" isActive={isActive('/exam-register')} onClose={onClose} />
                     <NavItem to="/timetable" icon="fa-solid fa-calendar-week" label="Timetable" isActive={isActive('/timetable')} onClose={onClose} />
                     <NavItem to="/exam-timetable" icon="fa-solid fa-calendar-check" label="Exam Timetable" isActive={isActive('/exam-timetable')} onClose={onClose} />
                     <NavItem to="/calendar" icon="fa-solid fa-calendar-days" label="Calendar" isActive={isActive('/calendar')} onClose={onClose} />

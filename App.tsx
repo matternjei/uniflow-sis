@@ -44,6 +44,8 @@ const StudentPromotions   = lazy(() => import('./pages/StudentPromotions'));
 const StudentDirectory    = lazy(() => import('./pages/StudentDirectory'));
 const Announcements       = lazy(() => import('./pages/Announcements'));
 const AcademicSetup       = lazy(() => import('./pages/AcademicSetup'));
+const RegistrationStatus  = lazy(() => import('./pages/RegistrationStatus'));
+const ExamRegister        = lazy(() => import('./pages/ExamRegister'));
 const TutorAnalytics      = lazy(() => import('./pages/TutorAnalytics'));
 const AdminFeatureControl = lazy(() => import('./pages/AdminFeatureControl'));
 const AdminPrivileges    = lazy(() => import('./pages/AdminPrivileges'));
@@ -175,6 +177,8 @@ const AppRoutes = () => {
           <Route path="admin/settings" element={<RoleRoute allowed={[UserRole.ADMIN]}><AdminSettings /></RoleRoute>} />
           <Route path="admin/transcript/generate" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><GenerateTranscript /></RoleRoute>} />
           <Route path="academic-setup" element={<RoleRoute allowed={[UserRole.ADMIN]}><AcademicSetup /></RoleRoute>} />
+          <Route path="registration-status" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><RegistrationStatus /></RoleRoute>} />
+          <Route path="exam-register" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><ExamRegister /></RoleRoute>} />
           <Route path="student-directory" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><StudentDirectory /></RoleRoute>} />
           <Route path="student-directory/:studentId" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><StudentProfile /></RoleRoute>} />
           <Route path="profile" element={<Profile />} />

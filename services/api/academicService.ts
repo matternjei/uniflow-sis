@@ -318,9 +318,10 @@ export async function checkPrerequisitesMet(
 
 export async function fetchCourseRegistrationsMap(
     courseId: string,
+    options?: { forResultsEntry?: boolean },
 ): Promise<Record<string, unknown>[]> {
     const rows = await fetchList<Record<string, unknown>>(
-        '/registrations/' + qs({ course_id: courseId }),
+        '/registrations/' + qs({ course_id: courseId, for_results_entry: options?.forResultsEntry ? 1 : undefined }),
     );
     return rows.map(row => ({
         ...row,
@@ -330,6 +331,79 @@ export async function fetchCourseRegistrationsMap(
         offeringId: row.offeringId ?? row.offering,
         registrationType: row.registrationType ?? row.registration_type,
         registrationStatus: row.registrationStatus ?? row.registration_status ?? 'REGISTERED',
+    }));
+}
+
+export interface RegistrationCompletenessCourse {
+    id?: number;
+    code: string;
+    title: string;
+    credits?: number;
+    offering_id?: number;
+}
+
+export interface RegistrationCompletenessStudent {
+    student_id: string;
+    student_pk: number;
+    student_name: string;
+    programme_id: number | null;
+    programme_name: string;
+    department: string;
+    level: number;
+    complete: boolean;
+    registered_courses: RegistrationCompletenessCourse[];
+    required_courses: RegistrationCompletenessCourse[];
+    missing_courses: RegistrationCompletenessCourse[];
+    setup_gaps: RegistrationCompletenessCourse[];
+    photo_url?: string;
+}
+
+export interface RegistrationCompletenessResponse {
+    academic_year: string;
+    semester: string;
+    complete: RegistrationCompletenessStudent[];
+    incomplete: RegistrationCompletenessStudent[];
+    summary: { complete: number; incomplete: number; total: number };
+}
+
+export interface ExamRegisterResponse {
+    academic_year: string;
+    semester: string;
+    department?: string;
+    courses: Array<{ code: string; title: string }>;
+    students: RegistrationCompletenessStudent[];
+    summary: { students: number; courses: number };
+}
+
+export async function getRegistrationCompleteness(params: {
+    academicYear: string;
+    semester: string;
+    department?: string;
+    programme?: string;
+    level?: string | number;
+}): Promise<RegistrationCompletenessResponse> {
+    return apiFetch<RegistrationCompletenessResponse>('/registrations/completeness/' + qs({
+        academic_year: params.academicYear,
+        semester: params.semester,
+        department: params.department,
+        programme: params.programme,
+        level: params.level,
+    }));
+}
+
+export async function getExamRegister(params: {
+    academicYear: string;
+    semester: string;
+    department?: string;
+    programme?: string;
+    level?: string | number;
+}): Promise<ExamRegisterResponse> {
+    return apiFetch<ExamRegisterResponse>('/registrations/exam-register/' + qs({
+        academic_year: params.academicYear,
+        semester: params.semester,
+        department: params.department,
+        programme: params.programme,
+        level: params.level,
     }));
 }
 

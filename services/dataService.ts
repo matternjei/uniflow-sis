@@ -76,6 +76,8 @@ export const getCourseRegistrations = django.getCourseRegistrations;
 export const updateRegistrationStatus = django.updateRegistrationStatus;
 export const getStudentRegisteredCourseIds = django.getStudentRegisteredCourseIds;
 export const getRegistrationCounts = django.getRegistrationCounts;
+export const getRegistrationCompleteness = django.getRegistrationCompleteness;
+export const getExamRegister = django.getExamRegister;
 
 
 // ─── Academic Results ─────────────────────────────────────────────────────────

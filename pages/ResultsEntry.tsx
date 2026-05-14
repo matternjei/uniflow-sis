@@ -249,7 +249,7 @@ const ResultsEntry: React.FC = () => {
                           selectedCourse.course.code,
                           `${selectedCourse.year}_${selectedCourse.year + 1}_${selectedCourse.semester}`,
                       ),
-                      fetchCourseRegistrations(selectedBulkCourseId),
+                      fetchCourseRegistrations(selectedBulkCourseId, { forResultsEntry: true }),
                       getAssessmentComponents(selectedBulkCourseId)
                   ]);
 

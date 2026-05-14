@@ -150,6 +150,17 @@ export async function saveStudentRegistrations(
     if (selections.length === 0) return;
 
     const studentPk = selections[0].studentDjangoPk;
+    const hasOnlyRegular = selections.every(sel => (sel.registrationType || 'REGULAR') === 'REGULAR');
+    if (hasOnlyRegular && deleteType !== 'TRAIL') {
+        await apiFetch('/registrations/finalize/', {
+            method: 'POST',
+            body: JSON.stringify({
+                student: studentPk,
+                offerings: selections.map(sel => Number(sel.offeringId)),
+            }),
+        });
+        return;
+    }
 
     // Fetch existing registrations for this student using correct filter param
     const existing = await fetchList<Record<string, unknown>>(
