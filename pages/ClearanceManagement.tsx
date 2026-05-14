@@ -163,11 +163,8 @@ const ClearanceManagement: React.FC = () => {
         setProcessing(true);
         try {
             await updateClearanceItem(
-                updateModal.record.studentId,
-                updateModal.item.office,
+                String(updateModal.item.id),
                 updateStatus,
-                user.id,
-                user.name,
                 updateNotes || undefined
             );
             setUpdateModal(null);

@@ -15,19 +15,22 @@ class HoldSerializer(serializers.ModelSerializer):
 
 
 
-class ClearanceRecordSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = ClearanceRecord
-        fields = '__all__'
-        read_only_fields = ['id']
-
-
-
 class ClearanceItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = ClearanceItem
         fields = '__all__'
         read_only_fields = ['id']
+
+
+
+class ClearanceRecordSerializer(serializers.ModelSerializer):
+    items = ClearanceItemSerializer(many=True, read_only=True)
+    student_id = serializers.CharField(source='student.student_id', read_only=True)
+
+    class Meta:
+        model = ClearanceRecord
+        fields = '__all__'
+        read_only_fields = ['id', 'items', 'student_id']
 
 
 

@@ -22,12 +22,19 @@ class ServiceRequestViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        if _in_group(user, 'Admin', 'HOD', 'Registrar'):
-            return ServiceRequest.objects.select_related('student').all()
+        base = ServiceRequest.objects.select_related('student', 'student__user')
+        if _in_group(user, 'Admin', 'Registrar'):
+            return base.all()
+        if _in_group(user, 'HOD'):
+            staff = StaffProfile.objects.filter(user=user).first()
+            department = (staff.department if staff else '').strip()
+            if not department:
+                return ServiceRequest.objects.none()
+            return base.filter(student__department__iexact=department)
         profile = _student_profile_for_user(user)
         if not profile:
             return ServiceRequest.objects.none()
-        return ServiceRequest.objects.filter(student=profile).select_related('student')
+        return base.filter(student=profile)
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve', 'create'):

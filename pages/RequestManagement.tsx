@@ -22,6 +22,7 @@ type RequestTab = 'CURRENT' | 'ALUMNI';
 type ExtendedServiceRequest = ServiceRequest & {
   studentName?: string;
   department?: string;
+  studentStatus?: string;
 }
 
 const RequestManagement: React.FC = () => {
@@ -53,6 +54,9 @@ const RequestManagement: React.FC = () => {
   const [createNotes, setCreateNotes] = useState('');
   const [creating, setCreating] = useState(false);
   const [createSearching, setCreateSearching] = useState(false);
+  const [rejectTarget, setRejectTarget] = useState<ExtendedServiceRequest | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejecting, setRejecting] = useState(false);
 
   // Request type management
   const [showTypeModal, setShowTypeModal] = useState(false);
@@ -84,17 +88,21 @@ const RequestManagement: React.FC = () => {
     return <Navigate to="/" replace />;
   }
 
+  const isAlumniRequest = (req: ExtendedServiceRequest) =>
+    Boolean(req.isAlumniRequest) || req.studentStatus === 'Alumni';
+
   // Filter Logic
   const filteredRequests = requests.filter((req) => {
     // 0. Tab filter
-    if (activeTab === 'ALUMNI' && !req.isAlumniRequest) return false;
-    if (activeTab === 'CURRENT' && req.isAlumniRequest) return false;
+    const alumniRequest = isAlumniRequest(req);
+    if (activeTab === 'ALUMNI' && !alumniRequest) return false;
+    if (activeTab === 'CURRENT' && alumniRequest) return false;
 
     // 1. Role Check: HOD sees only their dept, Admin sees all
     if (user.role === UserRole.HOD) {
-         const reqDept = req.department || '';
-         // Ensure safe check even if department is missing
-         if (!user.department || !user.department.includes(reqDept)) {
+         const reqDept = (req.department || '').trim().toLowerCase();
+         const userDept = (user.department || '').trim().toLowerCase();
+         if (!reqDept || !userDept || reqDept !== userDept) {
              return false;
          }
     }
@@ -116,8 +124,8 @@ const RequestManagement: React.FC = () => {
     return true;
   });
 
-  const alumniCount = requests.filter(r => r.isAlumniRequest).length;
-  const currentCount = requests.filter(r => !r.isAlumniRequest).length;
+  const alumniCount = requests.filter(isAlumniRequest).length;
+  const currentCount = requests.filter(r => !isAlumniRequest(r)).length;
 
   const getStatusBadgeVariant = (status: RequestStatus): 'success' | 'info' | 'danger' | 'warning' => {
     switch (status) {
@@ -134,6 +142,25 @@ const RequestManagement: React.FC = () => {
       // No manual state update needed, listener handles it
     } catch (error) {
       showToast("Failed to update status.", 'error');
+    }
+  };
+
+  const handleRejectRequest = async () => {
+    if (!rejectTarget || !rejectReason.trim()) return;
+    setRejecting(true);
+    try {
+      const priorNotes = rejectTarget.notes?.trim();
+      const notes = priorNotes
+        ? `${priorNotes}\n\nRejection reason: ${rejectReason.trim()}`
+        : `Rejection reason: ${rejectReason.trim()}`;
+      await updateRequestStatus(String(rejectTarget.id), RequestStatus.REJECTED, notes);
+      setRejectTarget(null);
+      setRejectReason('');
+      showToast('Request rejected with reason.', 'success');
+    } catch (error) {
+      showToast("Failed to reject request.", 'error');
+    } finally {
+      setRejecting(false);
     }
   };
 
@@ -418,7 +445,10 @@ const RequestManagement: React.FC = () => {
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  onClick={() => handleUpdateStatus(req.id, RequestStatus.REJECTED)}
+                                  onClick={() => {
+                                    setRejectTarget(req);
+                                    setRejectReason('');
+                                  }}
                                   className="bg-red-50 text-red-600 hover:bg-red-100"
                                 >
                                    Reject
@@ -531,6 +561,60 @@ const RequestManagement: React.FC = () => {
             <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Notes (optional)</label>
             <textarea value={createNotes} onChange={e => setCreateNotes(e.target.value)} rows={2} placeholder="Additional notes..." className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm resize-none" />
           </div>
+        </div>
+      </Modal>
+
+      {/* REJECT REQUEST MODAL */}
+      <Modal
+        isOpen={!!rejectTarget}
+        onClose={() => {
+          if (!rejecting) {
+            setRejectTarget(null);
+            setRejectReason('');
+          }
+        }}
+        title="Reject Request"
+        size="md"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setRejectTarget(null);
+                setRejectReason('');
+              }}
+              disabled={rejecting}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={handleRejectRequest}
+              disabled={!rejectReason.trim()}
+              loading={rejecting}
+            >
+              Reject Request
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            Provide the reason the student or alumnus will see on their request.
+          </p>
+          {rejectTarget && (
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 text-sm">
+              <p className="font-medium text-slate-900 dark:text-white">{rejectTarget.studentName || rejectTarget.studentId || 'Selected request'}</p>
+              <p className="text-xs text-slate-500">{rejectTarget.type.replace(/_/g, ' ')}</p>
+            </div>
+          )}
+          <textarea
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            rows={4}
+            placeholder="Reason for rejection"
+            className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm resize-none"
+          />
         </div>
       </Modal>
 

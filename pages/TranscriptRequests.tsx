@@ -52,6 +52,10 @@ const TranscriptRequests: React.FC = () => {
   };
 
   const handleDownload = async (req: ServiceRequest) => {
+    if (req.documentUrl) {
+      window.open(req.documentUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
     try {
       const results = await fetchStudentResults(req.studentId);
       const published = results.filter(r => r.status === 'PUBLISHED' || r.status === 'APPROVED');
@@ -165,7 +169,7 @@ const TranscriptRequests: React.FC = () => {
                 <tr>
                   <th className="px-6 py-4">Request Type</th>
                   <th className="px-6 py-4">Date</th>
-                  <th className="px-6 py-4">Notes</th>
+                  <th className="px-6 py-4">Notes / Reason</th>
                   <th className="px-6 py-4">Status</th>
                   <th className="px-6 py-4 text-right">Action</th>
                 </tr>
@@ -179,7 +183,9 @@ const TranscriptRequests: React.FC = () => {
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400">
                       {new Date(req.dateRequested).toLocaleDateString()}
                     </td>
-                    <td className="px-6 py-4 text-slate-500 max-w-xs truncate">{req.notes || '-'}</td>
+                    <td className={`px-6 py-4 text-slate-500 max-w-xs ${req.status === RequestStatus.REJECTED ? 'whitespace-pre-wrap' : 'truncate'}`}>
+                      {req.notes || '-'}
+                    </td>
                     <td className="px-6 py-4">
                       <Badge
                         size="sm"
@@ -198,11 +204,11 @@ const TranscriptRequests: React.FC = () => {
                         <Button
                           variant="ghost"
                           size="sm"
-                          icon={<i className="fa-solid fa-download"></i>}
+                          icon={<i className={`fa-solid ${req.documentUrl ? 'fa-arrow-up-right-from-square' : 'fa-download'}`}></i>}
                           onClick={() => handleDownload(req)}
                           className="ml-auto"
                         >
-                          Download
+                          {req.documentUrl ? 'Open' : 'Download'}
                         </Button>
                       )}
                     </td>

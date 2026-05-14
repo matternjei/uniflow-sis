@@ -349,6 +349,8 @@ export interface ServiceRequest {
   id: string;
   studentId: string;
   studentName?: string;   // Denormalized student name for display
+  department?: string;
+  studentStatus?: 'Active' | 'Suspended' | 'Alumni' | 'Withdrawn' | string;
   type: RequestType | string; // Supports both enum values and dynamic request type names
   status: RequestStatus;
   dateRequested: string;
@@ -678,6 +680,7 @@ export type ClearanceOffice = 'FINANCE' | 'LIBRARY' | 'REGISTRAR' | 'HOD' | 'HOS
 export type ClearanceItemStatus = 'PENDING' | 'CLEARED' | 'BLOCKED';
 
 export interface ClearanceItem {
+  id?: string | number;
   office: ClearanceOffice;
   status: ClearanceItemStatus;
   clearedBy?: string;       // userId of staff who acted

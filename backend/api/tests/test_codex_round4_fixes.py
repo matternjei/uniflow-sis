@@ -26,7 +26,7 @@ from api.models import (
     AcademicConfig, AcademicResult,
     Announcement, ServiceRequest, OnboardingChecklist,
     SmsLog, Hold,
-    AcademicSession, Semester,
+    AcademicSession, Semester, StudentProgrammeYearHistory,
 )
 
 
@@ -156,12 +156,12 @@ class ServiceRequestOwnershipTests(TestCase):
         u_a = User.objects.create_user(username='stu_a', password='x')
         self.stu_a = StudentProfile.objects.create(
             user=u_a, firebase_uid='stu_a', student_id='A001',
-            level=100, status='Active',
+            level=100, status='Active', department='Nursing',
         )
         u_b = User.objects.create_user(username='stu_b', password='x')
         self.stu_b = StudentProfile.objects.create(
             user=u_b, firebase_uid='stu_b', student_id='B001',
-            level=100, status='Active',
+            level=100, status='Active', department='Midwifery',
         )
         self.client_a = APIClient()
         self.client_a.force_authenticate(user=u_a)
@@ -238,6 +238,263 @@ class ServiceRequestOwnershipTests(TestCase):
         sr.refresh_from_db()
         self.assertEqual(sr.status, 'READY')
         self.assertEqual(sr.document_url, 'https://example.edu/transcript.pdf')
+
+    def test_hod_list_is_scoped_to_own_department(self):
+        hod = User.objects.create_user(username='hod_nursing', password='x')
+        hod_group, _ = Group.objects.get_or_create(name='HOD')
+        hod.groups.add(hod_group)
+        StaffProfile.objects.create(
+            user=hod, firebase_uid='hod_nursing', role='HOD', department='Nursing',
+        )
+        own = ServiceRequest.objects.create(
+            student=self.stu_a, type='TRANSCRIPT', status='PENDING',
+        )
+        ServiceRequest.objects.create(
+            student=self.stu_b, type='RECOMMENDATION', status='PENDING',
+        )
+        client = APIClient()
+        client.force_authenticate(user=hod)
+
+        resp = client.get('/api/v1/service-requests/')
+
+        self.assertEqual(resp.status_code, 200, msg=resp.content)
+        rows = resp.data.get('results', resp.data)
+        self.assertEqual([row['id'] for row in rows], [own.id])
+        self.assertEqual(rows[0]['department'], 'Nursing')
+        self.assertEqual(rows[0]['student_id'], 'A001')
+
+    def test_service_request_list_includes_student_display_fields(self):
+        admin = User.objects.create_user(username='admin_display', password='x')
+        admin_group, _ = Group.objects.get_or_create(name='Admin')
+        admin.groups.add(admin_group)
+        ServiceRequest.objects.create(
+            student=self.stu_a, type='TRANSCRIPT', status='PENDING',
+        )
+        client = APIClient()
+        client.force_authenticate(user=admin)
+
+        resp = client.get('/api/v1/service-requests/')
+
+        self.assertEqual(resp.status_code, 200, msg=resp.content)
+        row = resp.data.get('results', resp.data)[0]
+        self.assertEqual(row['student_id'], 'A001')
+        self.assertEqual(row['student_name'], 'A001')
+        self.assertEqual(row['department'], 'Nursing')
+        self.assertEqual(row['student_status'], 'Active')
+
+
+@override_settings(
+    DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}},
+)
+class AlumniPromotionProtectionTests(TestCase):
+    """Graduated alumni are historical records, not promotion/demotion candidates."""
+
+    def setUp(self):
+        admin = User.objects.create_user(username='admin_promo_guard', password='x')
+        admin.groups.add(_ensure_group('Admin'))
+        self.client = APIClient()
+        self.client.force_authenticate(user=admin)
+
+        user = User.objects.create_user(username='alumni_promo_guard', password='x')
+        self.alumni = StudentProfile.objects.create(
+            user=user,
+            firebase_uid='alumni_promo_guard',
+            student_id='ALUM001',
+            level=300,
+            status='Alumni',
+            academic_standing='GRADUATED',
+            department='Nursing',
+        )
+
+    def test_alumni_standing_cannot_be_changed_from_promotions(self):
+        resp = self.client.patch(
+            f'/api/v1/students/{self.alumni.id}/standing/',
+            data={'academic_standing': 'GOOD_STANDING'},
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, 400, msg=resp.content)
+        self.alumni.refresh_from_db()
+        self.assertEqual(self.alumni.status, 'Alumni')
+        self.assertEqual(self.alumni.academic_standing, 'GRADUATED')
+
+    def test_alumni_cannot_be_promoted(self):
+        resp = self.client.post(
+            f'/api/v1/students/{self.alumni.id}/promote/',
+            data={},
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, 400, msg=resp.content)
+        self.alumni.refresh_from_db()
+        self.assertEqual(self.alumni.level, 300)
+        self.assertEqual(self.alumni.status, 'Alumni')
+
+
+@override_settings(
+    DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}},
+)
+class PromotionEndpointCanonicalRulesTests(TestCase):
+    """Legacy promotion endpoints must use the canonical PromotionService rules."""
+
+    def setUp(self):
+        StudentProfile.objects.all().delete()
+        User.objects.exclude(is_superuser=True).delete()
+        self.session = AcademicSession.objects.create(
+            start_year=2024,
+            label='2024/2025',
+        )
+        admin = User.objects.create_user(username='admin_promote_rules', password='x')
+        admin.groups.add(_ensure_group('Admin'))
+        self.client = APIClient()
+        self.client.force_authenticate(user=admin)
+
+    def _student(self, student_id='PROMO1', **overrides):
+        user = User.objects.create_user(username=f'u_{student_id}', password='x')
+        defaults = {
+            'user': user,
+            'firebase_uid': f'u_{student_id}',
+            'student_id': student_id,
+            'level': 100,
+            'current_programme_year': 1,
+            'status': 'Active',
+            'academic_standing': 'GOOD_STANDING',
+            'cgpa': 3.0,
+            'failed_courses_count': 0,
+            'attendance_days_missed': 0,
+            'is_deferred': False,
+        }
+        defaults.update(overrides)
+        return StudentProfile.objects.create(**defaults)
+
+    def test_check_only_is_read_only(self):
+        student = self._student()
+
+        resp = self.client.post(
+            f'/api/v1/students/{student.student_id}/promote/',
+            data={'academic_session_id': self.session.id, 'check_only': True},
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, 200, msg=resp.content)
+        self.assertTrue(resp.json()['eligible'])
+        student.refresh_from_db()
+        self.assertEqual(student.level, 100)
+        self.assertEqual(student.current_programme_year, 1)
+        self.assertFalse(StudentProgrammeYearHistory.objects.filter(student=student).exists())
+
+    def test_per_student_promote_blocks_derived_academic_rules(self):
+        cases = [
+            ('LOWCGPA', {'cgpa': 1.49}, 'repeat_rule', 'REPEAT'),
+            ('FAIL3', {'failed_courses_count': 3}, 'repeat_rule', 'REPEAT'),
+            ('WITHCGPA', {'cgpa': 1.0}, 'withdrawal_rule', 'WITHDRAWN'),
+            ('FAIL4', {'failed_courses_count': 4}, 'withdrawal_rule', 'WITHDRAWN'),
+            ('ATTEND', {'attendance_days_missed': 21}, 'attendance_barred', 'BARRED_EXAM'),
+            ('DEFER', {'is_deferred': True}, 'deferred_status', 'DEFERRED'),
+        ]
+        for student_id, overrides, reason, standing in cases:
+            with self.subTest(student_id=student_id):
+                student = self._student(student_id, **overrides)
+                resp = self.client.post(
+                    f'/api/v1/students/{student.student_id}/promote/',
+                    data={'academic_session_id': self.session.id},
+                    format='json',
+                )
+                self.assertEqual(resp.status_code, 400, msg=resp.content)
+                body = resp.json()
+                self.assertEqual(body['reason'], reason)
+                self.assertEqual(body['recommended_standing'], standing)
+                student.refresh_from_db()
+                self.assertEqual(student.level, 100)
+
+    def test_per_student_promote_blocks_missing_and_failed_results(self):
+        course = Course.objects.create(code='CAN101', title='Canonical', credits=3)
+        offering = CourseOffering.objects.create(
+            course=course, year=2024, semester='1', level=100,
+        )
+
+        missing = self._student('MISSING')
+        CourseRegistration.objects.create(student=missing, offering=offering)
+        missing_resp = self.client.post(
+            f'/api/v1/students/{missing.student_id}/promote/',
+            data={'academic_session_id': self.session.id},
+            format='json',
+        )
+        self.assertEqual(missing_resp.status_code, 400, msg=missing_resp.content)
+        self.assertEqual(missing_resp.json()['reason'], 'incomplete_results')
+
+        failed = self._student('FAILED')
+        CourseRegistration.objects.create(student=failed, offering=offering)
+        result = AcademicResult.objects.create(
+            student=failed,
+            course_code='CAN101',
+            semester_id='2024_2025_1',
+            quiz_score=40,
+            midsem_score=40,
+            exam_score=40,
+            status='PUBLISHED',
+        )
+        AcademicResult.objects.filter(pk=result.pk).update(
+            grade_letter='E',
+            score=40,
+            is_active_for_gpa=True,
+        )
+        failed_resp = self.client.post(
+            f'/api/v1/students/{failed.student_id}/promote/',
+            data={'academic_session_id': self.session.id},
+            format='json',
+        )
+        self.assertEqual(failed_resp.status_code, 400, msg=failed_resp.content)
+        self.assertEqual(failed_resp.json()['reason'], 'failed_results')
+
+    def test_per_student_promote_blocks_duration_cap_and_already_promoted(self):
+        final_year = self._student('CAP', current_programme_year=3, level=300)
+        cap_resp = self.client.post(
+            f'/api/v1/students/{final_year.student_id}/promote/',
+            data={'academic_session_id': self.session.id},
+            format='json',
+        )
+        self.assertEqual(cap_resp.status_code, 400, msg=cap_resp.content)
+        self.assertEqual(cap_resp.json()['reason'], 'level_cap')
+
+        promoted = self._student('DONE')
+        StudentProgrammeYearHistory.objects.create(
+            student=promoted,
+            academic_session=self.session,
+            programme_year=2,
+        )
+        done_resp = self.client.post(
+            f'/api/v1/students/{promoted.student_id}/promote/',
+            data={'academic_session_id': self.session.id},
+            format='json',
+        )
+        self.assertEqual(done_resp.status_code, 400, msg=done_resp.content)
+        self.assertEqual(done_resp.json()['reason'], 'already_promoted')
+
+    def test_legacy_bulk_promote_uses_canonical_skip_reasons(self):
+        eligible = self._student('BULKOK')
+        blocked = self._student('BULKBLOCK', cgpa=1.49)
+
+        resp = self.client.post(
+            '/api/v1/students/bulk-promote/',
+            data={
+                'from_level': 100,
+                'to_level': 200,
+                'academic_session_id': self.session.id,
+            },
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, 200, msg=resp.content)
+        body = resp.json()
+        self.assertEqual(body['promoted'], 1)
+        self.assertEqual(body['promoted_students'], [eligible.student_id])
+        skipped = {row['student_id']: row for row in body['skipped']}
+        self.assertEqual(skipped[blocked.student_id]['reason'], 'repeat_rule')
+        eligible.refresh_from_db()
+        blocked.refresh_from_db()
+        self.assertEqual(eligible.level, 200)
+        self.assertEqual(blocked.level, 100)
 
 
 @override_settings(

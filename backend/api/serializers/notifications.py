@@ -8,6 +8,11 @@ from django.contrib.auth.models import User
 
 
 class ServiceRequestSerializer(serializers.ModelSerializer):
+    student_id = serializers.CharField(source='student.student_id', read_only=True)
+    student_name = serializers.SerializerMethodField()
+    department = serializers.CharField(source='student.department', read_only=True)
+    student_status = serializers.CharField(source='student.status', read_only=True)
+
     class Meta:
         model = ServiceRequest
         fields = '__all__'
@@ -31,6 +36,11 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
                 kwargs = extra_kwargs.setdefault(field_name, {})
                 kwargs['read_only'] = True
         return extra_kwargs
+
+    def get_student_name(self, obj) -> str:
+        if obj.student and obj.student.user:
+            return obj.student.user.get_full_name() or obj.student.student_id
+        return ''
 
 
 

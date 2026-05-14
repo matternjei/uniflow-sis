@@ -70,12 +70,22 @@ export async function createRequest(request: Partial<ServiceRequest>): Promise<S
     return apiFetch<ServiceRequest>('/service-requests/', { method: 'POST', body: JSON.stringify(request) });
 }
 
-export async function updateRequestStatus(requestId: string, status: RequestStatus): Promise<void> {
-    await apiFetch(`/service-requests/${requestId}/`, { method: 'PATCH', body: JSON.stringify({ status }) });
+export async function updateRequestStatus(requestId: string, status: RequestStatus, notes?: string): Promise<void> {
+    await apiFetch(`/service-requests/${requestId}/`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, ...(notes !== undefined ? { notes } : {}) }),
+    });
 }
 
 export async function updateRequestDocument(requestId: string, documentUrl: string): Promise<void> {
-    await apiFetch(`/service-requests/${requestId}/`, { method: 'PATCH', body: JSON.stringify({ document_url: documentUrl }) });
+    await apiFetch(`/service-requests/${requestId}/`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+            documentUrl,
+            uploadedAt: new Date().toISOString(),
+            status: 'READY',
+        }),
+    });
 }
 
 export async function getRequestTypes(): Promise<RequestTypeConfig[]> {
@@ -145,8 +155,13 @@ export async function initiateClearance(studentId: string, _studentName?: string
 
 export async function updateClearanceItem(itemId: string, _officeOrStatus: string, statusOrUserId?: string, _userId?: string, _userName?: string, notesOrUndefined?: string): Promise<ClearanceItem> {
     // Normalize: callers may pass (studentId, office, status, userId, userName, notes) OR (itemId, status, notes)
-    const status = (statusOrUserId as ClearanceItemStatus) ?? (_officeOrStatus as ClearanceItemStatus);
-    const notes = notesOrUndefined;
+    const statuses: ClearanceItemStatus[] = ['PENDING', 'CLEARED', 'BLOCKED'];
+    const status = statuses.includes(_officeOrStatus as ClearanceItemStatus)
+        ? (_officeOrStatus as ClearanceItemStatus)
+        : (statusOrUserId as ClearanceItemStatus);
+    const notes = statuses.includes(_officeOrStatus as ClearanceItemStatus)
+        ? statusOrUserId
+        : notesOrUndefined;
     return apiFetch<ClearanceItem>(`/clearance-items/${itemId}/`, {
         method: 'PATCH', body: JSON.stringify({ status, ...(notes && { notes }) }),
     });

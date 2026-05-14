@@ -19,6 +19,18 @@ from api.serializers import *  # noqa: F403
 from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
 
 
+def _filter_holds_for_blocked_action(holds, blocked_action):
+    if not blocked_action:
+        return holds
+    matching_ids = [
+        hold.pk for hold in holds
+        if blocked_action in (hold.blocked_actions or [])
+    ]
+    return Hold.objects.filter(pk__in=matching_ids).select_related(
+        'student', 'placed_by', 'lifted_by'
+    )
+
+
 def _programme_duration_for(student):
     programme = (getattr(student, 'program', '') or '').strip()
     if not programme:
@@ -102,8 +114,7 @@ class HoldViewSet(viewsets.ModelViewSet):
         holds = Hold.objects.filter(
             student__student_id=student_id, is_active=True,
         )
-        if blocked_action:
-            holds = holds.filter(blocked_actions__contains=[blocked_action])
+        holds = _filter_holds_for_blocked_action(holds, blocked_action)
         return Response({
             'blocked': holds.exists(),
             'holds': HoldSerializer(holds, many=True).data,
@@ -169,6 +180,12 @@ class ClearanceItemViewSet(viewsets.ModelViewSet):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
         return [IsAdminOrHODOrRegistrar()]
+
+    def perform_update(self, serializer):
+        item = serializer.save()
+        clearance = item.clearance
+        clearance.is_fully_cleared = not clearance.items.exclude(status='CLEARED').exists()
+        clearance.save(update_fields=['is_fully_cleared', 'updated_at'])
 
 
 

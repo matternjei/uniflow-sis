@@ -57,7 +57,6 @@ import type {
 import { GRADE_POINTS, apiFetch, checkDjangoBackendHealth, fetchList, mapStaffUser, qs } from './_shared';
 import { getCourseOfferings } from './academicService';
 import { getStudents } from './studentService';
-import { updateRequestDocument } from './governanceService';
 
 // ─── User Management ─────────────────────────────────────────────────────────
 
@@ -972,8 +971,6 @@ export async function uploadServiceRequestDocument(
     await uploadBytes(storageRef, file);
     const url = await getDownloadURL(storageRef);
 
-    // Update the service request with the document URL
-    await updateRequestDocument(requestId, url);
     return url;
 }
 
