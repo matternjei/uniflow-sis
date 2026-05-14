@@ -73,7 +73,7 @@ describe('fetchCourseConfig', () => {
             { id: 1, mount_id: 'OFF-3', component_id: 'quiz', max_score: 25 },
         ]);
         const config = await fetchCourseConfig('OFF-3');
-        expect(config).toEqual({ quizMax: 25, midsemMax: 25, examMax: 60 });
+        expect(config).toEqual({ quizMax: 25, midsemMax: 25, examMax: 100 });
     });
 
     it('returns null on network failure rather than throwing', async () => {

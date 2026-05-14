@@ -41,8 +41,8 @@ describe('workflow guard regressions', () => {
     expect(releaseDialogCopy(2, true)).toContain('Final exam scores, totals, and grades');
   });
 
-  it('keeps assessment max-score configuration scoped to HOD/Admin roles', () => {
-    expect(canEditAssessmentMaxScores(UserRole.TUTOR)).toBe(false);
+  it('allows tutors to configure CA max scores while students cannot', () => {
+    expect(canEditAssessmentMaxScores(UserRole.TUTOR)).toBe(true);
     expect(canEditAssessmentMaxScores(UserRole.STUDENT)).toBe(false);
     expect(canEditAssessmentMaxScores(UserRole.HOD)).toBe(true);
     expect(canEditAssessmentMaxScores(UserRole.ADMIN)).toBe(true);

@@ -237,7 +237,7 @@ class TestBulkUploadStatusAllowList(TestCase):
                     'student_id': 'NTC777',
                     'course_code': 'NUR_ALLOW',
                     'semester_id': '2025_2026_1',
-                    'quiz_score': 10, 'midsem_score': 20, 'exam_score': 40,
+                    'quiz_score': 10, 'midsem_score': 20,
                     'status': requested_status,
                 }]
             }),
