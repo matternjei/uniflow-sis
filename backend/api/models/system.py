@@ -4,6 +4,7 @@ UniFlow SIS — System domain models.
 
 from django.db import models
 from django.contrib.auth.models import User
+from django.utils import timezone
 
 
 
@@ -185,6 +186,8 @@ class AttendanceRecord(models.Model):
     recorded_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, related_name='recorded_attendance'
     )
+    marked_at = models.DateTimeField(default=timezone.now)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     legacy_firestore_id = models.CharField(max_length=255, null=True, blank=True, db_index=True)
 
@@ -200,6 +203,41 @@ class AttendanceRecord(models.Model):
 
 
 # ─── User Auth Map (Firebase interop) ───────────────────────────────────────
+
+class AttendanceCorrection(models.Model):
+    """Immutable correction request for an attendance record."""
+
+    STATUS_CHOICES = [
+        ('PENDING', 'Pending'),
+        ('APPROVED', 'Approved'),
+        ('REJECTED', 'Rejected'),
+    ]
+
+    original_attendance = models.ForeignKey(
+        AttendanceRecord, on_delete=models.CASCADE, related_name='corrections'
+    )
+    requested_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, related_name='attendance_correction_requests'
+    )
+    approved_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='attendance_correction_reviews'
+    )
+    reason = models.TextField()
+    new_status = models.CharField(max_length=10, choices=AttendanceRecord.STATUS_CHOICES)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='PENDING')
+    requested_at = models.DateTimeField(auto_now_add=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-requested_at']
+
+    def __str__(self):
+        return (
+            f'{self.original_attendance.student.student_id} - '
+            f'{self.original_attendance.offering.course.code} '
+            f'{self.original_attendance.status}->{self.new_status} ({self.status})'
+        )
+
 
 class UserAuthMap(models.Model):
     """Maps Firebase Auth UID to internal user ID and role (mirrors Firestore user_auth_map).

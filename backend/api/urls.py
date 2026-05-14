@@ -82,6 +82,7 @@ router.register(r'institution-settings',  views.InstitutionSettingsViewSet,  bas
 router.register(r'request-types',         views.RequestTypeConfigViewSet,    basename='request-type')
 router.register(r'assessment-components', views.AssessmentComponentViewSet,  basename='assessment-component')
 router.register(r'attendance',            views.AttendanceRecordViewSet,     basename='attendance')
+router.register(r'attendance-corrections', views.AttendanceCorrectionViewSet, basename='attendance-correction')
 router.register(r'user-auth-map',         views.UserAuthMapViewSet,          basename='user-auth-map')
 router.register(r'staff-profiles',        views.StaffProfileViewSet,         basename='staff-profile')
 

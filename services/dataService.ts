@@ -336,12 +336,18 @@ export const addIntervention = django.addIntervention;
 // ─── Attendance (direct record) ───────────────────────────────────────────────
 
 export const getAttendanceRecord = django.getAttendanceRecord;
+export const getAttendanceToday = django.getAttendanceToday;
 export const saveAttendanceRecord = django.saveAttendanceRecord;
 export const saveDebarmentThreshold = django.saveDebarmentThreshold;
 export const aggregateAndSaveAttendance = django.aggregateAndSaveAttendance;
 export const fetchAttendanceSummaryForCourse = django.fetchAttendanceSummaryForCourse;
 export const fetchDebarmentThreshold = django.fetchDebarmentThreshold;
 export const runAttendanceDebarmentCheck = django.runAttendanceDebarmentCheck;
+export const fetchAttendanceCorrections = django.fetchAttendanceCorrections;
+export const requestAttendanceCorrection = django.requestAttendanceCorrection;
+export const approveAttendanceCorrection = django.approveAttendanceCorrection;
+export const rejectAttendanceCorrection = django.rejectAttendanceCorrection;
+export type { AttendanceCorrection } from './api';
 
 
 // ─── Export/Payment Helpers ──────────────────────────────────────────────────

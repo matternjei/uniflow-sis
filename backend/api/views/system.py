@@ -16,6 +16,7 @@ from django.db.models import Count, Q
 from django.db import transaction
 from django.contrib.auth.models import User, Group, Permission
 from django.contrib.contenttypes.models import ContentType
+from django.utils import timezone
 
 
 class ResolveEmailThrottle(AnonRateThrottle):
@@ -232,18 +233,50 @@ def _tutor_owns_offering(user, offering_id) -> bool:
     return CourseOffering.objects.filter(id=offering_id, tutor=user).exists()
 
 
+def _client_ip(request):
+    forwarded = request.META.get('HTTP_X_FORWARDED_FOR')
+    if forwarded:
+        return forwarded.split(',')[0].strip()
+    return request.META.get('REMOTE_ADDR')
+
+
 class AttendanceRecordViewSet(viewsets.ModelViewSet):
-    """Class attendance records. Students read own; tutor+ CRUD."""
+    """Class attendance records. Students read own; staff create today's rows only."""
     serializer_class = AttendanceRecordSerializer
 
     def get_queryset(self):
         user = self.request.user
         if _in_group(user, 'Admin', 'HOD', 'Tutor', 'Registrar'):
-            return AttendanceRecord.objects.select_related('student', 'offering').all()
+            qs = AttendanceRecord.objects.select_related('student', 'offering').all()
+            offering_param = (
+                self.request.query_params.get('offering')
+                or self.request.query_params.get('course')
+                or self.request.query_params.get('course_id')
+            )
+            if offering_param:
+                qs = qs.filter(offering_id=offering_param)
+            date_param = self.request.query_params.get('date')
+            if date_param:
+                qs = qs.filter(date=date_param)
+            student_param = self.request.query_params.get('student')
+            if student_param:
+                qs = qs.filter(Q(student_id=student_param) | Q(student__student_id=student_param))
+            return qs
         profile = _student_profile_for_user(user)
         if not profile:
             return AttendanceRecord.objects.none()
-        return AttendanceRecord.objects.filter(student=profile).select_related('student', 'offering')
+        qs = AttendanceRecord.objects.filter(student=profile).select_related('student', 'offering')
+        offering_param = (
+            self.request.query_params.get('offering')
+            or self.request.query_params.get('course')
+            or self.request.query_params.get('course_id')
+        )
+        if offering_param:
+            qs = qs.filter(offering_id=offering_param)
+        date_param = self.request.query_params.get('date')
+        if date_param:
+            qs = qs.filter(date=date_param)
+        return qs
 
     def get_permissions(self):
         # Codex round-5 F21: summary is staff-only. Individual students can
@@ -254,27 +287,43 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         return [IsStaffRole()]
 
-    def perform_create(self, serializer):
-        """
-        Codex round-5 F22: a tutor can only write attendance for offerings
-        they actually teach. Admin/HOD/Registrar may write for any offering.
-        """
-        offering = serializer.validated_data.get('offering')
-        offering_id = getattr(offering, 'id', None)
-        if not _tutor_owns_offering(self.request.user, offering_id):
-            raise PermissionDenied(
-                'You may only record attendance for courses you teach.'
-            )
-        serializer.save(recorded_by=self.request.user)
+    def create(self, request, *args, **kwargs):
+        return Response(
+            {'detail': 'Use the aggregate attendance endpoint. Attendance records are immutable.'},
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    def update(self, request, *args, **kwargs):
+        return Response(
+            {'detail': 'Attendance records are immutable. Request a correction instead.'},
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    def partial_update(self, request, *args, **kwargs):
+        return Response(
+            {'detail': 'Attendance records are immutable. Request a correction instead.'},
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        return Response(
+            {'detail': 'Attendance records are immutable. Request a correction instead.'},
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    @action(detail=False, methods=['get'], url_path='today', permission_classes=[IsAuthenticated])
+    def today(self, request):
+        return Response({'date': str(timezone.localdate())})
 
     @action(detail=False, methods=['post'], url_path='aggregate', permission_classes=[IsStaffRole])
     def aggregate(self, request):
         """POST /api/attendance/aggregate/ — bulk-save attendance records."""
         course_id = request.data.get('course_id')
-        date = request.data.get('date')
         records = request.data.get('records', {})  # {studentId: 'PRESENT'|'ABSENT'|'LATE'}
-        if not course_id or not date or not records:
-            return Response({'detail': 'course_id, date, and records required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not course_id or not records:
+            return Response({'detail': 'course_id and records required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not isinstance(records, dict):
+            return Response({'detail': 'records must be an object keyed by student primary key.'}, status=status.HTTP_400_BAD_REQUEST)
         if len(records) > 500:
             return Response({'detail': 'Maximum 500 records allowed per batch.'}, status=status.HTTP_400_BAD_REQUEST)
         # Codex round-5 F22: tutors can only aggregate on their own offerings.
@@ -287,22 +336,55 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
             offering = CourseOffering.objects.get(pk=course_id)
         except CourseOffering.DoesNotExist:
             return Response({'detail': 'Course offering not found.'}, status=status.HTTP_404_NOT_FOUND)
-        created = 0
-        updated = 0
-        for student_id, att_status in records.items():
-            try:
-                student = StudentProfile.objects.get(pk=student_id)
-            except StudentProfile.DoesNotExist:
-                continue
-            obj, was_created = AttendanceRecord.objects.update_or_create(
-                student=student, offering=offering, date=date,
-                defaults={'status': att_status, 'recorded_by': request.user},
+        attendance_date = timezone.localdate()
+        student_ids = [str(sid) for sid in records.keys()]
+        valid_statuses = {choice[0] for choice in AttendanceRecord.STATUS_CHOICES}
+        invalid_statuses = sorted({str(value) for value in records.values() if str(value) not in valid_statuses})
+        if invalid_statuses:
+            return Response(
+                {'detail': 'Invalid attendance status.', 'statuses': invalid_statuses},
+                status=status.HTTP_400_BAD_REQUEST,
             )
-            if was_created:
-                created += 1
-            else:
-                updated += 1
-        return Response({'created': created, 'updated': updated})
+        students = {
+            str(student.id): student
+            for student in StudentProfile.objects.filter(pk__in=student_ids)
+        }
+        missing = sorted(set(student_ids) - set(students.keys()))
+        if missing:
+            return Response(
+                {'detail': 'Unknown student IDs in attendance payload.', 'student_ids': missing},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        existing = AttendanceRecord.objects.filter(
+            offering=offering,
+            date=attendance_date,
+            student_id__in=student_ids,
+        ).select_related('student')
+        if existing.exists():
+            return Response(
+                {
+                    'detail': 'Attendance already submitted for one or more students today.',
+                    'date': str(attendance_date),
+                    'duplicate_student_ids': list(existing.values_list('student__student_id', flat=True)),
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        marked_at = timezone.now()
+        ip_address = _client_ip(request)
+        with transaction.atomic():
+            AttendanceRecord.objects.bulk_create([
+                AttendanceRecord(
+                    student=students[str(student_id)],
+                    offering=offering,
+                    date=attendance_date,
+                    status=str(att_status),
+                    recorded_by=request.user,
+                    marked_at=marked_at,
+                    ip_address=ip_address,
+                )
+                for student_id, att_status in records.items()
+            ])
+        return Response({'created': len(records), 'date': str(attendance_date)})
 
     @action(detail=False, methods=['get'], url_path='summary', permission_classes=[IsStaffRole])
     def summary(self, request):
@@ -312,21 +394,24 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
         cohort-wide attendance aggregates; their own attendance is already
         visible through list/retrieve.
         """
-        from django.db.models import Count, Q
         course_id = request.query_params.get('course')
         if not course_id:
             return Response({'detail': 'course query param required.'}, status=status.HTTP_400_BAD_REQUEST)
-        qs = AttendanceRecord.objects.filter(offering_id=course_id)
-        rows = qs.values('student_id').annotate(
-            present=Count('id', filter=Q(status='PRESENT')),
-            absent=Count('id', filter=Q(status='ABSENT')),
-            late=Count('id', filter=Q(status='LATE')),
-        )
+        qs = AttendanceRecord.objects.filter(offering_id=course_id).prefetch_related('corrections')
         result = {}
-        for r in rows:
-            result[str(r['student_id'])] = {
-                'present': r['present'], 'absent': r['absent'], 'late': r['late']
-            }
+        for record in qs:
+            effective_status = record.status
+            approved = [c for c in record.corrections.all() if c.status == 'APPROVED']
+            if approved:
+                approved.sort(key=lambda c: (c.approved_at or c.requested_at, c.id), reverse=True)
+                effective_status = approved[0].new_status
+            row = result.setdefault(str(record.student_id), {'present': 0, 'absent': 0, 'late': 0})
+            if effective_status == 'PRESENT':
+                row['present'] += 1
+            elif effective_status == 'ABSENT':
+                row['absent'] += 1
+            elif effective_status == 'LATE':
+                row['late'] += 1
         return Response(result)
 
     @action(detail=False, methods=['post'], url_path='debarment-check', permission_classes=[IsStaffRole])
@@ -383,6 +468,90 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
             'alreadyDebarred': already_debarred,
             'studentNames': student_names,
         })
+
+
+class AttendanceCorrectionViewSet(viewsets.ModelViewSet):
+    """Correction requests for immutable attendance records."""
+
+    serializer_class = AttendanceCorrectionSerializer
+
+    def get_queryset(self):
+        qs = AttendanceCorrection.objects.select_related(
+            'original_attendance__student',
+            'original_attendance__offering__course',
+            'requested_by',
+            'approved_by',
+        )
+        status_param = self.request.query_params.get('status')
+        if status_param:
+            qs = qs.filter(status=status_param.upper())
+        user = self.request.user
+        if _in_group(user, 'Admin', 'HOD', 'Registrar'):
+            return qs
+        if _in_group(user, 'Tutor'):
+            return qs.filter(Q(requested_by=user) | Q(original_attendance__offering__tutor=user))
+        return qs.none()
+
+    def get_permissions(self):
+        if self.action in ('approve', 'reject'):
+            return [IsAdminGroup()]
+        return [IsStaffRole()]
+
+    def create(self, request, *args, **kwargs):
+        original_id = request.data.get('original_attendance') or request.data.get('originalAttendance')
+        reason = str(request.data.get('reason') or '').strip()
+        new_status = str(request.data.get('new_status') or request.data.get('newStatus') or '').strip().upper()
+        if not original_id or not reason or not new_status:
+            return Response(
+                {'detail': 'original_attendance, reason, and new_status are required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        valid_statuses = {choice[0] for choice in AttendanceRecord.STATUS_CHOICES}
+        if new_status not in valid_statuses:
+            return Response({'detail': 'Invalid new_status.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            original = AttendanceRecord.objects.select_related('offering').get(pk=original_id)
+        except AttendanceRecord.DoesNotExist:
+            return Response({'detail': 'Attendance record not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if not _tutor_owns_offering(request.user, original.offering_id):
+            return Response(
+                {'detail': 'You may only request corrections for courses you teach.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if AttendanceCorrection.objects.filter(original_attendance=original, status='PENDING').exists():
+            return Response(
+                {'detail': 'A pending correction already exists for this attendance record.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+        correction = AttendanceCorrection.objects.create(
+            original_attendance=original,
+            requested_by=request.user,
+            reason=reason,
+            new_status=new_status,
+        )
+        return Response(self.get_serializer(correction).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAdminGroup])
+    def approve(self, request, pk=None):
+        correction = self.get_object()
+        if correction.status != 'PENDING':
+            return Response({'detail': 'Only pending corrections can be approved.'}, status=status.HTTP_400_BAD_REQUEST)
+        correction.status = 'APPROVED'
+        correction.approved_by = request.user
+        correction.approved_at = timezone.now()
+        correction.save(update_fields=['status', 'approved_by', 'approved_at'])
+        return Response(self.get_serializer(correction).data)
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAdminGroup])
+    def reject(self, request, pk=None):
+        correction = self.get_object()
+        if correction.status != 'PENDING':
+            return Response({'detail': 'Only pending corrections can be rejected.'}, status=status.HTTP_400_BAD_REQUEST)
+        correction.status = 'REJECTED'
+        correction.approved_by = request.user
+        correction.approved_at = timezone.now()
+        correction.save(update_fields=['status', 'approved_by', 'approved_at'])
+        return Response(self.get_serializer(correction).data)
 
 
 

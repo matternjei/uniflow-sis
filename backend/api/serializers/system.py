@@ -71,11 +71,57 @@ class RequestTypeConfigSerializer(serializers.ModelSerializer):
 
 class AttendanceRecordSerializer(serializers.ModelSerializer):
     student_id_number = serializers.CharField(source='student.student_id', read_only=True)
+    student_name = serializers.SerializerMethodField()
+    course_code = serializers.CharField(source='offering.course.code', read_only=True)
+    course_title = serializers.CharField(source='offering.course.title', read_only=True)
+    effective_status = serializers.SerializerMethodField()
 
     class Meta:
         model = AttendanceRecord
         fields = '__all__'
-        read_only_fields = ['id', 'created_at']
+        read_only_fields = ['id', 'created_at', 'recorded_by', 'marked_at', 'ip_address']
+
+    def get_effective_status(self, obj):
+        correction = obj.corrections.filter(status='APPROVED').order_by('-approved_at', '-id').first()
+        return correction.new_status if correction else obj.status
+
+    def get_student_name(self, obj):
+        user = getattr(obj.student, 'user', None)
+        if not user:
+            return ''
+        return user.get_full_name() or user.username
+
+
+class AttendanceCorrectionSerializer(serializers.ModelSerializer):
+    student_id_number = serializers.CharField(source='original_attendance.student.student_id', read_only=True)
+    student_name = serializers.SerializerMethodField()
+    course_code = serializers.CharField(source='original_attendance.offering.course.code', read_only=True)
+    course_title = serializers.CharField(source='original_attendance.offering.course.title', read_only=True)
+    original_status = serializers.CharField(source='original_attendance.status', read_only=True)
+    requested_by_name = serializers.SerializerMethodField()
+    approved_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AttendanceCorrection
+        fields = '__all__'
+        read_only_fields = ['id', 'requested_by', 'approved_by', 'status', 'requested_at', 'approved_at']
+
+    def get_requested_by_name(self, obj):
+        if not obj.requested_by:
+            return ''
+        return obj.requested_by.get_full_name() or obj.requested_by.username
+
+    def get_approved_by_name(self, obj):
+        if not obj.approved_by:
+            return ''
+        return obj.approved_by.get_full_name() or obj.approved_by.username
+
+    def get_student_name(self, obj):
+        student = getattr(obj.original_attendance, 'student', None)
+        user = getattr(student, 'user', None)
+        if not user:
+            return ''
+        return user.get_full_name() or user.username
 
 
 

@@ -367,21 +367,78 @@ export async function addIntervention(data: Record<string, unknown>): Promise<un
     return apiFetch('/early-warning/interventions/', { method: 'POST', body: JSON.stringify(data) });
 }
 
+export interface AttendanceCorrection {
+    id: string | number;
+    originalAttendance: string | number;
+    studentIdNumber?: string;
+    studentName?: string;
+    courseCode?: string;
+    courseTitle?: string;
+    originalStatus?: string;
+    newStatus: string;
+    status: 'PENDING' | 'APPROVED' | 'REJECTED';
+    reason: string;
+    requestedByName?: string;
+    approvedByName?: string;
+    requestedAt?: string;
+    approvedAt?: string | null;
+}
+
+export async function getAttendanceToday(): Promise<{ date: string }> {
+    return apiFetch('/attendance/today/');
+}
+
 export async function getAttendanceRecord(courseId: string, date: string): Promise<Record<string, unknown> | null> {
     const list = await fetchList<Record<string, unknown>>('/attendance/' + qs({ course: courseId, date }));
-    return list.length > 0 ? list[0] : null;
+    if (list.length === 0) return null;
+    const records: Record<string, string> = {};
+    const recordIds: Record<string, string> = {};
+    for (const row of list) {
+        const studentKey = String((row as any).student || (row as any).studentId || '');
+        const status = String((row as any).effectiveStatus || (row as any).status || '');
+        if (studentKey && status) records[studentKey] = status;
+        if (studentKey && (row as any).id) recordIds[studentKey] = String((row as any).id);
+    }
+    return { records, recordIds };
 }
 
-export async function saveAttendanceRecord(courseId: string, date: string, records: Record<string, string>): Promise<unknown> {
-    return apiFetch('/attendance/', { method: 'POST', body: JSON.stringify({ course: courseId, date, records }) });
+export async function saveAttendanceRecord(courseId: string, _date: string, records: Record<string, string>): Promise<unknown> {
+    return apiFetch('/attendance/aggregate/', { method: 'POST', body: JSON.stringify({ course_id: courseId, records }) });
 }
 
-export async function aggregateAndSaveAttendance(courseId: string, date?: string, records?: Record<string, string>): Promise<void> {
-    await apiFetch('/attendance/aggregate/', { method: 'POST', body: JSON.stringify({ course_id: courseId, ...(date && { date }), ...(records && { records }) }) });
+export async function aggregateAndSaveAttendance(courseId: string, records?: Record<string, string>): Promise<void> {
+    await apiFetch('/attendance/aggregate/', { method: 'POST', body: JSON.stringify({ course_id: courseId, ...(records && { records }) }) });
 }
 
 export async function fetchAttendanceSummaryForCourse(courseId: string): Promise<Record<string, { present: number; absent: number; late: number }>> {
     return apiFetch('/attendance/summary/' + qs({ course: courseId }));
+}
+
+export async function fetchAttendanceCorrections(status?: string): Promise<AttendanceCorrection[]> {
+    return fetchList<AttendanceCorrection>('/attendance-corrections/' + qs({ status }));
+}
+
+export async function requestAttendanceCorrection(data: {
+    originalAttendance: string | number;
+    newStatus: string;
+    reason: string;
+}): Promise<AttendanceCorrection> {
+    return apiFetch('/attendance-corrections/', {
+        method: 'POST',
+        body: JSON.stringify({
+            original_attendance: data.originalAttendance,
+            new_status: data.newStatus,
+            reason: data.reason,
+        }),
+    });
+}
+
+export async function approveAttendanceCorrection(id: string | number): Promise<AttendanceCorrection> {
+    return apiFetch(`/attendance-corrections/${id}/approve/`, { method: 'POST', body: JSON.stringify({}) });
+}
+
+export async function rejectAttendanceCorrection(id: string | number): Promise<AttendanceCorrection> {
+    return apiFetch(`/attendance-corrections/${id}/reject/`, { method: 'POST', body: JSON.stringify({}) });
 }
 
 export async function fetchDebarmentThreshold(): Promise<number> {

@@ -1,11 +1,29 @@
 import React, { useState, useEffect } from 'react';
-import { Student, CourseOffering, AttendanceStatus, UserRole, User } from '../types';
-import { fetchStudents, fetchMountedCourses, fetchAcademicConfig, fetchStaffUsers, fetchCourses, aggregateAndSaveAttendance, fetchAttendanceSummaryForCourse, fetchDebarmentThreshold, runAttendanceDebarmentCheck, getAttendanceRecord, saveAttendanceRecord } from '../services/dataService';
+import { Student, CourseOffering, AttendanceStatus, UserRole } from '../types';
+import {
+  fetchStudents,
+  fetchMountedCourses,
+  fetchAcademicConfig,
+  fetchStaffUsers,
+  fetchCourses,
+  aggregateAndSaveAttendance,
+  fetchAttendanceSummaryForCourse,
+  fetchDebarmentThreshold,
+  runAttendanceDebarmentCheck,
+  getAttendanceRecord,
+  fetchRegisteredStudentIds,
+  getAttendanceToday,
+  fetchAttendanceCorrections,
+  requestAttendanceCorrection,
+  approveAttendanceCorrection,
+  rejectAttendanceCorrection,
+  type AttendanceCorrection,
+} from '../services/dataService';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { PageHeader, Tabs, Badge, Button, Card, EmptyState } from '../components/ui';
 
-type ActiveTab = 'mark' | 'summary';
+type ActiveTab = 'mark' | 'summary' | 'corrections';
 
 const Attendance: React.FC = () => {
   const { user } = useAuth();
@@ -13,8 +31,12 @@ const Attendance: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('mark');
   const [courseList, setCourseList] = useState<CourseOffering[]>([]);
   const [selectedCourse, setSelectedCourse] = useState('');
-  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+  const [serverDate, setServerDate] = useState('');
   const [attendance, setAttendance] = useState<Record<string, AttendanceStatus>>({});
+  const [recordIds, setRecordIds] = useState<Record<string, string>>({});
+  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [correctionDrafts, setCorrectionDrafts] = useState<Record<string, { newStatus: AttendanceStatus; reason: string }>>({});
+  const [allStudents, setAllStudents] = useState<Student[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState<string | null>(null);
@@ -27,30 +49,88 @@ const Attendance: React.FC = () => {
   const [debarmentThreshold, setDebarmentThreshold] = useState<number>(21);
   const [runningDebarment, setRunningDebarment] = useState(false);
   const [debarmentResult, setDebarmentResult] = useState<{ checked: number; debarred: number; alreadyDebarred: number; studentNames: string[] } | null>(null);
+  const [corrections, setCorrections] = useState<AttendanceCorrection[]>([]);
+  const [correctionsLoading, setCorrectionsLoading] = useState(false);
+  const [correctionActionId, setCorrectionActionId] = useState<string | number | null>(null);
 
   const isHODOrAdmin = user?.role === UserRole.ADMIN || user?.role === UserRole.HOD;
+  const isAdmin = user?.role === UserRole.ADMIN;
+
+  const attendanceKeyForStudent = (student: Student) =>
+    String((student as Student & { djangoPk?: number }).djangoPk || student.id);
+
+  const getRegisteredStudentsForCourse = async (courseId: string, sourceStudents: Student[]) => {
+    const registeredIds = await fetchRegisteredStudentIds(courseId);
+    const registeredSet = new Set(registeredIds.filter(Boolean).map(String));
+    return sourceStudents.filter(student =>
+      registeredSet.has(String((student as Student & { djangoPk?: number }).djangoPk || '')) ||
+      registeredSet.has(String(student.studentId || '')) ||
+      registeredSet.has(String(student.id || ''))
+    );
+  };
+
+  const initialAttendanceFor = (targetStudents: Student[]) =>
+    targetStudents.reduce<Record<string, AttendanceStatus>>((acc, student) => {
+      acc[attendanceKeyForStudent(student)] = AttendanceStatus.PRESENT;
+      return acc;
+    }, {});
+
+  const loadAttendanceForCourse = async (courseId: string, date: string, sourceStudents: Student[]) => {
+    const registeredStudents = await getRegisteredStudentsForCourse(courseId, sourceStudents);
+    setStudents(registeredStudents);
+    let existing: Awaited<ReturnType<typeof getAttendanceRecord>> | null = null;
+    try {
+      existing = await getAttendanceRecord(courseId, date);
+    } catch (e) {
+      console.error('Failed to load submitted attendance; using editable roster:', e);
+    }
+    if (existing?.records) {
+      setAttendance(existing.records as Record<string, AttendanceStatus>);
+      setRecordIds((existing.recordIds || {}) as Record<string, string>);
+      setIsSubmitted(true);
+    } else {
+      setAttendance(initialAttendanceFor(registeredStudents));
+      setRecordIds({});
+      setIsSubmitted(false);
+    }
+  };
+
+  const loadCorrections = async () => {
+    setCorrectionsLoading(true);
+    try {
+      setCorrections(await fetchAttendanceCorrections());
+    } catch (e) {
+      console.error('Failed to load attendance corrections:', e);
+    } finally {
+      setCorrectionsLoading(false);
+    }
+  };
 
   // Effect 1 — runs once on mount: load students + mounted courses
   useEffect(() => {
     const initData = async () => {
       setLoading(true);
       try {
-        const [fetchedStudents, mountedData, , staffData, threshold, catalog] = await Promise.all([
+        const [fetchedStudents, mountedData, , staffData, threshold, catalog, today] = await Promise.all([
           fetchStudents(),
           fetchMountedCourses(),
           fetchAcademicConfig(),
           fetchStaffUsers(),
           fetchDebarmentThreshold(),
           fetchCourses(),
+          getAttendanceToday(),
         ]);
         setDebarmentThreshold(threshold);
+        setServerDate(today.date);
 
-        setStudents(fetchedStudents);
+        setAllStudents(fetchedStudents);
 
         const catalogById = new Map(catalog.map(c => [c.id, c]));
+        const catalogByCode = new Map(catalog.map(c => [c.course.code, c]));
         const offerings: CourseOffering[] = [];
         for (const mount of mountedData.raw) {
-          const catalogEntry = catalogById.get(mount.courseId);
+          const courseCode = String(mount.courseCode || mount.courseId || '');
+          const catalogEntry = catalogById.get(mount.courseId) || catalogByCode.get(courseCode);
           if (!catalogEntry) continue;
           const tutor = staffData.find(s => s.id === mount.tutorId);
           offerings.push({
@@ -71,16 +151,7 @@ const Attendance: React.FC = () => {
         if (offerings.length > 0) {
           const firstId = offerings[0].id;
           setSelectedCourse(firstId);
-          const today = new Date().toISOString().split('T')[0];
-          const existing = await getAttendanceRecord(firstId, today);
-          if (existing?.records) {
-            setAttendance(existing.records as Record<string, AttendanceStatus>);
-          } else {
-            const init = fetchedStudents.reduce(
-              (acc, s) => ({ ...acc, [s.id]: AttendanceStatus.PRESENT }), {}
-            );
-            setAttendance(init);
-          }
+          await loadAttendanceForCourse(firstId, today.date, fetchedStudents);
         }
       } catch (e) {
         console.error('Attendance init failed:', e);
@@ -93,30 +164,27 @@ const Attendance: React.FC = () => {
 
   // Effect 2 — runs when course or date changes after initial mount
   useEffect(() => {
-    if (!selectedCourse || !selectedDate || loading) return;
+    if (!selectedCourse || !serverDate || loading || allStudents.length === 0) return;
     const loadAttendance = async () => {
       try {
-        const existing = await getAttendanceRecord(selectedCourse, selectedDate);
-        if (existing?.records) {
-          setAttendance(existing.records as Record<string, AttendanceStatus>);
-        } else {
-          const init = students.reduce(
-            (acc, s) => ({ ...acc, [s.id]: AttendanceStatus.PRESENT }), {}
-          );
-          setAttendance(init);
-        }
+        await loadAttendanceForCourse(selectedCourse, serverDate, allStudents);
       } catch (e) {
         console.error('Failed to load attendance:', e);
       }
     };
     loadAttendance();
-  }, [selectedCourse, selectedDate]);
+  }, [selectedCourse, serverDate, allStudents, loading]);
 
   // Effect 3 — load summary when summary tab is opened
   useEffect(() => {
     if (activeTab !== 'summary' || !selectedCourse) return;
     loadSummary();
   }, [activeTab, selectedCourse]);
+
+  useEffect(() => {
+    if (activeTab !== 'corrections' || !isAdmin) return;
+    loadCorrections();
+  }, [activeTab, isAdmin]);
 
   const loadSummary = async () => {
     setSummaryLoading(true);
@@ -135,17 +203,19 @@ const Attendance: React.FC = () => {
   };
 
   const markAll = (status: AttendanceStatus) => {
-    const newAttendance = students.reduce((acc, student) => ({ ...acc, [student.id]: status }), {});
+    const newAttendance = students.reduce<Record<string, AttendanceStatus>>((acc, student) => {
+      acc[attendanceKeyForStudent(student)] = status;
+      return acc;
+    }, {});
     setAttendance(newAttendance);
   };
 
   const handleSave = async () => {
-    if (!selectedCourse || !selectedDate) return;
+    if (!selectedCourse || isSubmitted) return;
     setSaving(true);
     try {
-      await saveAttendanceRecord(selectedCourse, selectedDate, attendance);
-      // Aggregate absences into student user documents
-      await aggregateAndSaveAttendance(selectedCourse);
+      await aggregateAndSaveAttendance(selectedCourse, attendance);
+      if (serverDate) await loadAttendanceForCourse(selectedCourse, serverDate, allStudents);
       const now = new Date().toLocaleTimeString();
       setLastSaved(now);
       showToast(`Attendance saved successfully at ${now}`, 'success');
@@ -161,12 +231,66 @@ const Attendance: React.FC = () => {
     if (!selectedCourse) return;
     setRecomputing(true);
     try {
-      await aggregateAndSaveAttendance(selectedCourse);
       await loadSummary();
     } catch (e) {
       console.error('Recompute failed:', e);
     } finally {
       setRecomputing(false);
+    }
+  };
+
+  const updateCorrectionDraft = (studentKey: string, patch: Partial<{ newStatus: AttendanceStatus; reason: string }>) => {
+    setCorrectionDrafts(prev => ({
+      ...prev,
+      [studentKey]: {
+        newStatus: prev[studentKey]?.newStatus || AttendanceStatus.PRESENT,
+        reason: prev[studentKey]?.reason || '',
+        ...patch,
+      },
+    }));
+  };
+
+  const handleRequestCorrection = async (student: Student) => {
+    const key = attendanceKeyForStudent(student);
+    const draft = correctionDrafts[key];
+    const originalAttendance = recordIds[key];
+    if (!originalAttendance) {
+      showToast('No submitted attendance record found for this student.', 'error');
+      return;
+    }
+    if (!draft?.reason?.trim()) {
+      showToast('Correction reason is required.', 'error');
+      return;
+    }
+    try {
+      await requestAttendanceCorrection({
+        originalAttendance,
+        newStatus: draft.newStatus,
+        reason: draft.reason.trim(),
+      });
+      showToast('Attendance correction request submitted.', 'success');
+      updateCorrectionDraft(key, { reason: '' });
+      if (isAdmin) await loadCorrections();
+    } catch (e: any) {
+      showToast(e?.message || 'Failed to request correction.', 'error');
+    }
+  };
+
+  const handleReviewCorrection = async (correction: AttendanceCorrection, action: 'approve' | 'reject') => {
+    setCorrectionActionId(correction.id);
+    try {
+      if (action === 'approve') await approveAttendanceCorrection(correction.id);
+      else await rejectAttendanceCorrection(correction.id);
+      showToast(`Correction ${action === 'approve' ? 'approved' : 'rejected'}.`, 'success');
+      await loadCorrections();
+      if (selectedCourse && serverDate && allStudents.length > 0) {
+        await loadAttendanceForCourse(selectedCourse, serverDate, allStudents);
+        if (activeTab === 'summary') await loadSummary();
+      }
+    } catch (e: any) {
+      showToast(e?.message || `Failed to ${action} correction.`, 'error');
+    } finally {
+      setCorrectionActionId(null);
     }
   };
 
@@ -230,12 +354,9 @@ const Attendance: React.FC = () => {
               }
             </select>
             {activeTab === 'mark' && (
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
-              />
+              <div className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200">
+                Today: {serverDate || 'Loading...'}
+              </div>
             )}
           </div>
         }
@@ -246,6 +367,7 @@ const Attendance: React.FC = () => {
         tabs={[
           { key: 'mark', label: 'Mark Attendance', icon: 'fa-solid fa-pen-to-square' },
           { key: 'summary', label: 'Summary', icon: 'fa-solid fa-chart-bar' },
+          ...(isAdmin ? [{ key: 'corrections', label: 'Corrections', icon: 'fa-solid fa-user-check' }] : []),
         ]}
         activeKey={activeTab}
         onChange={(key) => setActiveTab(key as ActiveTab)}
@@ -253,15 +375,113 @@ const Attendance: React.FC = () => {
       />
 
       {/* Mark Attendance Tab */}
+      {activeTab === 'corrections' && isAdmin && (
+        <Card
+          padding="none"
+          header={
+            <div className="flex justify-between items-center">
+              <div>
+                <h3 className="font-semibold text-slate-900 dark:text-white">Attendance Corrections</h3>
+                <p className="text-xs text-slate-400 mt-0.5">Review immutable attendance correction requests.</p>
+              </div>
+              <Button variant="outline" size="sm" icon="fa-solid fa-rotate" loading={correctionsLoading} onClick={loadCorrections}>
+                Refresh
+              </Button>
+            </div>
+          }
+        >
+          {correctionsLoading ? (
+            <div className="p-12 text-center">
+              <div className="w-8 h-8 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin mx-auto mb-3"></div>
+              <p className="text-slate-500 text-sm">Loading correction requests...</p>
+            </div>
+          ) : corrections.length === 0 ? (
+            <EmptyState
+              icon="fa-solid fa-user-check"
+              title="No Correction Requests"
+              description="Submitted correction requests will appear here."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 dark:bg-slate-900/50">
+                  <tr>
+                    <th className="text-left px-4 py-3 text-xs font-bold text-slate-500 uppercase">Student</th>
+                    <th className="text-left px-4 py-3 text-xs font-bold text-slate-500 uppercase">Course</th>
+                    <th className="text-left px-4 py-3 text-xs font-bold text-slate-500 uppercase">Change</th>
+                    <th className="text-left px-4 py-3 text-xs font-bold text-slate-500 uppercase">Reason</th>
+                    <th className="text-left px-4 py-3 text-xs font-bold text-slate-500 uppercase">Requested By</th>
+                    <th className="text-center px-4 py-3 text-xs font-bold text-slate-500 uppercase">Status</th>
+                    <th className="text-right px-4 py-3 text-xs font-bold text-slate-500 uppercase">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                  {corrections.map(correction => (
+                    <tr key={String(correction.id)} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-slate-900 dark:text-white">{correction.studentName || '-'}</p>
+                        <p className="text-xs text-slate-400">{correction.studentIdNumber || '-'}</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-slate-900 dark:text-white">{correction.courseCode || '-'}</p>
+                        <p className="text-xs text-slate-400">{correction.courseTitle || '-'}</p>
+                      </td>
+                      <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+                        {correction.originalStatus || '-'} -&gt; {correction.newStatus}
+                      </td>
+                      <td className="px-4 py-3 max-w-xs text-slate-600 dark:text-slate-300">{correction.reason}</td>
+                      <td className="px-4 py-3">
+                        <p className="text-slate-700 dark:text-slate-300">{correction.requestedByName || '-'}</p>
+                        <p className="text-xs text-slate-400">{correction.requestedAt ? new Date(correction.requestedAt).toLocaleString() : '-'}</p>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <Badge variant={correction.status === 'APPROVED' ? 'success' : correction.status === 'REJECTED' ? 'danger' : 'warning'} size="sm">
+                          {correction.status}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            loading={correctionActionId === correction.id}
+                            disabled={correction.status !== 'PENDING'}
+                            onClick={() => handleReviewCorrection(correction, 'approve')}
+                          >
+                            Approve
+                          </Button>
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            loading={correctionActionId === correction.id}
+                            disabled={correction.status !== 'PENDING'}
+                            onClick={() => handleReviewCorrection(correction, 'reject')}
+                          >
+                            Reject
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
+
       {activeTab === 'mark' && (
         <Card
           padding="none"
           header={
             <div className="flex justify-between items-center">
-              <h3 className="font-semibold text-slate-900 dark:text-white">Student List ({students.length})</h3>
+              <div>
+                <h3 className="font-semibold text-slate-900 dark:text-white">Student List ({students.length})</h3>
+                {isSubmitted && <p className="text-xs text-emerald-600 mt-1">Today&apos;s attendance has been submitted and is read-only.</p>}
+              </div>
               <div className="flex gap-2">
-                <Button variant="ghost" size="sm" onClick={() => markAll(AttendanceStatus.PRESENT)} className="text-emerald-600">Mark All Present</Button>
-                <Button variant="ghost" size="sm" onClick={() => markAll(AttendanceStatus.ABSENT)} className="text-red-600">Mark All Absent</Button>
+                <Button variant="ghost" size="sm" onClick={() => markAll(AttendanceStatus.PRESENT)} disabled={isSubmitted} className="text-emerald-600">Mark All Present</Button>
+                <Button variant="ghost" size="sm" onClick={() => markAll(AttendanceStatus.ABSENT)} disabled={isSubmitted} className="text-red-600">Mark All Absent</Button>
               </div>
             </div>
           }
@@ -284,10 +504,32 @@ const Attendance: React.FC = () => {
                     </div>
                   </div>
                   <div className="flex gap-2 w-full sm:w-auto">
-                    <button onClick={() => handleStatusChange(student.id, AttendanceStatus.PRESENT)} className={getStatusButtonClass(AttendanceStatus.PRESENT, attendance[student.id])}>Present</button>
-                    <button onClick={() => handleStatusChange(student.id, AttendanceStatus.LATE)} className={getStatusButtonClass(AttendanceStatus.LATE, attendance[student.id])}>Late</button>
-                    <button onClick={() => handleStatusChange(student.id, AttendanceStatus.ABSENT)} className={getStatusButtonClass(AttendanceStatus.ABSENT, attendance[student.id])}>Absent</button>
+                    <button disabled={isSubmitted} onClick={() => handleStatusChange(attendanceKeyForStudent(student), AttendanceStatus.PRESENT)} className={getStatusButtonClass(AttendanceStatus.PRESENT, attendance[attendanceKeyForStudent(student)])}>Present</button>
+                    <button disabled={isSubmitted} onClick={() => handleStatusChange(attendanceKeyForStudent(student), AttendanceStatus.LATE)} className={getStatusButtonClass(AttendanceStatus.LATE, attendance[attendanceKeyForStudent(student)])}>Late</button>
+                    <button disabled={isSubmitted} onClick={() => handleStatusChange(attendanceKeyForStudent(student), AttendanceStatus.ABSENT)} className={getStatusButtonClass(AttendanceStatus.ABSENT, attendance[attendanceKeyForStudent(student)])}>Absent</button>
                   </div>
+                  {isSubmitted && (
+                    <div className="w-full sm:w-[28rem] grid grid-cols-1 sm:grid-cols-[9rem_1fr_auto] gap-2">
+                      <select
+                        value={correctionDrafts[attendanceKeyForStudent(student)]?.newStatus || attendance[attendanceKeyForStudent(student)] || AttendanceStatus.PRESENT}
+                        onChange={(e) => updateCorrectionDraft(attendanceKeyForStudent(student), { newStatus: e.target.value as AttendanceStatus })}
+                        className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-700 dark:text-slate-200"
+                      >
+                        <option value={AttendanceStatus.PRESENT}>Present</option>
+                        <option value={AttendanceStatus.LATE}>Late</option>
+                        <option value={AttendanceStatus.ABSENT}>Absent</option>
+                      </select>
+                      <input
+                        value={correctionDrafts[attendanceKeyForStudent(student)]?.reason || ''}
+                        onChange={(e) => updateCorrectionDraft(attendanceKeyForStudent(student), { reason: e.target.value })}
+                        placeholder="Correction reason"
+                        className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-700 dark:text-slate-200"
+                      />
+                      <Button variant="outline" size="sm" onClick={() => handleRequestCorrection(student)}>
+                        Request
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))
             )}
@@ -389,10 +631,10 @@ const Attendance: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
                   {students
-                    .filter(s => summaryData[s.id])
-                    .sort((a, b) => (summaryData[b.id]?.absent ?? 0) - (summaryData[a.id]?.absent ?? 0))
+                    .filter(s => summaryData[attendanceKeyForStudent(s)])
+                    .sort((a, b) => (summaryData[attendanceKeyForStudent(b)]?.absent ?? 0) - (summaryData[attendanceKeyForStudent(a)]?.absent ?? 0))
                     .map(student => {
-                      const counts = summaryData[student.id] || { present: 0, absent: 0, late: 0 };
+                      const counts = summaryData[attendanceKeyForStudent(student)] || { present: 0, absent: 0, late: 0 };
                       return (
                         <tr key={student.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                           <td className="px-4 py-3">
@@ -423,10 +665,11 @@ const Attendance: React.FC = () => {
             size="lg"
             icon="fa-solid fa-save"
             loading={saving}
+            disabled={isSubmitted || students.length === 0}
             onClick={handleSave}
             className="shadow-lg rounded-full px-8"
           >
-            Save Attendance
+            {isSubmitted ? 'Submitted' : 'Save Attendance'}
           </Button>
         </div>
       )}

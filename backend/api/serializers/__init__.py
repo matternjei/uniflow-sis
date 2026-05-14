@@ -9,7 +9,7 @@ from .clinical import ClinicalPostingSerializer, ClinicalAttendanceSerializer, C
 from .finance import FeeItemSerializer, StudentBillSerializer, PaymentRecordSerializer, StudentBillItemSerializer  # noqa: F401
 from .governance import HoldSerializer, ClearanceRecordSerializer, ClearanceItemSerializer, GraduationRecordSerializer, NmcRecordSerializer, PrivacyConsentSerializer, DataExportRequestSerializer  # noqa: F401
 from .notifications import ServiceRequestSerializer, AnnouncementSerializer, AppNotificationSerializer, SmsLogSerializer, CalendarEventSerializer  # noqa: F401
-from .system import UserSerializer, AuditLogSerializer, ExamSlotSerializer, ClassScheduleSerializer, SystemFeatureFlagSerializer, InstitutionSettingsSerializer, RequestTypeConfigSerializer, AttendanceRecordSerializer, UserAuthMapSerializer, StaffProfileSerializer, EarlyWarningConfigSerializer, EarlyWarningInterventionSerializer, HostelSerializer, RoomSerializer, RoomAllocationSerializer, JobRunLogSerializer  # noqa: F401
+from .system import UserSerializer, AuditLogSerializer, ExamSlotSerializer, ClassScheduleSerializer, SystemFeatureFlagSerializer, InstitutionSettingsSerializer, RequestTypeConfigSerializer, AttendanceRecordSerializer, AttendanceCorrectionSerializer, UserAuthMapSerializer, StaffProfileSerializer, EarlyWarningConfigSerializer, EarlyWarningInterventionSerializer, HostelSerializer, RoomSerializer, RoomAllocationSerializer, JobRunLogSerializer  # noqa: F401
 
 __all__ = [
     "StudentProfileSerializer",
@@ -64,6 +64,7 @@ __all__ = [
     "InstitutionSettingsSerializer",
     "RequestTypeConfigSerializer",
     "AttendanceRecordSerializer",
+    "AttendanceCorrectionSerializer",
     "UserAuthMapSerializer",
     "StaffProfileSerializer",
     "EarlyWarningConfigSerializer",
