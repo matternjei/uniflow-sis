@@ -21,6 +21,25 @@ from .factories import (
 
 # ── Section 1: Course Mounting ───────────────────────────────────────────────
 
+def ensure_result_registration(student, course_code, semester_id, tutor=None):
+    parts = semester_id.split('_')
+    course, _ = Course.objects.get_or_create(
+        code=course_code,
+        defaults={'title': course_code, 'credits': 3, 'department': student.department or 'Nursing'},
+    )
+    offering, _ = CourseOffering.objects.get_or_create(
+        course=course,
+        year=int(parts[0]),
+        semester=parts[2],
+        level=student.level,
+        semester_type='REGULAR',
+        programme_id='',
+        defaults={'tutor': tutor, 'is_registration_open': True},
+    )
+    CourseRegistration.objects.get_or_create(student=student, offering=offering)
+    return offering
+
+
 @pytest.mark.django_db
 class TestCourseMounting:
     """Admin/HOD can mount course offerings; students can only read."""
@@ -103,12 +122,11 @@ class TestCourseRegistration:
     def test_student_can_register(self, student_client, student_profile, offering):
         self._open_semester(offering)
         self._create_paid_bill(student_profile, offering)
-        resp = student_client.post('/api/v1/registrations/', {
+        resp = student_client.post('/api/v1/registrations/finalize/', {
             'student': student_profile.pk,
-            'offering': offering.pk,
-            'registration_type': 'REGULAR',
+            'offerings': [offering.pk],
         }, format='json')
-        assert resp.status_code == 201
+        assert resp.status_code == 200
         assert CourseRegistration.objects.filter(
             student=student_profile, offering=offering
         ).exists()
@@ -283,6 +301,7 @@ class TestResultStatusMachine:
         result = AcademicResultFactory(
             student=student_profile, status='DRAFT', course_code='CHAIN101'
         )
+        ensure_result_registration(student_profile, 'CHAIN101', result.semester_id)
         # Step 1: DRAFT → SUBMITTED (via bulk-upload)
         admin_client.post('/api/v1/results/bulk-upload/', {
             'records': [{
@@ -420,9 +439,10 @@ class TestPermissions:
         self, tutor_client, tutor_user, student_profile
     ):
         course = Course.objects.create(code='PERM002', title='Permissions Test', credits=3)
-        CourseOffering.objects.create(
+        offering = CourseOffering.objects.create(
             course=course, tutor=tutor_user, semester='1', year=2024,
         )
+        CourseRegistration.objects.create(student=student_profile, offering=offering)
         resp = tutor_client.post('/api/v1/results/bulk-upload/', {
             'records': [{
                 'student': student_profile.pk,

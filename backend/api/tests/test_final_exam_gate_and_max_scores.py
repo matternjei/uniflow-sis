@@ -10,6 +10,7 @@ from django.contrib.auth.models import User, Group
 from rest_framework.test import APIClient
 from api.models import (
     StudentProfile, AcademicResult, AssessmentComponent, Course, CourseOffering,
+    CourseRegistration, Department, Programme,
 )
 
 
@@ -85,12 +86,21 @@ class TestBulkUploadMaxScorePrecedence(TestCase):
         self.admin_user.groups.add(Group.objects.get_or_create(name='Admin')[0])
 
         self.student_user = User.objects.create_user(username='stu_max', password='testpass')
+        self.department = Department.objects.create(name='Nursing', code='NUR')
+        self.programme = Programme.objects.create(
+            name='Diploma Nursing',
+            award_type='DIPLOMA',
+            duration_years=3,
+            department=self.department,
+        )
         self.profile = StudentProfile.objects.create(
             user=self.student_user, firebase_uid='stu_max',
             student_id='NTC-MAX1', level=100, status='Active',
+            department='Nursing', program=self.programme.name,
         )
         course = Course.objects.create(code='NUR301', title='Nursing 301', credits=3, department='Nursing')
-        CourseOffering.objects.create(course=course, tutor=self.tutor_user, year=2025, semester='1')
+        self.offering = CourseOffering.objects.create(course=course, tutor=self.tutor_user, year=2025, semester='1')
+        CourseRegistration.objects.create(student=self.profile, offering=self.offering)
 
         self.client = APIClient()
         self.client.force_authenticate(user=self.tutor_user)
@@ -199,6 +209,11 @@ class TestBulkUploadMaxScorePrecedence(TestCase):
         offering = CourseOffering.objects.create(
             course=course, tutor=self.tutor_user, year=2025, semester='1',
             semester_type='RESIT',
+        )
+        CourseRegistration.objects.create(
+            student=self.profile,
+            offering=offering,
+            registration_type='TRAIL',
         )
         resp = self.client.post(
             '/api/v1/results/bulk-upload/',

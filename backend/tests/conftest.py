@@ -179,7 +179,7 @@ def programme(department):
 
 
 @pytest.fixture
-def student_profile(student_django_user, department):
+def student_profile(student_django_user, department, programme):
     return StudentProfile.objects.create(
         user=student_django_user,
         firebase_uid='test-student-uid',
