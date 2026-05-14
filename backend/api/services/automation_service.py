@@ -36,6 +36,7 @@ from api.models.students import StudentProfile
 from api.models.system import AuditLog
 
 from .base import BaseService
+from .registration_completeness_service import RegistrationCompletenessService
 
 SYSTEM_ACTOR_PREFIX = 'system'
 
@@ -332,6 +333,7 @@ class AutomationService(BaseService):
         configs = AcademicConfig.objects.filter(auto_gate_enabled=True)
         opened: list[int] = []
         closed: list[int] = []
+        blocked_closures: list[dict] = []
 
         with transaction.atomic():
             for cfg in configs:
@@ -341,6 +343,30 @@ class AutomationService(BaseService):
                     target_open = True
                     target_fee = True
                 if cfg.registration_close_at and cfg.registration_close_at <= moment:
+                    audit = RegistrationCompletenessService().cohort_audit(
+                        academic_year=cfg.academic_year,
+                        semester=cfg.semester,
+                    )
+                    if audit['incomplete']:
+                        blocked_closures.append({
+                            'id': cfg.id,
+                            'academic_year': cfg.academic_year,
+                            'semester': cfg.semester,
+                            'incomplete': len(audit['incomplete']),
+                        })
+                        audit_system(
+                            action='AUTO_GATE_CLOSE_BLOCKED',
+                            task_name='enforce_scheduled_gates',
+                            entity_name='academic_config',
+                            entity_id=str(cfg.id),
+                            details=(
+                                f'{cfg.academic_year} S{cfg.semester} close blocked: '
+                                f'{len(audit["incomplete"])} student(s) have incomplete required registration.'
+                            ),
+                            old_value={'is_open': cfg.is_open, 'fee_gate_open': cfg.fee_gate_open},
+                            new_value={'blocked': True},
+                        )
+                        continue
                     target_open = False
                     target_fee = False
 
@@ -378,6 +404,7 @@ class AutomationService(BaseService):
             'evaluated_at': moment.isoformat(),
             'opened': opened,
             'closed': closed,
+            'blocked_closures': blocked_closures,
             'change_count': len(opened) + len(closed),
         }
 

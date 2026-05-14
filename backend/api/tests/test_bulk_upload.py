@@ -10,7 +10,7 @@ import json
 from django.test import TestCase, override_settings
 from django.contrib.auth.models import User, Group
 from rest_framework.test import APIClient
-from api.models import StudentProfile, AcademicResult, Course, CourseOffering, StaffProfile
+from api.models import StudentProfile, AcademicResult, Course, CourseOffering, CourseRegistration, Department, Programme, StaffProfile
 
 
 @override_settings(
@@ -37,19 +37,24 @@ class TestBulkUpload(TestCase):
             username='student1', password='testpass',
             first_name='John', last_name='Doe'
         )
+        dept = Department.objects.create(name='Nursing', code='NUR-BULK')
+        programme = Programme.objects.create(name='Diploma Bulk', award_type='DIPLOMA', department=dept)
         self.student_profile = StudentProfile.objects.create(
             user=self.student_user,
             firebase_uid='student1',
             student_id='NTC001',
             level=100,
             status='Active',
+            department='Nursing',
+            program=str(programme.id),
         )
 
         course = Course.objects.create(code='NUR101', title='Nursing 101')
-        CourseOffering.objects.create(
+        self.offering = CourseOffering.objects.create(
             course=course, semester='1', year=2025, level=100,
             tutor=self.tutor_user,
         )
+        CourseRegistration.objects.create(student=self.student_profile, offering=self.offering)
 
         self.client = APIClient()
         self.client.force_authenticate(user=self.tutor_user)
@@ -209,7 +214,12 @@ class TestBulkUploadStatusAllowList(TestCase):
         self.student_profile = StudentProfile.objects.create(
             user=self.student_user, firebase_uid='student_allow',
             student_id='NTC777', level=100, status='Active',
+            department='Nursing',
         )
+        dept = Department.objects.create(name='Nursing', code='NUR-ALLOW')
+        programme = Programme.objects.create(name='Diploma Allow', award_type='DIPLOMA', department=dept)
+        self.student_profile.program = str(programme.id)
+        self.student_profile.save(update_fields=['program'])
 
         self.tutor = User.objects.create_user(username='t_allow', password='x', is_staff=True)
         self.tutor.groups.add(Group.objects.get_or_create(name='Tutor')[0])
@@ -221,10 +231,11 @@ class TestBulkUploadStatusAllowList(TestCase):
         self.admin.groups.add(Group.objects.get_or_create(name='Admin')[0])
 
         course = Course.objects.create(code='NUR_ALLOW', title='Allow Test', department='Nursing')
-        CourseOffering.objects.create(
+        self.offering = CourseOffering.objects.create(
             course=course, semester='1', year=2025, level=100,
             tutor=self.tutor,
         )
+        CourseRegistration.objects.create(student=self.student_profile, offering=self.offering)
         StaffProfile.objects.create(user=self.hod, firebase_uid='h_allow', role='HOD', department='Nursing')
 
     def _post_as(self, user, requested_status):

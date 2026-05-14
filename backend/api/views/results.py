@@ -940,6 +940,43 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     .order_by('-year', '-id')
                     .first()
                 )
+            if offering is None:
+                errors.append(
+                    f'Row {i+1}: {profile.student_id} / {course_code} has no mounted course offering.'
+                )
+                continue
+
+            registration = (
+                CourseRegistration.objects
+                .filter(student=profile, offering=offering)
+                .select_related('offering__course')
+                .first()
+            )
+            if registration is None:
+                errors.append(
+                    f'Row {i+1}: {profile.student_id} is not registered for offering {offering.id} ({course_code}).'
+                )
+                continue
+
+            if offering.semester_type == 'REGULAR':
+                from api.services import RegistrationCompletenessService
+                completion = RegistrationCompletenessService().student_status(
+                    profile,
+                    f'{offering.year}/{offering.year + 1}',
+                    offering.semester,
+                )
+                if not completion.get('complete'):
+                    missing_codes = [
+                        row.get('code')
+                        for row in completion.get('missing_courses', []) + completion.get('setup_gaps', [])
+                        if row.get('code')
+                    ]
+                    errors.append(
+                        f'Row {i+1}: {profile.student_id} has incomplete required registration '
+                        f'for this semester ({", ".join(missing_codes) or "missing required courses"}).'
+                    )
+                    continue
+
             registration_type = update_fields.get('registration_type')
             if offering is not None and offering.semester_type == 'RESIT':
                 registration_type = 'RESIT'

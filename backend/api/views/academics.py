@@ -9,11 +9,13 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied
 from django.db.models import Q
 from django.db import transaction, IntegrityError
+from django.utils import timezone as tz
 from django.contrib.auth.models import User, Group, Permission
 from django.contrib.contenttypes.models import ContentType
 
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
+from api.services import RegistrationCompletenessService
 from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
 
 
@@ -37,6 +39,11 @@ def _tutor_user_filter(user, field_prefix='tutor'):
     if user.email:
         query |= Q(**{f'{field_prefix}__email__iexact': user.email})
     return query
+
+
+def _hod_department_name(user) -> str:
+    staff = StaffProfile.objects.filter(user=user).first()
+    return (staff.department if staff else '').strip()
 
 
 
@@ -346,7 +353,20 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
             # Isolation: Tutors only see registrations for their own courses
             if _in_group(user, 'Tutor') and not _in_group(user, 'Admin', 'HOD'):
                 qs = qs.filter(_tutor_user_filter(user, 'offering__tutor'))
-                
+
+            if self.request.query_params.get('for_results_entry') in ('1', 'true', 'yes'):
+                service = RegistrationCompletenessService()
+                complete_ids = []
+                for reg in qs:
+                    status_row = service.student_status(
+                        reg.student,
+                        f'{reg.offering.year}/{reg.offering.year + 1}',
+                        reg.offering.semester,
+                    )
+                    if status_row.get('complete'):
+                        complete_ids.append(reg.id)
+                qs = qs.filter(id__in=complete_ids)
+
             return qs.all()
         profile = _student_profile_for_user(user)
         if not profile:
@@ -356,7 +376,7 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        if self.action == 'create':
+        if self.action in ('create', 'finalize'):
             # Authenticated users may create; business-logic gate is in create()
             return [IsAuthenticated()]
         if self.action == 'destroy':
@@ -399,6 +419,183 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
             )
         return super().destroy(request, *args, **kwargs)
 
+    @action(detail=False, methods=['get'], url_path='completeness', permission_classes=[IsAdminOrHOD])
+    def completeness(self, request):
+        academic_year = request.query_params.get('academic_year') or request.query_params.get('academicYear')
+        semester = request.query_params.get('semester')
+        if not academic_year or not semester:
+            return Response(
+                {'detail': 'academic_year and semester are required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        department = request.query_params.get('department') or ''
+        if _in_group(request.user, 'HOD') and not _in_group(request.user, 'Admin'):
+            department = _hod_department_name(request.user)
+            if not department:
+                return Response(
+                    {'detail': 'Your staff profile has no department set.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        payload = RegistrationCompletenessService().cohort_audit(
+            academic_year=academic_year,
+            semester=semester,
+            programme_id=request.query_params.get('programme') or request.query_params.get('programme_id'),
+            level=request.query_params.get('level'),
+            department=department or None,
+        )
+        return Response(payload)
+
+    @action(detail=False, methods=['get'], url_path='exam-register', permission_classes=[IsAdminOrHOD])
+    def exam_register(self, request):
+        academic_year = request.query_params.get('academic_year') or request.query_params.get('academicYear')
+        semester = request.query_params.get('semester')
+        if not academic_year or not semester:
+            return Response(
+                {'detail': 'academic_year and semester are required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        department = request.query_params.get('department') or ''
+        if _in_group(request.user, 'HOD') and not _in_group(request.user, 'Admin'):
+            department = _hod_department_name(request.user)
+            if not department:
+                return Response(
+                    {'detail': 'Your staff profile has no department set.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        audit = RegistrationCompletenessService().cohort_audit(
+            academic_year=academic_year,
+            semester=semester,
+            programme_id=request.query_params.get('programme') or request.query_params.get('programme_id'),
+            level=request.query_params.get('level'),
+            department=department or None,
+        )
+        registered = [
+            row for row in audit['complete'] + audit['incomplete']
+            if row.get('registered_courses')
+        ]
+        course_map = {}
+        for row in registered:
+            for course in row.get('registered_courses', []):
+                course_map[course['code']] = course['title']
+        courses = [
+            {'code': code, 'title': course_map[code]}
+            for code in sorted(course_map)
+        ]
+        return Response({
+            'academic_year': academic_year,
+            'semester': str(semester),
+            'department': department,
+            'courses': courses,
+            'students': registered,
+            'summary': {
+                'students': len(registered),
+                'courses': len(courses),
+            },
+        })
+
+    @action(detail=False, methods=['post'], url_path='finalize')
+    @transaction.atomic
+    def finalize(self, request):
+        raw_student = request.data.get('student') or request.data.get('student_id') or request.data.get('studentId')
+        profile = None
+        if raw_student:
+            student_q = Q(student_id=raw_student)
+            if str(raw_student).isdigit():
+                student_q |= Q(pk=int(raw_student))
+            profile = StudentProfile.objects.filter(student_q).select_related('user').first()
+        if profile is None:
+            profile = _student_profile_for_user(request.user)
+        if profile is None:
+            return Response({'detail': 'Student profile not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
+            if profile.firebase_uid != request.user.username:
+                return Response(
+                    {'detail': 'You may only finalize registration for your own profile.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        raw_offerings = request.data.get('offerings') or request.data.get('offering_ids') or []
+        if not raw_offerings and request.data.get('selections'):
+            raw_offerings = [
+                item.get('offering') or item.get('offeringId') or item.get('offering_id')
+                for item in request.data.get('selections', [])
+            ]
+        offering_ids = [int(v) for v in raw_offerings if str(v).isdigit()]
+        if not offering_ids:
+            return Response({'detail': 'At least one offering is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        offerings = list(CourseOffering.objects.filter(id__in=offering_ids).select_related('course'))
+        if len(offerings) != len(set(offering_ids)):
+            return Response({'detail': 'One or more course offerings were not found.'}, status=status.HTTP_400_BAD_REQUEST)
+        first = offerings[0]
+        semester_id = first.standard_semester_id
+        academic_year = f'{first.year}/{first.year + 1}'
+        semester = first.semester
+        for offering in offerings:
+            if offering.standard_semester_id != semester_id or offering.semester_type != 'REGULAR':
+                return Response(
+                    {'detail': 'All regular registrations must belong to the same academic year and semester.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        from api.services import RegistrationService
+        RegistrationService().validate_registration_eligibility(profile, semester_id)
+
+        from api.models.governance import Hold
+        if Hold.objects.filter(student=profile, is_active=True).exists():
+            return Response(
+                {'detail': 'Registration blocked: you have an active hold on your account. Contact administration.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        for offering in offerings:
+            if not offering.is_registration_open:
+                return Response(
+                    {'detail': f'Course registration is currently closed for {offering.course.code}.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if offering.registration_deadline and tz.now() > offering.registration_deadline:
+                return Response(
+                    {'detail': f'The registration deadline for {offering.course.code} has passed.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        missing = RegistrationCompletenessService().missing_for_selection(
+            student=profile,
+            offering_ids=offering_ids,
+            academic_year=academic_year,
+            semester=semester,
+        )
+        if missing['missing_courses'] or missing['setup_gaps']:
+            return Response(
+                {
+                    'detail': 'Registration incomplete. All required courses must be registered before finalization.',
+                    **missing,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        existing = CourseRegistration.objects.filter(
+            student=profile,
+            registration_type='REGULAR',
+            offering__year=first.year,
+            offering__semester=semester,
+            offering__semester_type='REGULAR',
+        )
+        existing.exclude(offering_id__in=offering_ids).delete()
+        created = 0
+        for offering in offerings:
+            _, was_created = CourseRegistration.objects.get_or_create(
+                student=profile,
+                offering=offering,
+                defaults={'registration_type': 'REGULAR'},
+            )
+            if was_created:
+                created += 1
+        status_row = RegistrationCompletenessService().student_status(profile, academic_year, semester)
+        return Response({'created': created, 'registration': status_row})
+
     @transaction.atomic
     def create(self, request, *args, **kwargs):
         """
@@ -425,6 +622,11 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
                 return Response(
                     {'detail': 'You may only register courses for your own profile.'},
                     status=status.HTTP_403_FORBIDDEN,
+                )
+            if serializer.validated_data.get('registration_type') != 'TRAIL':
+                return Response(
+                    {'detail': 'Use registration finalization to submit all required regular courses together.'},
+                    status=status.HTTP_400_BAD_REQUEST,
                 )
 
         # Semester is ALWAYS derived from the offering. No caller override.
@@ -574,6 +776,31 @@ class AcademicConfigViewSet(viewsets.ModelViewSet):
         if self.action in ('list', 'retrieve', 'current', 'latest'):
             return [IsAuthenticated()]
         return [IsAdminGroup()]
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        incoming = request.data
+        target_open = incoming.get('is_open', incoming.get('isOpen', instance.is_open))
+        if isinstance(target_open, str):
+            target_open = target_open.lower() in ('1', 'true', 'yes')
+        if instance.is_open and target_open is False:
+            audit = RegistrationCompletenessService().cohort_audit(
+                academic_year=instance.academic_year,
+                semester=instance.semester,
+            )
+            if audit['incomplete']:
+                return Response(
+                    {
+                        'detail': 'Cannot close semester: required course registration is incomplete.',
+                        'registration_audit': audit,
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        kwargs['partial'] = True
+        return self.update(request, *args, **kwargs)
 
     @action(detail=False, methods=['get'], url_path='current')
     def current(self, request):
