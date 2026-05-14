@@ -61,6 +61,10 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
             'is_registration_open', 'registration_deadline',
             'grading_type', 'semester_type',
         ]
+        extra_kwargs = {
+            'programme_id': {'required': False, 'allow_blank': True},
+        }
+        validators = []
 
     def get_tutor_name(self, obj):
         if obj.tutor:

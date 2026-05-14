@@ -93,10 +93,14 @@ class TestHODCourseMounting(TestCase):
             data=json.dumps(payload),
             content_type='application/json',
         )
-        self.assertEqual(r_second.status_code, 200, msg=r_second.content)
-        self.assertEqual(CourseOffering.objects.filter(course=self.course1).count(), 1)
-        offering.refresh_from_db()
-        self.assertEqual(offering.programme_id, '2')
+        self.assertEqual(r_second.status_code, 201, msg=r_second.content)
+        self.assertEqual(CourseOffering.objects.filter(course=self.course1).count(), 2)
+        self.assertTrue(
+            CourseOffering.objects.filter(course=self.course1, programme_id='1').exists()
+        )
+        self.assertTrue(
+            CourseOffering.objects.filter(course=self.course1, programme_id='2').exists()
+        )
         self.assertEqual(r_second.data['programme_id'], '2')
 
     def test_hod_mounting_does_not_mutate_academic_config(self):

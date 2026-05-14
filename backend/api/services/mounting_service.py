@@ -53,7 +53,10 @@ class MountingService(BaseService):
         keys = _offering_keys(semester)
         existing_codes = set(
             CourseOffering.objects.filter(
-                level=level, semester_type=semester.semester_type, **keys
+                level=level,
+                programme_id=str(programme_id),
+                semester_type=semester.semester_type,
+                **keys,
             )
             .values_list("course__code", flat=True)
         )
@@ -101,14 +104,27 @@ class MountingService(BaseService):
 
         with transaction.atomic():
             for pc in programme_courses:
+                blank_offering = CourseOffering.objects.filter(
+                    course=pc.course,
+                    level=level,
+                    programme_id="",
+                    semester_type=semester.semester_type,
+                    **keys,
+                ).first()
+                if blank_offering is not None:
+                    blank_offering.programme_id = str(programme_id)
+                    blank_offering.save(update_fields=["programme_id"])
+                    skipped.append(pc.course.code)
+                    continue
+
                 _, was_created = CourseOffering.objects.get_or_create(
                     course=pc.course,
                     level=level,
+                    programme_id=str(programme_id),
                     semester_type=semester.semester_type,
                     **keys,
                     defaults={
                         "tutor": None,
-                        "programme_id": str(programme_id),
                         "is_registration_open": False,
                         "grading_type": "STANDARD",
                     },
@@ -116,14 +132,6 @@ class MountingService(BaseService):
                 if was_created:
                     created.append(pc.course.code)
                     continue
-
-                CourseOffering.objects.filter(
-                    course=pc.course,
-                    level=level,
-                    programme_id="",
-                    semester_type=semester.semester_type,
-                    **keys,
-                ).update(programme_id=str(programme_id))
                 skipped.append(pc.course.code)
 
         self.log_info(
