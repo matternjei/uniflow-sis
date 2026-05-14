@@ -2,7 +2,7 @@
  * P4 — useActiveSession
  *
  * Fans out to the three endpoints that together describe "what is currently
- * active": the latest `AcademicConfig` (the single open semester) plus the
+ * active": the current open `AcademicConfig` plus the
  * full `AcademicSession` and `Semester` lists used to render dropdowns.
  *
  * Consumers initialise their own local selection from `activeSession` /
@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AcademicConfig, AcademicSession, Semester } from '../types';
 import { fetchAcademicSessions, fetchSemesters } from '../services/api';
-import { fetchLatestAcademicConfig } from '../services/dataService';
+import { fetchAcademicConfig } from '../services/dataService';
 
 /**
  * Pure derivation — find the session whose label matches the active
@@ -75,7 +75,7 @@ export function useActiveSession(): UseActiveSessionResult {
   const load = useCallback(async () => {
     setLoading(true);
     const [cfg, sess, sems] = await Promise.all([
-      fetchLatestAcademicConfig().catch(() => null),
+      fetchAcademicConfig().catch(() => null),
       fetchAcademicSessions().catch(() => [] as AcademicSession[]),
       fetchSemesters().catch(() => [] as Semester[]),
     ]);
