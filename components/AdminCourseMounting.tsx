@@ -654,7 +654,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
       {/* Year/Semester selector */}
       <Card>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="flex items-center gap-4 flex-wrap">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-3 sm:flex sm:items-center sm:gap-4 sm:flex-wrap">
             <SessionSelect
               value={selectedSessionId}
               onChange={setSelectedSessionId}
@@ -662,36 +662,36 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
               loading={hookSessionLoading && hookSessions.length === 0}
               label="Academic Year"
               helpHint="Pre-selected to the currently active session. Switch to a different session to browse historical mounts."
-              className="min-w-[180px]"
+              className="col-span-2 min-w-0 sm:min-w-[180px]"
             />
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Semester</label>
               <select
                 value={semester}
                 onChange={e => setSemester(e.target.value)}
-                className="px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
               >
                 {SEMESTERS.map(s => <option key={s} value={s}>Semester {s}</option>)}
               </select>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Level</label>
               <select
                 value={level}
                 onChange={e => setLevel(e.target.value)}
-                className="px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
               >
                 <option value="100">Level 100 (1st Year)</option>
                 <option value="200">Level 200 (2nd Year)</option>
                 <option value="300">Level 300 (3rd Year)</option>
               </select>
             </div>
-            <div>
+            <div className="col-span-2 min-w-0">
               <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Programme</label>
               <select
                 value={programmeId}
                 onChange={e => setProgrammeId(e.target.value)}
-                className="px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm min-w-[220px]"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm sm:min-w-[220px]"
               >
                 <option value="">All programmes</option>
                 {programmes.map(p => <option key={p.id} value={String(p.id)}>{p.name}</option>)}

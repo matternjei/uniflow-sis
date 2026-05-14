@@ -64,7 +64,7 @@ const CourseManager: React.FC = () => {
   const completedSteps = deriveCompletedSteps(stepperState);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-36 lg:pb-0">
       <PageHeader
         title="Course Manager"
         icon="fa-solid fa-chalkboard-user"

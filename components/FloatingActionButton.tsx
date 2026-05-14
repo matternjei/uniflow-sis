@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types';
 
@@ -34,9 +34,11 @@ const roleActions: Record<string, Action[]> = {
 const FloatingActionButton: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [open, setOpen] = useState(false);
 
   if (!user) return null;
+  if (location.pathname.startsWith('/course-manager')) return null;
   const actions = roleActions[user.role] ?? [];
   if (actions.length === 0) return null;
 
