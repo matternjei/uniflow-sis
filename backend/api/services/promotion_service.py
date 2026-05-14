@@ -18,8 +18,10 @@ Eligibility rules:
 from __future__ import annotations
 
 from django.db import transaction
+from django.db.models import Q
 
-from api.models.academics import AcademicSession, Programme
+from api.models.academics import AcademicSession, CourseRegistration, Programme
+from api.models.results import AcademicResult
 from api.models.students import StudentProfile, StudentProgrammeYearHistory
 
 from .automation_service import audit_system
@@ -240,6 +242,15 @@ class PromotionService(BaseService):
                     "completion": completion,
                 })
                 continue
+            failed_course_codes = self._failed_course_codes(student, session)
+            if failed_course_codes:
+                plan.append({
+                    "student": student,
+                    "action": "skip",
+                    "reason": "failed_results",
+                    "failed_course_codes": failed_course_codes,
+                })
+                continue
 
             plan.append({
                 "student": student,
@@ -258,6 +269,29 @@ class PromotionService(BaseService):
         }
         out["student_id"] = row["student"].student_id
         return out
+
+    def _failed_course_codes(
+        self, student: StudentProfile, session: AcademicSession
+    ) -> list[str]:
+        registered_codes = set(
+            CourseRegistration.objects.filter(
+                student=student,
+                offering__year=session.start_year,
+            ).values_list("offering__course__code", flat=True)
+        )
+        if not registered_codes:
+            return []
+        return sorted(
+            AcademicResult.objects.filter(
+                student=student,
+                course_code__in=registered_codes,
+                status="PUBLISHED",
+                is_active_for_gpa=True,
+            )
+            .filter(Q(grade_letter="E") | Q(score__lt=50))
+            .values_list("course_code", flat=True)
+            .distinct()
+        )
 
     def _public_skip(self, row: dict) -> dict:
         data = self._public_plan_row(row)

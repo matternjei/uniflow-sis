@@ -610,6 +610,28 @@ class PromotionServiceTests(TestCase):
         self.s1.refresh_from_db()
         self.assertEqual(self.s1.current_programme_year, 1)
 
+    def test_promotion_blocks_students_with_active_failed_results(self):
+        course = _make_course("FAIL101", credits=3)
+        offering = _make_offering(course, year=2024, semester="1", level=100)
+        CourseRegistration.objects.create(student=self.s1, offering=offering)
+        _make_result(
+            self.s1, "FAIL101", "2024_2025_1",
+            quiz=40, midsem=40, exam=40,
+            status="PUBLISHED", grade_point=Decimal("0.00"), grade_letter="E",
+            mount_id=str(offering.id),
+        )
+
+        preview = PromotionService().preview_promotion(self.session.id)
+        skipped = {row["student_id"]: row for row in preview["skipped"]}
+        self.assertEqual(skipped["P001"]["reason"], "failed_results")
+        self.assertEqual(skipped["P001"]["failed_course_codes"], ["FAIL101"])
+
+        with self.captureOnCommitCallbacks(execute=True):
+            out = PromotionService().promote_students(self.session.id)
+        self.assertIn("P001", out["skipped"])
+        self.s1.refresh_from_db()
+        self.assertEqual(self.s1.current_programme_year, 1)
+
     def test_promotion_succeeds_after_final_publish_and_stays_idempotent(self):
         course = _make_course("PROM201", credits=3)
         offering = _make_offering(course, year=2024, semester="1", level=100)
