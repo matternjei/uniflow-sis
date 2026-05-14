@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from django.db.models import Q
+
 from api.models.academics import AcademicSession, CourseRegistration
 from api.models.results import AcademicResult
 from api.models.students import StudentProfile
@@ -55,11 +57,15 @@ class AcademicCompletionService(BaseService):
         published_codes = set(
             AcademicResult.objects.filter(
                 student=student,
-                semester_id=semester_id,
                 course_code__in=registered_codes,
                 status="PUBLISHED",
                 is_active_for_gpa=True,
-            ).values_list("course_code", flat=True)
+            )
+            .filter(
+                Q(semester_id=semester_id)
+                | Q(registration_type__in=["TRAIL", "RESIT"])
+            )
+            .values_list("course_code", flat=True)
         )
         missing_codes = [code for code in registered_codes if code not in published_codes]
         return SemesterCompletion(

@@ -161,6 +161,7 @@ def _make_result(
     grade_point: Decimal = Decimal("3.00"),
     grade_letter: str = "B",
     mount_id: str = "",
+    registration_type: str = "REGULAR",
 ) -> AcademicResult:
     """
     Create an AcademicResult. The model.save() override auto-derives `score`
@@ -180,6 +181,7 @@ def _make_result(
         exam_max=100,
         status=status,
         mount_id=mount_id,
+        registration_type=registration_type,
     )
     AcademicResult.objects.filter(pk=r.pk).update(
         grade_letter=grade_letter,
@@ -287,6 +289,35 @@ class AcademicCompletionGateTests(TestCase):
         self.assertEqual(completion.published_count, 1)
         self.assertEqual(completion.missing_course_codes, ["CG102"])
         self.assertEqual(completion.session_label, "2024/2025")
+
+    def test_trail_attempt_satisfies_original_registered_course_completion(self):
+        _make_result(
+            self.student, "CG101", "2024_2025_1",
+            status="PUBLISHED", grade_point=Decimal("4.00"), grade_letter="A",
+            mount_id=str(self.o1.id),
+        )
+        failed = _make_result(
+            self.student, "CG102", "2024_2025_1",
+            status="PUBLISHED", grade_point=Decimal("0.00"), grade_letter="E",
+            mount_id=str(self.o2.id),
+        )
+        trail = _make_result(
+            self.student, "CG102", "2024_2025_1_RESIT",
+            status="PUBLISHED", grade_point=Decimal("1.00"), grade_letter="D",
+            registration_type="TRAIL",
+            mount_id="resit-cg102",
+        )
+        failed.refresh_from_db()
+        trail.refresh_from_db()
+
+        completion = AcademicCompletionService().semester_completion(
+            self.student, "2024_2025_1"
+        )
+
+        self.assertFalse(failed.is_active_for_gpa)
+        self.assertTrue(trail.is_active_for_gpa)
+        self.assertTrue(completion.is_complete)
+        self.assertEqual(completion.missing_course_codes, [])
 
     def test_incomplete_semester_does_not_create_snapshot_or_update_profile(self):
         self.student.gpa = 3.5
