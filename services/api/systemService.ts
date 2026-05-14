@@ -754,8 +754,9 @@ export function courseOfferingBelongsToTutor(offering: Record<string, unknown>, 
 export async function fetchActiveCoursesForEntry(
     role: string,
     userId: string,
+    options?: { resultEntry?: boolean },
 ): Promise<CourseOffering[]> {
-    const offerings = await getCourseOfferings();
+    const offerings = await getCourseOfferings({ forResultsEntry: Boolean(options?.resultEntry) });
     if (role === 'TUTOR') {
         // Prefer the app user id passed by AuthContext, and also accept the
         // Firebase current user if it has finished hydrating after account switches.
@@ -764,6 +765,24 @@ export async function fetchActiveCoursesForEntry(
         const tutorIdentifiers = new Set(
             [userId, currentUid].filter(Boolean).map(value => String(value))
         );
+        try {
+            const me = await apiFetch<Record<string, unknown>>('/me/');
+            [
+                me.id,
+                me.userId,
+                me.user_id,
+                me.firebaseUid,
+                me.firebase_uid,
+                me.authUid,
+                me.auth_uid,
+            ].forEach(value => {
+                if (value !== undefined && value !== null && String(value) !== '') {
+                    tutorIdentifiers.add(String(value));
+                }
+            });
+        } catch {
+            // If the profile refresh fails, fall back to the identifiers already available.
+        }
         return offerings.filter((o: any) => courseOfferingBelongsToTutor(o, tutorIdentifiers));
     }
     return offerings;

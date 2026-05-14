@@ -17,6 +17,28 @@ from api.serializers import *  # noqa: F403
 from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
 
 
+def _tutor_user_filter(user, field_prefix='tutor'):
+    """Match course tutors across Django user, Firebase UID, and auth-map aliases."""
+    identifiers = {
+        str(user.pk),
+        user.username,
+        user.email,
+    }
+    staff_profile = getattr(user, 'staff_profile', None)
+    if staff_profile is not None:
+        identifiers.add(getattr(staff_profile, 'firebase_uid', '') or '')
+    for auth_map in UserAuthMap.objects.filter(Q(user=user) | Q(firebase_uid=user.username)):
+        identifiers.add(auth_map.firebase_uid)
+        identifiers.add(auth_map.user_doc_id)
+    identifiers = {value for value in identifiers if value}
+    query = Q(**{field_prefix: user})
+    query |= Q(**{f'{field_prefix}_id': user.pk})
+    query |= Q(**{f'{field_prefix}__username__in': identifiers})
+    if user.email:
+        query |= Q(**{f'{field_prefix}__email__iexact': user.email})
+    return query
+
+
 
 class CourseViewSet(viewsets.ModelViewSet):
     """
@@ -48,6 +70,81 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['course__code', 'course__title', 'semester']
     ordering_fields = ['year', 'semester', 'course__code']
+
+    def _filter_result_entry_targets(self, qs):
+        """
+        Tutors should only see offerings that still need CA work.
+
+        Once every registered student has a released CA row, the course leaves
+        the result-entry picker. A DEPT_RETURNED row is the one exception: that
+        course must reappear so the tutor can correct and resubmit CA.
+        """
+        visible_ids = []
+        completed_statuses = {
+            'SUBMITTED',
+            'DEPT_APPROVED',
+            'PRINCIPAL_APPROVED',
+            'EXAMS_APPROVED',
+            'BOARD_APPROVED',
+            'APPROVED',
+            'PUBLISHED',
+        }
+        for offering in qs.prefetch_related('registrations'):
+            student_ids = list(
+                offering.registrations.values_list('student_id', flat=True)
+            )
+            if not student_ids:
+                visible_ids.append(offering.pk)
+                continue
+
+            semester_id = offering.standard_semester_id
+            results = AcademicResult.objects.filter(
+                student_id__in=student_ids,
+                course_code=offering.course.code,
+                semester_id=semester_id,
+            )
+            if results.filter(status='DEPT_RETURNED').exists():
+                visible_ids.append(offering.pk)
+                continue
+
+            draft_or_missing = (
+                results.filter(status='DRAFT').exists()
+                or results.values('student_id').distinct().count() < len(set(student_ids))
+            )
+            if draft_or_missing:
+                visible_ids.append(offering.pk)
+                continue
+
+            completed_count = (
+                results
+                .filter(status__in=completed_statuses)
+                .values('student_id')
+                .distinct()
+                .count()
+            )
+            if completed_count < len(set(student_ids)):
+                visible_ids.append(offering.pk)
+
+        return qs.filter(pk__in=visible_ids)
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = CourseOffering.objects.select_related('course', 'tutor').all()
+        if _in_group(user, 'Tutor') and not _in_group(user, 'Admin', 'HOD'):
+            qs = qs.filter(_tutor_user_filter(user))
+        semester = self.request.query_params.get('semester')
+        year = self.request.query_params.get('year')
+        if semester:
+            qs = qs.filter(semester=semester)
+        if year:
+            qs = qs.filter(year=year)
+        if (
+            self.request.query_params.get('for_results_entry') in ('1', 'true', 'yes')
+            and _in_group(user, 'Tutor')
+            and not _in_group(user, 'Admin', 'HOD')
+        ):
+            qs = self._filter_result_entry_targets(qs)
+        return qs
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):

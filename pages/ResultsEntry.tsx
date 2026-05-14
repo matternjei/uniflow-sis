@@ -134,7 +134,7 @@ const ResultsEntry: React.FC = () => {
                  // Load courses FIRST — critical for the dropdown UI.
                  // Students and reg counts load afterwards (with timeouts)
                  // so hanging Firestore queries (e.g. App Check throttle) don't block the UI.
-                 const activeCourses = await fetchActiveCoursesForEntry(user.role, user.id);
+                 const activeCourses = await fetchActiveCoursesForEntry(user.role, user.id, { resultEntry: true });
                  setCourseList(activeCourses);
                  setLoading(false); // Unlock UI as soon as courses are available
 
