@@ -11,14 +11,26 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
     class Meta:
         model = ServiceRequest
         fields = '__all__'
-        # student / status / date_requested / document_url / uploaded_at are
-        # controlled by the server. Students may create requests but cannot
-        # target a different student, and cannot self-promote a request to
-        # READY or attach a document URL.
+        # Students may create requests but cannot target a different student.
+        # Status/document fields are editable only by staff request managers.
         read_only_fields = [
-            'id', 'student', 'status', 'date_requested',
-            'document_url', 'uploaded_at',
+            'id', 'student', 'date_requested',
         ]
+
+    def get_extra_kwargs(self):
+        extra_kwargs = super().get_extra_kwargs()
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        can_manage = bool(
+            user
+            and getattr(user, 'is_authenticated', False)
+            and user.groups.filter(name__in=['Admin', 'HOD', 'Registrar']).exists()
+        )
+        if not can_manage:
+            for field_name in ['status', 'document_url', 'uploaded_at']:
+                kwargs = extra_kwargs.setdefault(field_name, {})
+                kwargs['read_only'] = True
+        return extra_kwargs
 
 
 

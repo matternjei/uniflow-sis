@@ -196,6 +196,49 @@ class ServiceRequestOwnershipTests(TestCase):
         self.assertEqual(sr.status, 'PENDING')
         self.assertEqual(sr.document_url, '')
 
+    def test_student_cannot_patch_request_status_or_document(self):
+        sr = ServiceRequest.objects.create(
+            student=self.stu_a,
+            type='TRANSCRIPT',
+            status='PENDING',
+        )
+        resp = self.client_a.patch(
+            f'/api/v1/service-requests/{sr.id}/',
+            data={
+                'status': 'READY',
+                'document_url': 'https://evil.example/fake.pdf',
+            },
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 403)
+        sr.refresh_from_db()
+        self.assertEqual(sr.status, 'PENDING')
+        self.assertEqual(sr.document_url, '')
+
+    def test_staff_manager_can_update_status_and_document(self):
+        admin = User.objects.create_user(username='admin', password='x')
+        admin_group, _ = Group.objects.get_or_create(name='Admin')
+        admin.groups.add(admin_group)
+        sr = ServiceRequest.objects.create(
+            student=self.stu_a,
+            type='TRANSCRIPT',
+            status='PENDING',
+        )
+        client = APIClient()
+        client.force_authenticate(user=admin)
+        resp = client.patch(
+            f'/api/v1/service-requests/{sr.id}/',
+            data={
+                'status': 'READY',
+                'document_url': 'https://example.edu/transcript.pdf',
+            },
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 200, msg=resp.content)
+        sr.refresh_from_db()
+        self.assertEqual(sr.status, 'READY')
+        self.assertEqual(sr.document_url, 'https://example.edu/transcript.pdf')
+
 
 @override_settings(
     DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}},
