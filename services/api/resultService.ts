@@ -123,8 +123,16 @@ export async function getDeptPendingResults(semesterId?: string): Promise<Academ
 }
 
 export async function getPrincipalPendingResults(semesterId?: string): Promise<AcademicResult[]> {
-    const raw = await fetchList<Record<string, unknown>>(`/results/${qs({ status: 'DEPT_APPROVED', semester_id: semesterId })}`);
-    return raw.map(mapResult);
+    const [deptApproved, principalApproved] = await Promise.all([
+        fetchList<Record<string, unknown>>(`/results/${qs({ status: 'DEPT_APPROVED', semester_id: semesterId })}`),
+        fetchList<Record<string, unknown>>(`/results/${qs({ status: 'PRINCIPAL_APPROVED', semester_id: semesterId })}`),
+    ]);
+    const byId = new Map<string, Record<string, unknown>>();
+    [...deptApproved, ...principalApproved].forEach(row => {
+        const id = String((row as any).id);
+        byId.set(id, row);
+    });
+    return Array.from(byId.values()).map(mapResult);
 }
 
 export interface DeptApproveEdit {
