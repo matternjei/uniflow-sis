@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { AcademicConfig } from '../types';
-import { fetchLatestAcademicConfig, formatActiveSession } from '../services/dataService';
+import { fetchAcademicConfig, formatActiveSession } from '../services/dataService';
 
 interface ActiveSessionBannerProps {
   className?: string;
@@ -19,7 +19,7 @@ const ActiveSessionBanner: React.FC<ActiveSessionBannerProps> = ({ className = '
 
   useEffect(() => {
     let cancelled = false;
-    fetchLatestAcademicConfig()
+    fetchAcademicConfig()
       .then((cfg) => { if (!cancelled) setConfig(cfg ?? null); })
       .catch(() => { if (!cancelled) setConfig(null); });
     return () => { cancelled = true; };

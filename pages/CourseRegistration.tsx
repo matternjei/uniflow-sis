@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import ApiErrorBanner from '../components/ApiErrorBanner';
 import { ApiError } from '../services/api';
 import {
-    fetchLatestAcademicConfig,
+    fetchAcademicConfig,
     saveAcademicConfig,
     fetchStudentRegisteredCourseIds,
     checkHoldsForAction,
@@ -137,7 +137,7 @@ const CourseRegistration: React.FC = () => {
 
   const loadGlobalData = async () => {
       try {
-          const mConfig = await fetchLatestAcademicConfig();
+          const mConfig = await fetchAcademicConfig();
           const activeYear = mConfig?.academicYear || getCurrentAcademicYear();
           const activeSem = mConfig?.semester || '1';
 
