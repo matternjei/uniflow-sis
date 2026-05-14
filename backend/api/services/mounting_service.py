@@ -47,7 +47,9 @@ class MountingService(BaseService):
         self._validate_inputs(programme_id, semester_id, level)
         semester = Semester.objects.select_related("academic_session").get(id=semester_id)
         programme_courses = ProgrammeCourse.objects.filter(
-            programme_id=programme_id, level_id=level
+            programme_id=programme_id,
+            level_id=level,
+            semester_number=semester.semester_number,
         ).select_related("course")
 
         keys = _offering_keys(semester)
@@ -87,18 +89,21 @@ class MountingService(BaseService):
         self, programme_id: int, semester_id: int, level: int
     ) -> dict:
         self._validate_inputs(programme_id, semester_id, level)
+        semester = Semester.objects.select_related("academic_session").get(id=semester_id)
         programme_courses = list(
             ProgrammeCourse.objects.filter(
-                programme_id=programme_id, level_id=level
+                programme_id=programme_id,
+                level_id=level,
+                semester_number=semester.semester_number,
             ).select_related("course")
         )
         if not programme_courses:
             raise ValueError(
                 f"No ProgrammeCourse records for programme_id={programme_id}, "
-                f"level_id={level}. Seed ProgrammeCourse data before mounting."
+                f"level_id={level}, semester_number={semester.semester_number}. "
+                "Seed ProgrammeCourse data before mounting."
             )
 
-        semester = Semester.objects.select_related("academic_session").get(id=semester_id)
         keys = _offering_keys(semester)
         created, skipped = [], []
 

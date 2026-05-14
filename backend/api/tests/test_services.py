@@ -425,11 +425,14 @@ class MountingServiceTests(TestCase):
         self.prog = _make_programme(self.dept, name="Diploma Nursing", duration=3)
         self.session = _make_session(2024)
         self.regular = _make_semester(self.session, 1, semester_type="REGULAR")
+        self.second_semester = _make_semester(self.session, 2, semester_type="REGULAR")
         self.resit = _make_semester(self.session, 3, semester_type="RESIT", parent=self.regular)
         self.c1 = _make_course("NUR111", credits=3)
         self.c2 = _make_course("NUR112", credits=2)
+        self.c3 = _make_course("NUR121", credits=3)
         _make_programme_course(self.prog, self.c1, level=100, sem=1)
         _make_programme_course(self.prog, self.c2, level=100, sem=1)
+        _make_programme_course(self.prog, self.c3, level=100, sem=2)
 
     def test_preview_bulk_mount_returns_correct_dict_no_writes(self):
         out = MountingService().preview_bulk_mount(self.prog.id, self.regular.id, 100)
@@ -455,6 +458,18 @@ class MountingServiceTests(TestCase):
         self.assertEqual(out2["created"], [])
         self.assertCountEqual(out2["skipped"], ["NUR111", "NUR112"])
         self.assertEqual(CourseOffering.objects.count(), 2)
+
+    def test_bulk_mount_scopes_courses_to_selected_semester_number(self):
+        sem1 = MountingService().bulk_mount(self.prog.id, self.regular.id, 100)
+        self.assertCountEqual(sem1["created"], ["NUR111", "NUR112"])
+        self.assertFalse(CourseOffering.objects.filter(course=self.c3, semester="1").exists())
+
+        sem2 = MountingService().bulk_mount(self.prog.id, self.second_semester.id, 100)
+        self.assertEqual(sem2["created"], ["NUR121"])
+        self.assertEqual(
+            list(CourseOffering.objects.filter(semester="2").values_list("course__code", flat=True)),
+            ["NUR121"],
+        )
 
     def test_bulk_mount_backfills_blank_programme_id_on_existing_offering(self):
         CourseOffering.objects.create(
