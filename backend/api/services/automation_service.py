@@ -27,7 +27,7 @@ from datetime import date as _date
 from celery import shared_task
 from django.utils import timezone
 
-from api.models.academics import AcademicConfig
+from api.models.academics import AcademicConfig, Programme
 from api.models.clinical import ClinicalAttendance
 from api.models.finance import StudentBill
 from api.models.governance import ClearanceItem, ClearanceRecord, Hold
@@ -434,12 +434,44 @@ def expire_holds_task(dry_run: bool = False) -> dict:
 
 def _bulk_clearance_eligible() -> list[StudentProfile]:
     """Final-year, active, not in a blocked academic standing."""
-    return list(
+    candidates = (
         StudentProfile.objects
-        .filter(status='Active', current_programme_year__gte=3)
+        .filter(status='Active')
         .exclude(academic_standing__in=CLEARANCE_BLOCKED_STANDINGS)
         .select_related('user')
     )
+    duration_cache = _programme_duration_cache()
+    return [
+        student
+        for student in candidates
+        if student.current_programme_year >= _programme_duration_for(student, duration_cache)
+    ]
+
+
+def _programme_duration_cache() -> dict[str, int]:
+    cache: dict[str, int] = {}
+    for programme in Programme.objects.only(
+        'id', 'name', 'legacy_firestore_id', 'duration_years'
+    ):
+        for key in (
+            str(programme.id),
+            (programme.legacy_firestore_id or '').strip(),
+            (programme.name or '').strip().casefold(),
+        ):
+            if key:
+                cache[key] = programme.duration_years
+    return cache
+
+
+def _programme_duration_for(
+    student: StudentProfile, duration_cache: dict[str, int] | None = None
+) -> int:
+    cache = duration_cache if duration_cache is not None else _programme_duration_cache()
+    programme = (getattr(student, 'program', '') or '').strip()
+    for key in (programme, programme.casefold()):
+        if key in cache:
+            return cache[key]
+    return 3
 
 
 def _student_has_active_hold(student: StudentProfile, office: str) -> bool:

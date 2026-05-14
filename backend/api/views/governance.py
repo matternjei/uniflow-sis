@@ -19,6 +19,20 @@ from api.serializers import *  # noqa: F403
 from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
 
 
+def _programme_duration_for(student):
+    programme = (getattr(student, 'program', '') or '').strip()
+    if not programme:
+        return 3
+    match = None
+    if programme.isdigit():
+        match = Programme.objects.filter(pk=int(programme)).first()
+    if match is None:
+        match = Programme.objects.filter(legacy_firestore_id=programme).first()
+    if match is None:
+        match = Programme.objects.filter(name__iexact=programme).first()
+    return match.duration_years if match else 3
+
+
 
 class HoldViewSet(viewsets.ModelViewSet):
     serializer_class = HoldSerializer
@@ -191,9 +205,16 @@ class GraduationRecordViewSet(viewsets.ModelViewSet):
             is_cleared = False
         # Check holds
         has_holds = Hold.objects.filter(student=student, is_active=True).exists()
+        programme_duration = _programme_duration_for(student)
+        programme_complete = student.current_programme_year >= programme_duration
         # Check CGPA
         min_cgpa = 1.5
-        eligible = is_cleared and not has_holds and student.cgpa >= min_cgpa
+        eligible = (
+            programme_complete
+            and is_cleared
+            and not has_holds
+            and student.cgpa >= min_cgpa
+        )
         return Response({
             'eligible': eligible,
             'student_id': student_id,
@@ -201,6 +222,8 @@ class GraduationRecordViewSet(viewsets.ModelViewSet):
             'min_cgpa': min_cgpa,
             'is_cleared': is_cleared,
             'has_holds': has_holds,
+            'programme_duration_years': programme_duration,
+            'programme_complete': programme_complete,
         })
 
     @action(detail=False, methods=['post'], url_path='graduate', permission_classes=[IsAdminOrHOD])
@@ -225,6 +248,17 @@ class GraduationRecordViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'No clearance record found for student.'}, status=status.HTTP_400_BAD_REQUEST)
         if Hold.objects.filter(student=student, is_active=True).exists():
             return Response({'detail': 'Student has active holds and cannot graduate.'}, status=status.HTTP_400_BAD_REQUEST)
+        programme_duration = _programme_duration_for(student)
+        if student.current_programme_year < programme_duration:
+            return Response(
+                {
+                    'detail': (
+                        f'Student has not completed the programme duration '
+                        f'({student.current_programme_year}/{programme_duration} years).'
+                    ),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         min_cgpa = 1.5
         if student.cgpa < min_cgpa:
             return Response(

@@ -20,12 +20,12 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from api.models.finance import StudentBill
-from api.models.governance import ClearanceItem, ClearanceRecord, Hold
+from api.models.governance import ClearanceItem, ClearanceRecord, GraduationRecord, Hold
 from api.models.students import StudentProfile
 from api.models.system import AuditLog
 from api.services.automation_service import AutomationService
 
-from .test_services import _make_student
+from .test_services import _make_dept, _make_programme, _make_student
 
 
 class BulkClearanceServiceTests(TestCase):
@@ -40,6 +40,13 @@ class BulkClearanceServiceTests(TestCase):
         self.grad_held = _make_student('CL002', programme_year=3, email='cl002@ntcbolga.edu')
         self.grad_unpaid = _make_student('CL003', programme_year=3, email='cl003@ntcbolga.edu')
         self.year2 = _make_student('CL004', programme_year=2, email='cl004@ntcbolga.edu')
+        dept = _make_dept('BSC-CLEAR')
+        bsc = _make_programme(dept, name='BSc Clearance Nursing', duration=4)
+        bsc.award_type = 'BSC'
+        bsc.save(update_fields=['award_type'])
+        self.bsc_year3 = _make_student(
+            'CL005', programme_year=3, program=bsc.name, email='cl005@ntcbolga.edu'
+        )
 
         Hold.objects.create(
             student=self.grad_held, type='FINANCE', reason='unpaid', is_active=True,
@@ -65,6 +72,9 @@ class BulkClearanceServiceTests(TestCase):
         # Year-2 student gets nothing.
         self.assertFalse(
             ClearanceRecord.objects.filter(student=self.year2).exists()
+        )
+        self.assertFalse(
+            ClearanceRecord.objects.filter(student=self.bsc_year3).exists()
         )
         # CL001 (clean): FINANCE + LIBRARY pre-cleared.
         clean = ClearanceItem.objects.filter(clearance__student=self.grad_clean)
@@ -117,3 +127,45 @@ class BulkClearanceEndpointTests(TestCase):
         )
         self.assertEqual(resp.status_code, 200, resp.content)
         self.assertEqual(resp.json()['initiated'], ['EP030'])
+
+
+class GraduationDurationGateTests(TestCase):
+    def setUp(self):
+        StudentProfile.objects.all().delete()
+        User.objects.exclude(is_superuser=True).delete()
+        ClearanceRecord.objects.all().delete()
+        GraduationRecord.objects.all().delete()
+
+        dept = _make_dept('BSC-GRAD')
+        bsc = _make_programme(dept, name='BSc Graduation Nursing', duration=4)
+        bsc.award_type = 'BSC'
+        bsc.save(update_fields=['award_type'])
+        self.student = _make_student(
+            'GR400',
+            programme_year=3,
+            program=bsc.name,
+            email='gr400@ntcbolga.edu',
+        )
+        self.student.cgpa = 3.2
+        self.student.save(update_fields=['cgpa'])
+        ClearanceRecord.objects.create(
+            student=self.student,
+            student_name='GR400',
+            is_fully_cleared=True,
+        )
+        admin_group, _ = Group.objects.get_or_create(name='Admin')
+        admin = User.objects.create_user(username='admin_grad', password='x')
+        admin.groups.add(admin_group)
+        self.client = APIClient()
+        self.client.force_authenticate(user=admin)
+
+    def test_graduation_rejects_incomplete_four_year_programme(self):
+        resp = self.client.post(
+            '/api/v1/graduation-records/graduate/',
+            {'student': self.student.pk},
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertIn('programme duration', resp.json()['detail'])
+        self.assertFalse(GraduationRecord.objects.filter(student=self.student).exists())
