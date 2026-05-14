@@ -29,12 +29,13 @@ from decimal import Decimal
 from django.conf import settings
 from django.contrib.auth.models import User, Group
 from django.test import TestCase, RequestFactory, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from api.models import (
     StudentProfile,
     CourseOffering, Course, CourseRegistration,
-    AttendanceRecord,
+    AttendanceRecord, AttendanceCorrection,
     Hostel, Room, RoomAllocation,
     StudentBill, PaymentRecord, FeeItem,
     TutorAssessment, AssessmentConfig,
@@ -311,6 +312,86 @@ class AttendanceScopeTests(TestCase):
             'records': {str(self.student.id): 'PRESENT'},
         }, format='json')
         self.assertEqual(resp.status_code, 200, resp.content)
+
+    def test_aggregate_uses_server_date_and_audit_fields(self):
+        c = APIClient(); c.force_authenticate(user=self.tutor)
+        resp = c.post('/api/v1/attendance/aggregate/', data={
+            'course_id': self.my_offering.id,
+            'date': '2001-01-01',
+            'records': {str(self.student.id): 'LATE'},
+        }, format='json', REMOTE_ADDR='127.0.0.42')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        row = AttendanceRecord.objects.get(student=self.student, offering=self.my_offering)
+        self.assertEqual(row.date, timezone.localdate())
+        self.assertEqual(row.status, 'LATE')
+        self.assertEqual(row.recorded_by, self.tutor)
+        self.assertIsNotNone(row.marked_at)
+        self.assertEqual(row.ip_address, '127.0.0.42')
+
+    def test_duplicate_same_day_submission_conflicts_without_overwrite(self):
+        AttendanceRecord.objects.create(
+            student=self.student,
+            offering=self.my_offering,
+            date=timezone.localdate(),
+            status='PRESENT',
+            recorded_by=self.tutor,
+        )
+        c = APIClient(); c.force_authenticate(user=self.tutor)
+        resp = c.post('/api/v1/attendance/aggregate/', data={
+            'course_id': self.my_offering.id,
+            'records': {str(self.student.id): 'ABSENT'},
+        }, format='json')
+        self.assertEqual(resp.status_code, 409)
+        row = AttendanceRecord.objects.get(student=self.student, offering=self.my_offering)
+        self.assertEqual(row.status, 'PRESENT')
+
+    def test_attendance_rows_are_immutable(self):
+        row = AttendanceRecord.objects.create(
+            student=self.student,
+            offering=self.my_offering,
+            date=timezone.localdate(),
+            status='PRESENT',
+            recorded_by=self.tutor,
+        )
+        c = APIClient(); c.force_authenticate(user=self.tutor)
+        patch_resp = c.patch(f'/api/v1/attendance/{row.id}/', data={'status': 'ABSENT'}, format='json')
+        delete_resp = c.delete(f'/api/v1/attendance/{row.id}/')
+        self.assertEqual(patch_resp.status_code, 405)
+        self.assertEqual(delete_resp.status_code, 405)
+        row.refresh_from_db()
+        self.assertEqual(row.status, 'PRESENT')
+
+    def test_correction_requires_reason_and_admin_approval_changes_effective_summary_only(self):
+        admin = _staff('uid_att_admin', 'Admin')
+        row = AttendanceRecord.objects.create(
+            student=self.student,
+            offering=self.my_offering,
+            date=timezone.localdate(),
+            status='PRESENT',
+            recorded_by=self.tutor,
+        )
+        c = APIClient(); c.force_authenticate(user=self.tutor)
+        missing_reason = c.post('/api/v1/attendance-corrections/', data={
+            'original_attendance': row.id,
+            'new_status': 'ABSENT',
+            'reason': '',
+        }, format='json')
+        self.assertEqual(missing_reason.status_code, 400)
+        create_resp = c.post('/api/v1/attendance-corrections/', data={
+            'original_attendance': row.id,
+            'new_status': 'ABSENT',
+            'reason': 'Marked wrong status during verification.',
+        }, format='json')
+        self.assertEqual(create_resp.status_code, 201, create_resp.content)
+        correction = AttendanceCorrection.objects.get()
+        admin_client = APIClient(); admin_client.force_authenticate(user=admin)
+        approve_resp = admin_client.post(f'/api/v1/attendance-corrections/{correction.id}/approve/', data={}, format='json')
+        self.assertEqual(approve_resp.status_code, 200, approve_resp.content)
+        row.refresh_from_db()
+        self.assertEqual(row.status, 'PRESENT')
+        summary = admin_client.get(f'/api/v1/attendance/summary/?course={self.my_offering.id}')
+        self.assertEqual(summary.status_code, 200)
+        self.assertEqual(summary.json()[str(self.student.id)], {'present': 0, 'absent': 1, 'late': 0})
 
 
 @override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
