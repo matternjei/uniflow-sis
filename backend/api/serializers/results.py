@@ -12,6 +12,7 @@ from django.contrib.auth.models import User
 class AcademicResultSerializer(serializers.ModelSerializer):
     student_id_number = serializers.CharField(source='student.student_id', read_only=True)
     student_name = serializers.SerializerMethodField()
+    course_department = serializers.SerializerMethodField()
     is_fail = serializers.BooleanField(read_only=True)
     weighted_quiz_score = serializers.SerializerMethodField()
     weighted_midsem_score = serializers.SerializerMethodField()
@@ -21,6 +22,7 @@ class AcademicResultSerializer(serializers.ModelSerializer):
         model = AcademicResult
         fields = [
             'id', 'student', 'student_id_number', 'student_name', 'course_code',
+            'course_department',
             'quiz_score', 'midsem_score', 'exam_score',
             'quiz_max', 'midsem_max', 'exam_max',
             'score', 'grade', 'status', 'registration_type',
@@ -41,6 +43,10 @@ class AcademicResultSerializer(serializers.ModelSerializer):
         if obj.student and obj.student.user:
             return obj.student.user.get_full_name() or obj.student.user.username
         return ''
+
+    def get_course_department(self, obj) -> str:
+        course = Course.objects.filter(code=obj.course_code).first()
+        return (course.department or '') if course else ''
 
     def get_weighted_quiz_score(self, obj):
         if obj.quiz_score is None:

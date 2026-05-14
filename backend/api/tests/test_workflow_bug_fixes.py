@@ -17,7 +17,8 @@ from rest_framework.test import APIClient
 
 from api.models import (
     StudentProfile, AcademicResult, Course, CourseOffering, Semester,
-    StaffProfile, AcademicSession, AppNotification,
+    StaffProfile, AcademicSession, AppNotification, CourseRegistration,
+    Department, Programme,
 )
 
 
@@ -166,15 +167,19 @@ class TestIsCaPublishedServerDerived(TestCase):
         self.tutor = User.objects.create_user(username='tutor_ca', password='x', is_staff=True)
         self.tutor.groups.add(Group.objects.get_or_create(name='Tutor')[0])
         student_user = User.objects.create_user(username='s_ca', password='x')
+        dept = Department.objects.create(name='Nursing', code='NUR-CA')
+        programme = Programme.objects.create(name='Diploma CA', award_type='DIPLOMA', department=dept)
         self.student = StudentProfile.objects.create(
             user=student_user, firebase_uid='s_ca',
             student_id='NTC_CA', level=100, status='Active',
+            department='Nursing', program=str(programme.id),
         )
         course = Course.objects.create(code='NUR_CA', title='CA Test Course')
-        CourseOffering.objects.create(
+        offering = CourseOffering.objects.create(
             course=course, semester='1', year=2025, level=100,
             tutor=self.tutor,
         )
+        CourseRegistration.objects.create(student=self.student, offering=offering)
         self.client = APIClient()
         self.client.force_authenticate(user=self.tutor)
 

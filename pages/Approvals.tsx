@@ -247,6 +247,8 @@ const Approvals: React.FC = () => {
     const [loadError, setLoadError] = useState<string | null>(null);
     const [isPublishing, setIsPublishing] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
+    const [selectedDepartment, setSelectedDepartment] = useState('');
+    const [selectedCourse, setSelectedCourse] = useState('');
 
     // Result lists per tier
     const [deptResults, setDeptResults] = useState<AcademicResult[]>([]);
@@ -262,10 +264,10 @@ const Approvals: React.FC = () => {
     const [returnTargetIds, setReturnTargetIds] = useState<string[]>([]);
     const [returnReason, setReturnReason] = useState('');
 
-    // Publish confirmation modal (principal tab) — accepts a single row,
-    // an array of rows (per-course publish), or the literal 'all' (page header).
+    // Publish confirmation modal (principal tab) — accepts a single row
+    // or an array of rows for the currently selected course.
     const [showPublishModal, setShowPublishModal] = useState(false);
-    const [publishTarget, setPublishTarget] = useState<AcademicResult | AcademicResult[] | 'all' | null>(null);
+    const [publishTarget, setPublishTarget] = useState<AcademicResult | AcademicResult[] | null>(null);
 
     // Audit history modal
     const [historyResultId, setHistoryResultId] = useState<string | null>(null);
@@ -283,6 +285,11 @@ const Approvals: React.FC = () => {
         });
         return () => unsub();
     }, [activeTab]);
+
+    useEffect(() => {
+        setSelectedCourse('');
+        if (!isAdmin) setSelectedDepartment('');
+    }, [activeTab, selectedDepartment, isAdmin]);
 
     const loadDept = async () => {
         setLoading(true); setLoadError(null);
@@ -367,32 +374,6 @@ const Approvals: React.FC = () => {
         } catch (e) {
             console.error('Dept approve failed:', e);
             showToast('Failed to approve. Please try again.', 'error');
-        }
-    };
-
-    // --- Dept: approve all submitted (single atomic call) ---
-    const handleDeptApproveAll = async () => {
-        if (!user) return;
-        const submitted = deptResults.filter(r => r.status === ResultStatus.SUBMITTED);
-        if (submitted.length === 0) return;
-        if (!window.confirm(`Approve all submitted results across all courses (${submitted.length} result(s))? This global action is not limited to a course section.`)) return;
-        const incomplete = submitted.filter(isIncomplete);
-        if (incomplete.length > 0) {
-            showToast(`Cannot approve all: ${incomplete.length} result(s) are missing one or more component scores. Approve those rows individually after completing them.`, 'error');
-            return;
-        }
-        showToast("Approving all submitted results...", 'loading');
-        try {
-            const edits = submitted.map(buildEditEntry).filter((e): e is NonNullable<typeof e> => e !== null);
-            await deptApproveResults(
-                submitted.map(r => r.id),
-                edits.length ? edits : undefined,
-            );
-            setDeptResults(prev => prev.filter(r => r.status !== ResultStatus.SUBMITTED));
-            showToast(`${submitted.length} result(s) approved successfully.`, 'success');
-        } catch (e) {
-            console.error('Bulk dept approve failed:', e);
-            showToast('Failed to approve all. Please try again.', 'error');
         }
     };
 
@@ -482,7 +463,7 @@ const Approvals: React.FC = () => {
     };
 
     // --- Publish (board tab) ---
-    const initiatePublish = (target: AcademicResult | AcademicResult[] | 'all') => {
+    const initiatePublish = (target: AcademicResult | AcademicResult[]) => {
         setPublishTarget(target);
         setShowPublishModal(true);
     };
@@ -492,12 +473,7 @@ const Approvals: React.FC = () => {
         setShowPublishModal(false);
         setIsPublishing(true);
         try {
-            if (publishTarget === 'all') {
-                const approved = principalResults.filter(r => r.status === ResultStatus.PRINCIPAL_APPROVED);
-                if (approved.length === 0) return;
-                setPrincipalResults(prev => prev.filter(r => r.status !== ResultStatus.PRINCIPAL_APPROVED));
-                await publishResultsWithGPAUpdate(approved, user.id);
-            } else if (Array.isArray(publishTarget)) {
+            if (Array.isArray(publishTarget)) {
                 const ids = new Set(publishTarget.map(r => r.id));
                 setPrincipalResults(prev => prev.filter(r => !ids.has(r.id)));
                 await publishResultsWithGPAUpdate(publishTarget, user.id);
@@ -546,14 +522,28 @@ const Approvals: React.FC = () => {
             r.courseCode.toLowerCase().includes(searchTerm.toLowerCase())
         );
 
-    const filteredDept = filter(deptResults);
-    const filteredPrincipal = filter(principalResults);
+    const departmentLabel = (r: AcademicResult) => r.courseDepartment || 'Unassigned';
+    const departmentFilter = (arr: AcademicResult[]) =>
+        isAdmin && selectedDepartment
+            ? arr.filter(r => departmentLabel(r) === selectedDepartment)
+            : arr;
+    const selectedCourseFilter = (arr: AcademicResult[]) =>
+        selectedCourse ? arr.filter(r => r.courseCode === selectedCourse) : [];
+
+    const filteredDeptBase = departmentFilter(filter(deptResults));
+    const filteredPrincipalBase = departmentFilter(filter(principalResults));
+    const filteredDept = selectedCourseFilter(filteredDeptBase);
+    const filteredPrincipal = selectedCourseFilter(filteredPrincipalBase);
     const filteredRequests = pendingRequests.filter(r =>
         r.studentId.toLowerCase().includes(searchTerm.toLowerCase()) ||
         r.type.toLowerCase().includes(searchTerm.toLowerCase())
     );
 
-    const principalApproved = principalResults.filter(r => r.status === ResultStatus.PRINCIPAL_APPROVED);
+    const activeResultsForPicker = activeTab === 'dept' ? filteredDeptBase : activeTab === 'principal' ? filteredPrincipalBase : [];
+    const departmentsForPicker = Array.from(new Set(
+        (activeTab === 'dept' ? deptResults : principalResults).map(departmentLabel).filter(Boolean)
+    )).sort();
+    const courseOptions = groupByCourse(activeResultsForPicker);
 
     return (
         <div className="relative space-y-5 pb-20">
@@ -569,31 +559,6 @@ const Approvals: React.FC = () => {
                 title="Approvals"
                 subtitle="Review results, service requests, and publication readiness."
                 icon="fa-solid fa-clipboard-check"
-                actions={
-                    <>
-                        {activeTab === 'principal' && canPublish && principalApproved.length > 0 && (
-                            <Button
-                                variant="primary"
-                                onClick={() => initiatePublish('all')}
-                                loading={isPublishing}
-                                icon="fa-solid fa-globe"
-                            >
-                                {isPublishing ? 'Publishing...' : `Publish all principal-approved results (${principalApproved.length})`}
-                            </Button>
-                        )}
-                        {activeTab === 'dept' && (isAdmin || isHOD) && (
-                            <Button
-                                variant="primary"
-                                onClick={handleDeptApproveAll}
-                                disabled={deptResults.filter(r => r.status === ResultStatus.SUBMITTED).length === 0}
-                                icon="fa-solid fa-check-double"
-                                className="bg-emerald-600 hover:bg-emerald-700"
-                            >
-                                Approve all submitted results ({deptResults.filter(r => r.status === ResultStatus.SUBMITTED).length})
-                            </Button>
-                        )}
-                    </>
-                }
             />
 
             {/* Approval Pipeline Visualization */}
@@ -635,6 +600,58 @@ const Approvals: React.FC = () => {
                 </div>
             </div>
 
+            {(activeTab === 'dept' || activeTab === 'principal') && (
+                <Card padding="sm" variant="panel" className="space-y-4">
+                    <div className="flex flex-col gap-3 md:flex-row md:items-end">
+                        {isAdmin && (
+                            <label className="w-full text-xs font-bold uppercase text-slate-500 md:w-64">
+                                Department
+                                <select
+                                    value={selectedDepartment}
+                                    onChange={e => setSelectedDepartment(e.target.value)}
+                                    className="mt-1 w-full rounded-xl border border-[#bec9c5] bg-white px-3 py-2 text-sm normal-case dark:border-slate-700 dark:bg-slate-900"
+                                >
+                                    <option value="">All departments</option>
+                                    {departmentsForPicker.map(department => (
+                                        <option key={department} value={department}>{department}</option>
+                                    ))}
+                                </select>
+                            </label>
+                        )}
+                        <div className="flex-1">
+                            <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Select One Course</p>
+                            <p className="text-xs text-slate-400">Approval actions below load only the selected course.</p>
+                        </div>
+                    </div>
+                    {courseOptions.length === 0 ? (
+                        <EmptyState icon="fa-solid fa-clipboard-check" title="No courses pending" description="No course has pending rows for the current tab and filters." />
+                    ) : (
+                        <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+                            {courseOptions.map(option => (
+                                <button
+                                    key={option.courseCode}
+                                    type="button"
+                                    onClick={() => setSelectedCourse(option.courseCode)}
+                                    className={`rounded-xl border px-4 py-3 text-left transition ${
+                                        selectedCourse === option.courseCode
+                                            ? 'border-brand-600 bg-brand-50 text-brand-900 dark:bg-brand-900/20 dark:text-brand-100'
+                                            : 'border-[#bec9c5] bg-white hover:border-brand-300 dark:border-slate-700 dark:bg-slate-900'
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="font-mono text-sm font-black">{option.courseCode}</span>
+                                        <Badge variant={selectedCourse === option.courseCode ? 'success' : 'neutral'} size="sm">
+                                            {option.results.length}
+                                        </Badge>
+                                    </div>
+                                    <p className="mt-1 text-xs text-slate-500">{departmentLabel(option.results[0])}</p>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </Card>
+            )}
+
             {/* Content area */}
             <div className="overflow-hidden rounded-[24px] border border-[#bec9c5]/70 bg-white shadow-soft dark:border-slate-700 dark:bg-slate-800">
                 {loading ? (
@@ -643,8 +660,10 @@ const Approvals: React.FC = () => {
                         <p>Loading...</p>
                     </div>
                 ) : activeTab === 'dept' ? (
-                    filteredDept.length === 0 ? (
-                        <EmptyState icon="fa-solid fa-clipboard-check" title="All clear" description="No results pending department approval." />
+                    !selectedCourse ? (
+                        <EmptyState icon="fa-solid fa-hand-pointer" title="Select a course" description="Choose one course above to review, return, or approve submitted results." />
+                    ) : filteredDept.length === 0 ? (
+                        <EmptyState icon="fa-solid fa-clipboard-check" title="All clear" description="No results pending department approval for the selected course." />
                     ) : (
                         <div>
                             {groupByCourse(filteredDept).map(group => {
@@ -780,8 +799,10 @@ const Approvals: React.FC = () => {
                         </div>
                     )
                 ) : activeTab === 'principal' ? (
-                    filteredPrincipal.length === 0 ? (
-                        <EmptyState icon="fa-solid fa-clipboard-check" title="All clear" description="No results pending Principal review." />
+                    !selectedCourse ? (
+                        <EmptyState icon="fa-solid fa-hand-pointer" title="Select a course" description="Choose one course above to review, principal-approve, or publish results." />
+                    ) : filteredPrincipal.length === 0 ? (
+                        <EmptyState icon="fa-solid fa-clipboard-check" title="All clear" description="No results pending Principal review for the selected course." />
                     ) : (
                         <div>
                             {groupByCourse(filteredPrincipal).map(group => {
@@ -979,22 +1000,18 @@ const Approvals: React.FC = () => {
                 isOpen={showPublishModal && !!publishTarget}
                 onClose={() => setShowPublishModal(false)}
                 title={
-                    publishTarget === 'all'
-                        ? 'Publish all principal-approved results?'
-                        : Array.isArray(publishTarget)
-                            ? `Publish ${publishTarget[0]?.courseCode ?? 'selected'} results?`
-                            : 'Publish Result?'
+                    Array.isArray(publishTarget)
+                        ? `Publish ${publishTarget[0]?.courseCode ?? 'selected'} results?`
+                        : 'Publish Result?'
                 }
                 size="md"
                 footer={
                     <>
                         <Button variant="ghost" onClick={() => setShowPublishModal(false)}>Cancel</Button>
                         <Button variant="primary" onClick={confirmPublish} icon="fa-solid fa-globe">
-                            {publishTarget === 'all'
-                                ? 'Publish all principal-approved'
-                                : Array.isArray(publishTarget)
-                                    ? `Publish ${publishTarget[0]?.courseCode ?? 'selected'}`
-                                    : 'Confirm Publish'}
+                            {Array.isArray(publishTarget)
+                                ? `Publish ${publishTarget[0]?.courseCode ?? 'selected'}`
+                                : 'Confirm Publish'}
                         </Button>
                     </>
                 }
@@ -1004,13 +1021,11 @@ const Approvals: React.FC = () => {
                         <i className="fa-solid fa-globe text-xl"></i>
                     </div>
                     <p className="text-sm text-slate-500">
-                        {publishTarget === 'all'
-                            ? `This will publish ${principalApproved.length} principal-approved result(s) across all courses. Students will immediately see final grades, credits, and GPA updates.`
-                            : Array.isArray(publishTarget)
-                                ? `This will publish ${publishTarget.length} result(s) for ${publishTarget[0]?.courseCode ?? ''}. Other courses will not be changed. Students will immediately see final grades, credits, and GPA updates.`
-                                : publishTarget
-                                    ? `Students will immediately see their grade for ${publishTarget.courseCode}.`
-                                    : ''
+                        {Array.isArray(publishTarget)
+                            ? `This will publish ${publishTarget.length} result(s) for ${publishTarget[0]?.courseCode ?? ''}. Other courses will not be changed. Students will immediately see final grades, credits, and GPA updates.`
+                            : publishTarget
+                                ? `Students will immediately see their grade for ${publishTarget.courseCode}.`
+                                : ''
                         }
                     </p>
                 </div>

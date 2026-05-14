@@ -208,6 +208,7 @@ export interface AcademicResult {
   studentName: string;
   studentId: string;
   courseCode: string;
+  courseDepartment?: string;
 
   // Assessment Breakdown (Scores are raw, relative to their respective max)
   quizScore?: number;   // 15% Weight (raw, 0-quizMax)
