@@ -13,7 +13,7 @@ import type { AssessmentComponent, ExamSlot } from '../types';
 export const DEFAULT_ASSESSMENT_COMPONENTS: AssessmentComponent[] = [
     { id: 'quiz',   label: 'Quiz',          weight: 15, maxScore: 15, isExamOnly: false, order: 1 },
     { id: 'midsem', label: 'Mid-Semester',  weight: 25, maxScore: 25, isExamOnly: false, order: 2 },
-    { id: 'exam',   label: 'Final Exam',    weight: 60, maxScore: 60, isExamOnly: true,  order: 3 },
+    { id: 'exam',   label: 'Final Exam',    weight: 60, maxScore: 100, isExamOnly: true,  order: 3 },
 ];
 
 // ─── Component Weight Validation ─────────────────────────────────────────────

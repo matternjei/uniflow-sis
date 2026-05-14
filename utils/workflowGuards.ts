@@ -22,7 +22,7 @@ export const filterResultsByCourse = (results: AcademicResult[], ids: string[], 
 };
 
 export const canEditAssessmentMaxScores = (role: UserRole | undefined) =>
-  role === UserRole.HOD || role === UserRole.ADMIN;
+  role === UserRole.TUTOR || role === UserRole.HOD || role === UserRole.ADMIN;
 
 export const releaseDialogCopy = (count: number, hasExamScores: boolean) =>
   hasExamScores
