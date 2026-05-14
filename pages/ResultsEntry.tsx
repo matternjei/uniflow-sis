@@ -88,7 +88,12 @@ const ResultsEntry: React.FC = () => {
   const [courseConfig, setCourseConfig] = useState({
       quizMax: 15,
       midsemMax: 25,
-      examMax: 60
+      examMax: 100
+  });
+  const [maxScoreInputs, setMaxScoreInputs] = useState({
+      quizMax: '15',
+      midsemMax: '25',
+      examMax: '100',
   });
   
   // Weights
@@ -100,13 +105,63 @@ const ResultsEntry: React.FC = () => {
   const isHODOrAdmin = user?.role === UserRole.HOD || user?.role === UserRole.ADMIN;
   const canEditMaxScores = canEditAssessmentMaxScores(user?.role);
 
-  // Vacation Practicum courses use a single exam score (100% weight, no quiz/midsem)
+  // Resit and practical courses use one 100% score, entered only by HOD/Admin.
   const selectedCourseObj = courseList.find(c => c.id === selectedBulkCourseId);
-  const isVacationPracticum = selectedCourseObj?.course.code.startsWith('VP ') ?? false;
+  const isVacationPracticum = (
+      selectedCourseObj?.gradingType === 'VACATION_PRACTICAL' ||
+      selectedCourseObj?.gradingType === 'PATIENT_FAMILY_CARE' ||
+      selectedCourseObj?.course.code.startsWith('VP ')
+  ) ?? false;
   const isSelectedResitCourse = selectedCourseObj?.semesterType === 'RESIT';
   const usesSingleScore = isVacationPracticum || isSelectedResitCourse;
+  const singleScoreLabel = isSelectedResitCourse ? 'Resit Score / 100' : 'Practical Score / 100';
+  const tutorCannotEnterSelectedCourse = isTutor && usesSingleScore;
   const isResitAttempt = (registrationType?: RegistrationType) =>
       registrationType === RegistrationType.TRAIL || registrationType === RegistrationType.RESIT;
+  const orderedAssessmentComponents = useMemo(
+      () => [...assessmentComponents].sort((a, b) => a.order - b.order),
+      [assessmentComponents],
+  );
+  const visibleAssessmentComponents = useMemo(
+      () => isTutor
+          ? orderedAssessmentComponents.filter(comp => !comp.isExamOnly && comp.id !== 'exam')
+          : orderedAssessmentComponents,
+      [isTutor, orderedAssessmentComponents],
+  );
+  const caMaxScoresLocked = useMemo(() => {
+      if (!selectedCourseObj || usesSingleScore) return false;
+      return results.some(r => (
+          r.courseCode === selectedCourseObj.course.code &&
+          (r.isCAPublished || !!r.returnReason || r.status !== ResultStatus.DRAFT)
+      ));
+  }, [results, selectedCourseObj, usesSingleScore]);
+  const canEditComponentMax = (comp: AssessmentComponent) => {
+      if (!canEditMaxScores || usesSingleScore || caMaxScoresLocked) return false;
+      if (comp.isExamOnly || comp.id === 'exam') return false;
+      return isTutor || isHODOrAdmin;
+  };
+  const normalizeAssessmentComponents = (components: AssessmentComponent[] = []) => {
+      const componentById = new Map<string, AssessmentComponent>(
+          DEFAULT_ASSESSMENT_COMPONENTS.map(comp => [comp.id, { ...comp }])
+      );
+      components.forEach(comp => {
+          componentById.set(comp.id, {
+              ...(componentById.get(comp.id) || {}),
+              ...comp,
+          });
+      });
+      return Array.from(componentById.values())
+          .map(comp => comp.id === 'exam' ? { ...comp, weight: 60, maxScore: 100, isExamOnly: true } : comp)
+          .sort((a, b) => a.order - b.order);
+  };
+
+  useEffect(() => {
+      setMaxScoreInputs({
+          quizMax: String(courseConfig.quizMax ?? ''),
+          midsemMax: String(courseConfig.midsemMax ?? ''),
+          examMax: String(courseConfig.examMax ?? ''),
+      });
+  }, [selectedBulkCourseId, courseConfig.quizMax, courseConfig.midsemMax, courseConfig.examMax]);
 
   // --- ACADEMIC YEAR HELPER ---
   const getAcademicYearLabel = (course: CourseOffering) => {
@@ -201,10 +256,10 @@ const ResultsEntry: React.FC = () => {
                   // Always set data — the cancelled flag only gates toasts/loading.
                   // fetchCourseConfig now returns a fully-shaped {quizMax,midsemMax,examMax}
                   // (or null), so the shape is honest and no cast is needed.
-                  if (config) setCourseConfig(config);
-                  else setCourseConfig({ quizMax: 15, midsemMax: 25, examMax: 60 });
+                  if (config) setCourseConfig({ ...config, examMax: 100 });
+                  else setCourseConfig({ quizMax: 15, midsemMax: 25, examMax: 100 });
 
-                  const resolvedComps = comps.components?.length > 0 ? comps.components : DEFAULT_ASSESSMENT_COMPONENTS;
+                  const resolvedComps = normalizeAssessmentComponents(comps.components || []);
                   setAssessmentComponents(resolvedComps);
                   setEditingComponents(resolvedComps);
 
@@ -357,13 +412,19 @@ const ResultsEntry: React.FC = () => {
   };
 
   const handleSaveComponentConfig = async () => {
-    const { valid, error } = validateComponentWeights(editingComponents);
+    if (caMaxScoresLocked) {
+      showToast('CA max scores are locked after the tutor releases CA.', 'error');
+      return;
+    }
+    const normalizedEditingComponents = normalizeAssessmentComponents(editingComponents);
+    const { valid, error } = validateComponentWeights(normalizedEditingComponents);
     if (!valid) { setCompWeightError(error || 'Weights must sum to 100.'); return; }
     setCompWeightError(null);
     setCompConfigSaving(true);
     try {
-      await saveAssessmentComponents(selectedBulkCourseId, editingComponents);
-      setAssessmentComponents(editingComponents);
+      await saveAssessmentComponents(selectedBulkCourseId, normalizedEditingComponents);
+      setAssessmentComponents(normalizedEditingComponents);
+      setEditingComponents(normalizedEditingComponents);
       setShowScoringConfig(false);
       showToast('Scoring configuration saved.', 'success');
     } catch (e) {
@@ -376,19 +437,23 @@ const ResultsEntry: React.FC = () => {
   const handleManualEntry = (studentId: string, componentId: string, valueStr: string) => {
     const comp = assessmentComponents.find(c => c.id === componentId);
     const isExamOnly = comp?.isExamOnly ?? (componentId === 'exam');
-    const isResitSingleScore = isSelectedResitCourse && componentId === 'exam';
-    if (!selectedBulkCourseId || (isTutor && isExamOnly && !isResitSingleScore)) return;
+    const isSingleScoreEntry = usesSingleScore && componentId === 'exam';
+    if (!selectedBulkCourseId) return;
+    if (isTutor && (usesSingleScore || isExamOnly || componentId === 'exam')) return;
+    if (isSingleScoreEntry && !isHODOrAdmin) return;
       const course = courseList.find(c => c.id === selectedBulkCourseId);
       if (!course) return;
 
       const numVal = valueStr === '' ? undefined : parseFloat(valueStr);
       if (numVal !== undefined && (isNaN(numVal) || numVal < 0)) return;
-      if (numVal !== undefined && isResitSingleScore && numVal > 100) {
-          showToast('Resit score cannot exceed 100.', 'error');
+      const student = enrolledStudents.find(s => s.id === studentId || s.studentId === studentId);
+      const studentLabel = student?.studentId ? `${student.name} (${student.studentId})` : student?.name || studentId;
+      if (numVal !== undefined && isSingleScoreEntry && numVal > 100) {
+          showToast(`${studentLabel}: ${singleScoreLabel} cannot exceed 100.`, 'error');
           return;
       }
-      if (numVal !== undefined && comp && !isResitSingleScore && numVal > comp.maxScore) {
-          showToast(`${comp.label} score cannot exceed ${comp.maxScore}.`, 'error');
+      if (numVal !== undefined && comp && !isSingleScoreEntry && numVal > comp.maxScore) {
+          showToast(`${studentLabel}: ${comp.label} score cannot exceed ${comp.maxScore}.`, 'error');
           return;
       }
 
@@ -397,7 +462,6 @@ const ResultsEntry: React.FC = () => {
       let entry: AcademicResult;
 
       if (entryIndex === -1) {
-          const student = enrolledStudents.find(s => s.id === studentId || s.studentId === studentId);
           if (!student) return;
           entry = { id: `${studentId}_${course.course.code}`, studentName: student.name, studentId, courseCode: course.course.code, quizScore: 0, midsemScore: 0, examScore: 0, score: 0, grade: 'F', status: ResultStatus.DRAFT };
           newResults.push(entry);
@@ -426,13 +490,21 @@ const ResultsEntry: React.FC = () => {
   const handleBatchSave = async (targetStatus: ResultStatus) => {
       const selectedCourse = courseList.find(c => c.id === selectedBulkCourseId);
       if (!selectedCourse) return;
+      if (tutorCannotEnterSelectedCourse) {
+          showToast('Tutors cannot enter resit or practical results. These scores are reserved for HOD/Admin.', 'error');
+          return;
+      }
 
       // Validate assessment component weights sum to 100
       if (!usesSingleScore) {
-          const { valid, error } = validateComponentWeights(assessmentComponents);
+          const effectiveAssessmentComponents = normalizeAssessmentComponents(assessmentComponents);
+          const { valid, error } = validateComponentWeights(effectiveAssessmentComponents);
           if (!valid) {
               showToast(error || 'Assessment component weights must sum to 100%.', 'error');
               return;
+          }
+          if (effectiveAssessmentComponents.length !== assessmentComponents.length) {
+              setAssessmentComponents(effectiveAssessmentComponents);
           }
       }
 
@@ -472,10 +544,10 @@ const ResultsEntry: React.FC = () => {
           if (!existing) continue;
           const studentMeta = enrolledStudentData.find(r => r.studentId === sId);
           const isTrail = isResitAttempt(studentMeta?.registrationType) || isSelectedResitCourse;
-          if (isTrail) {
+          if (isTrail || usesSingleScore) {
               const rawScore = existing.examScore ?? existing.score;
               if (rawScore !== undefined && rawScore > 100) {
-                  showToast(`${student.name} Resit Score cannot exceed 100.`, 'error');
+                  showToast(`${student.name} ${singleScoreLabel} cannot exceed 100.`, 'error');
                   return;
               }
               continue;
@@ -549,27 +621,36 @@ const ResultsEntry: React.FC = () => {
                       midsemScore: isTrail ? undefined : (cleanBase as AcademicResult).midsemScore,
                       examScore: isTrail
                           ? ((cleanBase as AcademicResult).examScore ?? (cleanBase as AcademicResult).score ?? 0)
+                          : isTutor
+                          ? undefined
                           : (cleanBase as AcademicResult).examScore,
                       quizMax: isTrail ? 100 : courseConfig.quizMax,
                       midsemMax: isTrail ? 100 : courseConfig.midsemMax,
-                      examMax: isTrail ? 100 : courseConfig.examMax,
+                      examMax: (isTrail || usesSingleScore) ? 100 : courseConfig.examMax,
                   };
                   return updated;
               });
 
-          await bulkUploadResults(batchResults);
+          const uploadResult = await bulkUploadResults(batchResults);
+          if (uploadResult.errors && uploadResult.errors.length > 0) {
+              setUploadErrors(uploadResult.errors);
+              setShowErrorModal(true);
+              showToast('Some result rows failed validation. Review the details before continuing.', 'error');
+              return;
+          }
 
           // Mirror the max-score config to AssessmentComponent so a fresh
           // course page-load (before any result rows exist) still shows the
           // configured maxes. Best-effort: rows already carry the maxes, so
           // a failure here is recoverable by saving again.
-          if (selectedBulkCourseId && !isSelectedResitCourse) {
+          if (selectedBulkCourseId && !isSelectedResitCourse && !caMaxScoresLocked) {
               try {
-                  await saveCourseConfig(selectedBulkCourseId, {
-                      quizMax: courseConfig.quizMax,
-                      midsemMax: courseConfig.midsemMax,
-                      examMax: courseConfig.examMax,
-                  });
+                  await saveCourseConfig(
+                      selectedBulkCourseId,
+                      isTutor
+                          ? { quizMax: courseConfig.quizMax, midsemMax: courseConfig.midsemMax }
+                          : { quizMax: courseConfig.quizMax, midsemMax: courseConfig.midsemMax, examMax: courseConfig.examMax },
+                  );
               } catch (err) {
                   console.error('saveCourseConfig (post-save) failed:', err);
                   showToast(
@@ -658,9 +739,34 @@ const ResultsEntry: React.FC = () => {
       proceedWithSave();
   };
 
-  const handleMaxScoreChange = async (type: 'quizMax' | 'midsemMax' | 'examMax', value: string) => {
+  const handleMaxScoreInputChange = (type: 'quizMax' | 'midsemMax' | 'examMax', value: string) => {
+      if (value === '' || /^\d{0,3}(\.\d{0,2})?$/.test(value)) {
+          setMaxScoreInputs(prev => ({ ...prev, [type]: value }));
+      }
+  };
+
+  const resetMaxScoreInput = (type: 'quizMax' | 'midsemMax' | 'examMax') => {
+      setMaxScoreInputs(prev => ({ ...prev, [type]: String(courseConfig[type] ?? '') }));
+  };
+
+  const commitMaxScoreChange = async (type: 'quizMax' | 'midsemMax' | 'examMax') => {
+      if (type === 'examMax') return;
+      if (caMaxScoresLocked) {
+          showToast('CA max scores are locked after the tutor releases CA.', 'error');
+          resetMaxScoreInput(type);
+          return;
+      }
+      const value = maxScoreInputs[type].trim();
+      if (value === '') {
+          resetMaxScoreInput(type);
+          return;
+      }
       const numVal = parseFloat(value);
-      if (isNaN(numVal) || numVal <= 0) return; 
+      if (isNaN(numVal) || numVal <= 0 || numVal > 100) {
+          showToast('Max score must be a number between 1 and 100.', 'error');
+          resetMaxScoreInput(type);
+          return;
+      }
       
       const newConfig = { ...courseConfig, [type]: numVal };
       setCourseConfig(newConfig);
@@ -670,7 +776,10 @@ const ResultsEntry: React.FC = () => {
       setAssessmentComponents(prev => prev.map(c => c.id === compId ? { ...c, maxScore: numVal } : c));
       
       if (selectedBulkCourseId) {
-          saveCourseConfig(selectedBulkCourseId, newConfig).catch(err => {
+          saveCourseConfig(selectedBulkCourseId, {
+              quizMax: newConfig.quizMax,
+              midsemMax: newConfig.midsemMax,
+          }).catch(err => {
               console.error('saveCourseConfig failed:', err);
               showToast(
                   'Max-score change not synced. Please click Save to retry — existing scores are safe.',
@@ -700,6 +809,10 @@ const ResultsEntry: React.FC = () => {
   const handleDownloadTemplate = async () => {
     const selectedCourse = courseList.find(c => c.id === selectedBulkCourseId);
     if (!selectedCourse) return;
+    if (tutorCannotEnterSelectedCourse) {
+      showToast('Tutors cannot generate resit or practical result templates.', 'error');
+      return;
+    }
 
     await generateSignedTemplate(
       {
@@ -708,9 +821,11 @@ const ResultsEntry: React.FC = () => {
         title: selectedCourse.course.title
       },
       getAcademicYearLabel(selectedCourse),
-      courseConfig,
+      { ...courseConfig, examMax: 100 },
       enrolledStudents,
-      isTutor
+      isTutor,
+      usesSingleScore,
+      singleScoreLabel
     );
   };
 
@@ -721,6 +836,10 @@ const ResultsEntry: React.FC = () => {
    */
   const handleImportOsceScore = async () => {
     if (!selectedBulkCourseId || enrolledStudents.length === 0) return;
+    if (isTutor) {
+      showToast('OSCE/practical score import is reserved for HOD/Admin.', 'error');
+      return;
+    }
     setOsceImporting(true);
     try {
       const previews = await Promise.all(
@@ -798,6 +917,10 @@ const ResultsEntry: React.FC = () => {
 
   const handleConfirmUpload = () => {
     if (!selectedFile || !selectedBulkCourseId) return;
+    if (tutorCannotEnterSelectedCourse) {
+      showToast('Tutors cannot import resit or practical results.', 'error');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = async (event) => {
         setIsSaving(true);
@@ -811,7 +934,7 @@ const ResultsEntry: React.FC = () => {
                 courseId: selectedCourse.id, courseCode: selectedCourse.course.code, 
                 academicYear: getAcademicYearLabel(selectedCourse), config: courseConfig, 
                 validStudentIds: new Set(enrolledStudents.map(s => s.studentId || s.id)), 
-                existingResults: results, isTutor
+                existingResults: results, isTutor, isSingleScore: usesSingleScore, singleScoreLabel
             });
 
             if (parseResult.errors.length > 0) {
@@ -821,7 +944,13 @@ const ResultsEntry: React.FC = () => {
                 return;
             }
 
-            await bulkUploadResults(parseResult.data);
+            const uploadResult = await bulkUploadResults(parseResult.data);
+            if (uploadResult.errors && uploadResult.errors.length > 0) {
+                setUploadErrors(uploadResult.errors);
+                setShowErrorModal(true);
+                showToast('Bulk upload validation failed.', 'error');
+                return;
+            }
             setResults(prev => {
                 const map = new Map(prev.map(r => [r.id, r]));
                 parseResult.data.forEach(r => map.set(r.id, r));
@@ -844,7 +973,15 @@ const ResultsEntry: React.FC = () => {
       if (!selectedBulkCourseId) return [];
       const code = courseList.find(c => c.id === selectedBulkCourseId)?.course.code;
       if (!code) return [];
-      return enrolledStudents.map(student => {
+      const returnedIds = new Set(
+          results
+              .filter(r => r.courseCode === code && r.status === ResultStatus.DEPT_RETURNED)
+              .map(r => r.studentId)
+      );
+      const visibleStudents = isTutor && returnedIds.size > 0
+          ? enrolledStudents.filter(student => returnedIds.has(student.studentId || student.id))
+          : enrolledStudents;
+      return visibleStudents.map(student => {
           const sId = student.studentId || student.id;
           const result = results.find(r => r.studentId === sId && r.courseCode === code);
           const regType = student.registrationType ?? RegistrationType.REGULAR;
@@ -859,7 +996,7 @@ const ResultsEntry: React.FC = () => {
           }, 0).toFixed(1);
           return { student, registrationType: regType, isTrail, isDebarred, result: resultOrEmpty, caTotal };
       });
-  }, [selectedBulkCourseId, enrolledStudents, results, courseConfig, assessmentComponents]);
+  }, [selectedBulkCourseId, enrolledStudents, results, courseConfig, assessmentComponents, isTutor, isSelectedResitCourse]);
 
   if (loading && allStudents.length === 0) return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] animate-fade-in">
@@ -1053,10 +1190,10 @@ const ResultsEntry: React.FC = () => {
               
               <div className="flex items-center gap-2 w-full lg:w-auto flex-wrap">
                 <input type="file" ref={csvInputRef} onChange={(e) => e.target.files?.[0] && setSelectedFile(e.target.files[0])} className="hidden" accept=".csv" />
-                <Button variant="outline" onClick={() => selectedBulkCourseId && handleDownloadTemplate()} disabled={!selectedBulkCourseId} icon="fa-solid fa-download">Template</Button>
-                {!selectedFile ? <Button variant="secondary" onClick={() => selectedBulkCourseId && csvInputRef.current?.click()} disabled={!selectedBulkCourseId} icon="fa-solid fa-upload">Import CSV</Button> :
+                <Button variant="outline" onClick={() => selectedBulkCourseId && handleDownloadTemplate()} disabled={!selectedBulkCourseId || tutorCannotEnterSelectedCourse} icon="fa-solid fa-download">Template</Button>
+                {!selectedFile ? <Button variant="secondary" onClick={() => selectedBulkCourseId && csvInputRef.current?.click()} disabled={!selectedBulkCourseId || tutorCannotEnterSelectedCourse} icon="fa-solid fa-upload">Import CSV</Button> :
                 <Button variant="primary" onClick={handleConfirmUpload} loading={isSaving} icon="fa-solid fa-check" className="bg-emerald-600 hover:bg-emerald-700">Confirm {selectedFile.name}</Button>}
-                <Button
+                {!isTutor && <Button
                   variant="outline"
                   onClick={handleImportOsceScore}
                   disabled={!selectedBulkCourseId || osceImporting}
@@ -1066,8 +1203,8 @@ const ResultsEntry: React.FC = () => {
                   title="Fetch OSCE totals for students in this course"
                 >
                   Import OSCE Score
-                </Button>
-                {isHODOrAdmin && selectedBulkCourseId && (
+                </Button>}
+                {isHODOrAdmin && selectedBulkCourseId && !caMaxScoresLocked && (
                   <Button
                     variant="outline"
                     onClick={() => { setEditingComponents(assessmentComponents); setCompWeightError(null); setShowScoringConfig(true); }}
@@ -1083,7 +1220,13 @@ const ResultsEntry: React.FC = () => {
           </Card>
 
           <Card padding="none" variant="panel" className="relative z-10 overflow-hidden">
-               {tableData.length === 0 ? (
+               {tutorCannotEnterSelectedCourse ? (
+                   <EmptyState
+                       icon="fa-solid fa-lock"
+                       title="Resit and practical result entry is reserved for HOD/Admin."
+                       description="Tutors enter regular continuous assessment only."
+                   />
+               ) : tableData.length === 0 ? (
                    <EmptyState
                        icon="fa-solid fa-clipboard-list"
                        title={selectedBulkCourseId ? "No students are currently registered." : "Select a course to load the grade sheet."}
@@ -1100,44 +1243,45 @@ const ResultsEntry: React.FC = () => {
                                    {usesSingleScore ? (
                                         <th className="px-4 py-4 w-40 text-center bg-amber-50/50 dark:bg-amber-900/10 border-x border-slate-100 dark:border-slate-800">
                                             <div className="font-bold text-slate-700 dark:text-slate-200">
-                                                {isSelectedResitCourse ? 'Resit Score (100%)' : 'Practicum Score (100%)'}
+                                                {singleScoreLabel}
                                             </div>
-                                            {isVacationPracticum ? (
-                                                <div className="mt-1.5 flex items-center justify-center gap-1.5">
-                                                    <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight text-amber-600/70">Total:</span>
-                                                    <input 
-                                                        type="number"
-                                                        disabled={!canEditMaxScores}
-                                                        className="w-12 h-6 text-xs text-center border-b border-amber-300 dark:border-amber-700 focus:border-amber-500 focus:outline-none bg-white/50 dark:bg-amber-900/20 rounded font-bold text-slate-700 dark:text-slate-200"
-                                                        value={courseConfig.examMax}
-                                                        onChange={(e) => handleMaxScoreChange('examMax', e.target.value)}
-                                                        title={canEditMaxScores ? 'Set raw total points for Practicum Score' : 'Practicum total is locked for your role'}
-                                                    />
-                                                </div>
-                                            ) : (
-                                                <div className="mt-1.5 text-[10px] font-bold uppercase tracking-tight text-amber-600/70">Raw entry, capped at 50</div>
-                                            )}
+                                            <div className="mt-1.5 text-[10px] font-bold uppercase tracking-tight text-amber-600/70">
+                                                {isSelectedResitCourse ? '100% entry; transcript cap applies' : '100% entry'}
+                                            </div>
                                         </th>
                                    ) : (
-                                       [...assessmentComponents].sort((a, b) => a.order - b.order).map(comp => (
+                                       visibleAssessmentComponents.map(comp => (
                                            <th key={comp.id} className={`px-4 py-4 w-32 border-x border-slate-100 dark:border-slate-800 text-center ${comp.isExamOnly ? 'bg-purple-50/50 dark:bg-purple-900/10' : 'bg-blue-50/50 dark:bg-blue-900/10'}`}>
-                                               <div className="font-bold text-slate-700 dark:text-slate-200">{comp.label} ({comp.weight}%)</div>
-                                               <div className="mt-1.5 flex items-center justify-center gap-1.5 group font-medium">
-                                                   <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight whitespace-nowrap">Total:</span>
-                                                   <input 
-                                                       type="number"
-                                                       disabled={!canEditMaxScores}
-                                                       className="w-12 h-6 text-xs text-center border-b border-slate-300 dark:border-slate-600 focus:border-brand-500 focus:outline-none bg-white/50 dark:bg-slate-800/50 rounded font-bold text-slate-700 dark:text-slate-200 transition-all hover:bg-white dark:hover:bg-slate-800 cursor-text disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
-                                                       value={comp.id === 'quiz' ? courseConfig.quizMax : comp.id === 'midsem' ? courseConfig.midsemMax : comp.id === 'exam' ? courseConfig.examMax : (comp.maxScore || 100)}
-                                                       onChange={(e) => handleMaxScoreChange(comp.id === 'quiz' ? 'quizMax' : comp.id === 'midsem' ? 'midsemMax' : 'examMax', e.target.value)}
-                                                       title={canEditMaxScores ? `Set raw total points for ${comp.label}` : `${comp.label} total is locked for your role`}
-                                                   />
+                                               <div className="font-bold text-slate-700 dark:text-slate-200">
+                                                   {comp.id === 'exam' ? 'Exam Raw Score' : comp.label} ({comp.weight}%)
                                                </div>
+                                               {comp.id === 'exam' || comp.isExamOnly ? (
+                                                   <div className="mt-1.5 text-[10px] font-bold uppercase tracking-tight text-purple-600/70">Max: 100</div>
+                                               ) : (
+                                                   <div className="mt-1.5 flex items-center justify-center gap-1.5 group font-medium">
+                                                       <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight whitespace-nowrap">Max:</span>
+                                                       <input
+                                                           type="text"
+                                                           inputMode="decimal"
+                                                           disabled={!canEditComponentMax(comp)}
+                                                           className="w-12 h-6 text-xs text-center border-b border-slate-300 dark:border-slate-600 focus:border-brand-500 focus:outline-none bg-white/50 dark:bg-slate-800/50 rounded font-bold text-slate-700 dark:text-slate-200 transition-all hover:bg-white dark:hover:bg-slate-800 cursor-text disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                                                           value={comp.id === 'quiz' ? maxScoreInputs.quizMax : comp.id === 'midsem' ? maxScoreInputs.midsemMax : String(comp.maxScore || 100)}
+                                                           onChange={(e) => handleMaxScoreInputChange(comp.id === 'quiz' ? 'quizMax' : 'midsemMax', e.target.value)}
+                                                           onFocus={(e) => e.target.select()}
+                                                           onBlur={() => commitMaxScoreChange(comp.id === 'quiz' ? 'quizMax' : 'midsemMax')}
+                                                           onKeyDown={(e) => {
+                                                               if (e.key === 'Enter') e.currentTarget.blur();
+                                                               if (e.key === 'Escape') resetMaxScoreInput(comp.id === 'quiz' ? 'quizMax' : 'midsemMax');
+                                                           }}
+                                                           title={caMaxScoresLocked ? 'CA max scores are locked after release' : `Set raw total points for ${comp.label}`}
+                                                       />
+                                                   </div>
+                                               )}
                                            </th>
                                        ))
                                    )}
-                                   <th className="px-4 py-4 w-20 text-center">Total</th>
-                                   {isTutor && !isSelectedResitCourse ? <th className="px-4 py-4 w-24 text-center bg-slate-100 dark:bg-slate-800">Total CA (40%)</th> : <th className="px-4 py-4 w-16 text-center">Grade</th>}
+                                   <th className="px-4 py-4 w-24 text-center">{isTutor && !usesSingleScore ? 'Total CA (40%)' : 'Total'}</th>
+                                   {(!isTutor || usesSingleScore) && <th className="px-4 py-4 w-16 text-center">Grade</th>}
                                    <th className="px-4 py-4">Status</th>
                                </tr>
                            </thead>
@@ -1166,16 +1310,18 @@ const ResultsEntry: React.FC = () => {
                                            {usesSingleScore ? (
                                                <td className="px-4 py-4 text-center bg-amber-50/20">
                                                    <input
-                                                       disabled={isLocked || (isTutor && isVacationPracticum)}
+                                                       disabled={isLocked || !isHODOrAdmin}
                                                        className="w-20 p-1.5 text-center border rounded bg-white dark:bg-slate-900 border-amber-300 dark:border-amber-700 font-bold"
                                                        value={result.examScore ?? ''}
                                                        onChange={(e) => handleManualEntry(student.studentId || student.id, 'exam', e.target.value)}
-                                                       type="number" min="0" max={isSelectedResitCourse ? 100 : courseConfig.examMax}
-                                                       placeholder="-"
-                                                   />
+                                                      type="text"
+                                                      inputMode="decimal"
+                                                      placeholder="-"
+                                                      onFocus={(e) => e.target.select()}
+                                                  />
                                                </td>
                                            ) : (
-                                               [...assessmentComponents].sort((a, b) => a.order - b.order).map(comp => (
+                                               visibleAssessmentComponents.map(comp => (
                                                    <td key={comp.id} className={`px-4 py-4 text-center ${comp.isExamOnly ? 'bg-purple-50/20' : 'bg-blue-50/20'}`}>
                                                        <input
                                                            disabled={isLocked || (isTutor && !!comp.isExamOnly)}
@@ -1186,27 +1332,29 @@ const ResultsEntry: React.FC = () => {
                                                            }`}
                                                            value={getScoreForComponent(result, comp.id) ?? ''}
                                                            onChange={(e) => handleManualEntry(student.studentId || student.id, comp.id, e.target.value)}
-                                                           type="number" min="0" max={comp.maxScore}
-                                                           placeholder={isTutor && comp.isExamOnly ? 'Locked' : '-'}
-                                                           title={((getScoreForComponent(result, comp.id) ?? 0) > (comp.maxScore || 100)) ? `Max: ${comp.maxScore}` : ''}
-                                                       />
+                                                             type="text"
+                                                             inputMode="decimal"
+                                                             placeholder="-"
+                                                             onFocus={(e) => e.target.select()}
+                                                             title={((getScoreForComponent(result, comp.id) ?? 0) > (comp.maxScore || 100)) ? `Max: ${comp.maxScore}` : ''}
+                                                          />
                                                    </td>
                                                ))
                                            )}
                                            <td className="px-4 py-4 text-center font-bold text-slate-900 dark:text-white">
-                                               {result.id.startsWith('temp_') ? '-' : (
+                                               {result.id.startsWith('temp_') ? '-' : isTutor && !usesSingleScore ? (caTotal === '0.0' ? '-' : caTotal) : (
                                                    <span className="flex flex-col items-center gap-0.5">
                                                        <span>{result.score}</span>
-                                                       {isTrail && result.score <= 50 && !result.id.startsWith('temp_') && (
+                                                       {isTrail && typeof result.score === 'number' && result.score <= 50 && !result.id.startsWith('temp_') && (
                                                            <span className="text-[8px] font-black text-amber-600 uppercase tracking-wider">capped</span>
                                                        )}
                                                    </span>
                                                )}
                                            </td>
-                                           {isTutor && !isSelectedResitCourse ? <td className="px-4 py-4 text-center font-bold text-slate-500 bg-slate-50 dark:bg-slate-900/50">{caTotal === '0.0' ? '-' : caTotal}</td> : <td className={`px-4 py-4 text-center font-bold ${result.grade === 'F' && !result.id.startsWith('temp_') ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>{result.id.startsWith('temp_') ? '-' : result.grade}</td>}
+                                           {(!isTutor || usesSingleScore) && <td className={`px-4 py-4 text-center font-bold ${result.grade === 'F' && !result.id.startsWith('temp_') ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>{result.id.startsWith('temp_') ? '-' : result.grade}</td>}
                                            <td className="px-4 py-4">
                                                <Badge variant={[ResultStatus.PUBLISHED, ResultStatus.APPROVED, ResultStatus.DEPT_APPROVED, ResultStatus.PRINCIPAL_APPROVED].includes(result.status) ? 'success' : result.status === ResultStatus.SUBMITTED ? 'info' : 'neutral'} size="sm">{result.status}</Badge>
-                                               {result.status === ResultStatus.DRAFT && result.returnReason && (
+                                               {result.returnReason && [ResultStatus.DRAFT, ResultStatus.DEPT_RETURNED].includes(result.status) && (
                                                  <div className="flex items-start gap-1 mt-1 text-amber-700 dark:text-amber-400">
                                                    <i className="fa-solid fa-triangle-exclamation text-[10px] mt-0.5 shrink-0"></i>
                                                    <span className="text-[11px] leading-tight">Returned: {result.returnReason}</span>

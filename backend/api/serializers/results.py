@@ -66,9 +66,16 @@ class AcademicResultSerializer(serializers.ModelSerializer):
         # fragility of a negative staff-group check that would silently leak
         # to any future role we forget to add.
         request = self.context.get('request')
-        if request is not None and instance.status != 'PUBLISHED':
+        if request is not None:
             from api.views.permissions import _student_profile_for_user
-            if _student_profile_for_user(request.user) is not None:
+            user = request.user
+            is_student_owner = _student_profile_for_user(user) is not None
+            is_tutor_only = (
+                user.is_authenticated
+                and user.groups.filter(name='Tutor').exists()
+                and not user.groups.filter(name__in=['Admin', 'HOD', 'Principal', 'Registrar']).exists()
+            )
+            if is_tutor_only or (instance.status != 'PUBLISHED' and is_student_owner):
                 data['exam_score'] = None
                 data['score'] = None
                 data['grade'] = None

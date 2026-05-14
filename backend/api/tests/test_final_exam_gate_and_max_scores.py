@@ -79,6 +79,10 @@ class TestBulkUploadMaxScorePrecedence(TestCase):
             username='tutor_max', password='testpass', is_staff=True,
         )
         self.tutor_user.groups.add(Group.objects.get_or_create(name='Tutor')[0])
+        self.admin_user = User.objects.create_user(
+            username='admin_max', password='testpass', is_staff=True,
+        )
+        self.admin_user.groups.add(Group.objects.get_or_create(name='Admin')[0])
 
         self.student_user = User.objects.create_user(username='stu_max', password='testpass')
         self.profile = StudentProfile.objects.create(
@@ -145,6 +149,93 @@ class TestBulkUploadMaxScorePrecedence(TestCase):
         self.assertEqual(row.quiz_max, 100.0)
         self.assertEqual(row.midsem_max, 100.0)
         self.assertEqual(row.exam_max, 100.0)
+
+    def test_released_ca_max_scores_are_locked_but_scores_can_be_corrected(self):
+        AcademicResult.objects.create(
+            student=self.profile, course_code='NUR301', semester_id='2025_2026_1',
+            mount_id='OFF-MAX-1', quiz_score=10, midsem_score=15,
+            quiz_max=20, midsem_max=30, exam_max=100,
+            status='SUBMITTED', is_ca_published=True,
+        )
+        self.client.force_authenticate(user=self.admin_user)
+        resp = self._upload({
+            'quiz_score': 12, 'midsem_score': 16,
+            'quiz_max': 25, 'midsem_max': 30,
+            'status': 'SUBMITTED',
+        })
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertTrue(resp.json()['errors'])
+        row = AcademicResult.objects.get(student=self.profile, course_code='NUR301')
+        self.assertEqual(row.quiz_score, 10)
+        self.assertEqual(row.quiz_max, 20)
+
+        resp = self._upload({
+            'quiz_score': 12, 'midsem_score': 16,
+            'quiz_max': 20, 'midsem_max': 30,
+            'status': 'SUBMITTED',
+        })
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.json()['errors'], [])
+        row.refresh_from_db()
+        self.assertEqual(row.quiz_score, 12)
+        self.assertEqual(row.midsem_score, 16)
+        self.assertEqual(row.quiz_max, 20)
+
+    def test_regular_exam_above_100_is_rejected_with_row_context(self):
+        self.client.force_authenticate(user=self.admin_user)
+        resp = self._upload({
+            'quiz_score': 12, 'midsem_score': 16,
+            'exam_score': 101,
+            'quiz_max': 20, 'midsem_max': 30, 'exam_max': 100,
+            'status': 'SUBMITTED',
+        })
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertIn('NUR301', resp.json()['errors'][0])
+        self.assertIn('Exam Raw Score=101', resp.json()['errors'][0])
+
+    def test_resit_is_single_score_out_of_100_and_caps_after_acceptance(self):
+        self.client.force_authenticate(user=self.admin_user)
+        course = Course.objects.create(code='RES101', title='Resit Nursing', credits=3, department='Nursing')
+        offering = CourseOffering.objects.create(
+            course=course, tutor=self.tutor_user, year=2025, semester='1',
+            semester_type='RESIT',
+        )
+        resp = self.client.post(
+            '/api/v1/results/bulk-upload/',
+            data=json.dumps({'records': [{
+                'student_id': 'NTC-MAX1',
+                'course_code': 'RES101',
+                'semester_id': '2025_2026_1_RESIT',
+                'mount_id': str(offering.id),
+                'registration_type': 'RESIT',
+                'exam_score': 101,
+                'status': 'SUBMITTED',
+            }]}),
+            content_type='application/json',
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertIn('Score / 100=101', resp.json()['errors'][0])
+
+        resp = self.client.post(
+            '/api/v1/results/bulk-upload/',
+            data=json.dumps({'records': [{
+                'student_id': 'NTC-MAX1',
+                'course_code': 'RES101',
+                'semester_id': '2025_2026_1_RESIT',
+                'mount_id': str(offering.id),
+                'registration_type': 'RESIT',
+                'exam_score': 87,
+                'status': 'SUBMITTED',
+            }]}),
+            content_type='application/json',
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.json()['errors'], [])
+        row = AcademicResult.objects.get(student=self.profile, course_code='RES101')
+        self.assertIsNone(row.quiz_score)
+        self.assertIsNone(row.midsem_score)
+        self.assertEqual(row.exam_score, 87)
+        self.assertEqual(row.score, 50)
 
 
 @override_settings(

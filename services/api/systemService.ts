@@ -245,7 +245,7 @@ type AssessmentComponentRow = Partial<AssessmentComponent> & Record<string, unkn
 const DEFAULT_COMPONENT_MAX: Record<'quiz' | 'midsem' | 'exam', number> = {
     quiz: 15,
     midsem: 25,
-    exam: 60,
+    exam: 100,
 };
 
 const getAssessmentComponentId = (row: AssessmentComponentRow): string =>

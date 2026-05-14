@@ -42,12 +42,22 @@ export const ResultsTable: React.FC<ResultsTableProps> = ({
   handleBatchSave,
   getScoreForComponent,
 }) => {
+  const visibleAssessmentComponents = [...assessmentComponents]
+    .sort((a, b) => a.order - b.order)
+    .filter(comp => !isTutor || (!comp.isExamOnly && comp.id !== 'exam'));
+
   return (
     <>
       {tableData.length === 0 ? (
         <EmptyState
           icon="fa-solid fa-clipboard-list"
           title={selectedBulkCourseId ? "No students are currently registered." : "Select a course to load the grade sheet."}
+        />
+      ) : isTutor && isVacationPracticum ? (
+        <EmptyState
+          icon="fa-solid fa-lock"
+          title="Practical result entry is reserved for HOD/Admin."
+          description="Tutors enter regular continuous assessment only."
         />
       ) : (
         <div className="overflow-x-auto">
@@ -61,7 +71,7 @@ export const ResultsTable: React.FC<ResultsTableProps> = ({
                 {isVacationPracticum ? (
                   <th className="px-4 py-4 w-40 text-center bg-amber-50/50 dark:bg-amber-900/10">Practicum Score (100%)</th>
                 ) : (
-                  [...assessmentComponents].sort((a, b) => a.order - b.order).map(comp => (
+                  visibleAssessmentComponents.map(comp => (
                     <th key={comp.id} className={`px-4 py-4 w-32 text-center ${comp.isExamOnly ? 'bg-purple-50/50 dark:bg-purple-900/10' : 'bg-blue-50/50 dark:bg-blue-900/10'}`}>
                       {comp.label} ({comp.weight}%)
                     </th>
@@ -94,16 +104,16 @@ export const ResultsTable: React.FC<ResultsTableProps> = ({
                     {isVacationPracticum ? (
                       <td className="px-4 py-4 text-center bg-amber-50/20">
                         <input
-                          disabled={isLocked || isTutor}
+                          disabled={isLocked || !isHODOrAdmin}
                           className="w-20 p-1.5 text-center border rounded bg-white dark:bg-slate-900 border-amber-300 dark:border-amber-700 font-bold"
                           value={result.examScore ?? ''}
                           onChange={(e) => handleManualEntry(student.studentId || student.id, 'exam', e.target.value)}
-                          type="number" min="0" max={courseConfig.examMax}
+                          type="number" min="0" max={100}
                           placeholder="-"
                         />
                       </td>
                     ) : (
-                      [...assessmentComponents].sort((a, b) => a.order - b.order).map(comp => (
+                      visibleAssessmentComponents.map(comp => (
                         <td key={comp.id} className={`px-4 py-4 text-center ${comp.isExamOnly ? 'bg-purple-50/20' : 'bg-blue-50/20'}`}>
                           <input
                             disabled={isLocked || (isTutor && !!comp.isExamOnly)}
@@ -115,7 +125,7 @@ export const ResultsTable: React.FC<ResultsTableProps> = ({
                             value={getScoreForComponent(result, comp.id) ?? ''}
                             onChange={(e) => handleManualEntry(student.studentId || student.id, comp.id, e.target.value)}
                             type="number" min="0" max={comp.maxScore}
-                            placeholder={isTutor && comp.isExamOnly ? 'Locked' : '-'}
+                            placeholder="-"
                             title={((getScoreForComponent(result, comp.id) ?? 0) > (comp.maxScore || 100)) ? `Max: ${comp.maxScore}` : ''}
                           />
                         </td>

@@ -257,6 +257,56 @@ def _calc_resit_score(raw_score: float) -> float:
     return min(min(raw_score, 100.0), 50.0)
 
 
+def _score_context(row_number: int, profile=None, course_code: str = '') -> str:
+    student_bits = []
+    if profile is not None:
+        if getattr(profile, 'student_id', None):
+            student_bits.append(profile.student_id)
+        name = f'{getattr(profile.user, "first_name", "")} {getattr(profile.user, "last_name", "")}'.strip() if getattr(profile, 'user', None) else ''
+        if name:
+            student_bits.append(name)
+    student_label = ' / '.join(student_bits) if student_bits else 'unknown student'
+    course_label = course_code or 'unknown course'
+    return f'Row {row_number}: {student_label} / {course_label}'
+
+
+def _to_optional_float(value):
+    if value in (None, ''):
+        return None
+    return float(value)
+
+
+def _is_single_score_offering(offering, registration_type: str | None = None, course_code: str = '') -> bool:
+    if _is_resit_attempt(registration_type):
+        return True
+    if offering is None:
+        return str(course_code or '').upper().startswith('VP ')
+    return (
+        offering.semester_type == 'RESIT'
+        or offering.grading_type in {'VACATION_PRACTICAL', 'PATIENT_FAMILY_CARE'}
+        or str(getattr(offering.course, 'code', course_code) or course_code).upper().startswith('VP ')
+    )
+
+
+def _ca_denominator_locked(result: AcademicResult | None) -> bool:
+    if result is None:
+        return False
+    return (
+        result.status != 'DRAFT'
+        or bool(result.is_ca_published)
+        or bool(result.return_reason)
+        or result.submitted_at is not None
+    )
+
+
+def _changed_number(new_value, old_value) -> bool:
+    if new_value in (None, ''):
+        return False
+    if old_value in (None, ''):
+        return True
+    return float(new_value) != float(old_value)
+
+
 class AcademicResultViewSet(viewsets.ModelViewSet):
     """
     /api/results/
@@ -479,9 +529,17 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             quiz_score = numeric('quiz_score')
             midsem_score = numeric('midsem_score')
             exam_score = numeric('exam_score')
-            quiz_max = numeric('quiz_max', 100.0)
-            midsem_max = numeric('midsem_max', 100.0)
-            exam_max = numeric('exam_max', 100.0)
+            quiz_max = numeric('quiz_max', result.quiz_max or 100.0)
+            midsem_max = numeric('midsem_max', result.midsem_max or 100.0)
+            exam_max = 100.0
+            if _ca_denominator_locked(result) and (
+                _changed_number(quiz_max, result.quiz_max)
+                or _changed_number(midsem_max, result.midsem_max)
+            ):
+                return Response(
+                    {'detail': 'Quiz and Mid-Semester max scores are locked after CA release. Correct student CA scores without changing tutor-set max scores.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             required = {
                 'quiz_score': quiz_score,
                 'midsem_score': midsem_score,
@@ -507,7 +565,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             result.exam_score = exam_score
             result.quiz_max = quiz_max
             result.midsem_max = midsem_max
-            result.exam_max = exam_max
+            result.exam_max = 100.0
             result.score = min(_calc_weighted_score(quiz_score, midsem_score, exam_score, quiz_max, midsem_max, exam_max), 100.0)
 
         result.registration_type = registration_type
@@ -618,6 +676,14 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             )
             if not row:
                 continue
+            if _ca_denominator_locked(row) and (
+                _changed_number(patch.get('quiz_max'), row.quiz_max)
+                or _changed_number(patch.get('midsem_max'), row.midsem_max)
+            ):
+                raise ValidationError(
+                    'Quiz and Mid-Semester max scores are locked after CA release. '
+                    'Correct student CA scores without changing tutor-set max scores.'
+                )
             for field, value in patch.items():
                 setattr(row, field, value)
             if row.exam_score is not None:
@@ -861,10 +927,35 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 if api_field in rec:
                     update_fields[model_field] = rec[api_field]
 
-            # Resolve max scores: incoming record wins, then AssessmentComponent,
-            # then 100.0. This preserves tutor-configured maxes (e.g. quiz_max=20)
-            # instead of silently clobbering them with the AC default.
+            # Resolve course/mount context before validation.
             mount_id = update_fields.get('mount_id')
+            offering = None
+            if mount_id and str(mount_id).isdigit():
+                offering = CourseOffering.objects.filter(id=mount_id).select_related('course').first()
+            if offering is None:
+                offering = (
+                    CourseOffering.objects
+                    .filter(course__code=course_code)
+                    .select_related('course')
+                    .order_by('-year', '-id')
+                    .first()
+                )
+            registration_type = update_fields.get('registration_type')
+            if offering is not None and offering.semester_type == 'RESIT':
+                registration_type = 'RESIT'
+                update_fields['registration_type'] = 'RESIT'
+            is_single_score = _is_single_score_offering(offering, registration_type, course_code)
+
+            # Upsert: match on student + course_code + semester_id.
+            lookup = {'student': profile, 'course_code': course_code}
+            if semester_id:
+                lookup['semester_id'] = semester_id
+            existing = AcademicResult.objects.select_for_update().filter(**lookup).first()
+
+            # Resolve max scores. Explicit incoming record wins only while CA
+            # denominators are still editable; otherwise preserve existing
+            # released maxes, then fall back to AssessmentComponent, then 100.
+            explicit_max_fields = {f for f in ('quiz_max', 'midsem_max', 'exam_max') if f in update_fields}
             ac_quiz = ac_midsem = ac_exam = None
             if mount_id:
                 comps = {
@@ -875,11 +966,29 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 ac_midsem = comps.get('midsem')
                 ac_exam = comps.get('exam')
             if 'quiz_max' not in update_fields:
-                update_fields['quiz_max'] = ac_quiz.max_score if ac_quiz else 100.0
+                update_fields['quiz_max'] = (
+                    existing.quiz_max if existing and existing.quiz_max is not None
+                    else ac_quiz.max_score if ac_quiz else 100.0
+                )
             if 'midsem_max' not in update_fields:
-                update_fields['midsem_max'] = ac_midsem.max_score if ac_midsem else 100.0
-            if 'exam_max' not in update_fields:
-                update_fields['exam_max'] = ac_exam.max_score if ac_exam else 100.0
+                update_fields['midsem_max'] = (
+                    existing.midsem_max if existing and existing.midsem_max is not None
+                    else ac_midsem.max_score if ac_midsem else 100.0
+                )
+            update_fields['exam_max'] = 100.0
+
+            if _ca_denominator_locked(existing):
+                changed_locked_fields = [
+                    field for field in ('quiz_max', 'midsem_max')
+                    if field in explicit_max_fields and _changed_number(update_fields.get(field), getattr(existing, field))
+                ]
+                if changed_locked_fields:
+                    errors.append(
+                        f'{_score_context(i+1, profile, course_code)}: '
+                        f'{", ".join(changed_locked_fields)} cannot be changed after CA release. '
+                        'Correct Quiz/Mid-Semester scores without changing tutor-set max scores.'
+                    )
+                    continue
 
             # Status allow-list: bulk_upload must not bypass the approval workflow.
             # PUBLISHED / BOARD_APPROVED / ARCHIVED are reachable only via their
@@ -904,35 +1013,119 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     update_fields['is_ca_published'] = True
                 elif requested_status in ('DRAFT', 'DEPT_RETURNED'):
                     update_fields['is_ca_published'] = False
+                if requested_status == 'SUBMITTED' and existing and existing.status == 'DEPT_RETURNED':
+                    update_fields['return_reason'] = ''
+                    update_fields['returned_at'] = None
+                    update_fields['returned_by'] = ''
+                    update_fields['returned_by_tier'] = ''
+
+            numeric_failed = False
+            for field in ('quiz_score', 'midsem_score', 'exam_score', 'score', 'quiz_max', 'midsem_max', 'exam_max'):
+                if field not in update_fields:
+                    continue
+                try:
+                    update_fields[field] = _to_optional_float(update_fields[field])
+                except (TypeError, ValueError):
+                    errors.append(
+                        f'{_score_context(i+1, profile, course_code)}: {field}={update_fields[field]!r} is not a valid number.'
+                    )
+                    numeric_failed = True
+            if numeric_failed:
+                continue
+
+            for max_field in ('quiz_max', 'midsem_max', 'exam_max'):
+                max_value = update_fields.get(max_field)
+                if max_value is not None and (max_value <= 0 or max_value > 100):
+                    errors.append(
+                        f'{_score_context(i+1, profile, course_code)}: {max_field}={max_value:g} is invalid; allowed maximum range is 1 to 100.'
+                    )
+                    numeric_failed = True
+            if numeric_failed:
+                continue
+
+            if is_single_score:
+                if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
+                    errors.append(
+                        f'{_score_context(i+1, profile, course_code)}: resit/practical results are HOD/Admin-only single-score entries.'
+                    )
+                    continue
+                for field in ('quiz_score', 'midsem_score'):
+                    value = update_fields.get(field)
+                    if value not in (None, 0, 0.0):
+                        errors.append(
+                            f'{_score_context(i+1, profile, course_code)}: {field} is not accepted for resit/practical results; enter one Score / 100.'
+                        )
+                        numeric_failed = True
+                raw_single_score = update_fields.get('exam_score')
+                if raw_single_score is None:
+                    raw_single_score = update_fields.get('score')
+                if raw_single_score is not None and (raw_single_score < 0 or raw_single_score > 100):
+                    errors.append(
+                        f'{_score_context(i+1, profile, course_code)}: Score / 100={raw_single_score:g} exceeds allowed maximum 100.'
+                    )
+                    numeric_failed = True
+                if numeric_failed:
+                    continue
+            else:
+                for label, max_field in (
+                    ('quiz_score', 'quiz_max'),
+                    ('midsem_score', 'midsem_max'),
+                    ('exam_score', 'exam_max'),
+                ):
+                    value = update_fields.get(label)
+                    max_value = update_fields.get(max_field) or 100.0
+                    if value is None:
+                        continue
+                    if value < 0 or value > max_value:
+                        display = 'Exam Raw Score' if label == 'exam_score' else label
+                        errors.append(
+                            f'{_score_context(i+1, profile, course_code)}: {display}={value:g} exceeds allowed maximum {max_value:g}.'
+                        )
+                        numeric_failed = True
+                if numeric_failed:
+                    continue
+                if not _in_group(request.user, 'Admin', 'HOD', 'Registrar') and (update_fields.get('exam_score') or 0) > 0:
+                    errors.append(
+                        f'{_score_context(i+1, profile, course_code)}: tutors cannot upload end-of-semester exam scores.'
+                    )
+                    continue
 
             # Server-side score recalculation — only runs when all three component
             # scores are explicitly non-None.  A null exam_score means the exam
             # has not been entered yet; score and grade must not be written.
-            if update_fields.get('exam_score') is not None:
-                if _is_resit_attempt(update_fields.get('registration_type')):
+            if is_single_score:
+                raw_single_score = update_fields.get('exam_score')
+                if raw_single_score is None:
+                    raw_single_score = update_fields.get('score')
+                if raw_single_score is not None:
                     update_fields['quiz_score'] = None
                     update_fields['midsem_score'] = None
                     update_fields['quiz_max'] = 100.0
                     update_fields['midsem_max'] = 100.0
                     update_fields['exam_max'] = 100.0
-                    update_fields['score'] = _calc_resit_score(float(update_fields.get('exam_score')))
-                else:
-                    q = float(update_fields.get('quiz_score') or 0.0)
-                    m = float(update_fields.get('midsem_score') or 0.0)
-                    e = float(update_fields.get('exam_score'))
-                    qmax = float(update_fields.get('quiz_max') or 100.0)
-                    mmax = float(update_fields.get('midsem_max') or 100.0)
-                    emax = float(update_fields.get('exam_max') or 100.0)
-                    update_fields['score'] = min(_calc_weighted_score(q, m, e, qmax, mmax, emax), 100.0)
-                update_fields['grade'] = _calc_grade(update_fields['score'])
+                    update_fields['exam_score'] = raw_single_score
+                    update_fields['score'] = (
+                        _calc_resit_score(raw_single_score)
+                        if _is_resit_attempt(update_fields.get('registration_type'))
+                        else min(raw_single_score, 100.0)
+                    )
+                    update_fields['grade'] = _calc_grade(update_fields['score'])
             else:
-                update_fields.pop('score', None)
-                update_fields.pop('grade', None)
-
-            # Upsert: match on student + course_code + semester_id
-            lookup = {'student': profile, 'course_code': course_code}
-            if semester_id:
-                lookup['semester_id'] = semester_id
+                exam_for_calc = update_fields.get('exam_score')
+                if exam_for_calc is None and existing is not None and existing.exam_score is not None:
+                    exam_for_calc = float(existing.exam_score)
+                if exam_for_calc is not None:
+                    q = float(update_fields.get('quiz_score') if update_fields.get('quiz_score') is not None else (existing.quiz_score if existing else 0.0) or 0.0)
+                    m = float(update_fields.get('midsem_score') if update_fields.get('midsem_score') is not None else (existing.midsem_score if existing else 0.0) or 0.0)
+                    e = float(exam_for_calc)
+                    qmax = float(update_fields.get('quiz_max') or (existing.quiz_max if existing else None) or 100.0)
+                    mmax = float(update_fields.get('midsem_max') or (existing.midsem_max if existing else None) or 100.0)
+                    emax = float(update_fields.get('exam_max') or (existing.exam_max if existing else None) or 100.0)
+                    update_fields['score'] = min(_calc_weighted_score(q, m, e, qmax, mmax, emax), 100.0)
+                    update_fields['grade'] = _calc_grade(update_fields['score'])
+                else:
+                    update_fields.pop('score', None)
+                    update_fields.pop('grade', None)
 
             # Status guard: tutors cannot overwrite results that are past DRAFT/DEPT_RETURNED.
             # HOD, Admin, and Registrar may edit at any stage.
@@ -1599,8 +1792,24 @@ class AssessmentComponentViewSet(viewsets.ModelViewSet):
             'You are not permitted to modify assessment components for this course.'
         )
 
+    def _assert_ca_max_unlocked(self, mount_id: str, component_id: str | None = None):
+        if component_id not in {'quiz', 'midsem'}:
+            return
+        locked = AcademicResult.objects.filter(mount_id=str(mount_id)).exclude(status='DRAFT').exists()
+        locked = locked or AcademicResult.objects.filter(
+            mount_id=str(mount_id)
+        ).filter(Q(is_ca_published=True) | Q(return_reason__gt='')).exists()
+        if locked:
+            raise ValidationError(
+                'Quiz and Mid-Semester max scores are locked after CA release. '
+                'Correct student CA scores without changing tutor-set max scores.'
+            )
+
     def create(self, request, *args, **kwargs):
-        self._assert_write_allowed(self._mount_id_from_request())
+        mount_id = self._mount_id_from_request()
+        component_id = request.data.get('component_id') or request.data.get('componentId')
+        self._assert_write_allowed(mount_id)
+        self._assert_ca_max_unlocked(mount_id, component_id)
         return super().create(request, *args, **kwargs)
 
     def update(self, request, *args, **kwargs):
@@ -1609,6 +1818,7 @@ class AssessmentComponentViewSet(viewsets.ModelViewSet):
         new_mount = request.data.get('mount_id')
         if new_mount and str(new_mount) != str(instance.mount_id):
             self._assert_write_allowed(new_mount)
+        self._assert_ca_max_unlocked(instance.mount_id, instance.component_id)
         return super().update(request, *args, **kwargs)
 
     def partial_update(self, request, *args, **kwargs):
@@ -1617,6 +1827,7 @@ class AssessmentComponentViewSet(viewsets.ModelViewSet):
         new_mount = request.data.get('mount_id')
         if new_mount and str(new_mount) != str(instance.mount_id):
             self._assert_write_allowed(new_mount)
+        self._assert_ca_max_unlocked(instance.mount_id, instance.component_id)
         return super().partial_update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):

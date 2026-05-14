@@ -50,7 +50,9 @@ export const generateSignedTemplate = async (
   academicYear: string,
   config: ScoreConfig,
   students: Student[],
-  isTutor: boolean
+  isTutor: boolean,
+  isSingleScore = false,
+  singleScoreLabel = 'Score / 100'
 ): Promise<void> => {
   const securityKey = await generateSecurityHash(course.id, academicYear);
 
@@ -62,22 +64,32 @@ export const generateSignedTemplate = async (
     `` 
   ].join('\n');
 
-  const headerCols = [
-    'Index Number',
-    'Student Name',
-    `Quiz (Max ${config.quizMax})`,
-    `Midsem (Max ${config.midsemMax})`
-  ];
+  const headerCols = isSingleScore
+    ? [
+        'Index Number',
+        'Student Name',
+        `${singleScoreLabel} (max 100)`,
+      ]
+    : [
+        'Index Number',
+        'Student Name',
+        `Quiz Score (max ${config.quizMax})`,
+        `Mid-Semester Score (max ${config.midsemMax})`
+      ];
 
   // Logic: Only add Exam column if user is HOD/Admin. Tutors cannot access this.
-  if (!isTutor) {
-      headerCols.push(`Exam (Max ${config.examMax})`);
+  if (!isTutor && !isSingleScore) {
+      headerCols.push(`Exam Raw Score (max ${config.examMax || 100})`);
   }
 
   const headerRow = headerCols.join(',');
   const dataRows = students.map(s => {
     const safeName = `"${s.name.replace(/"/g, '""')}"`;
-    return `\n${s.studentId || s.id},${safeName},,,`;
+    return isSingleScore
+      ? `\n${s.studentId || s.id},${safeName},`
+      : isTutor
+      ? `\n${s.studentId || s.id},${safeName},,`
+      : `\n${s.studentId || s.id},${safeName},,,`;
   }).join('');
 
   const csvContent = "data:text/csv;charset=utf-8," + encodeURIComponent(metaBlock + '\n' + headerRow + dataRows);
@@ -104,6 +116,8 @@ export const parseSecureCSV = async (
     validStudentIds: Set<string>;
     existingResults: AcademicResult[];
     isTutor: boolean;
+    isSingleScore?: boolean;
+    singleScoreLabel?: string;
   }
 ): Promise<ParseResult> => {
   const errors: string[] = [];
@@ -180,6 +194,33 @@ export const parseSecureCSV = async (
     }
 
     const parseScore = (val: string) => val && val.trim() !== '' ? parseFloat(val) : 0;
+    if (context.isSingleScore) {
+        const rawScore = parseScore(parts[2]);
+        if (isNaN(rawScore)) {
+            errors.push(`Row ${rowIndex} (${studentName}): Non-numeric ${context.singleScoreLabel || 'Score / 100'} detected.`);
+            return;
+        }
+        if (rawScore > 100) {
+            errors.push(`Row ${rowIndex}: ${studentId} / ${studentName} ${context.singleScoreLabel || 'Score / 100'} ${rawScore} exceeds allowed maximum 100.`);
+            return;
+        }
+        const existing = context.existingResults.find(r => r.studentId.toLowerCase() === studentId.toLowerCase());
+        results.push({
+            id: existing ? existing.id : `${studentId}_${context.courseCode}_${context.academicYear.replace(/[\/\s]/g, '_')}`,
+            studentName,
+            studentId,
+            courseCode: context.courseCode,
+            quizScore: undefined,
+            midsemScore: undefined,
+            examScore: rawScore,
+            score: rawScore,
+            grade: existing?.grade || 'E',
+            status: existing?.status === ResultStatus.PUBLISHED || existing?.status === ResultStatus.APPROVED ? existing.status : ResultStatus.DRAFT,
+            isCAPublished: existing?.isCAPublished || false
+        });
+        matchCount++;
+        return;
+    }
     const quiz = parseScore(parts[2]);
     const midsem = parseScore(parts[3]);
     
@@ -197,8 +238,16 @@ export const parseSecureCSV = async (
         return;
     }
 
-    if (quiz > context.config.quizMax || midsem > context.config.midsemMax || exam > context.config.examMax) {
-        errors.push(`Row ${rowIndex}: Score for '${studentName}' exceeds configured maximums.`);
+    if (quiz > context.config.quizMax) {
+        errors.push(`Row ${rowIndex}: ${studentId} / ${studentName} Quiz Score ${quiz} exceeds configured maximum ${context.config.quizMax}.`);
+        return;
+    }
+    if (midsem > context.config.midsemMax) {
+        errors.push(`Row ${rowIndex}: ${studentId} / ${studentName} Mid-Semester Score ${midsem} exceeds configured maximum ${context.config.midsemMax}.`);
+        return;
+    }
+    if (!context.isTutor && exam > (context.config.examMax || 100)) {
+        errors.push(`Row ${rowIndex}: ${studentId} / ${studentName} Exam Raw Score ${exam} exceeds allowed maximum ${context.config.examMax || 100}.`);
         return;
     }
 
