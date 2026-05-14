@@ -177,25 +177,34 @@ class PromotionService(BaseService):
             if s.current_programme_year < self._duration_for(s, duration_cache)
         ]
 
-    def _programme_duration_cache(self) -> dict[int, int]:
-        return {
-            p.id: p.duration_years
-            for p in Programme.objects.only("id", "duration_years")
-        }
+    def _programme_duration_cache(self) -> dict[str, int]:
+        cache: dict[str, int] = {}
+        for programme in Programme.objects.only(
+            "id", "name", "legacy_firestore_id", "duration_years"
+        ):
+            keys = [
+                str(programme.id),
+                (programme.legacy_firestore_id or "").strip(),
+                (programme.name or "").strip().casefold(),
+            ]
+            for key in keys:
+                if key:
+                    cache[key] = programme.duration_years
+        return cache
 
     def _duration_for(
-        self, student: StudentProfile, duration_cache: dict[int, int]
+        self, student: StudentProfile, duration_cache: dict[str, int]
     ) -> int:
         """
-        Resolve the student's programme duration. The ``program`` column on
-        StudentProfile is a CharField (Firestore-era string), so we can't rely
-        on an FK. Default to 3 years (diploma) when unresolvable; this matches
-        ``Programme.duration_years`` default.
+        Resolve the student's programme duration from the Firestore-era
+        ``StudentProfile.program`` string. Seeded and imported data may store a
+        Programme primary key, legacy id, or display name, so support all three.
+        Default to 3 years (diploma) only when the value is unresolvable.
         """
-        programme_str = getattr(student, "program", "") or ""
-        for pid, years in duration_cache.items():
-            if str(pid) == programme_str:
-                return years
+        programme_str = (getattr(student, "program", "") or "").strip()
+        for key in (programme_str, programme_str.casefold()):
+            if key in duration_cache:
+                return duration_cache[key]
         return 3
 
     def _promotion_plan(self, session: AcademicSession) -> list[dict]:

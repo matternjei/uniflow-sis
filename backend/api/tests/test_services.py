@@ -633,6 +633,48 @@ class PromotionServiceTests(TestCase):
         self.s1.refresh_from_db()
         self.assertEqual(self.s1.current_programme_year, 2)
 
+    def test_promotion_respects_four_year_programme_stored_by_name(self):
+        dept = _make_dept("BSC")
+        programme = _make_programme(
+            dept, name="BSc Registered General Nursing", duration=4
+        )
+        programme.award_type = "BSC"
+        programme.save(update_fields=["award_type"])
+        student = _make_student(
+            "P400",
+            programme_year=3,
+            program=programme.name,
+            email="p400@ntcbolga.edu",
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            out = PromotionService().promote_students(self.session.id)
+
+        self.assertIn("P400", out["promoted"])
+        student.refresh_from_db()
+        self.assertEqual(student.current_programme_year, 4)
+        self.assertEqual(student.level, 400)
+
+    def test_three_year_programme_stored_by_name_does_not_promote_to_fourth_year(self):
+        dept = _make_dept("DIP")
+        programme = _make_programme(
+            dept, name="Diploma Community Nursing", duration=3
+        )
+        student = _make_student(
+            "P300",
+            programme_year=3,
+            program=programme.name,
+            email="p300@ntcbolga.edu",
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            out = PromotionService().promote_students(self.session.id)
+
+        self.assertNotIn("P300", out["promoted"])
+        student.refresh_from_db()
+        self.assertEqual(student.current_programme_year, 3)
+        self.assertEqual(student.level, 100)
+
 
 # ─── RegistrationService ────────────────────────────────────────────────────
 
