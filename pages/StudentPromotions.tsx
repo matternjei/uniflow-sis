@@ -43,8 +43,12 @@ const StudentPromotions: React.FC = () => {
     return <Navigate to="/" replace />;
   }
 
+  const isAlumniRecord = (student: Student) =>
+    student.status === 'Alumni' || student.academicStanding === AcademicStanding.GRADUATED;
+
   // --- LOGIC FROM PDF RULES ---
   const calculateSuggestedStanding = (student: Student): AcademicStanding => {
+    if (isAlumniRecord(student)) return AcademicStanding.GRADUATED;
     if (student.isDeferred) return AcademicStanding.DEFERRED;
     if (student.attendanceDaysMissed >= 21) return AcademicStanding.BARRED_EXAM;
     if (student.cgpa <= 1.0 || student.failedCoursesCount > 3) return AcademicStanding.WITHDRAWN;
@@ -191,7 +195,7 @@ const StudentPromotions: React.FC = () => {
 
   // --- FILTER LOGIC ---
   const getFilteredStudents = () => {
-    let result = students;
+    let result = students.filter(s => !isAlumniRecord(s));
 
     // 1. Apply Category Filter
     if (activeFilter !== 'ALL') {
@@ -226,14 +230,15 @@ const StudentPromotions: React.FC = () => {
   const filteredStudents = getFilteredStudents();
 
   // --- STATISTICS FOR BADGES ---
+  const promotionStudents = students.filter(s => !isAlumniRecord(s));
   const counts = {
-      demoted: students.filter(s => s.academicStanding === AcademicStanding.REPEAT).length,
-      withdrawn: students.filter(s => s.academicStanding === AcademicStanding.WITHDRAWN).length,
-      deferred: students.filter(s => s.academicStanding === AcademicStanding.DEFERRED).length,
-      firstClass: students.filter(s => getDegreeClassification(s.cgpa) === 'FIRST_CLASS').length,
-      secondUpper: students.filter(s => getDegreeClassification(s.cgpa) === 'SECOND_UPPER').length,
-      secondLower: students.filter(s => getDegreeClassification(s.cgpa) === 'SECOND_LOWER').length,
-      thirdClass: students.filter(s => getDegreeClassification(s.cgpa) === 'THIRD_CLASS').length,
+      demoted: promotionStudents.filter(s => s.academicStanding === AcademicStanding.REPEAT).length,
+      withdrawn: promotionStudents.filter(s => s.academicStanding === AcademicStanding.WITHDRAWN).length,
+      deferred: promotionStudents.filter(s => s.academicStanding === AcademicStanding.DEFERRED).length,
+      firstClass: promotionStudents.filter(s => getDegreeClassification(s.cgpa) === 'FIRST_CLASS').length,
+      secondUpper: promotionStudents.filter(s => getDegreeClassification(s.cgpa) === 'SECOND_UPPER').length,
+      secondLower: promotionStudents.filter(s => getDegreeClassification(s.cgpa) === 'SECOND_LOWER').length,
+      thirdClass: promotionStudents.filter(s => getDegreeClassification(s.cgpa) === 'THIRD_CLASS').length,
   };
 
   const getStatusBadgeVariant = (status: AcademicStanding): 'success' | 'warning' | 'danger' | 'info' | 'neutral' => {

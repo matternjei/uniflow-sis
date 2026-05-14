@@ -144,6 +144,7 @@ def _make_student(
         firebase_uid=f"u_{student_id}",
         admission_year=admission_year,
         current_programme_year=programme_year,
+        cgpa=3.0,
         program=program,
         academic_standing=standing,
         status=status,
