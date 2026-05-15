@@ -155,10 +155,13 @@ class GPAService(BaseService):
     def _align_profile_to_latest_completed_snapshot(
         self, student: StudentProfile
     ) -> None:
-        latest = (
-            GpaSnapshot.objects.filter(student=student)
-            .order_by("-academic_year", "-semester")
-            .first()
+        snapshots = list(GpaSnapshot.objects.filter(student=student))
+        latest = max(
+            snapshots,
+            key=lambda snapshot: self.completion_service.semester_sort_key(
+                snapshot.semester_id
+            ),
+            default=None,
         )
         if latest is None:
             return

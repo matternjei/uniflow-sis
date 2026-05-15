@@ -259,6 +259,34 @@ class GPAServiceTests(TestCase):
             GpaSnapshot.objects.filter(student=student).exists()
         )
 
+    def test_profile_alignment_uses_semester_id_order_for_resit_snapshots(self):
+        student = _make_student("S012")
+        GpaSnapshot.objects.create(
+            student=student,
+            semester_id="2029_2030_1_RESIT",
+            academic_year="2029_2030_1",
+            semester="RESIT",
+            semester_gpa=1.0,
+            cgpa=2.0,
+            credits_attempted=6,
+        )
+        GpaSnapshot.objects.create(
+            student=student,
+            semester_id="2029_2030_2",
+            academic_year="2029_2030",
+            semester="2",
+            semester_gpa=2.5,
+            cgpa=2.63,
+            credits_attempted=12,
+        )
+
+        GPAService()._align_profile_to_latest_completed_snapshot(student)
+        student.refresh_from_db()
+
+        self.assertAlmostEqual(student.gpa, 2.5, places=2)
+        self.assertAlmostEqual(student.cgpa, 2.63, places=2)
+        self.assertEqual(student.credits_earned, 12)
+
 
 class AcademicCompletionGateTests(TestCase):
     def setUp(self):
