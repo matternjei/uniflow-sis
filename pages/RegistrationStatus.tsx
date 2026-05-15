@@ -8,8 +8,16 @@ import type { RegistrationCompletenessResponse, RegistrationCompletenessStudent 
 
 const LEVELS = ['100', '200', '300', '400'];
 
-const courseList = (courses: Array<{ code: string; title: string }>) =>
-  courses.length ? courses.map(course => `${course.code} - ${course.title}`).join(', ') : 'None';
+const courseList = (courses: Array<{ code: string; title: string }> = []) => {
+  const labels = Array.from(new Set(courses.map(course => `${course.code} - ${course.title}`)));
+  return labels.length ? labels.join(', ') : 'None';
+};
+
+const rowCourses = (
+  row: RegistrationCompletenessStudent,
+  snakeKey: 'registered_courses' | 'missing_courses' | 'setup_gaps',
+  camelKey: 'registeredCourses' | 'missingCourses' | 'setupGaps',
+) => ((row as any)[snakeKey] || (row as any)[camelKey] || []) as Array<{ code: string; title: string }>;
 
 const StudentTable: React.FC<{
   title: string;
@@ -49,10 +57,13 @@ const StudentTable: React.FC<{
                 </td>
                 <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{row.programme_name}</td>
                 <td className="px-4 py-3 font-bold">{row.level}</td>
-                <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">{courseList(row.registered_courses)}</td>
+                <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">{courseList(rowCourses(row, 'registered_courses', 'registeredCourses'))}</td>
                 {kind === 'incomplete' && (
                   <td className="px-4 py-3 text-xs text-amber-700 dark:text-amber-300">
-                    {courseList([...row.missing_courses, ...row.setup_gaps])}
+                    {courseList([
+                      ...rowCourses(row, 'missing_courses', 'missingCourses'),
+                      ...rowCourses(row, 'setup_gaps', 'setupGaps'),
+                    ])}
                   </td>
                 )}
               </tr>
@@ -174,8 +185,8 @@ const RegistrationStatus: React.FC = () => {
 
       {data && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <StudentTable title="Registered Students" rows={data.complete} kind="complete" />
-          <StudentTable title="Unregistered Students" rows={data.incomplete} kind="incomplete" />
+          <StudentTable title="Registered Students" rows={data.complete || []} kind="complete" />
+          <StudentTable title="Unregistered Students" rows={data.incomplete || []} kind="incomplete" />
         </div>
       )}
     </div>

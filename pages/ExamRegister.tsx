@@ -11,27 +11,38 @@ const LEVELS = ['100', '200', '300', '400'];
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] || ch));
 
+const studentCourses = (student: any) =>
+  (student.registered_courses || student.registeredCourses || []) as Array<{ code: string; title: string }>;
+
+const academicYearOf = (data: ExamRegisterResponse) =>
+  (data as any).academic_year || (data as any).academicYear || '';
+
 const buildRegisterHtml = (data: ExamRegisterResponse) => {
-  const courseHeaders = data.courses.map(course => `<th>${escapeHtml(course.code)}<br><span>${escapeHtml(course.title)}</span></th>`).join('');
-  const rows = data.students.map((student, index) => {
-    const registeredCodes = new Set(student.registered_courses.map(course => course.code));
-    const cells = data.courses.map(course => `<td class="sign-cell">${registeredCodes.has(course.code) ? '' : '<span class="not-reg">N/R</span>'}</td>`).join('');
-    const photo = student.photo_url
-      ? `<img src="${escapeHtml(student.photo_url)}" alt="Photo of ${escapeHtml(student.student_name)}" />`
+  const courses = data.courses || [];
+  const students = data.students || [];
+  const courseHeaders = courses.map(course => `<th>${escapeHtml(course.code)}<br><span>${escapeHtml(course.title)}</span></th>`).join('');
+  const rows = students.map((student, index) => {
+    const registeredCodes = new Set(studentCourses(student).map(course => course.code));
+    const cells = courses.map(course => `<td class="sign-cell">${registeredCodes.has(course.code) ? '' : '<span class="not-reg">N/R</span>'}</td>`).join('');
+    const photoUrl = (student as any).photo_url || (student as any).photoUrl || '';
+    const studentName = (student as any).student_name || (student as any).studentName || '';
+    const photo = photoUrl
+      ? `<img src="${escapeHtml(photoUrl)}" alt="Photo of ${escapeHtml(studentName)}" />`
       : '<div class="no-photo">NO PHOTO</div>';
     return `<tr>
       <td class="sn">${index + 1}</td>
       <td class="photo">${photo}</td>
-      <td class="index">${escapeHtml(student.student_id)}</td>
-      <td class="name">${escapeHtml(student.student_name)}</td>
+      <td class="index">${escapeHtml((student as any).student_id || (student as any).studentId || '')}</td>
+      <td class="name">${escapeHtml(studentName)}</td>
       ${cells}
     </tr>`;
   }).join('');
+  const academicYear = academicYearOf(data);
   return `<!doctype html>
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Exam Register ${escapeHtml(data.academic_year)} Semester ${escapeHtml(data.semester)}</title>
+  <title>Exam Register ${escapeHtml(academicYear)} Semester ${escapeHtml(data.semester)}</title>
   <style>
     @page { size: A4 landscape; margin: 10mm; }
     body { font-family: Arial, sans-serif; color: #111827; }
@@ -52,7 +63,7 @@ const buildRegisterHtml = (data: ExamRegisterResponse) => {
 </head>
 <body>
   <h1>Examination Course Registration Signature Register</h1>
-  <div class="meta">Academic Year: <strong>${escapeHtml(data.academic_year)}</strong> &nbsp; Semester: <strong>${escapeHtml(data.semester)}</strong>${data.department ? ` &nbsp; Department: <strong>${escapeHtml(data.department)}</strong>` : ''}</div>
+  <div class="meta">Academic Year: <strong>${escapeHtml(academicYear)}</strong> &nbsp; Semester: <strong>${escapeHtml(data.semester)}</strong>${data.department ? ` &nbsp; Department: <strong>${escapeHtml(data.department)}</strong>` : ''}</div>
   <table>
     <thead><tr><th>SN</th><th>Photo</th><th>Index Number</th><th>Student Name</th>${courseHeaders}</tr></thead>
     <tbody>${rows}</tbody>
@@ -129,10 +140,13 @@ const ExamRegister: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Exam_Register_${data.academic_year.replace('/', '_')}_S${data.semester}.html`;
+    link.download = `Exam_Register_${academicYearOf(data).replace('/', '_')}_S${data.semester}.html`;
     link.click();
     URL.revokeObjectURL(url);
   };
+  const students = data?.students || [];
+  const courses = data?.courses || [];
+  const summary = data?.summary || { students: students.length, courses: courses.length };
 
   return (
     <div className="space-y-5 pb-20">
@@ -140,7 +154,7 @@ const ExamRegister: React.FC = () => {
         title="Exam Register"
         subtitle="Download a landscape course-signature register for examination verification."
         icon="fa-solid fa-file-signature"
-        actions={<Button onClick={download} disabled={!data || data.students.length === 0} icon="fa-solid fa-download">Download Register</Button>}
+        actions={<Button onClick={download} disabled={!data || students.length === 0} icon="fa-solid fa-download">Download Register</Button>}
       />
 
       <Card padding="sm" className="grid grid-cols-1 gap-3 md:grid-cols-5">
@@ -188,11 +202,11 @@ const ExamRegister: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#bec9c5]/70 px-4 py-3 dark:border-slate-700">
             <div>
               <h2 className="text-sm font-black uppercase tracking-widest text-slate-700 dark:text-slate-200">Register Preview</h2>
-              <p className="text-xs text-slate-500">{data.summary.students} student(s), {data.summary.courses} course column(s)</p>
+              <p className="text-xs text-slate-500">{summary.students} student(s), {summary.courses} course column(s)</p>
             </div>
             <Badge variant="info">Landscape Export</Badge>
           </div>
-          {data.students.length === 0 ? (
+          {students.length === 0 ? (
             <div className="p-8">
               <EmptyState icon="fa-solid fa-file-circle-xmark" title="No registered students" description="No course registrations matched the selected filters." />
             </div>
@@ -205,25 +219,28 @@ const ExamRegister: React.FC = () => {
                     <th className="px-3 py-3">Photo</th>
                     <th className="px-3 py-3">Index Number</th>
                     <th className="px-3 py-3">Student Name</th>
-                    {data.courses.map(course => <th key={course.code} className="min-w-32 px-3 py-3">{course.code}</th>)}
+                    {courses.map(course => <th key={course.code} className="min-w-32 px-3 py-3">{course.code}</th>)}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#bec9c5]/60 dark:divide-slate-700">
-                  {data.students.map((student, index) => {
-                    const registeredCodes = new Set(student.registered_courses.map(course => course.code));
+                  {students.map((student, index) => {
+                    const registeredCodes = new Set(studentCourses(student).map(course => course.code));
+                    const studentName = (student as any).student_name || (student as any).studentName || '';
+                    const studentId = (student as any).student_id || (student as any).studentId || '';
+                    const photoUrl = (student as any).photo_url || (student as any).photoUrl || '';
                     return (
-                      <tr key={student.student_id} className="align-middle">
+                      <tr key={studentId} className="align-middle">
                         <td className="px-3 py-3 font-bold">{index + 1}</td>
                         <td className="px-3 py-3">
-                          {student.photo_url ? (
-                            <img src={student.photo_url} alt="" className="h-12 w-12 rounded object-cover" />
+                          {photoUrl ? (
+                            <img src={photoUrl} alt="" className="h-12 w-12 rounded object-cover" />
                           ) : (
                             <div className="flex h-12 w-12 items-center justify-center rounded border border-[#bec9c5] text-[9px] font-black text-slate-400">NO PHOTO</div>
                           )}
                         </td>
-                        <td className="px-3 py-3 font-mono font-bold">{student.student_id}</td>
-                        <td className="px-3 py-3 font-bold">{student.student_name}</td>
-                        {data.courses.map(course => (
+                        <td className="px-3 py-3 font-mono font-bold">{studentId}</td>
+                        <td className="px-3 py-3 font-bold">{studentName}</td>
+                        {courses.map(course => (
                           <td key={course.code} className="h-14 min-w-32 border-l border-[#bec9c5]/60 px-3 py-3 text-slate-400">
                             {registeredCodes.has(course.code) ? 'Signature box' : 'N/R'}
                           </td>
