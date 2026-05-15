@@ -335,9 +335,20 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
     }
     setSaving(true);
     try {
-      const results = await Promise.all(stagedCourses.map(c =>
-        mountCourseInstance(academicYear, semester, c.courseId, c.type, c.tutorId, programmeId, parseInt(level))
-      ));
+      const results = [];
+      for (const course of stagedCourses) {
+        results.push(
+          await mountCourseInstance(
+            academicYear,
+            semester,
+            course.courseId,
+            course.type,
+            course.tutorId,
+            programmeId,
+            parseInt(level),
+          ),
+        );
+      }
       const updated = results.filter(r => (r as any)?.mountMeta?.isUpdate).length;
       const created = results.length - updated;
       if (updated > 0) {
