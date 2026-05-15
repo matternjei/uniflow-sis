@@ -345,6 +345,9 @@ const StudentResults: React.FC = () => {
     return totalCredits > 0 ? (totalPoints / totalCredits).toFixed(2) : '0.00';
   };
 
+  const hasPublishedGpaRecords = (records: SessionCourseRow[]) =>
+      records.some(r => r.isReleased && r.result && (r.result as any).isActiveForGpa !== false);
+
   if (loading) return (
       <div className="p-20 text-center flex flex-col items-center gap-4 animate-pulse">
           <i className="fa-solid fa-circle-notch fa-spin text-4xl text-brand-600"></i>
@@ -460,7 +463,7 @@ const StudentResults: React.FC = () => {
                                 try {
                                     const sessions: TranscriptSession[] = Object.entries(groupedSessions).map(([name, records]) => ({
                                         sessionName: name,
-                                        termGPA: calculateGPA(records),
+                                        termGPA: hasPublishedGpaRecords(records) ? calculateGPA(records) : 'Pending final',
                                         rows: records.map(r => ({
                                             courseCode: r.course?.code || '',
                                             courseTitle: r.course?.title || '',
@@ -586,6 +589,7 @@ const StudentResults: React.FC = () => {
                     }
 
                     const termGPA = calculateGPA(records);
+                    const termGpaLabel = hasPublishedGpaRecords(records) ? termGPA : 'Pending final';
                     const resitCourseCodes = new Set(
                         records
                             .filter(r => isResitRegistration(r.registrationType))
@@ -602,7 +606,7 @@ const StudentResults: React.FC = () => {
                                 <div className="flex gap-4">
                                     <div className="text-right">
                                         <span className="text-[10px] font-black text-slate-400 uppercase block">Term GPA</span>
-                                        <span className="text-sm font-bold text-brand-600">{termGPA}</span>
+                                        <span className="text-sm font-bold text-brand-600">{termGpaLabel}</span>
                                     </div>
                                 </div>
                             </div>
