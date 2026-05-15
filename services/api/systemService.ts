@@ -55,7 +55,7 @@ import type {
     InstitutionSettings,
 } from '../../types';
 import { GRADE_POINTS, apiFetch, checkDjangoBackendHealth, fetchList, mapStaffUser, qs } from './_shared';
-import { getCourseOfferings } from './academicService';
+import { getAcademicConfig, getCourseOfferings } from './academicService';
 import { getStudents } from './studentService';
 
 // ─── User Management ─────────────────────────────────────────────────────────
@@ -811,7 +811,19 @@ export async function fetchActiveCoursesForEntry(
     userId: string,
     options?: { resultEntry?: boolean },
 ): Promise<CourseOffering[]> {
-    const offerings = await getCourseOfferings({ forResultsEntry: Boolean(options?.resultEntry) });
+    let offerings: CourseOffering[];
+    if (options?.resultEntry) {
+        const activeConfig = await getAcademicConfig();
+        const yearStart = activeConfig?.academicYear?.split('/')[0];
+        const year = yearStart ? Number(yearStart) : undefined;
+        offerings = await getCourseOfferings({
+            forResultsEntry: true,
+            semester: activeConfig?.semester,
+            year: Number.isFinite(year) ? year : undefined,
+        });
+    } else {
+        offerings = await getCourseOfferings();
+    }
     if (role === 'TUTOR') {
         // Prefer the app user id passed by AuthContext, and also accept the
         // Firebase current user if it has finished hydrating after account switches.
