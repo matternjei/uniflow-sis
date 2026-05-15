@@ -151,7 +151,7 @@ const CourseRegistration: React.FC = () => {
   const [tutorFilterSemester, setTutorFilterSemester] = useState<string>('ALL');
 
 
-  const loadGlobalData = async () => {
+  const loadGlobalData = async (): Promise<{ academicYear: string; semester: string } | null> => {
       try {
           const mConfig = await fetchAcademicConfig();
           const activeYear = mConfig?.academicYear || getCurrentAcademicYear();
@@ -272,6 +272,7 @@ const CourseRegistration: React.FC = () => {
                   setSelectedResitCourses([]);
               }
           }
+          return { academicYear: activeYear, semester: activeSem };
       } catch (error: any) {
           // Surface Django API errors via banner; show toast for other errors.
           if (error instanceof ApiError) {
@@ -283,6 +284,7 @@ const CourseRegistration: React.FC = () => {
           } else {
               showToast("Failed to sync records. Please refresh and try again.", 'error');
           }
+          return null;
       } finally {
           setHasLoaded(true);
       }
@@ -302,17 +304,22 @@ const CourseRegistration: React.FC = () => {
 
   useEffect(() => {
     let unsubscribe: () => void;
+    let cancelled = false;
     if (user) {
-        loadGlobalData();
-        if (user.role === UserRole.STUDENT) {
+        loadGlobalData().then(active => {
+            if (cancelled || user.role !== UserRole.STUDENT || !active) return;
             unsubscribe = subscribeToStudentRegistrations(user.id, (ids) => {
+                if (cancelled) return;
                 const registered = ids.length > 0;
                 setIsRegisteredInSession(registered);
                 if (registered) setSelectedCourses(ids);
-            });
-        }
+            }, active.academicYear, active.semester);
+        });
     }
-    return () => { if (unsubscribe) unsubscribe(); };
+    return () => {
+        cancelled = true;
+        if (unsubscribe) unsubscribe();
+    };
   }, [user]);
 
   const handleConfigSaveAndExit = async () => {
