@@ -12,6 +12,8 @@ Covers ``PromotionService.bulk_promote_all_eligible`` and the
 """
 from __future__ import annotations
 
+from unittest.mock import patch
+
 from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -67,6 +69,22 @@ class BulkPromoteAllEligibleServiceTests(TestCase):
         self.assertEqual(row.entity_name, "academic_session")
         self.assertEqual(row.entity_id, str(self.session.id))
         self.assertEqual(row.new_value["promoted"], result["promoted"])
+
+    def test_commit_survives_email_queue_failure(self):
+        with patch(
+            "api.services.promotion_service.send_promotion_email_task.delay",
+            side_effect=ConnectionError("broker unavailable"),
+        ):
+            with self.captureOnCommitCallbacks(execute=True):
+                result = PromotionService().bulk_promote_all_eligible(
+                    self.session.id, dry_run=False
+                )
+
+        self.assertCountEqual(result["promoted"], ["BP001", "BP002"])
+        self.s1.refresh_from_db()
+        self.s2.refresh_from_db()
+        self.assertEqual(self.s1.current_programme_year, 2)
+        self.assertEqual(self.s2.current_programme_year, 3)
 
     def test_rerun_marks_already_promoted_with_reason(self):
         with self.captureOnCommitCallbacks(execute=True):

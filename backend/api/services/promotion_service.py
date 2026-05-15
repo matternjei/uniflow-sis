@@ -111,7 +111,7 @@ class PromotionService(BaseService):
 
             for email, name, level in email_tasks:
                 transaction.on_commit(
-                    lambda e=email, n=name, l=level: send_promotion_email_task.delay(
+                    lambda e=email, n=name, l=level: self._queue_promotion_email(
                         e, n, l
                     )
                 )
@@ -176,9 +176,7 @@ class PromotionService(BaseService):
         if email_task:
             email, name, level = email_task
             transaction.on_commit(
-                lambda e=email, n=name, l=level: send_promotion_email_task.delay(
-                    e, n, l
-                )
+                lambda e=email, n=name, l=level: self._queue_promotion_email(e, n, l)
             )
         return self._public_plan_row(row)
 
@@ -306,6 +304,14 @@ class PromotionService(BaseService):
             for s in candidates
             if s.current_programme_year < self._duration_for(s, duration_cache)
         ]
+
+    def _queue_promotion_email(self, email: str, name: str, level: int) -> None:
+        try:
+            send_promotion_email_task.delay(email, name, level)
+        except Exception as exc:
+            self.log_warning(
+                f"Promotion email for {email} could not be queued: {exc}"
+            )
 
     def _programme_duration_cache(self) -> dict[str, int]:
         cache: dict[str, int] = {}
