@@ -20,6 +20,7 @@ from api.models import (
     Course,
     CourseOffering,
     ResitMount,
+    ResitRegistration,
     SystemFeatureFlag,
     FeeItem,
     AcademicConfig,
@@ -98,6 +99,12 @@ def _post_trail_registration(client, student, offering):
     })
 
 
+def _post_resit_mount_registration(client, resit_mount):
+    """Helper: POST to the student-facing resit mount registration endpoint."""
+    url = reverse('resit-register-student', args=[resit_mount.pk])
+    return client.post(url, {})
+
+
 # ─── Tests ───────────────────────────────────────────────────────────────────
 
 @pytest.mark.django_db
@@ -115,6 +122,66 @@ def test_student_with_failing_grade_can_register_resit(student_client, offering,
     response = _post_trail_registration(client, student, offering)
 
     assert response.status_code == 201
+
+
+@pytest.mark.django_db
+def test_resit_mount_registers_against_exact_failed_source_attempt(student_client, resit_mount):
+    """A source-scoped resit mount links the registration to that failed attempt."""
+    client, student = student_client
+    failed_result = AcademicResult.objects.create(
+        student=student,
+        course_code=resit_mount.course_code,
+        exam_score=46,
+        score=46,
+        status='PUBLISHED',
+        mount_id='regular-2025-nur101',
+    )
+    AcademicResult.objects.create(
+        student=student,
+        course_code=resit_mount.course_code,
+        exam_score=72,
+        score=72,
+        status='PUBLISHED',
+        mount_id='regular-2026-nur101',
+    )
+    resit_mount.original_mount_id = failed_result.mount_id
+    resit_mount.save(update_fields=['original_mount_id'])
+
+    response = _post_resit_mount_registration(client, resit_mount)
+
+    assert response.status_code == 201
+    registration = ResitRegistration.objects.get(pk=response.data['id'])
+    assert registration.original_result_id == failed_result.id
+
+
+@pytest.mark.django_db
+def test_resit_mount_without_source_uses_latest_result_status(student_client, resit_mount):
+    """Legacy resit mounts still reject a student whose latest course result is passing."""
+    client, student = student_client
+    AcademicResult.objects.create(
+        student=student,
+        course_code=resit_mount.course_code,
+        exam_score=46,
+        score=46,
+        status='PUBLISHED',
+        mount_id='regular-2025-nur101',
+    )
+    AcademicResult.objects.create(
+        student=student,
+        course_code=resit_mount.course_code,
+        exam_score=72,
+        score=72,
+        status='PUBLISHED',
+        mount_id='regular-2026-nur101',
+    )
+
+    response = _post_resit_mount_registration(client, resit_mount)
+
+    assert response.status_code == 400
+    assert 'no failing grade' in response.data['detail'].lower()
+    assert not ResitRegistration.objects.filter(
+        student=student, resit_mount=resit_mount
+    ).exists()
 
 
 @pytest.mark.django_db

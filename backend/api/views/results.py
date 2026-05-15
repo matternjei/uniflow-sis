@@ -1484,7 +1484,7 @@ class ResitMountViewSet(viewsets.ModelViewSet):
           1. The resit session must be active (is_active=True).
           2. The student must have a published (PUBLISHED or BOARD_APPROVED)
              AcademicResult for the same course_code.
-          3. That result must be failing (score < 50).
+          3. That result must be failing (score < 50 or legacy failing grade).
           4. The student must not already be registered for this resit.
         """
         resit_mount: ResitMount = self.get_object()
@@ -1502,37 +1502,47 @@ class ResitMountViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        # Must have a published result for this course
-        published_result = (
-            AcademicResult.objects.filter(
-                student=profile,
-                course_code=resit_mount.course_code,
-                status__in=['PUBLISHED', 'BOARD_APPROVED'],
-            )
-            .order_by('-created_at')
-            .first()
+        def is_failing_result(result: AcademicResult) -> bool:
+            if result.score is not None:
+                return result.score < 50
+            grade = (result.grade_letter or result.grade or '').upper()
+            return grade in {'E', 'F'}
+
+        # Must have a published failing result for this course. When the resit
+        # mount points at an original offering, bind the registration to that
+        # exact failed attempt instead of whichever same-code result is newest.
+        published_results = AcademicResult.objects.filter(
+            student=profile,
+            course_code=resit_mount.course_code,
+            status__in=['PUBLISHED', 'BOARD_APPROVED'],
         )
+        if resit_mount.original_mount_id:
+            published_results = published_results.filter(
+                mount_id=resit_mount.original_mount_id
+            )
+            published_result = next(
+                (
+                    result
+                    for result in published_results.order_by('-created_at', '-id')
+                    if is_failing_result(result)
+                ),
+                None,
+            )
+        else:
+            latest_result = published_results.order_by('-created_at', '-id').first()
+            published_result = (
+                latest_result
+                if latest_result and is_failing_result(latest_result)
+                else None
+            )
 
         if not published_result:
             return Response(
                 {
                     'detail': (
-                        f'No published result found for course {resit_mount.course_code}. '
-                        'You must have a published result for this course to register for a resit.'
+                        f'Student has no failing grade for {resit_mount.course_code}. '
+                        'Only a published failed attempt can be registered for a resit.'
                     ),
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        if not published_result.is_fail:
-            return Response(
-                {
-                    'detail': (
-                        f'Your result for {resit_mount.course_code} is passing '
-                        f'(score: {published_result.score}). '
-                        'Only students with a failing grade may register for a resit.'
-                    ),
-                    'score': published_result.score,
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
