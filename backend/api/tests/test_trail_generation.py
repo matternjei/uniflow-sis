@@ -18,7 +18,7 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from api.models.academics import Course
+from api.models.academics import AcademicSession, Course, Semester
 from api.models.results import AcademicResult, ResitMount, ResitRegistration
 from api.models.students import StudentProfile
 from api.models.system import AuditLog
@@ -124,6 +124,14 @@ class GenerateTrailRegistrationsServiceTests(TestCase):
         self.assertEqual(result['created_mounts'], [])
         self.assertEqual(result['created_registrations'], [])
         self.assertCountEqual(result['skipped_registrations'], ['TR001', 'TR002'])
+        preview = AutomationService().generate_trail_registrations(
+            source_semester_id=SOURCE_SEM,
+            target_semester_id=TARGET_SEM,
+            dry_run=True,
+        )
+        self.assertEqual(preview['failed_result_count'], 2)
+        self.assertEqual(preview['mounts_to_create'], 0)
+        self.assertEqual(preview['registrations_to_create'], 0)
         self.assertEqual(
             ResitMount.objects.filter(semester_id=TARGET_SEM).count(), 1
         )
@@ -140,6 +148,58 @@ class GenerateTrailRegistrationsServiceTests(TestCase):
         # NUR102 (passed) must not produce a resit mount.
         self.assertFalse(
             ResitMount.objects.filter(course_code='NUR102').exists()
+        )
+
+    def test_database_semester_ids_resolve_to_result_tokens(self):
+        session = AcademicSession.objects.create(
+            start_year=2030, label='2030/2031',
+        )
+        regular = Semester.objects.create(
+            academic_session=session,
+            label='FIRST SEMESTER',
+            semester_number=1,
+            semester_type='REGULAR',
+            sequence=1,
+        )
+        resit = Semester.objects.create(
+            academic_session=session,
+            label='FIRST SEMESTER RESIT',
+            semester_number=1,
+            semester_type='RESIT',
+            parent_semester=regular,
+            sequence=3,
+        )
+        result = AcademicResult.objects.create(
+            student=self.s1,
+            course_code='NUR102',
+            semester_id='2030_2031_1',
+            quiz_score=10,
+            midsem_score=10,
+            exam_score=10,
+            quiz_max=100,
+            midsem_max=100,
+            exam_max=100,
+            status='PUBLISHED',
+        )
+        AcademicResult.objects.filter(pk=result.pk).update(grade='E')
+
+        preview = AutomationService().generate_trail_registrations(
+            source_semester_id=str(regular.id),
+            target_semester_id=str(resit.id),
+            dry_run=True,
+        )
+        self.assertEqual(preview['source_semester_id'], '2030_2031_1')
+        self.assertEqual(preview['target_semester_id'], '2030_2031_1_RESIT')
+        self.assertEqual(preview['failed_result_count'], 1)
+
+        committed = AutomationService().generate_trail_registrations(
+            source_semester_id=str(regular.id),
+            target_semester_id=str(resit.id),
+        )
+        self.assertEqual(committed['created_mounts'], ['NUR102'])
+        self.assertEqual(
+            ResitMount.objects.get(course_code='NUR102').semester_id,
+            '2030_2031_1_RESIT',
         )
 
 

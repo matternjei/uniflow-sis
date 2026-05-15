@@ -209,26 +209,48 @@ const CourseRegistration: React.FC = () => {
 
               // Load referred courses, active resit mounts, and existing resit registrations
               const semIdForResit = `${activeYear.replace('/', '_')}_${activeSem}`;
-              const [referredRaw, existingResitIds, currentSemResults, resitMounts] = await Promise.all([
+              const resitSemIdForResit = `${semIdForResit}_RESIT`;
+              const [
+                  referredRaw,
+                  existingResitIds,
+                  currentSemResults,
+                  regularTokenResitMounts,
+                  resitTokenResitMounts,
+              ] = await Promise.all([
                   fetchStudentReferredCourses(user.id),
                   fetchStudentResitCourseIds(user.id, activeYear, activeSem),
-                  getResults({ semester_id: `${activeYear}_${activeSem}` }),
+                  getResults({ semester_id: semIdForResit }),
                   import('../services/api').then(m => m.getActiveResitMounts(semIdForResit)),
+                  import('../services/api').then(m => m.getActiveResitMounts(resitSemIdForResit)),
               ]);
+              const resitMounts = [
+                  ...(regularTokenResitMounts as any[]),
+                  ...(resitTokenResitMounts as any[]),
+              ].filter((mount, index, all) =>
+                  all.findIndex(candidate => String(candidate.id) === String(mount.id)) === index
+              );
               setActiveResitMounts((resitMounts as any[]).map((rm: any) => ({
                   id: rm.id,
-                  courseCode: rm.course_code,
-                  courseTitle: rm.course_title,
-                  semesterId: rm.semester_id,
+                  courseCode: rm.courseCode || rm.course_code,
+                  courseTitle: rm.courseTitle || rm.course_title,
+                  semesterId: rm.semesterId || rm.semester_id,
                   date: rm.date,
                   venue: rm.venue,
-                  isActive: rm.is_active,
+                  isActive: rm.isActive ?? rm.is_active,
               })));
 
               // Suppress referred courses that the student is already re-taking this semester.
               // We check both formal registrations AND existing result records for the current
               // semester to ensure that any active engagement hides the past failure.
-              const currentSemCourseCodes = new Set(currentSemResults.map(r => r.courseCode).filter(Boolean));
+              const currentSemCourseCodes = new Set(
+                  currentSemResults
+                      .filter(r => {
+                          const type = String((r as any).registrationType || '').toUpperCase();
+                          return type === 'RESIT' || type === 'TRAIL';
+                      })
+                      .map(r => r.courseCode)
+                      .filter(Boolean)
+              );
               
               const registeredCourseCodes = new Set(
                   mountedData.instances
@@ -474,6 +496,11 @@ const CourseRegistration: React.FC = () => {
           )
       );
   }, [referredCourses, activeResitMounts, mountedInstances, masterConfig, courseCatalog]);
+
+  const displayedCourses = useMemo(() => {
+      if (!isRegisteredInSession) return visibleCourses;
+      return visibleCourses.filter(offering => selectedCourses.includes(offering.id));
+  }, [isRegisteredInSession, selectedCourses, visibleCourses]);
 
   const totalCredits = useMemo(() => {
       return courseCatalog
@@ -932,7 +959,7 @@ const CourseRegistration: React.FC = () => {
         {/* STUDENT / ADMIN COURSE GRID — hidden from tutors and config mode */}
         {!configMode && user?.role !== UserRole.TUTOR && (
         <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 ${(isExpired || isRegisteredInSession) ? 'opacity-75' : ''}`}>
-            {visibleCourses.map(offering => {
+            {displayedCourses.map(offering => {
                 const isSelected = selectedCourses.includes(offering.id);
 
                 const mount = mountedInstances.find(inst =>

@@ -128,8 +128,20 @@ export async function updateRegistrationStatus(regId: string, status: string): P
 }
 
 export async function getStudentRegisteredCourseIds(studentId: string, _academicYear?: string, _semester?: string): Promise<string[]> {
-    const regs = await fetchList<{ offering: number }>(`/registrations/${qs({ student: studentId })}`);
-    return regs.map(r => String(r.offering));
+    const regs = await fetchList<Record<string, unknown>>(`/registrations/${qs({ student: studentId })}`);
+    return regs
+        .map(mapRegistration)
+        .filter((reg: CourseOffering & { registrationType?: string; year?: number | string; semester?: string }) => {
+            if ((reg.registrationType || 'REGULAR') !== 'REGULAR') return false;
+            if (_academicYear) {
+                const startYear = Number(_academicYear.split('/')[0]);
+                if (Number(reg.year) !== startYear) return false;
+            }
+            if (_semester && String(reg.semester) !== String(_semester)) return false;
+            return true;
+        })
+        .map(reg => String(reg.courseId || ''))
+        .filter(Boolean);
 }
 
 export async function getRegistrationCounts(): Promise<Record<string, number>> {

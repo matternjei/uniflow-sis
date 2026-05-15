@@ -202,14 +202,21 @@ export async function fetchStudentResitCourseIds(
     academicYear?: string,
     semester?: string,
 ): Promise<string[]> {
-    const regs = await fetchList<Record<string, unknown>>(
-        '/registrations/' + qs({ student_id: studentId, type: 'TRAIL' }),
-    );
+    const regs = await fetchList<Record<string, unknown>>('/resit-registrations/');
+    const regularToken = academicYear && semester
+        ? `${academicYear.replace('/', '_')}_${semester}`
+        : '';
+    const resitToken = regularToken ? `${regularToken}_RESIT` : '';
     return regs
         .filter((r: any) => {
-            if (academicYear && r.academicYear !== academicYear) return false;
-            if (semester && r.semester !== semester) return false;
+            const mount = r.resitMountDetail || r.resit_mount_detail || {};
+            if (studentId && r.studentIdNumber && r.studentIdNumber !== studentId) return false;
+            if (regularToken || resitToken) {
+                const semesterId = mount.semesterId || mount.semester_id || '';
+                if (semesterId !== regularToken && semesterId !== resitToken) return false;
+            }
             return true;
         })
-        .map((r: any) => r.courseId || r.mountId || '');
+        .map((r: any) => String(r.resitMount || r.resit_mount || ''))
+        .filter(Boolean);
 }

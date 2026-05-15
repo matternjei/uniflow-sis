@@ -27,7 +27,7 @@ from datetime import date as _date
 from celery import shared_task
 from django.utils import timezone
 
-from api.models.academics import AcademicConfig, Programme
+from api.models.academics import AcademicConfig, Programme, Semester
 from api.models.clinical import ClinicalAttendance
 from api.models.finance import StudentBill
 from api.models.governance import ClearanceItem, ClearanceRecord, Hold
@@ -77,6 +77,22 @@ def audit_system(
 
 DEBARMENT_TASK_NAME = 'apply_debarment'
 DEBARMENT_BLOCKED_ACTIONS = ['EXAM_ENTRY']
+
+
+def _semester_result_token(identifier: str, *, resit: bool = False) -> str:
+    value = str(identifier or '').strip()
+    if not value:
+        return value
+    try:
+        semester = Semester.objects.select_related('academic_session').get(pk=int(value))
+    except (TypeError, ValueError, Semester.DoesNotExist):
+        return value
+
+    year = semester.academic_session.label.replace('/', '_')
+    token = f'{year}_{semester.semester_number}'
+    if resit or semester.semester_type == 'RESIT':
+        return f'{token}_RESIT'
+    return token
 
 
 class AutomationService(BaseService):
@@ -190,10 +206,15 @@ class AutomationService(BaseService):
         if not source_semester_id or not target_semester_id:
             raise ValueError('source_semester_id and target_semester_id are required.')
 
+        source_result_semester_id = _semester_result_token(source_semester_id)
+        target_resit_semester_id = _semester_result_token(
+            target_semester_id, resit=True
+        )
+
         failed = (
             AcademicResult.objects
             .filter(
-                semester_id=source_semester_id,
+                semester_id=source_result_semester_id,
                 status='PUBLISHED',
                 grade__in=['E', 'F'],
             )
@@ -204,12 +225,12 @@ class AutomationService(BaseService):
         existing_mounts = {
             m.course_code: m
             for m in ResitMount.objects.filter(
-                semester_id=target_semester_id, is_active=True,
+                semester_id=target_resit_semester_id, is_active=True,
             )
         }
         existing_regs: set[tuple[int, int]] = set(
             ResitRegistration.objects.filter(
-                resit_mount__semester_id=target_semester_id,
+                resit_mount__semester_id=target_resit_semester_id,
             ).values_list('student_id', 'resit_mount_id')
         )
 
@@ -230,17 +251,26 @@ class AutomationService(BaseService):
                 'student_pk': result.student_id,
                 'course_code': result.course_code,
                 'original_result_id': result.id,
+                'registration_existing': (
+                    mount_existing
+                    and (
+                        result.student_id,
+                        existing_mounts[result.course_code].id,
+                    ) in existing_regs
+                ),
             })
 
         summary: dict = {
-            'source_semester_id': source_semester_id,
-            'target_semester_id': target_semester_id,
+            'source_semester_id': source_result_semester_id,
+            'target_semester_id': target_resit_semester_id,
             'failed_result_count': len(plan_registrations),
             'distinct_courses': len(plan_mounts),
             'mounts_to_create': sum(
                 1 for m in plan_mounts.values() if not m['mount_existing']
             ),
-            'registrations_to_create': len(plan_registrations),
+            'registrations_to_create': sum(
+                1 for r in plan_registrations if not r['registration_existing']
+            ),
             'dry_run': dry_run,
         }
 
@@ -265,7 +295,7 @@ class AutomationService(BaseService):
                 mount = ResitMount.objects.create(
                     course_code=course_code,
                     course_title=course_titles.get(course_code, course_code),
-                    semester_id=target_semester_id,
+                    semester_id=target_resit_semester_id,
                     date=mount_date,
                     venue=target_venue,
                     is_active=True,
@@ -296,16 +326,16 @@ class AutomationService(BaseService):
             action='AUTO_TRAIL_GENERATION',
             task_name='generate_trail_registrations',
             entity_name='resit_registrations',
-            entity_id=target_semester_id,
+            entity_id=target_resit_semester_id,
             details=(
                 f'Created {len(created_mounts)} resit mount(s) and '
                 f'{len(created_registrations)} registration(s); '
                 f'skipped {len(skipped_registrations)} duplicate(s) for '
-                f'{target_semester_id}.'
+                f'{target_resit_semester_id}.'
             ),
             new_value={
-                'source_semester_id': source_semester_id,
-                'target_semester_id': target_semester_id,
+                'source_semester_id': source_result_semester_id,
+                'target_semester_id': target_resit_semester_id,
                 'created_mounts': created_mounts,
                 'created_registrations': created_registrations,
             },
