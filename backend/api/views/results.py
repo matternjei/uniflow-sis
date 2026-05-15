@@ -1167,6 +1167,9 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                         else min(raw_single_score, 100.0)
                     )
                     update_fields['grade'] = _calc_grade(update_fields['score'])
+                    update_fields['exam_entered'] = True
+                else:
+                    update_fields['exam_entered'] = False
             else:
                 exam_for_calc = update_fields.get('exam_score')
                 if (
@@ -1185,11 +1188,13 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     emax = float(update_fields.get('exam_max') or (existing.exam_max if existing else None) or 100.0)
                     update_fields['score'] = min(_calc_weighted_score(q, m, e, qmax, mmax, emax), 100.0)
                     update_fields['grade'] = _calc_grade(update_fields['score'])
+                    update_fields['exam_entered'] = True
                 else:
                     update_fields['score'] = None
                     update_fields['grade'] = ''
                     update_fields['grade_letter'] = ''
                     update_fields['grade_point'] = 0
+                    update_fields['exam_entered'] = False
 
             # Status guard: tutors cannot overwrite results that are past DRAFT/DEPT_RETURNED.
             # HOD, Admin, and Registrar may edit at any stage.

@@ -31,6 +31,12 @@ class TestBulkUpload(TestCase):
         )
         tutor_group, _ = Group.objects.get_or_create(name='Tutor')
         self.tutor_user.groups.add(tutor_group)
+        self.admin_user = User.objects.create_user(
+            username='admin1', password='testpass', email='admin@test.com',
+            is_staff=True,
+        )
+        admin_group, _ = Group.objects.get_or_create(name='Admin')
+        self.admin_user.groups.add(admin_group)
 
         # Create student
         self.student_user = User.objects.create_user(
@@ -231,6 +237,42 @@ class TestBulkUpload(TestCase):
         self.assertIsNone(result.exam_score)
         self.assertIsNone(result.score)
         self.assertEqual(result.grade, '')
+        self.assertFalse(result.exam_entered)
+
+    def test_exam_score_marks_exam_entered(self):
+        """Saving an exam score should set the final-result gate flag."""
+        admin_client = APIClient()
+        admin_client.force_authenticate(user=self.admin_user)
+
+        response = admin_client.post(
+            '/api/v1/results/bulk-upload/',
+            data=json.dumps({
+                'records': [{
+                    'student_id': 'NTC001',
+                    'course_code': 'NUR101',
+                    'semester_id': '2025_2026_1',
+                    'quiz_score': 12,
+                    'midsem_score': 21,
+                    'exam_score': 70,
+                    'quiz_max': 15,
+                    'midsem_max': 25,
+                    'exam_max': 100,
+                    'status': 'SUBMITTED',
+                    'is_ca_published': True,
+                }]
+            }),
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        result = AcademicResult.objects.get(
+            student=self.student_profile,
+            course_code='NUR101',
+        )
+        self.assertEqual(result.exam_score, 70)
+        self.assertTrue(result.exam_entered)
+        self.assertIsNotNone(result.score)
+        self.assertNotEqual(result.grade, '')
 
 
 @override_settings(
