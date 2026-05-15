@@ -172,3 +172,31 @@ class RegistrationCompletenessTests(TestCase):
         body = response.json()
         seen = [row['student_id'] for row in body['complete'] + body['incomplete']]
         self.assertEqual(seen, ['REG001'])
+
+    def test_completeness_department_filter_accepts_programme_unit_name(self):
+        bsc_user = User.objects.create_user('bsc_student', password='x')
+        bsc_programme = Programme.objects.create(
+            name='BSc Nursing',
+            award_type='BSC',
+            department=self.department,
+            duration_years=4,
+        )
+        StudentProfile.objects.create(
+            user=bsc_user,
+            firebase_uid='bsc_student',
+            student_id='BSC001',
+            level=100,
+            status='Active',
+            department='Nursing',
+            program=str(bsc_programme.id),
+        )
+
+        response = self.admin_client.get(
+            '/api/v1/registrations/completeness/?academic_year=2025/2026'
+            '&semester=1&department=BSc%20Nursing'
+        )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        seen = [row['student_id'] for row in body['complete'] + body['incomplete']]
+        self.assertEqual(seen, ['BSC001'])

@@ -162,26 +162,36 @@ class RegistrationCompletenessService:
         level: int | str | None = None,
         department: str | None = None,
     ) -> dict:
-        students = StudentProfile.objects.select_related("user").filter(status="Active")
-        if level not in (None, ""):
-            students = students.filter(level=int(level))
-        if department:
-            students = students.filter(Q(department__iexact=department) | Q(program__icontains=department))
-
         programme_cache = self._programme_cache()
-        complete: list[dict] = []
-        incomplete: list[dict] = []
         requested_programme = None
         if programme_id not in (None, ""):
             requested_programme = programme_cache.get(str(programme_id))
+        department_filter = (department or "").strip()
+        if requested_programme is None and department_filter:
+            requested_programme = (
+                programme_cache.get(department_filter)
+                or programme_cache.get(department_filter.casefold())
+            )
+
+        students = StudentProfile.objects.select_related("user").filter(status="Active")
+        if level not in (None, ""):
+            students = students.filter(level=int(level))
+        if department_filter and requested_programme is None:
+            students = students.filter(
+                Q(department__iexact=department_filter)
+                | Q(program__icontains=department_filter)
+            )
+
+        complete: list[dict] = []
+        incomplete: list[dict] = []
 
         for student in students.order_by("student_id"):
             programme = self.resolve_programme(student, programme_cache)
             if requested_programme is not None and programme != requested_programme:
                 continue
-            if department and programme is not None:
+            if department_filter and requested_programme is None and programme is not None:
                 dept_name = (programme.department.name if programme.department_id else "").strip()
-                if dept_name and dept_name.lower() != department.strip().lower():
+                if dept_name and dept_name.lower() != department_filter.lower():
                     continue
             row = self.student_status(student, academic_year, semester)
             (complete if row["complete"] else incomplete).append(row)

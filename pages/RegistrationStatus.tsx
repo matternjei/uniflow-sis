@@ -112,6 +112,8 @@ const RegistrationStatus: React.FC = () => {
 
   const filteredProgrammes = useMemo(() => {
     if (!department || !isAdmin) return programmes;
+    const selectedProgrammeUnit = programmes.find((p: any) => p.name === department);
+    if (selectedProgrammeUnit) return [selectedProgrammeUnit];
     return programmes.filter((p: any) => {
       const deptName = p.departmentName || p.department_name || p.department?.name || '';
       const deptId = String(p.department || p.departmentId || p.department_id || '');
@@ -166,10 +168,22 @@ const RegistrationStatus: React.FC = () => {
         </label>
         {isAdmin && (
           <label className="text-xs font-bold uppercase text-slate-500">
-            Department
-            <select value={department} onChange={e => setDepartment(e.target.value)} className="mt-1 w-full rounded-xl border border-[#bec9c5] bg-white px-3 py-2 text-sm normal-case dark:border-slate-700 dark:bg-slate-900">
+            Department / Programme Unit
+            <select
+              value={department}
+              onChange={e => {
+                setDepartment(e.target.value);
+                setProgramme('');
+              }}
+              className="mt-1 w-full rounded-xl border border-[#bec9c5] bg-white px-3 py-2 text-sm normal-case dark:border-slate-700 dark:bg-slate-900"
+            >
               <option value="">All departments</option>
-              {departments.map((d: any) => <option key={d.id || d.code} value={d.name}>{d.name}</option>)}
+              <optgroup label="Departments">
+                {departments.map((d: any) => <option key={d.id || d.code} value={d.name}>{d.name}</option>)}
+              </optgroup>
+              <optgroup label="Programme units">
+                {programmes.map((p: any) => <option key={`programme-${p.id}`} value={p.name}>{p.name}</option>)}
+              </optgroup>
             </select>
           </label>
         )}
