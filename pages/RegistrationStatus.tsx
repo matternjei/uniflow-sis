@@ -19,6 +19,12 @@ const rowCourses = (
   camelKey: 'registeredCourses' | 'missingCourses' | 'setupGaps',
 ) => ((row as any)[snakeKey] || (row as any)[camelKey] || []) as Array<{ code: string; title: string }>;
 
+const rowText = (
+  row: RegistrationCompletenessStudent,
+  snakeKey: string,
+  camelKey: string,
+) => String((row as any)[snakeKey] || (row as any)[camelKey] || '');
+
 const StudentTable: React.FC<{
   title: string;
   rows: RegistrationCompletenessStudent[];
@@ -50,12 +56,12 @@ const StudentTable: React.FC<{
           </thead>
           <tbody className="divide-y divide-[#bec9c5]/60 dark:divide-slate-700">
             {rows.map(row => (
-              <tr key={row.student_id} className="align-top hover:bg-[#f1f8f7]/70 dark:hover:bg-slate-800/40">
+              <tr key={rowText(row, 'student_id', 'studentId')} className="align-top hover:bg-[#f1f8f7]/70 dark:hover:bg-slate-800/40">
                 <td className="px-4 py-3">
-                  <p className="font-bold text-slate-900 dark:text-white">{row.student_name}</p>
-                  <p className="font-mono text-xs text-slate-500">{row.student_id}</p>
+                  <p className="font-bold text-slate-900 dark:text-white">{rowText(row, 'student_name', 'studentName')}</p>
+                  <p className="font-mono text-xs text-slate-500">{rowText(row, 'student_id', 'studentId')}</p>
                 </td>
-                <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{row.programme_name}</td>
+                <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{rowText(row, 'programme_name', 'programmeName')}</td>
                 <td className="px-4 py-3 font-bold">{row.level}</td>
                 <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">{courseList(rowCourses(row, 'registered_courses', 'registeredCourses'))}</td>
                 {kind === 'incomplete' && (
