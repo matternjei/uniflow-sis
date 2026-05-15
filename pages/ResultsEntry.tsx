@@ -658,7 +658,7 @@ const ResultsEntry: React.FC = () => {
           // course page-load (before any result rows exist) still shows the
           // configured maxes. Best-effort: rows already carry the maxes, so
           // a failure here is recoverable by saving again.
-          if (selectedBulkCourseId && !isSelectedResitCourse && !caMaxScoresLocked) {
+          if (targetStatus === ResultStatus.DRAFT && selectedBulkCourseId && !isSelectedResitCourse && !caMaxScoresLocked) {
               try {
                   await saveCourseConfig(
                       selectedBulkCourseId,
