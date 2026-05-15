@@ -34,14 +34,16 @@ class GPAService(BaseService):
         A semester is complete when every CourseRegistration for that student and
         offering semester has a matching active PUBLISHED AcademicResult.
         """
-        completion = self.completion_service.semester_completion(student, semester_id)
-        if not completion.is_complete:
-            self.log_warning(
-                f"{student.student_id}: semester {semester_id} incomplete; "
-                f"missing {completion.missing_course_codes}; skipping GPA update."
-            )
-            self._align_profile_to_latest_completed_snapshot(student)
-            return
+        is_resit_semester = "RESIT" in (semester_id or "").upper()
+        if not is_resit_semester:
+            completion = self.completion_service.semester_completion(student, semester_id)
+            if not completion.is_complete:
+                self.log_warning(
+                    f"{student.student_id}: semester {semester_id} incomplete; "
+                    f"missing {completion.missing_course_codes}; skipping GPA update."
+                )
+                self._align_profile_to_latest_completed_snapshot(student)
+                return
 
         published = AcademicResult.objects.filter(
             student=student,

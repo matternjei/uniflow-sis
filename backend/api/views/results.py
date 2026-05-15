@@ -2245,7 +2245,7 @@ class StudentTranscriptView(APIView):
                     'results':                 result_rows,
                     'semester_gpa':            sem_gpa,
                     'semester_credit_count':   s_credits,
-                    'cumulative_credit_count': cumulative_credits,
+                    'cumulative_credit_count': cumulative_credits_active,
                     'cumulative_gpa':          cgpa_at_sem,
                 })
 

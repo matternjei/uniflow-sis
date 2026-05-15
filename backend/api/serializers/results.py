@@ -26,7 +26,7 @@ class AcademicResultSerializer(serializers.ModelSerializer):
             'quiz_score', 'midsem_score', 'exam_score',
             'quiz_max', 'midsem_max', 'exam_max',
             'score', 'grade', 'status', 'registration_type',
-            'semester_id', 'mount_id',
+            'semester_id', 'mount_id', 'attempt_number', 'is_active_for_gpa',
             'weighted_quiz_score', 'weighted_midsem_score',
             'is_ca_published', 'is_viewed', 'is_fail',
             # Approval-workflow parity fields (mirror Firestore three-tier flow)

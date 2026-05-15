@@ -39,6 +39,26 @@ interface SessionCourseRow {
     isCurrent: boolean;
 }
 
+const isResitRegistration = (registrationType?: RegistrationType | string) =>
+    registrationType === RegistrationType.TRAIL || registrationType === RegistrationType.RESIT;
+
+const semesterIdFor = (academicYear: string | undefined, semester: string | undefined, registrationType?: RegistrationType | string) => {
+    if (!academicYear || !semester) return undefined;
+    const yearStart = academicYear.includes('/') ? academicYear.split('/')[0] : academicYear;
+    const yearNumber = Number(yearStart);
+    if (!Number.isFinite(yearNumber)) return undefined;
+    const base = `${yearNumber}_${yearNumber + 1}_${semester}`;
+    return isResitRegistration(registrationType) ? `${base}_RESIT` : base;
+};
+
+const sessionKeyFromResult = (semesterId: string | undefined) => {
+    const parts = String(semesterId || '').split('_');
+    if (parts.length < 3 || !parts[0] || !parts[1]) return 'Historical Session';
+    const semester = parts[2];
+    const isResit = parts.some(part => part.toUpperCase() === 'RESIT');
+    return `${parts[0]}/${parts[1]} Session (Semester ${semester}${isResit ? ' Resit' : ''})`;
+};
+
 // --- Audit History Modal ---
 const AuditHistoryModal: React.FC<{ resultId: string; onClose: () => void }> = ({ resultId, onClose }) => {
     const [logs, setLogs] = useState<AuditLog[]>([]);
@@ -239,6 +259,7 @@ const StudentResults: React.FC = () => {
     type HydratedOffering = CourseOffering & { academicYear: string; semester: string; registrationType: RegistrationType };
 
     const sessions: Record<string, SessionCourseRow[]> = {};
+    const includedResultIds = new Set<string>();
 
     allRegistrations.forEach(reg => {
         const hydrated = reg as HydratedOffering;
@@ -249,14 +270,13 @@ const StudentResults: React.FC = () => {
         if (!sessions[key]) sessions[key] = [];
 
         const regType = hydrated.registrationType || RegistrationType.REGULAR;
-        const hydratedSemesterId = hydrated.academicYear && hydrated.semester
-            ? `${hydrated.academicYear}_${Number(hydrated.academicYear) + 1}_${hydrated.semester}`
-            : undefined;
+        const hydratedSemesterId = semesterIdFor(hydrated.academicYear, hydrated.semester, regType);
         const result = allResults.find(r =>
             r.courseCode === reg.course.code &&
             (r.registrationType || RegistrationType.REGULAR) === regType &&
             (hydratedSemesterId ? r.semesterId === hydratedSemesterId : !r.semesterId)
         );
+        if (result?.id) includedResultIds.add(String(result.id));
         const isCurrent = year === activeConfig?.academicYear && sem === activeConfig?.semester;
 
         sessions[key].push({
@@ -279,15 +299,43 @@ const StudentResults: React.FC = () => {
         });
     });
 
+    allResults
+        .filter(result => (
+            result.status === ResultStatus.PUBLISHED &&
+            isResitRegistration(result.registrationType) &&
+            !includedResultIds.has(String(result.id || ''))
+        ))
+        .forEach(result => {
+            const catalogMatch = courseCatalog.find(course => course.course?.code === result.courseCode);
+            const course = catalogMatch?.course || {
+                code: result.courseCode,
+                title: result.courseTitle || result.courseCode,
+                credits: Number((result as any).creditUnits || 3),
+                department: result.courseDepartment || '',
+            };
+            const key = sessionKeyFromResult(result.semesterId);
+            if (!sessions[key]) sessions[key] = [];
+            sessions[key].push({
+                course,
+                result,
+                registrationType: result.registrationType as RegistrationType,
+                isReleased: true,
+                isApproved: false,
+                isCAVisible: true,
+                isCurrent: false,
+            });
+            if (result.id) includedResultIds.add(String(result.id));
+        });
+
     return sessions;
-  }, [allRegistrations, allResults, activeConfig]);
+  }, [allRegistrations, allResults, activeConfig, courseCatalog]);
 
   const calculateGPA = (records: SessionCourseRow[]) => {
     const pointsMap: Record<string, number> = { 'A': 4.0, 'B+': 3.5, 'B': 3.0, 'C+': 2.5, 'C': 2.0, 'D+': 1.5, 'D': 1.0, 'E': 0.0, 'F': 0.0 };
     let totalPoints = 0, totalCredits = 0;
     records.forEach(r => {
         // Only count fully PUBLISHED results in GPA — not merely APPROVED
-        if (r.isReleased && r.result) {
+        if (r.isReleased && r.result && (r.result as any).isActiveForGpa !== false) {
             const gp = pointsMap[r.result.grade] || 0;
             const credits = r.course?.credits || 3;
             totalPoints += gp * credits;
@@ -540,7 +588,7 @@ const StudentResults: React.FC = () => {
                     const termGPA = calculateGPA(records);
                     const resitCourseCodes = new Set(
                         records
-                            .filter(r => r.registrationType === RegistrationType.TRAIL)
+                            .filter(r => isResitRegistration(r.registrationType))
                             .map(r => r.course?.code)
                     );
 
@@ -575,7 +623,7 @@ const StudentResults: React.FC = () => {
                                     </thead>
                                     <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
                                         {records.map((rec, idx) => {
-                                            const isResit = rec.registrationType === RegistrationType.TRAIL;
+                                            const isResit = isResitRegistration(rec.registrationType);
                                             const isOriginalWithResit = !isResit && resitCourseCodes.has(rec.course?.code);
                                             // isCAVisible now consistently driven by our hydrated data layer
                                             const isCAVisible = rec.isCAVisible;

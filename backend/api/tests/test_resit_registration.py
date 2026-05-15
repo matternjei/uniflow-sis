@@ -20,12 +20,15 @@ from api.models import (
     StudentProfile,
     Course,
     CourseOffering,
+    CourseRegistration,
     ResitMount,
     ResitRegistration,
     SystemFeatureFlag,
     FeeItem,
     AcademicConfig,
+    GpaSnapshot,
 )
+from api.services.gpa_service import GPAService
 
 
 # ─── Fixtures ────────────────────────────────────────────────────────────────
@@ -318,3 +321,63 @@ def test_resit_bulk_upload_accepts_resit_registration_without_course_registratio
     assert result.mount_id == str(offering.id)
     assert result.exam_score == 82
     assert result.score == 50
+
+
+@pytest.mark.django_db
+def test_resit_gpa_recalc_uses_latest_active_attempt(student_client):
+    _client, student = student_client
+    fam = Course.objects.create(code='FAM311', title='Family Care', credits=3, department='Nursing')
+    nur = Course.objects.create(code='NUR102', title='Nursing Resit GPA', credits=3, department='Nursing')
+    fam_offering = CourseOffering.objects.create(course=fam, semester='1', year=2025)
+    nur_offering = CourseOffering.objects.create(course=nur, semester='1', year=2025)
+    CourseRegistration.objects.create(student=student, offering=fam_offering)
+    CourseRegistration.objects.create(student=student, offering=nur_offering)
+
+    AcademicResult.objects.create(
+        student=student,
+        course_code=fam.code,
+        exam_score=70,
+        score=70,
+        grade='B',
+        grade_letter='B',
+        grade_point='3.00',
+        status='PUBLISHED',
+        semester_id='2025_2026_1',
+        is_active_for_gpa=True,
+    )
+    AcademicResult.objects.create(
+        student=student,
+        course_code=nur.code,
+        exam_score=46,
+        score=46,
+        grade='E',
+        grade_letter='E',
+        grade_point='0.00',
+        status='PUBLISHED',
+        semester_id='2025_2026_1',
+        is_active_for_gpa=False,
+    )
+    AcademicResult.objects.create(
+        student=student,
+        course_code=nur.code,
+        exam_score=82,
+        score=50,
+        grade='D',
+        grade_letter='D',
+        grade_point='1.00',
+        status='PUBLISHED',
+        registration_type='RESIT',
+        semester_id='2025_2026_1_RESIT',
+        is_active_for_gpa=True,
+    )
+
+    GPAService().update_student_gpa(student, '2025_2026_1_RESIT')
+
+    student.refresh_from_db()
+    snapshot = GpaSnapshot.objects.get(student=student, semester_id='2025_2026_1_RESIT')
+    assert student.gpa == 1.0
+    assert student.cgpa == 2.0
+    assert student.credits_earned == 6
+    assert snapshot.semester_gpa == 1.0
+    assert snapshot.cgpa == 2.0
+    assert snapshot.credits_attempted == 6

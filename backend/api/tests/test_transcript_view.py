@@ -104,19 +104,17 @@ def test_transcript_view_as_student(api_client, setup_transcript_data):
     year1 = data['years'][0]
     # Sem 1 Year 1
     sem1 = year1['semesters'][0]
-    # CC after semester 1 equals semester 1 credit total (7 credits)
+    # Cumulative credits count only active attempts for GPA/CGPA.
     assert sem1['semester_credit_count'] == 7
-    assert sem1['cumulative_credit_count'] == 7
+    assert sem1['cumulative_credit_count'] == 4
     
     # Sem 2 Year 1
     sem2 = year1['semesters'][1]
-    # CC after semester 2 equals the running sum (7 + 3 = 10)
-    assert sem2['cumulative_credit_count'] == 10
+    assert sem2['cumulative_credit_count'] == 7
     
     # Year 2, Sem 1
     sem3 = data['years'][1]['semesters'][0]
-    # CC for all: 10 + 3 = 13
-    assert sem3['cumulative_credit_count'] == 13
+    assert sem3['cumulative_credit_count'] == 10
     
     # Retake Verification:
     # NUR101 attempt 1 was 40.0 (E), attempt 2 was 80.0 (A).
