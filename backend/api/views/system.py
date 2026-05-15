@@ -1186,6 +1186,11 @@ def admin_system_reset(request):
             {'detail': f'Invalid action. Must be one of: {", ".join(valid_actions)}'},
             status=status.HTTP_400_BAD_REQUEST,
         )
+    if action in ('full_reset', 'full_academic_reset'):
+        setattr(request, '_skip_audit_log', True)
+        raw_request = getattr(request, '_request', None)
+        if raw_request is not None:
+            setattr(raw_request, '_skip_audit_log', True)
 
     deleted = {}
 
@@ -1197,32 +1202,80 @@ def admin_system_reset(request):
             deleted['assessments'] = TutorAssessment.objects.all().delete()[0]
 
         elif action in ('full_reset', 'full_academic_reset'):
-            # Delete in FK-safe order
-            from api.models.results import ResitRegistration
+            # FK-safe testing reset. Preserves users, students/staff, course
+            # catalog, programmes, fee setup, grade scales, and system config.
+            deleted['tutor_assessments'] = TutorAssessment.objects.all().delete()[0]
             deleted['resit_registrations'] = ResitRegistration.objects.all().delete()[0]
+            deleted['resit_mounts'] = ResitMount.objects.all().delete()[0]
             deleted['gpa_snapshots'] = GpaSnapshot.objects.all().delete()[0]
             deleted['results'] = AcademicResult.objects.all().delete()[0]
-            deleted['assessments'] = TutorAssessment.objects.all().delete()[0]
             deleted['registrations'] = CourseRegistration.objects.all().delete()[0]
-            # Reset student GPA/CGPA fields
-            updated = StudentProfile.objects.all().update(gpa=0, cgpa=0, credits_earned=0)
+
+            deleted['attendance_corrections'] = AttendanceCorrection.objects.all().delete()[0]
+            deleted['attendance_records'] = AttendanceRecord.objects.all().delete()[0]
+            deleted['exam_slots'] = ExamSlot.objects.all().delete()[0]
+            deleted['class_schedules'] = ClassSchedule.objects.all().delete()[0]
+
+            deleted['assessment_components'] = AssessmentComponent.objects.all().delete()[0]
+            deleted['assessment_configs'] = AssessmentConfig.objects.all().delete()[0]
+
+            deleted['payments'] = PaymentRecord.objects.all().delete()[0]
+            deleted['student_bill_items'] = StudentBillItem.objects.all().delete()[0]
+            deleted['student_bills'] = StudentBill.objects.all().delete()[0]
+
+            deleted['holds'] = Hold.objects.all().delete()[0]
+            deleted['clearance_items'] = ClearanceItem.objects.all().delete()[0]
+            deleted['clearance_records'] = ClearanceRecord.objects.all().delete()[0]
+            deleted['graduation_records'] = GraduationRecord.objects.all().delete()[0]
+            deleted['service_requests'] = ServiceRequest.objects.all().delete()[0]
+            deleted['early_warning_interventions'] = EarlyWarningIntervention.objects.all().delete()[0]
+            deleted['programme_year_history'] = StudentProgrammeYearHistory.objects.all().delete()[0]
+
+            deleted['osce_scores'] = OsceScore.objects.all().delete()[0]
+            deleted['clinical_skill_logs'] = ClinicalSkillLog.objects.all().delete()[0]
+            deleted['clinical_allocations'] = ClinicalAllocation.objects.all().delete()[0]
+            deleted['clinical_attendance'] = ClinicalAttendance.objects.all().delete()[0]
+            deleted['clinical_postings'] = ClinicalPosting.objects.all().delete()[0]
+            deleted['room_allocations'] = RoomAllocation.objects.all().delete()[0]
+
+            deleted['app_notifications'] = AppNotification.objects.all().delete()[0]
+            deleted['announcements'] = Announcement.objects.all().delete()[0]
+            deleted['calendar_events'] = CalendarEvent.objects.all().delete()[0]
+            deleted['data_export_requests'] = DataExportRequest.objects.all().delete()[0]
+            deleted['job_run_logs'] = JobRunLog.objects.all().delete()[0]
+            deleted['sms_logs'] = SmsLog.objects.all().delete()[0]
+            deleted['audit_logs'] = AuditLog.objects.all().delete()[0]
+
+            deleted['course_offerings'] = CourseOffering.objects.all().delete()[0]
+            deleted['academic_configs'] = AcademicConfig.objects.all().delete()[0]
+            deleted['semesters'] = Semester.objects.all().delete()[0]
+            deleted['academic_sessions'] = AcademicSession.objects.all().delete()[0]
+
+            updated = StudentProfile.objects.all().update(
+                current_programme_year=1,
+                level=100,
+                status='Active',
+                academic_standing='GOOD_STANDING',
+                gpa=0,
+                cgpa=0,
+                credits_earned=0,
+                failed_courses_count=0,
+                attendance_days_missed=0,
+                is_deferred=False,
+                repeat_count=0,
+            )
             deleted['students_reset'] = updated
 
-            if action == 'full_academic_reset':
-                # Also wipe course catalog (offerings first, then courses)
-                deleted['course_offerings'] = CourseOffering.objects.all().delete()[0]
-                deleted['courses'] = Course.objects.all().delete()[0]
-
-        # Audit trail
-        AuditLog.objects.create(
-            user_id=str(request.user.id),
-            action='SYSTEM_RESET',
-            entity_name=action,
-            entity_id='',
-            details=str(deleted),
-            old_value={},
-            new_value={},
-        )
+        if action not in ('full_reset', 'full_academic_reset'):
+            AuditLog.objects.create(
+                user_id=str(request.user.id),
+                action='SYSTEM_RESET',
+                entity_name=action,
+                entity_id='',
+                details=str(deleted),
+                old_value={},
+                new_value={},
+            )
 
     total = sum(deleted.values())
     return Response({

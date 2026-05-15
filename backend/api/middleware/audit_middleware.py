@@ -99,6 +99,9 @@ class AuditMiddleware:
         if request.method not in AUDITED_METHODS:
             return response
 
+        if getattr(request, '_skip_audit_log', False):
+            return response
+
         # Exact / prefix / suffix match only. Prior substring match meant that
         # any future URL containing '/promote/' or '/standing/' as a substring
         # would silently bypass audit — too permissive. Each entry in

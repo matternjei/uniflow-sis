@@ -83,7 +83,7 @@ const AdminSettings: React.FC = () => {
               showToast(`Activity Reset Complete. Cleared ${res.registrations} registrations and reset ${res.studentsReset} students.`);
           } else {
               const res = await performFullAcademicReset();
-              showToast(`Full Academic Reset Success. Catalog and all session data purged.`);
+              showToast(`Full reset complete. ${res.total} records affected. Users, courses, and system configuration were preserved.`);
           }
           setResetMode(null);
           setConfirmText('');
@@ -394,7 +394,7 @@ const AdminSettings: React.FC = () => {
               <div className="bg-slate-900 p-6 rounded-2xl border-2 border-red-600 shadow-xl">
                   <h4 className="font-bold text-white mb-2">Full Academic Reset</h4>
                   <p className="text-xs text-slate-400 mb-6 leading-relaxed">
-                      Wipes everything from Option A <strong>PLUS</strong> the entire Course Catalog. This returns the database to a blank-canvas state. Users are preserved for login.
+                      Wipes academic setup, offerings, attendance, payments/bills, results, clearance/graduation, service requests, holds, schedules, assessment setup, audit logs, and progression history. Users, courses, and system configuration are preserved.
                   </p>
                   <Button
                     variant="danger"
@@ -403,7 +403,7 @@ const AdminSettings: React.FC = () => {
                     onClick={() => setResetMode('FULL')}
                     className="shadow-lg shadow-red-600/30"
                   >
-                      Wipe Everything (Inc. Courses)
+                      Execute Full Reset
                   </Button>
               </div>
           </div>
@@ -423,7 +423,7 @@ const AdminSettings: React.FC = () => {
                   <i className="fa-solid fa-shield-virus fa-beat-low"></i>
               </div>
               <p className="text-sm text-slate-500 mb-8">
-                  This will permanently purge your data from Cloud Firestore. To proceed, please type the phrase below exactly:
+                  This will permanently purge matching testing data from the UniFlow SIS database. To proceed, please type the phrase below exactly:
                   <br/>
                   <span className="font-mono font-bold text-red-600 text-lg block mt-2 select-none">
                       {resetMode === 'ACTIVITY' ? 'WIPE-ACTIVITY' : 'FULL-RESET'}

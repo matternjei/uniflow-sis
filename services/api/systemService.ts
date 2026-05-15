@@ -157,9 +157,8 @@ export async function performActivityReset(): Promise<{ message: string }> {
     throw new Error('Activity reset is available only via Django management commands. Contact your system administrator.');
 }
 
-export async function performFullAcademicReset(): Promise<{ message: string }> {
-    console.warn('[apiClient] performFullAcademicReset: use Django management command.');
-    throw new Error('Full academic reset is available only via Django management commands. Contact your system administrator.');
+export async function performFullAcademicReset(): Promise<AdminFullResetSummary> {
+    return adminFullReset();
 }
 
 // ─── Schedules ───────────────────────────────────────────────────────────────
@@ -933,16 +932,51 @@ export async function adminClearCollection(collectionName: string): Promise<numb
     return res.deleted?.[mapping.key] ?? 0;
 }
 
-export async function adminFullReset(): Promise<{ registrations: number; assessments: number; results: number }> {
+export interface AdminFullResetSummary {
+    deleted: Record<string, number>;
+    total: number;
+    registrations: number;
+    assessments: number;
+    results: number;
+    academicSetup: number;
+    offerings: number;
+    attendance: number;
+    payments: number;
+    clearanceGraduation: number;
+    serviceRequests: number;
+    holds: number;
+    schedules: number;
+    assessmentSetup: number;
+    auditLogs: number;
+    progressionHistory: number;
+    studentsReset: number;
+}
+
+export async function adminFullReset(): Promise<AdminFullResetSummary> {
     const res = await apiFetch<{ deleted: Record<string, number> }>('/system/reset/', {
         method: 'POST',
         body: JSON.stringify({ action: 'full_reset' }),
     });
     const d = res.deleted ?? {};
+    const sum = (...keys: string[]) => keys.reduce((total, key) => total + (d[key] ?? 0), 0);
     return {
+        deleted: d,
+        total: Object.values(d).reduce((total, count) => total + count, 0),
         registrations: d.registrations ?? 0,
-        assessments:   d.assessments   ?? 0,
-        results:       d.results       ?? 0,
+        assessments: d.tutor_assessments ?? d.assessments ?? 0,
+        results: d.results ?? 0,
+        academicSetup: sum('academic_configs', 'semesters', 'academic_sessions'),
+        offerings: d.course_offerings ?? 0,
+        attendance: sum('attendance_records', 'attendance_corrections'),
+        payments: sum('payments', 'student_bill_items', 'student_bills'),
+        clearanceGraduation: sum('clearance_items', 'clearance_records', 'graduation_records'),
+        serviceRequests: d.service_requests ?? 0,
+        holds: d.holds ?? 0,
+        schedules: sum('class_schedules', 'exam_slots', 'calendar_events'),
+        assessmentSetup: sum('assessment_configs', 'assessment_components'),
+        auditLogs: d.audit_logs ?? 0,
+        progressionHistory: d.programme_year_history ?? 0,
+        studentsReset: d.students_reset ?? 0,
     };
 }
 

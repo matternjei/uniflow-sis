@@ -23,7 +23,7 @@ Covers no-ship and medium findings F15–F26:
 """
 import hashlib
 import json
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -34,15 +34,18 @@ from rest_framework.test import APIClient
 
 from api.models import (
     StudentProfile,
+    AcademicSession, Semester, AcademicConfig,
     CourseOffering, Course, CourseRegistration,
     AttendanceRecord, AttendanceCorrection,
+    ClassSchedule, ExamSlot,
     Hostel, Room, RoomAllocation,
-    StudentBill, PaymentRecord, FeeItem,
-    TutorAssessment, AssessmentConfig,
+    StudentBill, StudentBillItem, PaymentRecord, FeeItem,
+    TutorAssessment, AssessmentConfig, AssessmentComponent,
     UserAuthMap,
-    AuditLog,
+    AuditLog, SystemFeatureFlag,
+    Hold, ClearanceRecord, ClearanceItem, GraduationRecord, ServiceRequest,
     ClinicalPosting, ClinicalAllocation,
-    AcademicResult, StaffProfile,
+    AcademicResult, GpaSnapshot, StaffProfile, StudentProgrammeYearHistory,
 )
 from authentication import _extract_role
 
@@ -487,6 +490,203 @@ class SystemResetGuardrailTests(TestCase):
             'action': 'clear_registrations',
         }, format='json')
         self.assertEqual(resp.status_code, 400)
+
+    def test_full_reset_wipes_testing_data_and_preserves_catalog_and_config(self):
+        student_u, student = _student('uid_full_reset_stu', 'RESET01')
+        student.level = 300
+        student.current_programme_year = 3
+        student.status = 'Alumni'
+        student.academic_standing = 'PROBATION'
+        student.gpa = 2.5
+        student.cgpa = 2.2
+        student.credits_earned = 48
+        student.failed_courses_count = 2
+        student.attendance_days_missed = 5
+        student.is_deferred = True
+        student.repeat_count = 1
+        student.save()
+
+        session = AcademicSession.objects.create(start_year=2030, label='2030/2031')
+        semester = Semester.objects.create(
+            academic_session=session,
+            sequence=1,
+            semester_number=1,
+            label='FIRST SEMESTER',
+        )
+        AcademicConfig.objects.create(academic_year='2030/2031', semester='1', is_open=True)
+        SystemFeatureFlag.objects.create(key='reset-preserve-flag', enabled=True)
+
+        course = Course.objects.create(code='RST101', title='Reset Safety', credits=3)
+        fee_item = FeeItem.objects.create(
+            name='Tuition',
+            amount=Decimal('100.00'),
+            semester_id='2030_2031_1',
+        )
+        offering = CourseOffering.objects.create(
+            course=course,
+            semester='1',
+            year=2030,
+            level=300,
+        )
+        registration = CourseRegistration.objects.create(student=student, offering=offering)
+        attendance = AttendanceRecord.objects.create(
+            student=student,
+            offering=offering,
+            date=date.today(),
+            status='PRESENT',
+            recorded_by=self.admin,
+        )
+        AttendanceCorrection.objects.create(
+            original_attendance=attendance,
+            requested_by=self.admin,
+            reason='test reset',
+            new_status='ABSENT',
+        )
+        ClassSchedule.objects.create(
+            course=course,
+            course_code=course.code,
+            course_title=course.title,
+            day_of_week='Monday',
+            start_time=time(9, 0),
+            end_time=time(11, 0),
+            venue='Room 1',
+        )
+        ExamSlot.objects.create(
+            course_code=course.code,
+            course_title=course.title,
+            date=date.today(),
+            start_time=time(9, 0),
+            end_time=time(11, 0),
+            venue='Hall A',
+            semester_id='2030_2031_1',
+        )
+        AcademicResult.objects.create(
+            student=student,
+            course_code=course.code,
+            semester_id='2030_2031_1',
+            mount_id=str(offering.id),
+            status='PUBLISHED',
+            exam_score=45,
+            exam_entered=True,
+        )
+        GpaSnapshot.objects.update_or_create(
+            student=student,
+            semester_id='2030_2031_1',
+            defaults={
+                'academic_year': '2030/2031',
+                'semester': '1',
+                'semester_gpa': 2.2,
+                'cgpa': 2.2,
+                'credits_attempted': 3,
+            },
+        )
+        TutorAssessment.objects.create(
+            student=student,
+            course_id=str(offering.id),
+            tutor_id='uid_reset_admin',
+            semester='1',
+            year=2030,
+            responses={'q1': 4},
+        )
+        AssessmentConfig.objects.create(semester='2030_2031_1', is_active=True, questions=[])
+        AssessmentComponent.objects.create(
+            mount_id=str(offering.id),
+            component_id='exam',
+            label='Exam',
+            weight=60,
+            max_score=100,
+            is_exam_only=True,
+        )
+        bill = StudentBill.objects.create(
+            student=student,
+            semester_id='2030_2031_1',
+            total_amount=Decimal('100.00'),
+            paid_amount=Decimal('0.00'),
+            outstanding_amount=Decimal('100.00'),
+            status='UNPAID',
+        )
+        StudentBillItem.objects.create(
+            bill=bill,
+            student=student,
+            semester_id='2030_2031_1',
+            fee_item=fee_item,
+            fee_name='Tuition',
+            amount=Decimal('100.00'),
+        )
+        PaymentRecord.objects.create(
+            student=student,
+            student_bill=bill,
+            amount=Decimal('25.00'),
+            reference='RESET-PAY-1',
+            description='test reset',
+            channel='CASH',
+            semester_id='2030_2031_1',
+        )
+        Hold.objects.create(
+            student=student,
+            type='FINANCE',
+            reason='test reset',
+            blocked_actions=['REGISTRATION'],
+        )
+        clearance = ClearanceRecord.objects.create(student=student, student_name='Reset Student')
+        ClearanceItem.objects.create(clearance=clearance, office='FINANCE', status='PENDING')
+        GraduationRecord.objects.create(
+            student=student,
+            student_name='Reset Student',
+            cgpa=2.2,
+            award='Pass',
+            program_name='BSc',
+            graduation_year=2031,
+            graduation_semester='2',
+            graduated_by='uid_reset_admin',
+        )
+        ServiceRequest.objects.create(student=student, type='TRANSCRIPT')
+        StudentProgrammeYearHistory.objects.create(
+            student=student,
+            academic_session=session,
+            programme_year=3,
+        )
+        AuditLog.objects.create(user_id='tester', action='RESET_FIXTURE')
+
+        resp = self.client.post('/api/v1/system/reset/', data={'action': 'full_reset'}, format='json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        deleted = resp.json()['deleted']
+
+        self.assertGreaterEqual(deleted['academic_sessions'], 1)
+        self.assertGreaterEqual(deleted['course_offerings'], 1)
+        self.assertGreaterEqual(deleted['attendance_records'], 1)
+        self.assertGreaterEqual(deleted['payments'], 1)
+        self.assertGreaterEqual(deleted['service_requests'], 1)
+        self.assertGreaterEqual(deleted['programme_year_history'], 1)
+        self.assertGreaterEqual(deleted['audit_logs'], 1)
+        self.assertEqual(deleted['students_reset'], 1)
+
+        wiped_models = [
+            AcademicSession, Semester, AcademicConfig, CourseOffering,
+            CourseRegistration, AttendanceRecord, AttendanceCorrection,
+            ClassSchedule, ExamSlot, AcademicResult, GpaSnapshot,
+            TutorAssessment, AssessmentConfig, AssessmentComponent,
+            StudentBill, StudentBillItem, PaymentRecord, Hold,
+            ClearanceRecord, ClearanceItem, GraduationRecord, ServiceRequest,
+            StudentProgrammeYearHistory, AuditLog,
+        ]
+        for model in wiped_models:
+            self.assertEqual(model.objects.count(), 0, model.__name__)
+
+        self.assertTrue(User.objects.filter(username='uid_full_reset_stu').exists())
+        self.assertTrue(Course.objects.filter(pk=course.pk).exists())
+        self.assertTrue(FeeItem.objects.filter(pk=fee_item.pk).exists())
+        self.assertTrue(SystemFeatureFlag.objects.filter(key='reset-preserve-flag').exists())
+
+        student.refresh_from_db()
+        self.assertEqual(student.level, 100)
+        self.assertEqual(student.current_programme_year, 1)
+        self.assertEqual(student.status, 'Active')
+        self.assertEqual(student.academic_standing, 'GOOD_STANDING')
+        self.assertEqual(student.gpa, 0)
+        self.assertEqual(student.cgpa, 0)
+        self.assertEqual(student.credits_earned, 0)
+        self.assertFalse(student.is_deferred)
 
 
 class AuditMiddlewareRedactionTests(TestCase):
