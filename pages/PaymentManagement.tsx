@@ -15,6 +15,10 @@ import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Card, DataTable, EmptyState } from '../components/ui';
 
 type StudentResult = Pick<Student, 'id' | 'name' | 'email'> & { studentId?: string };
+const studentDjangoPk = (student: StudentResult): number | undefined => {
+    const value = Number((student as Student & { djangoPk?: number }).djangoPk ?? student.id);
+    return Number.isFinite(value) && value > 0 ? value : undefined;
+};
 
 type PaymentChannel = 'CASH' | 'BANK_TRANSFER' | 'MOBILE_MONEY' | 'PAYSTACK';
 
@@ -66,6 +70,16 @@ const PaymentManagement: React.FC = () => {
     const [payReference, setPayReference] = useState('');
     const [payDescription, setPayDescription] = useState('');
     const [recording, setRecording] = useState(false);
+    const outstandingBalance = bill ? money(bill.outstandingAmount) : 0;
+    const enteredPaymentAmount = parseFloat(payAmount);
+    const paymentAmountValid = Number.isFinite(enteredPaymentAmount) && enteredPaymentAmount > 0;
+    const canRecordPayment = Boolean(
+        bill &&
+        outstandingBalance > 0 &&
+        paymentAmountValid &&
+        enteredPaymentAmount <= outstandingBalance &&
+        !recording,
+    );
 
     if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD) {
         return <Navigate to="/" replace />;
@@ -99,7 +113,7 @@ const PaymentManagement: React.FC = () => {
             setSemesterId(sid);
             const [billData, paymentData] = await Promise.all([
                 getStudentBill(student.id, sid),
-                fetchStudentPayments(Number(student.id)),
+                fetchStudentPayments(studentDjangoPk(student)),
             ]);
             setBill(billData);
             setPayments(paymentData);
@@ -119,12 +133,25 @@ const PaymentManagement: React.FC = () => {
         if (!selectedStudent || !semesterId) return;
         const amount = parseFloat(payAmount);
         if (isNaN(amount) || amount <= 0) return;
+        if (!bill) {
+            showToast('No bill found for the selected student and semester.', 'error');
+            return;
+        }
+        if (outstandingBalance <= 0) {
+            showToast('This bill is already fully paid.', 'error');
+            return;
+        }
+        if (amount > outstandingBalance) {
+            showToast(`Payment cannot exceed the outstanding balance of GH₵${outstandingBalance.toFixed(2)}.`, 'error');
+            return;
+        }
         setRecording(true);
         try {
             await recordManualPayment({
-                studentId: selectedStudent.id,
+                studentId: String(studentDjangoPk(selectedStudent) ?? selectedStudent.id),
                 studentEmail: selectedStudent.email,
                 studentName: selectedStudent.name,
+                studentBillId: bill?.id,
                 amount,
                 semesterId,
                 channel: payChannel,
@@ -138,7 +165,7 @@ const PaymentManagement: React.FC = () => {
             // Reload bill data
             const [updatedBill, updatedPayments] = await Promise.all([
                 getStudentBill(selectedStudent.id, semesterId),
-                fetchStudentPayments(Number(selectedStudent.id)),
+                fetchStudentPayments(studentDjangoPk(selectedStudent)),
             ]);
             setBill(updatedBill);
             setPayments(updatedPayments);
@@ -146,8 +173,8 @@ const PaymentManagement: React.FC = () => {
                 const items = await getStudentBillItems(updatedBill.id);
                 setBillItems(items);
             }
-        } catch {
-            showToast('Failed to record payment.', 'error');
+        } catch (error) {
+            showToast(error instanceof Error ? error.message : 'Failed to record payment.', 'error');
         } finally {
             setRecording(false);
         }
@@ -284,10 +311,20 @@ const PaymentManagement: React.FC = () => {
                                                 onChange={e => setPayAmount(e.target.value)}
                                                 placeholder={bill && money(bill.outstandingAmount) > 0 ? money(bill.outstandingAmount).toFixed(2) : '0.00'}
                                                 min="0.01"
+                                                max={bill ? outstandingBalance.toFixed(2) : undefined}
                                                 step="0.01"
                                                 required
+                                                disabled={!bill || outstandingBalance <= 0 || recording}
                                                 className="w-full px-4 py-2.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-600/20"
                                             />
+                                            {bill && outstandingBalance <= 0 && (
+                                                <p className="mt-1 text-xs text-emerald-600">This bill is fully paid.</p>
+                                            )}
+                                            {bill && outstandingBalance > 0 && paymentAmountValid && enteredPaymentAmount > outstandingBalance && (
+                                                <p className="mt-1 text-xs text-red-600">
+                                                    Amount cannot exceed GH₵{outstandingBalance.toFixed(2)}.
+                                                </p>
+                                            )}
                                             {bill && money(bill.outstandingAmount) > 0 && (
                                                 <button
                                                     type="button"
@@ -335,7 +372,7 @@ const PaymentManagement: React.FC = () => {
                                             fullWidth
                                             size="lg"
                                             loading={recording}
-                                            disabled={recording || !payAmount}
+                                            disabled={!canRecordPayment}
                                             icon="fa-solid fa-money-bill-wave"
                                         >
                                             {recording ? 'Recording…' : 'Record Payment'}

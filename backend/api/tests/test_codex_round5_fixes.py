@@ -112,6 +112,61 @@ class PaymentCrossStudentGuardTests(TestCase):
         pay = PaymentRecord.objects.get(reference='PAY_OK_1')
         self.assertEqual(pay.student_id, self.alice.id)
 
+    def test_bill_only_payment_binds_student_and_defaults_description(self):
+        resp = self.client.post('/api/v1/payments/', data={
+            'student_bill': self.alice_bill.pk,
+            'amount': '50.00',
+            'reference': 'PAY_BILL_ONLY_1',
+            'channel': 'CASH',
+            'semester_id': '2025_2026_1',
+        }, format='json')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        pay = PaymentRecord.objects.get(reference='PAY_BILL_ONLY_1')
+        self.assertEqual(pay.student_id, self.alice.id)
+        self.assertEqual(pay.description, 'Manual payment')
+
+    def test_fully_paid_bill_rejects_extra_payment(self):
+        PaymentRecord.objects.create(
+            student=self.alice,
+            student_bill=self.alice_bill,
+            amount=Decimal('1000.00'),
+            reference='PAY_FULL_1',
+            description='full',
+            channel='CASH',
+            semester_id='2025_2026_1',
+        )
+        self.alice_bill.refresh_from_db()
+        resp = self.client.post('/api/v1/payments/', data={
+            'student_bill': self.alice_bill.pk,
+            'amount': '1.00',
+            'reference': 'PAY_OVER_1',
+            'channel': 'CASH',
+            'semester_id': '2025_2026_1',
+        }, format='json')
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('amount', resp.json())
+
+    def test_bill_item_list_filters_by_bill(self):
+        bob_bill = StudentBill.objects.create(
+            student=self.bob, semester_id='2025_2026_1',
+            total_amount=Decimal('1000'), paid_amount=Decimal('0'),
+            outstanding_amount=Decimal('1000'), status='UNPAID',
+        )
+        fee = FeeItem.objects.create(name='Tuition', amount=Decimal('1000'), semester_id='2025_2026_1')
+        StudentBillItem.objects.create(
+            bill=self.alice_bill, student=self.alice, semester_id='2025_2026_1',
+            fee_item=fee, fee_name='Tuition', amount=Decimal('1000'),
+        )
+        StudentBillItem.objects.create(
+            bill=bob_bill, student=self.bob, semester_id='2025_2026_1',
+            fee_item=fee, fee_name='Tuition', amount=Decimal('1000'),
+        )
+        resp = self.client.get('/api/v1/bill-items/', {'bill': self.alice_bill.pk})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        body = resp.json()
+        self.assertEqual(body['count'], 1)
+        self.assertEqual(body['results'][0]['bill'], self.alice_bill.pk)
+
 
 @override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
 class PaymentAmountValidationTests(TestCase):

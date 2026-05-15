@@ -2,11 +2,14 @@
 UniFlow SIS — Finance domain views.
 """
 
+import uuid
+
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.db import transaction
 from django.contrib.auth.models import User, Group, Permission
 from django.contrib.contenttypes.models import ContentType
@@ -90,11 +93,25 @@ class StudentBillViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         if _in_group(user, 'Admin', 'HOD', 'Registrar'):
-            return StudentBill.objects.select_related('student').all()
+            qs = StudentBill.objects.select_related('student').all()
+            semester_id = self.request.query_params.get('semester_id') or self.request.query_params.get('semesterId')
+            student = self.request.query_params.get('student') or self.request.query_params.get('student_id')
+            if semester_id:
+                qs = qs.filter(semester_id=semester_id)
+            if student:
+                if str(student).isdigit():
+                    qs = qs.filter(student_id=int(student))
+                else:
+                    qs = qs.filter(student__student_id=student)
+            return qs
         profile = _student_profile_for_user(user)
         if not profile:
             return StudentBill.objects.none()
-        return StudentBill.objects.filter(student=profile).select_related('student')
+        qs = StudentBill.objects.filter(student=profile).select_related('student')
+        semester_id = self.request.query_params.get('semester_id') or self.request.query_params.get('semesterId')
+        if semester_id:
+            qs = qs.filter(semester_id=semester_id)
+        return qs
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
@@ -122,21 +139,70 @@ class StudentBillViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        students = StudentProfile.objects.filter(status='Active').exclude(
-            bills__semester_id=semester_id,
-        )
+        fee_items = list(FeeItem.objects.filter(semester_id=semester_id, is_active=True))
+        if fee_items:
+            total_amount = sum((fee.amount for fee in fee_items), Decimal('0.00'))
+
+        students = StudentProfile.objects.filter(status='Active')
         created = 0
+        synced_items = 0
         for student in students:
-            StudentBill.objects.create(
+            bill, was_created = StudentBill.objects.get_or_create(
                 student=student,
                 semester_id=semester_id,
-                total_amount=total_amount,
-                paid_amount=0,
-                outstanding_amount=total_amount,
-                status='UNPAID',
+                defaults={
+                    'total_amount': total_amount,
+                    'paid_amount': 0,
+                    'outstanding_amount': total_amount,
+                    'status': 'UNPAID',
+                },
             )
-            created += 1
-        return Response({'created': created})
+            if was_created:
+                created += 1
+
+            for fee_item in fee_items:
+                bill_item = StudentBillItem.objects.filter(bill=bill, fee_item=fee_item).order_by('id').first()
+                if bill_item:
+                    changed = (
+                        bill_item.student_id != student.id or
+                        bill_item.semester_id != semester_id or
+                        bill_item.fee_name != fee_item.name or
+                        bill_item.amount != fee_item.amount
+                    )
+                    if changed:
+                        bill_item.student = student
+                        bill_item.semester_id = semester_id
+                        bill_item.fee_name = fee_item.name
+                        bill_item.amount = fee_item.amount
+                        bill_item.save(update_fields=['student', 'semester_id', 'fee_name', 'amount'])
+                        synced_items += 1
+                    continue
+                StudentBillItem.objects.create(
+                    bill=bill,
+                    student=student,
+                    semester_id=semester_id,
+                    fee_item=fee_item,
+                    fee_name=fee_item.name,
+                    amount=fee_item.amount,
+                )
+                synced_items += 1
+
+            paid_amount = bill.payments.filter(amount__gt=0).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+            outstanding_amount = total_amount - paid_amount
+            if outstanding_amount <= 0:
+                outstanding_amount = Decimal('0.00')
+                bill_status = 'PAID'
+            elif paid_amount > 0:
+                bill_status = 'PARTIAL'
+            else:
+                bill_status = 'UNPAID'
+            StudentBill.objects.filter(pk=bill.pk).update(
+                total_amount=total_amount,
+                paid_amount=paid_amount,
+                outstanding_amount=outstanding_amount,
+                status=bill_status,
+            )
+        return Response({'created': created, 'synced_items': synced_items})
 
 
 
@@ -154,13 +220,27 @@ class PaymentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         if _in_group(user, 'Admin', 'HOD', 'Registrar'):
-            return PaymentRecord.objects.select_related(
+            qs = PaymentRecord.objects.select_related(
                 'student', 'student_bill', 'recorded_by'
             ).all()
+            semester_id = self.request.query_params.get('semester_id') or self.request.query_params.get('semesterId')
+            student = self.request.query_params.get('student') or self.request.query_params.get('student_id')
+            if semester_id:
+                qs = qs.filter(semester_id=semester_id)
+            if student:
+                if str(student).isdigit():
+                    qs = qs.filter(student_id=int(student))
+                else:
+                    qs = qs.filter(student__student_id=student)
+            return qs
         profile = _student_profile_for_user(user)
         if not profile:
             return PaymentRecord.objects.none()
-        return PaymentRecord.objects.filter(student=profile).select_related('student')
+        qs = PaymentRecord.objects.filter(student=profile).select_related('student')
+        semester_id = self.request.query_params.get('semester_id') or self.request.query_params.get('semesterId')
+        if semester_id:
+            qs = qs.filter(semester_id=semester_id)
+        return qs
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
@@ -176,10 +256,26 @@ class PaymentViewSet(viewsets.ModelViewSet):
         """
         bill = serializer.validated_data.get('student_bill')
         student = serializer.validated_data.get('student')
-        if bill and not student:
-            serializer.save(recorded_by=self.request.user, student=bill.student)
+        amount = serializer.validated_data.get('amount')
+        save_kwargs = {'recorded_by': self.request.user}
+        if not serializer.validated_data.get('description'):
+            save_kwargs['description'] = 'Manual payment'
+        if not serializer.validated_data.get('reference'):
+            save_kwargs['reference'] = f'MANUAL-{uuid.uuid4().hex[:12].upper()}'
+        if bill:
+            bill.refresh_from_db()
+            if student and student != bill.student:
+                raise ValidationError({'student': 'Payment student must match the selected bill.'})
+            if bill.outstanding_amount <= 0:
+                raise ValidationError({'amount': 'This bill is already fully paid.'})
+            if amount and amount > bill.outstanding_amount:
+                raise ValidationError({
+                    'amount': f'Payment cannot exceed outstanding balance of GHS {bill.outstanding_amount}.'
+                })
+            semester_id = serializer.validated_data.get('semester_id') or bill.semester_id
+            serializer.save(**save_kwargs, student=bill.student, semester_id=semester_id)
             return
-        serializer.save(recorded_by=self.request.user)
+        serializer.save(**save_kwargs)
 
     @action(detail=False, methods=['get'], url_path='collection-summary', permission_classes=[IsAdminOrHODOrRegistrar])
     def collection_summary(self, request):
@@ -241,11 +337,31 @@ class StudentBillItemViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         if _in_group(user, 'Admin', 'HOD', 'Registrar'):
-            return StudentBillItem.objects.select_related('bill', 'student', 'fee_item').all()
+            qs = StudentBillItem.objects.select_related('bill', 'student', 'fee_item').all()
+            bill = self.request.query_params.get('bill') or self.request.query_params.get('bill_id')
+            student = self.request.query_params.get('student') or self.request.query_params.get('student_id')
+            semester_id = self.request.query_params.get('semester_id') or self.request.query_params.get('semesterId')
+            if bill:
+                qs = qs.filter(bill_id=bill)
+            if student:
+                if str(student).isdigit():
+                    qs = qs.filter(student_id=int(student))
+                else:
+                    qs = qs.filter(student__student_id=student)
+            if semester_id:
+                qs = qs.filter(semester_id=semester_id)
+            return qs
         profile = _student_profile_for_user(user)
         if not profile:
             return StudentBillItem.objects.none()
-        return StudentBillItem.objects.filter(student=profile).select_related('bill', 'fee_item')
+        qs = StudentBillItem.objects.filter(student=profile).select_related('bill', 'fee_item')
+        bill = self.request.query_params.get('bill') or self.request.query_params.get('bill_id')
+        semester_id = self.request.query_params.get('semester_id') or self.request.query_params.get('semesterId')
+        if bill:
+            qs = qs.filter(bill_id=bill)
+        if semester_id:
+            qs = qs.filter(semester_id=semester_id)
+        return qs
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):

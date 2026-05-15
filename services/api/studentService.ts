@@ -102,7 +102,8 @@ export async function updateStudentProfile(userId: string, updates: Partial<Stud
 }
 
 export async function searchStudents(term: string): Promise<Student[]> {
-    return fetchList<Student>(`/students/${qs({ search: term })}`);
+    const raw = await fetchList<Record<string, unknown>>(`/students/${qs({ search: term })}`);
+    return raw.map(mapStudent);
 }
 
 export async function getStudentTranscript(studentId: string): Promise<TranscriptResponse> {

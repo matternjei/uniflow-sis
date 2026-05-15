@@ -62,6 +62,9 @@ class StudentBillSerializer(serializers.ModelSerializer):
 
 
 class PaymentRecordSerializer(serializers.ModelSerializer):
+    student = serializers.PrimaryKeyRelatedField(queryset=StudentProfile.objects.all(), required=False)
+    reference = serializers.CharField(required=False, allow_blank=True)
+    description = serializers.CharField(required=False, allow_blank=True)
     student_id_number = serializers.CharField(source='student.student_id', read_only=True)
 
     class Meta:
@@ -95,6 +98,10 @@ class PaymentRecordSerializer(serializers.ModelSerializer):
         """
         student = attrs.get('student') or getattr(self.instance, 'student', None)
         bill = attrs.get('student_bill') or getattr(self.instance, 'student_bill', None)
+        if not student and not bill:
+            raise serializers.ValidationError(
+                {'student': 'Student is required when no bill is selected.'}
+            )
         if student and bill and bill.student_id != student.id:
             raise serializers.ValidationError(
                 {'student_bill': 'Bill does not belong to the selected student.'}

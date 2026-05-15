@@ -54,7 +54,6 @@ import type {
     CreateSemesterPayload,
 } from '../../types';
 import { apiFetch, fetchList, qs } from './_shared';
-import { getStudents } from './studentService';
 
 export async function getFeeItems(semesterId?: string): Promise<FeeItem[]> {
     const query = semesterId ? `?search=${encodeURIComponent(semesterId)}` : '';
@@ -99,7 +98,8 @@ export async function addFeeItem(data: Partial<FeeItem>): Promise<FeeItem> {
     const payload: any = { ...data };
     if ('semesterId' in payload) { payload.semester_id = payload.semesterId; delete payload.semesterId; }
     if ('isActive' in payload) { payload.is_active = payload.isActive; delete payload.isActive; }
-    if ('createdBy' in payload) { payload.created_by = payload.createdBy; delete payload.createdBy; }
+    delete payload.createdBy;
+    delete payload.created_by;
     return apiFetch<FeeItem>('/fees/', { method: 'POST', body: JSON.stringify(payload) });
 }
 
@@ -107,7 +107,8 @@ export async function updateFeeItem(id: string, data: Partial<FeeItem>): Promise
     const payload: any = { ...data };
     if ('semesterId' in payload) { payload.semester_id = payload.semesterId; delete payload.semesterId; }
     if ('isActive' in payload) { payload.is_active = payload.isActive; delete payload.isActive; }
-    if ('createdBy' in payload) { payload.created_by = payload.createdBy; delete payload.createdBy; }
+    delete payload.createdBy;
+    delete payload.created_by;
     return apiFetch<FeeItem>(`/fees/${id}/`, { method: 'PATCH', body: JSON.stringify(payload) });
 }
 
@@ -133,14 +134,24 @@ export async function generateStudentBill(studentId: string, semesterId: string)
 export async function recordManualPayment(data: {
     studentId: string; amount: number; reference?: string; description?: string;
     channel: string; semesterId: string;
+    studentBillId?: string;
     studentEmail?: string; studentName?: string; recordedBy?: string;
 }): Promise<PaymentRecord> {
+    const payload: Record<string, unknown> = {
+        amount: data.amount,
+        reference: data.reference,
+        description: data.description,
+        channel: data.channel,
+        semester_id: data.semesterId,
+    };
+    if (data.studentBillId) {
+        payload.student_bill = data.studentBillId;
+    } else {
+        payload.student = data.studentId;
+    }
     return apiFetch<PaymentRecord>('/payments/', {
         method: 'POST',
-        body: JSON.stringify({
-            student: data.studentId, amount: data.amount, reference: data.reference,
-            description: data.description, channel: data.channel, semester_id: data.semesterId,
-        }),
+        body: JSON.stringify(payload),
     });
 }
 
@@ -231,44 +242,20 @@ export async function copyFeeItemsFromSemester(
 export async function generateBillsForAllStudents(
     semesterId: string,
 ): Promise<{ generated: number; skipped: number }> {
-    const [students, feeItems] = await Promise.all([
-        getStudents(),
-        fetchList<Record<string, unknown>>('/fees/' + qs({ semester_id: semesterId, is_active: 'true' })),
-    ]);
+    const feeItems = await fetchList<Record<string, unknown>>('/fees/' + qs({ semester_id: semesterId, is_active: 'true' }));
     const existingBills = await fetchList<Record<string, unknown>>(
         '/bills/' + qs({ semester_id: semesterId }),
     );
-    const existingStudentIds = new Set(existingBills.map((b: any) => String(b.studentId)));
-
-    let generated = 0;
-    let skipped = 0;
-    for (const student of students) {
-        if (existingStudentIds.has(student.studentId)) {
-            skipped++;
-            continue;
-        }
-        const applicableItems = feeItems.filter((fi: any) => {
-            if (fi.level && fi.level !== student.level) return false;
-            if (fi.programme && fi.programme !== student.program) return false;
-            return true;
-        });
-        const totalAmount = applicableItems.reduce((s: number, fi: any) => s + Number(fi.amount || 0), 0);
-        if (totalAmount <= 0) { skipped++; continue; }
-
-        await apiFetch('/bills/', {
-            method: 'POST',
-            body: JSON.stringify({
-                student: student.studentId,
-                semester_id: semesterId,
-                total_amount: totalAmount,
-                amount_paid: 0,
-                outstanding_balance: totalAmount,
-                status: 'UNPAID',
-            }),
-        });
-        generated++;
+    const totalAmount = feeItems.reduce((s: number, fi: any) => s + Number(fi.amount || 0), 0);
+    if (totalAmount <= 0) {
+        return { generated: 0, skipped: existingBills.length };
     }
-    return { generated, skipped };
+
+    const result = await apiFetch<{ created: number }>('/bills/bulk-generate/', {
+        method: 'POST',
+        body: JSON.stringify({ semester_id: semesterId, total_amount: totalAmount }),
+    });
+    return { generated: result.created, skipped: existingBills.length };
 }
 
 export async function bulkAdjustFees(adjustments: { id: number; amount: number }[]): Promise<{ updated: number }> {
