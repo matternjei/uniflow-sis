@@ -100,3 +100,33 @@ class AcademicConfigCurrentEndpointTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["id"], active.id)
+
+    def test_api_opening_new_config_closes_existing_open_config(self):
+        first = AcademicConfig.objects.create(
+            academic_year="2024/2025",
+            semester="1",
+            is_open=True,
+            fee_gate_open=True,
+        )
+
+        response = self.client.post(
+            "/api/v1/academic-config/",
+            {
+                "academic_year": "2024/2025",
+                "semester": "2",
+                "is_open": True,
+                "fee_gate_open": True,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        first.refresh_from_db()
+        self.assertFalse(first.is_open)
+        self.assertEqual(
+            list(
+                AcademicConfig.objects.filter(is_open=True)
+                .values_list("academic_year", "semester")
+            ),
+            [("2024/2025", "2")],
+        )

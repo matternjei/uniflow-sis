@@ -184,3 +184,7 @@ class AcademicConfigSerializer(serializers.ModelSerializer):
         model = AcademicConfig
         fields = '__all__'
         read_only_fields = ['id', 'updated_at']
+        extra_kwargs = {
+            'is_open': {'validators': []},
+        }
+        validators = []
