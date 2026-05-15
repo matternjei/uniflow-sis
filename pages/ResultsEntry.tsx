@@ -168,6 +168,11 @@ const ResultsEntry: React.FC = () => {
       return `${course.year}/${course.year + 1}`;
   };
 
+  const getCourseSemesterId = (course: CourseOffering) => {
+      const base = `${course.year}_${course.year + 1}_${course.semester}`.replace(/[\/\s]/g, '_');
+      return course.semesterType === 'RESIT' ? `${base}_RESIT` : base;
+  };
+
   // --- ERROR HELPER ---
   const getErrorMessage = (error: any, context?: 'course-load' | 'save'): string => {
       if (!error) return "An unknown error occurred.";
@@ -247,7 +252,7 @@ const ResultsEntry: React.FC = () => {
                       fetchCourseConfig(selectedBulkCourseId),
                       fetchCourseResults(
                           selectedCourse.course.code,
-                          `${selectedCourse.year}_${selectedCourse.year + 1}_${selectedCourse.semester}`,
+                          getCourseSemesterId(selectedCourse),
                       ),
                       fetchCourseRegistrations(selectedBulkCourseId, { forResultsEntry: true }),
                       getAssessmentComponents(selectedBulkCourseId)
@@ -573,7 +578,7 @@ const ResultsEntry: React.FC = () => {
       showToast(toastMsg, 'loading');
 
       try {
-          const semesterId = `${selectedCourse.year}_${selectedCourse.year + 1}_${selectedCourse.semester}`.replace(/[\/\s]/g, '_');
+          const semesterId = getCourseSemesterId(selectedCourse);
 
           const batchResults: AcademicResult[] = enrolledStudents
               .filter(student => eligibleStudentIds.has(student.studentId || student.id))
@@ -612,6 +617,7 @@ const ResultsEntry: React.FC = () => {
                       registrationType: regType,
                       status: effectiveStatus,
                       semesterId,
+                      mountId: selectedCourse.id,
                       isCAPublished: effectiveStatus === ResultStatus.SUBMITTED
                           || effectiveStatus === ResultStatus.APPROVED
                           || effectiveStatus === ResultStatus.PUBLISHED,

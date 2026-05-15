@@ -953,10 +953,30 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 .first()
             )
             if registration is None:
-                errors.append(
-                    f'Row {i+1}: {profile.student_id} is not registered for offering {offering.id} ({course_code}).'
-                )
-                continue
+                resit_registration = None
+                if offering.semester_type == 'RESIT':
+                    semester_ids = {
+                        offering.standard_semester_id,
+                        f'{offering.standard_semester_id}_RESIT',
+                    }
+                    if semester_id:
+                        semester_ids.add(semester_id)
+                    resit_registration = (
+                        ResitRegistration.objects
+                        .filter(
+                            student=profile,
+                            resit_mount__course_code=course_code,
+                            resit_mount__semester_id__in=semester_ids,
+                        )
+                        .select_related('resit_mount', 'original_result')
+                        .order_by('-registered_at', '-id')
+                        .first()
+                    )
+                if resit_registration is None:
+                    errors.append(
+                        f'Row {i+1}: {profile.student_id} is not registered for offering {offering.id} ({course_code}).'
+                    )
+                    continue
 
             if offering.semester_type == 'REGULAR':
                 from api.services import RegistrationCompletenessService

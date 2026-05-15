@@ -9,10 +9,11 @@ Cases:
 """
 
 import datetime
+import json
 import pytest
 from django.urls import reverse
 from rest_framework.test import APIClient
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 
 from api.models import (
     AcademicResult,
@@ -239,3 +240,81 @@ def test_fee_gate_blocks_resit_registration_when_unpaid(student_client, offering
 
     assert response.status_code == 400
     assert 'No fee record' in str(response.data[0])
+
+
+@pytest.mark.django_db
+def test_resit_registration_feeds_results_entry_roster(api_client, student_client, offering, resit_mount):
+    client, student = student_client
+    failed_result = AcademicResult.objects.create(
+        student=student,
+        course_code=offering.course.code,
+        exam_score=46,
+        score=46,
+        status='PUBLISHED',
+        semester_id='2025_2026_1',
+    )
+    ResitRegistration.objects.create(
+        student=student,
+        resit_mount=resit_mount,
+        original_result=failed_result,
+    )
+    admin = User.objects.create_user(username='admin_roster', password='pw', is_staff=True)
+    admin.groups.add(Group.objects.get_or_create(name='Admin')[0])
+    api_client.force_authenticate(user=admin)
+
+    response = api_client.get(
+        reverse('registration-list'),
+        {'course_id': offering.pk, 'for_results_entry': 1},
+    )
+
+    assert response.status_code == 200
+    assert response.data[0]['student'] == student.pk
+    assert response.data[0]['student_id_number'] == student.student_id
+    assert response.data[0]['registration_type'] == 'RESIT'
+
+
+@pytest.mark.django_db
+def test_resit_bulk_upload_accepts_resit_registration_without_course_registration(api_client, student_client, offering, resit_mount):
+    _client, student = student_client
+    failed_result = AcademicResult.objects.create(
+        student=student,
+        course_code=offering.course.code,
+        exam_score=46,
+        score=46,
+        status='PUBLISHED',
+        semester_id='2025_2026_1',
+    )
+    ResitRegistration.objects.create(
+        student=student,
+        resit_mount=resit_mount,
+        original_result=failed_result,
+    )
+    admin = User.objects.create_user(username='admin_resit_upload', password='pw', is_staff=True)
+    admin.groups.add(Group.objects.get_or_create(name='Admin')[0])
+    api_client.force_authenticate(user=admin)
+
+    response = api_client.post(
+        '/api/v1/results/bulk-upload/',
+        data=json.dumps({'records': [{
+            'student_id': student.student_id,
+            'course_code': offering.course.code,
+            'semester_id': '2025_2026_1_RESIT',
+            'mount_id': str(offering.id),
+            'registration_type': 'RESIT',
+            'exam_score': 82,
+            'status': 'SUBMITTED',
+        }]}),
+        content_type='application/json',
+    )
+
+    assert response.status_code == 200
+    assert response.data['errors'] == []
+    result = AcademicResult.objects.get(
+        student=student,
+        course_code=offering.course.code,
+        semester_id='2025_2026_1_RESIT',
+    )
+    assert result.registration_type == 'RESIT'
+    assert result.mount_id == str(offering.id)
+    assert result.exam_score == 82
+    assert result.score == 50

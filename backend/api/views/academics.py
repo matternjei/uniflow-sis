@@ -334,6 +334,48 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
 
     serializer_class = CourseRegistrationSerializer
 
+    def list(self, request, *args, **kwargs):
+        offering_param = request.query_params.get('offering') or request.query_params.get('course_id')
+        is_results_entry = request.query_params.get('for_results_entry') in ('1', 'true', 'yes')
+        if offering_param and is_results_entry:
+            offering = (
+                CourseOffering.objects
+                .filter(pk=offering_param)
+                .select_related('course')
+                .first()
+            )
+            if offering and offering.semester_type == 'RESIT':
+                semester_ids = {
+                    offering.standard_semester_id,
+                    f'{offering.standard_semester_id}_RESIT',
+                }
+                rows = []
+                registrations = (
+                    ResitRegistration.objects
+                    .filter(
+                        resit_mount__course_code=offering.course.code,
+                        resit_mount__semester_id__in=semester_ids,
+                    )
+                    .select_related('student', 'resit_mount', 'original_result')
+                    .order_by('student__student_id', 'id')
+                )
+                for reg in registrations:
+                    student_name = reg.student.user.get_full_name() or reg.student.user.username or reg.student.student_id
+                    rows.append({
+                        'id': f'resit-{reg.id}',
+                        'student': reg.student_id,
+                        'offering': offering.id,
+                        'registration_type': 'RESIT',
+                        'registration_status': 'REGISTERED',
+                        'student_name': student_name,
+                        'student_id_number': reg.student.student_id,
+                        'registered_at': reg.registered_at,
+                        'resit_registration': reg.id,
+                        'original_result': reg.original_result_id,
+                    })
+                return Response(rows)
+        return super().list(request, *args, **kwargs)
+
     def get_queryset(self):
         user = self.request.user
         qs = CourseRegistration.objects.select_related(
