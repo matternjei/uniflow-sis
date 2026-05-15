@@ -185,6 +185,11 @@ const ResultsEntry: React.FC = () => {
       return "An unexpected error occurred. Please try again.";
   };
 
+  const isCaMaxLockError = (error: unknown): boolean => {
+      const message = error instanceof Error ? error.message : String(error ?? '');
+      return message.toLowerCase().includes('max scores are locked after ca release');
+  };
+
   // --- 1. INITIAL DATA LOADING ---
   useEffect(() => {
      const initData = async () => {
@@ -668,6 +673,7 @@ const ResultsEntry: React.FC = () => {
                   );
               } catch (err) {
                   console.error('saveCourseConfig (post-save) failed:', err);
+                  if (isCaMaxLockError(err)) return;
                   showToast(
                       'Scores saved, but max-score config did not sync. Please save again to retry — existing scores are safe.',
                       'warning',
@@ -782,6 +788,10 @@ const ResultsEntry: React.FC = () => {
           resetMaxScoreInput(type);
           return;
       }
+      if (Number(courseConfig[type]) === numVal) {
+          resetMaxScoreInput(type);
+          return;
+      }
       
       const newConfig = { ...courseConfig, [type]: numVal };
       setCourseConfig(newConfig);
@@ -796,6 +806,10 @@ const ResultsEntry: React.FC = () => {
               midsemMax: newConfig.midsemMax,
           }).catch(err => {
               console.error('saveCourseConfig failed:', err);
+              if (isCaMaxLockError(err)) {
+                  resetMaxScoreInput(type);
+                  return;
+              }
               showToast(
                   'Max-score change not synced. Please click Save to retry — existing scores are safe.',
                   'warning',
