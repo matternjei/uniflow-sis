@@ -350,9 +350,15 @@ const ResultsEntry: React.FC = () => {
           });
   }, [allStudents, enrolledStudentData, selectedBulkCourseId]);
 
-  const calculateTotalAndGrade = (q: number = 0, m: number = 0, e: number = 0, cfg = courseConfig, vp = false, trail = false) => {
-      let total: number;
+  const hasFinalExamScore = (result: AcademicResult): boolean =>
+      result.examScore !== undefined && result.examScore !== null;
+
+  const calculateTotalAndGrade = (q: number = 0, m: number = 0, e: number | null | undefined = null, cfg = courseConfig, vp = false, trail = false) => {
+      let total: number | null;
       let qW = 0, mW = 0, eW = 0;
+      if (e === undefined || e === null) {
+          return { total: null, grade: '', qWeighted: qW, mWeighted: mW, eWeighted: eW };
+      }
       if (trail) {
           total = Math.min(Math.round(Math.min(e, 100)), 50);
           eW = total;
@@ -391,7 +397,10 @@ const ResultsEntry: React.FC = () => {
     comps: AssessmentComponent[],
     trail = false,
     vp = false
-  ): { total: number; grade: string } => {
+  ): { total: number | null; grade: string } => {
+    if (!hasFinalExamScore(result)) {
+      return { total: null, grade: '' };
+    }
     let total = 0;
     if (trail) {
       total = Math.min(Math.round(Math.min(result.examScore ?? result.score ?? 0, 100)), 50);
@@ -468,7 +477,7 @@ const ResultsEntry: React.FC = () => {
 
       if (entryIndex === -1) {
           if (!student) return;
-          entry = { id: `${studentId}_${course.course.code}`, studentName: student.name, studentId, courseCode: course.course.code, quizScore: 0, midsemScore: 0, examScore: 0, score: 0, grade: 'F', status: ResultStatus.DRAFT };
+          entry = { id: `${studentId}_${course.course.code}`, studentName: student.name, studentId, courseCode: course.course.code, score: null as any, grade: '-', status: ResultStatus.DRAFT };
           newResults.push(entry);
       } else {
           entry = { ...newResults[entryIndex] };
@@ -487,7 +496,7 @@ const ResultsEntry: React.FC = () => {
       const studentMeta = enrolledStudentData.find(r => r.studentId === studentId);
       const isTrail = isResitAttempt(studentMeta?.registrationType) || isSelectedResitCourse;
       const { total, grade } = calcComponentTotal(entry, assessmentComponents, isTrail, isVacationPracticum);
-      entry.score = total; entry.grade = grade;
+      entry.score = total as any; entry.grade = grade || '-';
       setResults(newResults);
       setIsDirty(true);
   };
@@ -590,7 +599,7 @@ const ResultsEntry: React.FC = () => {
                       studentName: student.name,
                       studentId: sId,
                       courseCode: selectedCourse.course.code,
-                      quizScore: 0, midsemScore: 0, examScore: 0, score: 0, grade: 'E'
+                      score: null as any, grade: '-'
                   };
                   // Strip returnReason fields from the base before spreading to
                   // prevent stale return data from contaminating the new record object.
@@ -612,8 +621,8 @@ const ResultsEntry: React.FC = () => {
 
                   const updated: AcademicResult = {
                       ...cleanBase,
-                      score: cappedScore,
-                      grade: cappedGrade,
+                      score: cappedScore as any,
+                      grade: cappedGrade || '',
                       registrationType: regType,
                       status: effectiveStatus,
                       semesterId,
@@ -626,10 +635,10 @@ const ResultsEntry: React.FC = () => {
                       quizScore: isTrail ? undefined : (cleanBase as AcademicResult).quizScore,
                       midsemScore: isTrail ? undefined : (cleanBase as AcademicResult).midsemScore,
                       examScore: isTrail
-                          ? ((cleanBase as AcademicResult).examScore ?? (cleanBase as AcademicResult).score ?? 0)
+                          ? ((cleanBase as AcademicResult).examScore ?? (cleanBase as AcademicResult).score ?? null)
                           : isTutor
                           ? undefined
-                          : (cleanBase as AcademicResult).examScore,
+                          : ((cleanBase as AcademicResult).examScore ?? null),
                       quizMax: isTrail ? 100 : courseConfig.quizMax,
                       midsemMax: isTrail ? 100 : courseConfig.midsemMax,
                       examMax: (isTrail || usesSingleScore) ? 100 : courseConfig.examMax,
@@ -799,7 +808,7 @@ const ResultsEntry: React.FC = () => {
                       // Re-calculate using BOTH helpers to ensure consistency across UI columns
                       const isTrail = isSelectedResitCourse || isResitAttempt(r.registrationType);
                       const { total, grade } = calculateTotalAndGrade(r.quizScore, r.midsemScore, r.examScore, newConfig, isVacationPracticum, isTrail);
-                      return { ...r, score: total, grade };
+                      return { ...r, score: total as any, grade: grade || '-' };
                   }
                   return r;
               }));
@@ -1350,14 +1359,14 @@ const ResultsEntry: React.FC = () => {
                                            <td className="px-4 py-4 text-center font-bold text-slate-900 dark:text-white">
                                                {result.id.startsWith('temp_') ? '-' : isTutor && !usesSingleScore ? (caTotal === '0.0' ? '-' : caTotal) : (
                                                    <span className="flex flex-col items-center gap-0.5">
-                                                       <span>{result.score}</span>
+                                                       <span>{result.score ?? '-'}</span>
                                                        {isTrail && typeof result.score === 'number' && result.score <= 50 && !result.id.startsWith('temp_') && (
                                                            <span className="text-[8px] font-black text-amber-600 uppercase tracking-wider">capped</span>
                                                        )}
                                                    </span>
                                                )}
                                            </td>
-                                           {(!isTutor || usesSingleScore) && <td className={`px-4 py-4 text-center font-bold ${result.grade === 'F' && !result.id.startsWith('temp_') ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>{result.id.startsWith('temp_') ? '-' : result.grade}</td>}
+                                           {(!isTutor || usesSingleScore) && <td className={`px-4 py-4 text-center font-bold ${result.grade === 'F' && !result.id.startsWith('temp_') ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>{result.id.startsWith('temp_') ? '-' : (result.grade || '-')}</td>}
                                            <td className="px-4 py-4">
                                                <Badge variant={[ResultStatus.PUBLISHED, ResultStatus.APPROVED, ResultStatus.DEPT_APPROVED, ResultStatus.PRINCIPAL_APPROVED].includes(result.status) ? 'success' : result.status === ResultStatus.SUBMITTED ? 'info' : 'neutral'} size="sm">{result.status}</Badge>
                                                {result.returnReason && [ResultStatus.DRAFT, ResultStatus.DEPT_RETURNED].includes(result.status) && (

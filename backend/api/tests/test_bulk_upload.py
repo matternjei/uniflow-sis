@@ -189,6 +189,49 @@ class TestBulkUpload(TestCase):
         self.assertEqual(result['midsem_score'], 12.5)
         self.assertTrue(result['is_ca_published'])
 
+    def test_explicit_null_exam_clears_final_score(self):
+        AcademicResult.objects.create(
+            student=self.student_profile,
+            course_code='NUR101',
+            semester_id='2025_2026_1',
+            quiz_score=10,
+            midsem_score=20,
+            exam_score=50,
+            score=60,
+            grade='C',
+            status='DRAFT',
+        )
+
+        response = self.client.post(
+            '/api/v1/results/bulk-upload/',
+            data=json.dumps({
+                'records': [{
+                    'student_id': 'NTC001',
+                    'course_code': 'NUR101',
+                    'semester_id': '2025_2026_1',
+                    'quiz_score': 12,
+                    'midsem_score': 21,
+                    'exam_score': None,
+                    'score': None,
+                    'grade': '',
+                    'status': 'DRAFT',
+                    'is_ca_published': False,
+                }]
+            }),
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        result = AcademicResult.objects.get(
+            student=self.student_profile,
+            course_code='NUR101',
+        )
+        self.assertEqual(result.quiz_score, 12)
+        self.assertEqual(result.midsem_score, 21)
+        self.assertIsNone(result.exam_score)
+        self.assertIsNone(result.score)
+        self.assertEqual(result.grade, '')
+
 
 @override_settings(
     DATABASES={
