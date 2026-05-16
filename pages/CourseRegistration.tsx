@@ -403,7 +403,8 @@ const CourseRegistration: React.FC = () => {
               const inst = mountedInstances.find(m =>
                   m.courseId === courseId &&
                   m.academicYear === activeYear &&
-                  m.semester === activeSem
+                  m.semester === activeSem &&
+                  offeringMatchesStudentProgramme(m, user)
               );
               if (!inst) return [];
               if (!(inst.is_registration_open === true || inst.isRegistrationOpen === true)) {
