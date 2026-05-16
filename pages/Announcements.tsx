@@ -5,10 +5,21 @@ import { useToast } from '../components/Toast';
 import { announcementSchema, validate } from '../services/validation';
 import { Announcement, AnnouncementPriority, AnnouncementAudience, UserRole } from '../types';
 import { draftAnnouncement } from '../services/geminiService';
-import { fetchAnnouncements, createAnnouncement, deleteAnnouncement as deleteAnnouncementService } from '../services/dataService';
+import {
+  fetchAcademicConfig,
+  fetchAnnouncements,
+  fetchAssessmentConfig,
+  fetchMountedCourses,
+  fetchStudentAssessments,
+  fetchStudentRegistrations,
+  createAnnouncement,
+  deleteAnnouncement as deleteAnnouncementService,
+} from '../services/dataService';
 import { PageHeader, Badge, Button, Card, Modal, EmptyState, ConfirmDialog } from '../components/ui';
 import { useFeatures } from '../context/FeatureContext';
 import { Link } from 'react-router-dom';
+
+const academicYearStart = (value?: string | number | null) => String(value || '').split('/')[0];
 
 const Announcements: React.FC = () => {
   const { user } = useAuth();
@@ -20,6 +31,7 @@ const Announcements: React.FC = () => {
   const [filterMode, setFilterMode] = useState<'all' | 'department' | 'urgent'>('all');
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   const [confirmConfig, setConfirmConfig] = useState<{title: string; message: string; variant: 'danger' | 'warning' | 'info'} | null>(null);
+  const [pendingEvaluationCount, setPendingEvaluationCount] = useState(0);
 
   const filtered = useMemo(() => {
     if (filterMode === 'urgent') return announcements.filter(n => n.priority === AnnouncementPriority.URGENT);
@@ -59,6 +71,56 @@ const Announcements: React.FC = () => {
     };
     loadData();
   }, []);
+
+  useEffect(() => {
+    const loadPendingEvaluations = async () => {
+      if (user?.role !== UserRole.STUDENT || !featureFlags.student_lecturer_assessment) {
+        setPendingEvaluationCount(0);
+        return;
+      }
+
+      try {
+        const [assessmentConfig, activeAcademicConfig, mounted, registrations, assessments] = await Promise.all([
+          fetchAssessmentConfig(),
+          fetchAcademicConfig(),
+          fetchMountedCourses(),
+          fetchStudentRegistrations(user.id),
+          fetchStudentAssessments(user.id),
+        ]);
+
+        if (!assessmentConfig?.isActive || !activeAcademicConfig) {
+          setPendingEvaluationCount(0);
+          return;
+        }
+
+        const registeredMountIds = new Set(
+          registrations
+            .filter(r => {
+              const status = (r as any).status || (r as any).registrationStatus;
+              return !status || status === 'REGISTERED' || status === 'PAID';
+            })
+            .map(r => String((r as any).mountId || (r as any).courseId))
+        );
+        const submittedIds = new Set(assessments.map(a => String(a.courseId)));
+        const activeRegisteredMountIds = new Set(
+          mounted.raw
+            .filter(m =>
+              registeredMountIds.has(String(m.mountId || '')) &&
+              academicYearStart(m.academicYear) === academicYearStart(activeAcademicConfig.academicYear) &&
+              String(m.semester) === String(activeAcademicConfig.semester)
+            )
+            .map(m => String(m.mountId))
+        );
+
+        setPendingEvaluationCount([...activeRegisteredMountIds].filter(id => !submittedIds.has(id)).length);
+      } catch (error) {
+        console.error('Failed to load pending tutor evaluations for notice board', error);
+        setPendingEvaluationCount(0);
+      }
+    };
+
+    loadPendingEvaluations();
+  }, [user, featureFlags.student_lecturer_assessment]);
 
   // Sync department when user loads
   useEffect(() => {
@@ -179,7 +241,7 @@ const Announcements: React.FC = () => {
           {/* Main Feed */}
           <div className="lg:col-span-2 space-y-4">
               {/* Pinned System Notice: Tutor Evaluation */}
-              {user?.role === UserRole.STUDENT && featureFlags.student_lecturer_assessment && (
+              {user?.role === UserRole.STUDENT && featureFlags.student_lecturer_assessment && pendingEvaluationCount > 0 && (
                   <div className="flex items-center gap-4 p-4 bg-amber-50 dark:bg-amber-900/20 border-2 border-amber-300 dark:border-amber-700 rounded-xl shadow-sm">
                       <div className="flex-shrink-0 w-10 h-10 bg-amber-100 dark:bg-amber-800/40 rounded-xl flex items-center justify-center text-amber-600 dark:text-amber-400">
                           <i className="fa-solid fa-star text-lg"></i>
@@ -189,7 +251,9 @@ const Announcements: React.FC = () => {
                               <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest">System Notice</span>
                               <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
                           </div>
-                          <p className="text-sm font-bold text-amber-900 dark:text-amber-200">Tutor Evaluation is now open — rate your tutors to view your results.</p>
+                          <p className="text-sm font-bold text-amber-900 dark:text-amber-200">
+                              {pendingEvaluationCount} tutor evaluation{pendingEvaluationCount === 1 ? '' : 's'} pending — rate your tutors to view your results.
+                          </p>
                       </div>
                       <Link
                           to="/evaluation"
