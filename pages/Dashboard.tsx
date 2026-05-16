@@ -261,9 +261,10 @@ const Dashboard: React.FC = () => {
     const initScheduleMonitoring = async () => {
       if (isStudent) {
         try {
+          let profile: Student | undefined;
           try {
             const students = await fetchStudents();
-            const profile = students.find(student => {
+            profile = students.find(student => {
               const raw = student as Student & { firebaseUid?: string };
               return raw.id === user.id
                 || raw.studentId === user.id

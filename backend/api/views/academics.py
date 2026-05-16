@@ -137,7 +137,11 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         qs = CourseOffering.objects.select_related('course', 'tutor').all()
-        if _in_group(user, 'HOD') and not _in_group(user, 'Admin'):
+        if (
+            getattr(self, 'action', None) == 'list'
+            and _in_group(user, 'HOD')
+            and not _in_group(user, 'Admin')
+        ):
             hod_dept = _hod_department_name(user)
             if hod_dept:
                 qs = qs.filter(course__department=hod_dept)

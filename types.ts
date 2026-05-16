@@ -210,6 +210,7 @@ export interface AcademicResult {
   studentName: string;
   studentId: string;
   courseCode: string;
+  courseTitle?: string;
   courseDepartment?: string;
 
   // Assessment Breakdown (Scores are raw, relative to their respective max)
