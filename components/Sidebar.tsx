@@ -141,7 +141,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   useEffect(() => {
     const path = location.pathname;
     const getRouteGroup = (): string | null => {
-      if (['/courses', '/results-entry', '/attendance', '/academic-setup', '/tutor-analytics', '/approvals', '/returned-results', '/timetable', '/exam-timetable', '/calendar'].some(p => path.startsWith(p))) return 'academics';
+      if (['/courses', '/results-entry', '/resit-management', '/attendance', '/academic-setup', '/tutor-analytics', '/approvals', '/returned-results', '/timetable', '/exam-timetable', '/calendar'].some(p => path.startsWith(p))) return 'academics';
       if (['/results', '/admin/requests', '/past-records', '/admin/transcript/generate'].some(p => path.startsWith(p))) return 'records';
       if (['/student-directory', '/promotions', '/clearance', '/graduation', '/nmc-management'].some(p => path.startsWith(p))) return 'students';
       if (['/clinical'].some(p => path.startsWith(p))) return 'clinical';
@@ -348,6 +348,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                     <FeatureGuard feature="staff_result_entry">
                       <NavItem to="/results-entry" icon="fa-solid fa-pen-to-square" label="Result Entry" isActive={isActive('/results-entry')} onClose={onClose} />
                     </FeatureGuard>
+                    <NavItem to="/resit-management" icon="fa-solid fa-rotate" label="Resit Management" isActive={isActive('/resit-management')} onClose={onClose} />
                     <NavItem to="/attendance" icon="fa-solid fa-clipboard-user" label="Attendance" isActive={isActive('/attendance')} onClose={onClose} />
                     <NavItem to="/approvals" icon="fa-solid fa-check-double" label="Approvals" isActive={isActive('/approvals')} onClose={onClose} />
                     <NavItem to="/tutor-analytics" icon="fa-solid fa-chart-pie" label="Assessment Reports" isActive={isActive('/tutor-analytics')} onClose={onClose} />

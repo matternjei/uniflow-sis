@@ -135,6 +135,7 @@ export const recordPayment = django.recordPayment;
 export const getResitMounts = django.getResitMounts;
 export const mountResit = django.mountResit;
 export const registerForResit = django.registerForResit;
+export const getResitManagementData = django.getResitManagementData;
 
 
 // ─── Holds ────────────────────────────────────────────────────────────────────

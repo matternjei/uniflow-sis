@@ -403,6 +403,7 @@ export function mapCourseOffering(raw: Record<string, unknown>): CourseOffering 
         tutorName: (raw.tutorName || '') as string,
         programmeId: String(raw.programmeId || raw.programme_id || ''),
         programmeName: (raw.programmeName || raw.programme_name || '') as string,
+        trailCount: Number(raw.trailCount || raw.trail_count || 0),
     } as unknown as CourseOffering;
 }
 

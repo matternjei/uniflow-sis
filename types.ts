@@ -146,6 +146,7 @@ export interface CourseOffering {
   is_registration_open?: boolean;
   isRegistrationOpen?: boolean;
   semesterType?: 'REGULAR' | 'RESIT';
+  trailCount?: number;
   gradingType?: 'STANDARD' | 'VACATION_PRACTICAL' | 'PATIENT_FAMILY_CARE';
   registrationType?: RegistrationType | string;
 }

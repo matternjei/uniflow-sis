@@ -28,6 +28,7 @@ const ForgotPassword      = lazy(() => import('./pages/ForgotPassword'));
 const GenerateTranscript  = lazy(() => import('./pages/GenerateTranscript'));
 const Dashboard           = lazy(() => import('./pages/Dashboard'));
 const ResultsEntry        = lazy(() => import('./pages/results-entry'));
+const ResitManagement     = lazy(() => import('./pages/resit-management'));
 const CourseRegistration  = lazy(() => import('./pages/course-registration'));
 const TranscriptRequests  = lazy(() => import('./pages/TranscriptRequests'));
 const Attendance          = lazy(() => import('./pages/Attendance'));
@@ -162,6 +163,7 @@ const AppRoutes = () => {
           <Route path="view-result" element={<CurrentStudentRoute><ViewResult /></CurrentStudentRoute>} />
           <Route path="courses" element={<CurrentStudentRoute><CourseRegistration /></CurrentStudentRoute>} />
           <Route path="results-entry" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR]}><ResultsEntry /></RoleRoute>} />
+          <Route path="resit-management" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><ResitManagement /></RoleRoute>} />
           <Route path="attendance" element={<Attendance />} />
           <Route path="requests" element={<TranscriptRequests />} />
           <Route path="approvals" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]}><Approvals /></RoleRoute>} />

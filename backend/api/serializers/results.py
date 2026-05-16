@@ -115,14 +115,30 @@ class ResitMountSerializer(serializers.ModelSerializer):
 
 class ResitRegistrationSerializer(serializers.ModelSerializer):
     resit_mount_detail = ResitMountSerializer(source='resit_mount', read_only=True)
+    student_name = serializers.SerializerMethodField()
+    student_id_number = serializers.CharField(source='student.student_id', read_only=True)
+    original_course_code = serializers.CharField(source='original_result.course_code', read_only=True)
+    original_score = serializers.FloatField(source='original_result.score', read_only=True)
+    original_grade = serializers.CharField(source='original_result.grade', read_only=True)
+    original_status = serializers.CharField(source='original_result.status', read_only=True)
+    original_mount_id = serializers.CharField(source='original_result.mount_id', read_only=True)
+    original_semester_id = serializers.CharField(source='original_result.semester_id', read_only=True)
 
     class Meta:
         model = ResitRegistration
         fields = [
             'id', 'student', 'resit_mount', 'resit_mount_detail',
             'original_result', 'registered_at',
+            'student_name', 'student_id_number',
+            'original_course_code', 'original_score', 'original_grade',
+            'original_status', 'original_mount_id', 'original_semester_id',
         ]
         read_only_fields = ['id', 'registered_at']
+
+    def get_student_name(self, obj):
+        if obj.student and obj.student.user:
+            return obj.student.user.get_full_name() or obj.student.user.username
+        return obj.student.student_id if obj.student else ''
 
 
 # ─── Clinical ─────────────────────────────────────────────────────────────────

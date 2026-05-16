@@ -291,7 +291,7 @@ const ResultsEntry: React.FC = () => {
                   setIsDirty(false);
                   setEnrolledStudentData(regData as unknown as EnrolledStudentMetadata[]);
 
-                  if (!cancelled && regData.length === 0) {
+                  if (!cancelled && regData.length === 0 && selectedCourse.semesterType !== 'RESIT') {
                       showToast("No students found for this course.", 'error');
                   }
               }
@@ -318,7 +318,12 @@ const ResultsEntry: React.FC = () => {
       setSelectedFile(null);
   };
 
-  const filteredCourses = courseList.filter(c => {
+  const shouldShowCourseInPicker = (course: CourseOffering): boolean => {
+      if (course.semesterType !== 'RESIT') return true;
+      return (course.trailCount ?? 0) > 0;
+  };
+
+  const filteredCourses = courseList.filter(shouldShowCourseInPicker).filter(c => {
       const search = courseSearchTerm.toLowerCase();
       const originalMatch = c.course.code.toLowerCase().includes(search) || c.course.title.toLowerCase().includes(search);
       // Expansion: Also match against the combined "CODE - Title" string to prevent "no active matches" when selected

@@ -9,6 +9,7 @@ const pathLabels: Record<string, string> = {
   '/view-result': 'View Result',
   '/courses': 'My Courses',
   '/results-entry': 'Result Entry',
+  '/resit-management': 'Resit Management',
   '/attendance': 'Attendance',
   '/requests': 'Document Requests',
   '/approvals': 'Approvals',

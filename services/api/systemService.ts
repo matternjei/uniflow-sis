@@ -806,6 +806,34 @@ export function courseOfferingBelongsToTutor(offering: Record<string, unknown>, 
     ].some(value => value != null && tutorIdentifiers.has(String(value)));
 }
 
+async function attachTrailCounts(offerings: CourseOffering[]): Promise<CourseOffering[]> {
+    const resitOfferings = offerings.filter(offering => offering.semesterType === 'RESIT');
+    if (resitOfferings.length === 0) return offerings;
+
+    const registrations = await fetchList<Record<string, unknown>>('/resit-registrations/');
+    const counts = new Map<string, number>();
+    registrations.forEach(registration => {
+        const detail = registration.resitMountDetail;
+        if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return;
+        const mount = detail as Record<string, unknown>;
+        const courseCode = String(mount.courseCode || '');
+        const semesterId = String(mount.semesterId || '');
+        if (!courseCode || !semesterId) return;
+        const key = `${courseCode}|${semesterId}`;
+        counts.set(key, (counts.get(key) || 0) + 1);
+    });
+
+    return offerings.map(offering => {
+        if (offering.semesterType !== 'RESIT') return offering;
+        const semesterId = `${offering.year}_${offering.year + 1}_${offering.semester}_RESIT`;
+        const derivedTrailCount = counts.get(`${offering.course.code}|${semesterId}`) || 0;
+        return {
+            ...offering,
+            trailCount: Math.max(offering.trailCount ?? 0, derivedTrailCount),
+        };
+    });
+}
+
 export async function fetchActiveCoursesForEntry(
     role: string,
     userId: string,
@@ -821,6 +849,7 @@ export async function fetchActiveCoursesForEntry(
             semester: activeConfig?.semester,
             year: Number.isFinite(year) ? year : undefined,
         });
+        offerings = await attachTrailCounts(offerings);
     } else {
         offerings = await getCourseOfferings();
     }

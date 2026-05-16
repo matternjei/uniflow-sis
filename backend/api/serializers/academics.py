@@ -50,6 +50,7 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
     tutor_name = serializers.SerializerMethodField()
     tutor_firebase_uid = serializers.SerializerMethodField()
     programme_name = serializers.SerializerMethodField()
+    trail_count = serializers.SerializerMethodField()
 
     class Meta:
         model = CourseOffering
@@ -59,7 +60,7 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
             'semester', 'year', 'enrolled', 'capacity',
             'type', 'level', 'programme_id', 'programme_name',
             'is_registration_open', 'registration_deadline',
-            'grading_type', 'semester_type',
+            'grading_type', 'semester_type', 'trail_count',
         ]
         extra_kwargs = {
             'programme_id': {'required': False, 'allow_blank': True},
@@ -75,6 +76,15 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
         if obj.tutor:
             return obj.tutor.username
         return None
+
+    def get_trail_count(self, obj):
+        if obj.semester_type != 'RESIT':
+            return 0
+        base_semester_id = obj.standard_semester_id
+        return ResitRegistration.objects.filter(
+            resit_mount__course_code=obj.course.code,
+            resit_mount__semester_id__in=[base_semester_id, f'{base_semester_id}_RESIT'],
+        ).count()
 
     def get_programme_name(self, obj):
         raw_programme_id = str(obj.programme_id or '').strip()
