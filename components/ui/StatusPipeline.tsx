@@ -11,6 +11,8 @@ interface StatusPipelineProps {
   currentStep: string;
   className?: string;
   size?: 'sm' | 'md';
+  onStepClick?: (stepKey: string) => void;
+  isStepClickable?: (stepKey: string) => boolean;
 }
 
 const StatusPipeline: React.FC<StatusPipelineProps> = ({
@@ -18,6 +20,8 @@ const StatusPipeline: React.FC<StatusPipelineProps> = ({
   currentStep,
   className = '',
   size = 'md',
+  onStepClick,
+  isStepClickable,
 }) => {
   const currentIndex = steps.findIndex((s) => s.key === currentStep);
 
@@ -27,10 +31,20 @@ const StatusPipeline: React.FC<StatusPipelineProps> = ({
         const isCompleted = i < currentIndex;
         const isCurrent = i === currentIndex;
         const isLast = i === steps.length - 1;
+        const canClick = Boolean(onStepClick && (isStepClickable ? isStepClickable(step.key) : true));
+        const StepShell = canClick ? 'button' : 'div';
 
         return (
           <React.Fragment key={step.key}>
-            <div className="flex flex-col items-center relative">
+            <StepShell
+              type={canClick ? 'button' : undefined}
+              onClick={canClick ? () => onStepClick?.(step.key) : undefined}
+              aria-current={isCurrent ? 'step' : undefined}
+              className={`
+                flex flex-col items-center relative rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-600/30
+                ${canClick ? 'cursor-pointer group' : ''}
+              `.trim()}
+            >
               {/* Circle */}
               <div
                 className={`
@@ -41,6 +55,7 @@ const StatusPipeline: React.FC<StatusPipelineProps> = ({
                     : isCurrent
                       ? 'bg-brand-700 border-brand-700 text-white'
                       : 'bg-white dark:bg-slate-800 border-[#bec9c5] dark:border-slate-600 text-slate-400 dark:text-slate-500'}
+                  ${canClick && !isCurrent ? 'group-hover:border-brand-500 group-hover:text-brand-700 dark:group-hover:text-brand-300' : ''}
                 `.trim()}
               >
                 {isCompleted ? (
@@ -61,11 +76,12 @@ const StatusPipeline: React.FC<StatusPipelineProps> = ({
                   ${isCompleted || isCurrent
                     ? 'text-slate-900 dark:text-white font-medium'
                     : 'text-slate-400 dark:text-slate-500'}
+                  ${canClick && !isCurrent ? 'group-hover:text-brand-700 dark:group-hover:text-brand-300' : ''}
                 `.trim()}
               >
                 {step.label}
               </span>
-            </div>
+            </StepShell>
 
             {/* Connector line */}
             {!isLast && (

@@ -544,6 +544,32 @@ const Approvals: React.FC = () => {
         (activeTab === 'dept' ? deptResults : principalResults).map(departmentLabel).filter(Boolean)
     )).sort();
     const courseOptions = groupByCourse(activeResultsForPicker);
+    const principalQueueHasRows = principalResults.length > 0;
+    const hasDeptApprovedRows = principalResults.some(r => r.status === ResultStatus.DEPT_APPROVED);
+    const hasPrincipalApprovedRows = principalResults.some(r => r.status === ResultStatus.PRINCIPAL_APPROVED);
+    const approvalPipelineStep =
+        activeTab === 'dept'
+            ? 'submitted'
+            : activeTab === 'principal'
+            ? (!loading && !principalQueueHasRows ? 'published' : hasPrincipalApprovedRows && !hasDeptApprovedRows ? 'principal_approved' : 'dept_approved')
+            : 'published';
+    const handlePipelineStepClick = (stepKey: string) => {
+        if (stepKey === 'submitted' && visibleTabs.includes('dept')) {
+            setActiveTab('dept');
+            return;
+        }
+        if (
+            (stepKey === 'dept_approved' || stepKey === 'principal_approved' || stepKey === 'published') &&
+            visibleTabs.includes('principal')
+        ) {
+            setActiveTab('principal');
+        }
+    };
+    const isPipelineStepClickable = (stepKey: string) => {
+        if (stepKey === 'submitted') return visibleTabs.includes('dept');
+        if (stepKey === 'dept_approved' || stepKey === 'principal_approved' || stepKey === 'published') return visibleTabs.includes('principal');
+        return false;
+    };
 
     return (
         <div className="relative space-y-5 pb-20">
@@ -571,7 +597,9 @@ const Approvals: React.FC = () => {
                         { key: 'principal_approved', label: 'Principal Approved', icon: 'fa-solid fa-shield-check' },
                         { key: 'published', label: 'Published', icon: 'fa-solid fa-globe' },
                     ]}
-                    currentStep={activeTab === 'dept' ? 'submitted' : activeTab === 'principal' ? 'dept_approved' : 'published'}
+                    currentStep={approvalPipelineStep}
+                    onStepClick={handlePipelineStepClick}
+                    isStepClickable={isPipelineStepClickable}
                     size="sm"
                 />
             </Card>
