@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { AcademicResult, UserRole } from '../types';
+import { AcademicResult, Department, Programme, UserRole } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { getAllResults, getPublishedResultSummary, PublishedResultCourseSummary } from '../services/dataService';
+import { getAllResults, getDepartments, getProgrammes, getPublishedResultSummary, PublishedResultCourseSummary } from '../services/dataService';
 import { useActiveSession } from '../hooks/useActiveSession';
 import SessionSelect from '../components/admin/SessionSelect';
 import SemesterSelect from '../components/admin/SemesterSelect';
@@ -53,6 +53,11 @@ const formatDate = (value?: string | null) => {
     }).format(date);
 };
 
+const programmeDepartmentValue = (programme: Programme) =>
+    String((programme as Programme & { department?: string | number; departmentId?: string | number }).department
+        ?? programme.departmentId
+        ?? '');
+
 const PublishedResults: React.FC = () => {
     const { user } = useAuth();
     const {
@@ -64,6 +69,10 @@ const PublishedResults: React.FC = () => {
     } = useActiveSession();
     const [selectedSessionId, setSelectedSessionId] = useState('');
     const [selectedSemesterId, setSelectedSemesterId] = useState('');
+    const [selectedDepartment, setSelectedDepartment] = useState('');
+    const [selectedProgrammeId, setSelectedProgrammeId] = useState('');
+    const [departments, setDepartments] = useState<Department[]>([]);
+    const [programmes, setProgrammes] = useState<Programme[]>([]);
     const [summaries, setSummaries] = useState<PublishedResultCourseSummary[]>([]);
     const [results, setResults] = useState<AcademicResult[]>([]);
     const [selectedCourseCode, setSelectedCourseCode] = useState('');
@@ -74,12 +83,13 @@ const PublishedResults: React.FC = () => {
     const [error, setError] = useState<string | null>(null);
 
     const allowed = [UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL];
+    const canSelectDepartment = user?.role === UserRole.ADMIN || user?.role === UserRole.PRINCIPAL;
     const selectedSession = useMemo(
-        () => sessions.find(s => s.id === selectedSessionId) ?? null,
+        () => sessions.find(s => String(s.id) === String(selectedSessionId)) ?? null,
         [sessions, selectedSessionId],
     );
     const selectedSemester = useMemo(
-        () => semesters.find(s => s.id === selectedSemesterId) ?? null,
+        () => semesters.find(s => String(s.id) === String(selectedSemesterId)) ?? null,
         [semesters, selectedSemesterId],
     );
     const selectedSemesterLabel = selectedSemester
@@ -89,6 +99,22 @@ const PublishedResults: React.FC = () => {
         selectedSession?.label ?? selectedSemester?.academicSessionLabel,
         selectedSemester?.semesterNumber,
         selectedSemester?.semesterType,
+    );
+    const selectedDepartmentRow = useMemo(
+        () => departments.find(department => department.name === selectedDepartment) ?? null,
+        [departments, selectedDepartment],
+    );
+    const filteredProgrammes = useMemo(() => {
+        if (!selectedDepartmentRow) return programmes;
+        const departmentId = String(selectedDepartmentRow.id);
+        return programmes.filter(programme => {
+            const value = programmeDepartmentValue(programme);
+            return value === departmentId || value === selectedDepartmentRow.name;
+        });
+    }, [programmes, selectedDepartmentRow]);
+    const selectedProgramme = useMemo(
+        () => programmes.find(programme => String(programme.id) === String(selectedProgrammeId)) ?? null,
+        [programmes, selectedProgrammeId],
     );
 
     useEffect(() => {
@@ -100,9 +126,40 @@ const PublishedResults: React.FC = () => {
     }, [activeSemester, selectedSemesterId]);
 
     useEffect(() => {
+        let cancelled = false;
+        const loadFilters = async () => {
+            try {
+                const [departmentRows, programmeRows] = await Promise.all([
+                    getDepartments(),
+                    getProgrammes(),
+                ]);
+                if (cancelled) return;
+                setDepartments(departmentRows);
+                setProgrammes(programmeRows);
+            } catch (e) {
+                console.error('Failed to load published-result filters:', e);
+                if (!cancelled) {
+                    setDepartments([]);
+                    setProgrammes([]);
+                }
+            }
+        };
+        loadFilters();
+        return () => { cancelled = true; };
+    }, []);
+
+    useEffect(() => {
+        if (!selectedProgrammeId) return;
+        if (!filteredProgrammes.some(programme => String(programme.id) === String(selectedProgrammeId))) {
+            setSelectedProgrammeId('');
+        }
+    }, [filteredProgrammes, selectedProgrammeId]);
+
+    useEffect(() => {
         if (!selectedSessionId || sessionLoading) return;
         const semesterBelongsToSession = semesters.some(
-            semester => semester.id === selectedSemesterId && String(semester.academicSession) === String(selectedSessionId),
+            semester => String(semester.id) === String(selectedSemesterId)
+                && String(semester.academicSession) === String(selectedSessionId),
         );
         if (selectedSemesterId && semesterBelongsToSession) return;
         const preferred = String(activeSemester?.academicSession ?? '') === String(selectedSessionId)
@@ -114,7 +171,7 @@ const PublishedResults: React.FC = () => {
     useEffect(() => {
         setSelectedCourseCode('');
         setPage(1);
-    }, [selectedSessionId, selectedSemesterId]);
+    }, [selectedSessionId, selectedSemesterId, selectedDepartment, selectedProgrammeId]);
 
     useEffect(() => {
         if (!selectedResultSemesterId) {
@@ -130,8 +187,18 @@ const PublishedResults: React.FC = () => {
             setError(null);
             try {
                 const [summaryRows, resultRows] = await Promise.all([
-                    getPublishedResultSummary(selectedResultSemesterId),
-                    getAllResults({ status: 'PUBLISHED', semester_id: selectedResultSemesterId }),
+                    getPublishedResultSummary(selectedResultSemesterId, {
+                        department: canSelectDepartment ? selectedDepartment : undefined,
+                        programmeId: selectedProgrammeId || undefined,
+                        programme: selectedProgramme?.name,
+                    }),
+                    getAllResults({
+                        status: 'PUBLISHED',
+                        semester_id: selectedResultSemesterId,
+                        department: canSelectDepartment ? selectedDepartment : undefined,
+                        programme_id: selectedProgrammeId || undefined,
+                        programme: selectedProgramme?.name,
+                    }),
                 ]);
                 if (cancelled) return;
                 const publishedOnly = summaryRows
@@ -158,7 +225,7 @@ const PublishedResults: React.FC = () => {
         };
         load();
         return () => { cancelled = true; };
-    }, [selectedResultSemesterId]);
+    }, [selectedResultSemesterId, canSelectDepartment, selectedDepartment, selectedProgrammeId, selectedProgramme?.name]);
 
     const filteredSummaries = useMemo(() => {
         const term = search.trim().toLowerCase();
@@ -245,7 +312,7 @@ const PublishedResults: React.FC = () => {
             />
 
             <Card padding="md" className="published-print">
-                <div className="no-print grid grid-cols-1 gap-4 lg:grid-cols-3">
+                <div className="no-print grid grid-cols-1 gap-4 lg:grid-cols-5">
                     <SessionSelect
                         value={selectedSessionId}
                         onChange={setSelectedSessionId}
@@ -259,6 +326,41 @@ const PublishedResults: React.FC = () => {
                         filter={{ academicSession: selectedSessionId || undefined }}
                         loading={sessionLoading}
                     />
+                    {canSelectDepartment && (
+                        <label className="block text-xs font-bold uppercase text-slate-500">
+                            Department
+                            <select
+                                value={selectedDepartment}
+                                onChange={e => {
+                                    setSelectedDepartment(e.target.value);
+                                    setSelectedProgrammeId('');
+                                }}
+                                className="mt-1 w-full rounded-lg border border-[#bec9c5] bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+                            >
+                                <option value="">All departments</option>
+                                {departments.map(department => (
+                                    <option key={department.id} value={department.name}>
+                                        {department.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                    )}
+                    <label className="block text-xs font-bold uppercase text-slate-500">
+                        Programme
+                        <select
+                            value={selectedProgrammeId}
+                            onChange={e => setSelectedProgrammeId(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-[#bec9c5] bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+                        >
+                            <option value="">All programmes</option>
+                            {filteredProgrammes.map(programme => (
+                                <option key={programme.id} value={programme.id}>
+                                    {programme.name}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
                     <Input
                         label="Search"
                         value={search}

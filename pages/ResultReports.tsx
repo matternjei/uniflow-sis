@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { UserRole, CourseOffering } from '../types';
+import { UserRole, CourseOffering, Department, Programme } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
     getSemesterResultSummary,
     getCourseResultReport,
     getCourseOfferings,
+    getDepartments,
+    getProgrammes,
     SemesterResultSummary,
     CourseResultReport,
 } from '../services/dataService';
@@ -46,6 +48,11 @@ const semesterResultId = (sessionLabel?: string, semesterNumber?: number, semest
     return semesterType === 'RESIT' ? `${base}_RESIT` : base;
 };
 
+const programmeDepartmentValue = (programme: Programme) =>
+    String((programme as Programme & { department?: string | number; departmentId?: string | number }).department
+        ?? programme.departmentId
+        ?? '');
+
 const ResultReports: React.FC = () => {
     const { user } = useAuth();
     const {
@@ -57,21 +64,28 @@ const ResultReports: React.FC = () => {
     } = useActiveSession();
     const [selectedSessionId, setSelectedSessionId] = useState('');
     const [selectedSemesterId, setSelectedSemesterId] = useState('');
+    const [selectedDepartment, setSelectedDepartment] = useState('');
+    const [selectedProgrammeId, setSelectedProgrammeId] = useState('');
     const [selectedCourseCode, setSelectedCourseCode] = useState('');
+    const [departments, setDepartments] = useState<Department[]>([]);
+    const [programmes, setProgrammes] = useState<Programme[]>([]);
     const [courseOptions, setCourseOptions] = useState<CourseOffering[]>([]);
     const [summary, setSummary] = useState<SemesterResultSummary | null>(null);
     const [courseReport, setCourseReport] = useState<CourseResultReport | null>(null);
-    const [loading, setLoading] = useState(false);
+    const [summaryLoading, setSummaryLoading] = useState(false);
+    const [courseReportLoading, setCourseReportLoading] = useState(false);
     const [coursesLoading, setCoursesLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const courseReportRequestRef = useRef(0);
 
     const allowed = [UserRole.HOD, UserRole.PRINCIPAL, UserRole.ADMIN];
+    const canSelectDepartment = user?.role === UserRole.ADMIN || user?.role === UserRole.PRINCIPAL;
     const selectedSession = useMemo(
-        () => sessions.find(s => s.id === selectedSessionId) ?? null,
+        () => sessions.find(s => String(s.id) === String(selectedSessionId)) ?? null,
         [sessions, selectedSessionId],
     );
     const selectedSemester = useMemo(
-        () => semesters.find(s => s.id === selectedSemesterId) ?? null,
+        () => semesters.find(s => String(s.id) === String(selectedSemesterId)) ?? null,
         [semesters, selectedSemesterId],
     );
     const selectedSemesterLabel = selectedSemester
@@ -82,6 +96,31 @@ const ResultReports: React.FC = () => {
         selectedSemester?.semesterNumber,
         selectedSemester?.semesterType,
     );
+    const selectedDepartmentRow = useMemo(
+        () => departments.find(department => department.name === selectedDepartment) ?? null,
+        [departments, selectedDepartment],
+    );
+    const filteredProgrammes = useMemo(() => {
+        if (!selectedDepartmentRow) return programmes;
+        const departmentId = String(selectedDepartmentRow.id);
+        return programmes.filter(programme => {
+            const value = programmeDepartmentValue(programme);
+            return value === departmentId || value === selectedDepartmentRow.name;
+        });
+    }, [programmes, selectedDepartmentRow]);
+    const selectedProgramme = useMemo(
+        () => programmes.find(programme => String(programme.id) === String(selectedProgrammeId)) ?? null,
+        [programmes, selectedProgrammeId],
+    );
+    const courseChoices = useMemo(() => {
+        const byCode = new Map<string, CourseOffering>();
+        courseOptions.forEach((offering) => {
+            if (offering.course?.code && !byCode.has(offering.course.code)) {
+                byCode.set(offering.course.code, offering);
+            }
+        });
+        return Array.from(byCode.values());
+    }, [courseOptions]);
 
     useEffect(() => {
         if (!selectedSessionId && activeSession?.id) setSelectedSessionId(activeSession.id);
@@ -92,9 +131,40 @@ const ResultReports: React.FC = () => {
     }, [activeSemester, selectedSemesterId]);
 
     useEffect(() => {
+        let cancelled = false;
+        const loadFilters = async () => {
+            try {
+                const [departmentRows, programmeRows] = await Promise.all([
+                    getDepartments(),
+                    getProgrammes(),
+                ]);
+                if (cancelled) return;
+                setDepartments(departmentRows);
+                setProgrammes(programmeRows);
+            } catch (e) {
+                console.error('Failed to load report filters:', e);
+                if (!cancelled) {
+                    setDepartments([]);
+                    setProgrammes([]);
+                }
+            }
+        };
+        loadFilters();
+        return () => { cancelled = true; };
+    }, []);
+
+    useEffect(() => {
+        if (!selectedProgrammeId) return;
+        if (!filteredProgrammes.some(programme => String(programme.id) === String(selectedProgrammeId))) {
+            setSelectedProgrammeId('');
+        }
+    }, [filteredProgrammes, selectedProgrammeId]);
+
+    useEffect(() => {
         if (!selectedSessionId || sessionLoading) return;
         const semesterBelongsToSession = semesters.some(
-            semester => semester.id === selectedSemesterId && String(semester.academicSession) === String(selectedSessionId),
+            semester => String(semester.id) === String(selectedSemesterId)
+                && String(semester.academicSession) === String(selectedSessionId),
         );
         if (selectedSemesterId && semesterBelongsToSession) return;
         const preferred = String(activeSemester?.academicSession ?? '') === String(selectedSessionId)
@@ -107,11 +177,14 @@ const ResultReports: React.FC = () => {
         setSelectedCourseCode('');
         setSummary(null);
         setCourseReport(null);
-    }, [selectedSessionId, selectedSemesterId]);
+        courseReportRequestRef.current += 1;
+        setCourseReportLoading(false);
+    }, [selectedSessionId, selectedSemesterId, selectedDepartment, selectedProgrammeId]);
 
     useEffect(() => {
         if (!selectedSemester || !selectedSession) {
             setCourseOptions([]);
+            setCoursesLoading(false);
             return;
         }
         let cancelled = false;
@@ -121,6 +194,9 @@ const ResultReports: React.FC = () => {
                 const data = await getCourseOfferings({
                     semester: String(selectedSemester.semesterNumber),
                     year: selectedSession.startYear,
+                    semesterType: selectedSemester.semesterType,
+                    department: canSelectDepartment ? selectedDepartment : undefined,
+                    programmeId: selectedProgrammeId || undefined,
                 });
                 if (!cancelled) setCourseOptions(data);
             } catch (e) {
@@ -132,42 +208,65 @@ const ResultReports: React.FC = () => {
         };
         loadCourses();
         return () => { cancelled = true; };
-    }, [selectedSemester, selectedSession]);
-
-    if (!user || !allowed.includes(user.role)) return <Navigate to="/" replace />;
+    }, [selectedSemester, selectedSession, canSelectDepartment, selectedDepartment, selectedProgrammeId]);
 
     const loadSemesterSummary = async () => {
         if (!selectedSemester) return;
-        setLoading(true);
+        courseReportRequestRef.current += 1;
+        setCourseReportLoading(false);
+        setSummaryLoading(true);
         setError(null);
         setCourseReport(null);
         try {
-            setSummary(await getSemesterResultSummary(selectedResultSemesterId));
+            setSummary(await getSemesterResultSummary(selectedResultSemesterId, {
+                department: canSelectDepartment ? selectedDepartment : undefined,
+                programmeId: selectedProgrammeId || undefined,
+                programme: selectedProgramme?.name,
+            }));
         } catch (e: unknown) {
             setError(e instanceof Error ? e.message : 'Failed to load semester summary.');
         } finally {
-            setLoading(false);
+            setSummaryLoading(false);
         }
     };
 
-    const loadCourseReport = async () => {
-        if (!selectedSemester || !selectedCourseCode) return;
-        setLoading(true);
+    const loadCourseReportFor = async (courseCode: string) => {
+        if (!selectedSemester || !courseCode) return;
+        const requestId = courseReportRequestRef.current + 1;
+        courseReportRequestRef.current = requestId;
+        setCourseReportLoading(true);
         setError(null);
         setSummary(null);
         try {
-            const report = await getCourseResultReport(`${selectedCourseCode}|${selectedResultSemesterId}`);
-            const offering = courseOptions.find(c => c.course.code === selectedCourseCode);
+            const report = await getCourseResultReport(`${courseCode}|${selectedResultSemesterId}`, {
+                department: canSelectDepartment ? selectedDepartment : undefined,
+                programmeId: selectedProgrammeId || undefined,
+                programme: selectedProgramme?.name,
+            });
+            if (requestId !== courseReportRequestRef.current) return;
+            const offering = courseChoices.find(c => c.course.code === courseCode);
             setCourseReport({
                 ...report,
                 courseTitle: offering?.course.title || report.courseTitle || '',
             });
         } catch (e: unknown) {
+            if (requestId !== courseReportRequestRef.current) return;
             setError(e instanceof Error ? e.message : 'Failed to load course report.');
         } finally {
-            setLoading(false);
+            if (requestId === courseReportRequestRef.current) setCourseReportLoading(false);
         }
     };
+
+    const loadCourseReport = async () => {
+        await loadCourseReportFor(selectedCourseCode);
+    };
+
+    useEffect(() => {
+        if (!selectedSemester || !selectedCourseCode || !selectedResultSemesterId) return;
+        loadCourseReportFor(selectedCourseCode);
+    }, [selectedSemester, selectedCourseCode, selectedResultSemesterId]);
+
+    if (!user || !allowed.includes(user.role)) return <Navigate to="/" replace />;
 
     const exportSummaryCSV = () => {
         if (!summary) return;
@@ -219,7 +318,7 @@ const ResultReports: React.FC = () => {
 
             <Card padding="md">
                 <h2 className="mb-4 text-sm font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">Generate Report</h2>
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-6">
                     <SessionSelect
                         value={selectedSessionId}
                         onChange={setSelectedSessionId}
@@ -241,27 +340,68 @@ const ResultReports: React.FC = () => {
                         disabled={!selectedSessionId}
                         className="lg:col-span-1"
                     />
+                    {canSelectDepartment && (
+                        <label className="block text-xs font-bold uppercase text-slate-500 lg:col-span-1">
+                            Department
+                            <select
+                                value={selectedDepartment}
+                                onChange={e => {
+                                    setSelectedDepartment(e.target.value);
+                                    setSelectedProgrammeId('');
+                                }}
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                            >
+                                <option value="">All departments</option>
+                                {departments.map(department => (
+                                    <option key={department.id} value={department.name}>
+                                        {department.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                    )}
+                    <label className="block text-xs font-bold uppercase text-slate-500 lg:col-span-1">
+                        Programme
+                        <select
+                            value={selectedProgrammeId}
+                            onChange={e => setSelectedProgrammeId(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        >
+                            <option value="">All programmes</option>
+                            {filteredProgrammes.map(programme => (
+                                <option key={programme.id} value={programme.id}>
+                                    {programme.name}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
                     <label className="block text-xs font-bold uppercase text-slate-500 lg:col-span-1">
                         Per-Course Class List
                         <select
                             value={selectedCourseCode}
                             onChange={e => setSelectedCourseCode(e.target.value)}
-                            disabled={!selectedSemesterId || coursesLoading || courseOptions.length === 0}
+                            disabled={!selectedSemesterId || coursesLoading || courseChoices.length === 0}
                             className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                         >
-                            <option value="">{coursesLoading ? 'Loading courses...' : 'Select a mounted course'}</option>
-                            {courseOptions.map(m => (
-                                <option key={m.id} value={m.course.code}>
+                            <option value="">
+                                {coursesLoading
+                                    ? 'Loading courses...'
+                                    : courseChoices.length === 0
+                                        ? 'No mounted courses for selected semester'
+                                        : 'Select a mounted course'}
+                            </option>
+                            {courseChoices.map(m => (
+                                <option key={m.course.code} value={m.course.code}>
                                     {m.course.code} - {m.course.title}
                                 </option>
                             ))}
                         </select>
                     </label>
                     <div className="flex flex-col justify-end gap-2 lg:col-span-1">
-                        <Button variant="primary" onClick={loadSemesterSummary} disabled={!selectedResultSemesterId || loading} loading={loading}>
+                        <Button variant="primary" onClick={loadSemesterSummary} disabled={!selectedResultSemesterId || summaryLoading} loading={summaryLoading}>
                             Load Semester Summary
                         </Button>
-                        <Button variant="secondary" onClick={loadCourseReport} disabled={!selectedResultSemesterId || !selectedCourseCode || loading} loading={loading}>
+                        <Button variant="secondary" onClick={loadCourseReport} disabled={!selectedResultSemesterId || !selectedCourseCode || courseReportLoading} loading={courseReportLoading}>
                             Load Course Report
                         </Button>
                     </div>

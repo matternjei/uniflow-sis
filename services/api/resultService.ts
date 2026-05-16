@@ -194,12 +194,24 @@ export interface PublishedResultCourseSummary {
     publishedAt?: string | null;
 }
 
-export async function getPublishedResultSummary(semesterId: string): Promise<PublishedResultCourseSummary[]> {
-    return apiFetch<PublishedResultCourseSummary[]>(`/results/published-summary/${qs({ semester_id: semesterId })}`);
+export interface ResultReportFilters {
+    department?: string;
+    programmeId?: string;
+    programme?: string;
+}
+
+export async function getPublishedResultSummary(semesterId: string, filters: ResultReportFilters = {}): Promise<PublishedResultCourseSummary[]> {
+    return apiFetch<PublishedResultCourseSummary[]>(`/results/published-summary/${qs({
+        semester_id: semesterId,
+        department: filters.department,
+        programme_id: filters.programmeId,
+        programme: filters.programme,
+    })}`);
 }
 
 export async function getAllResults(params?: {
     status?: string; semester_id?: string; search?: string; student?: string; course_code?: string;
+    department?: string; programme_id?: string; programme?: string;
 }): Promise<AcademicResult[]> {
     const raw = await fetchList<Record<string, unknown>>(`/results/${qs(params ?? {})}`);
     return raw.map(mapResult);
@@ -247,7 +259,7 @@ export interface SemesterResultSummary {
     gradeDistribution?: Record<string, number>;
 }
 
-export async function getCourseResultReport(mountId: string): Promise<CourseResultReport> {
+export async function getCourseResultReport(mountId: string, filters: ResultReportFilters = {}): Promise<CourseResultReport> {
     const [courseCode, semesterId] = mountId.includes('|')
         ? mountId.split('|', 2)
         : [mountId, undefined];
@@ -255,6 +267,9 @@ export async function getCourseResultReport(mountId: string): Promise<CourseResu
         status: 'PUBLISHED',
         course_code: courseCode,
         ...(semesterId ? { semester_id: semesterId } : {}),
+        department: filters.department,
+        programme_id: filters.programmeId,
+        programme: filters.programme,
     });
     const rows = results.map(r => ({
         studentId: r.studentId,
@@ -291,8 +306,14 @@ export async function getCourseResultReport(mountId: string): Promise<CourseResu
     };
 }
 
-export async function getSemesterResultSummary(semesterId: string): Promise<SemesterResultSummary> {
-    const results = await getAllResults({ status: 'PUBLISHED', semester_id: semesterId });
+export async function getSemesterResultSummary(semesterId: string, filters: ResultReportFilters = {}): Promise<SemesterResultSummary> {
+    const results = await getAllResults({
+        status: 'PUBLISHED',
+        semester_id: semesterId,
+        department: filters.department,
+        programme_id: filters.programmeId,
+        programme: filters.programme,
+    });
     const totalResults = results.length;
     const passCount = results.filter(r => Number(r.score ?? 0) >= 50).length;
     const failCount = totalResults - passCount;

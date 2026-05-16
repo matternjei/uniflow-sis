@@ -137,14 +137,29 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         qs = CourseOffering.objects.select_related('course', 'tutor').all()
+        if _in_group(user, 'HOD') and not _in_group(user, 'Admin'):
+            hod_dept = _hod_department_name(user)
+            if hod_dept:
+                qs = qs.filter(course__department=hod_dept)
+            else:
+                qs = qs.none()
         if _in_group(user, 'Tutor') and not _in_group(user, 'Admin', 'HOD'):
             qs = qs.filter(_tutor_user_filter(user))
         semester = self.request.query_params.get('semester')
         year = self.request.query_params.get('year')
+        semester_type = self.request.query_params.get('semester_type')
+        department = self.request.query_params.get('department')
+        programme_id = self.request.query_params.get('programme_id')
         if semester:
             qs = qs.filter(semester=semester)
         if year:
             qs = qs.filter(year=year)
+        if semester_type:
+            qs = qs.filter(semester_type=semester_type)
+        if department:
+            qs = qs.filter(course__department=department)
+        if programme_id:
+            qs = qs.filter(programme_id=str(programme_id))
         if (
             self.request.query_params.get('for_results_entry') in ('1', 'true', 'yes')
             and _in_group(user, 'Tutor')
@@ -799,7 +814,11 @@ class ProgrammeViewSet(viewsets.ModelViewSet):
         if _in_group(user, 'Admin'):
             return qs
         if _in_group(user, 'HOD'):
-            return qs.filter(department__hod=user)
+            hod_dept = _hod_department_name(user)
+            scoped = qs.filter(department__hod=user)
+            if hod_dept:
+                scoped = scoped | qs.filter(department__name=hod_dept)
+            return scoped.distinct()
         return qs
 
 

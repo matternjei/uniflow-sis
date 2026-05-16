@@ -270,6 +270,51 @@ def _score_context(row_number: int, profile=None, course_code: str = '') -> str:
     return f'Row {row_number}: {student_label} / {course_label}'
 
 
+def _programme_result_filter(programme_id='', programme_name=''):
+    programme_id = str(programme_id or '').strip()
+    programme_name = str(programme_name or '').strip()
+    names = set()
+    programme_ids = set()
+
+    if programme_id:
+        programme_ids.add(programme_id)
+        programme = Programme.objects.filter(pk=programme_id).first() if programme_id.isdigit() else None
+        if programme:
+            names.add(programme.name)
+        legacy_programme = Programme.objects.filter(legacy_firestore_id=programme_id).first()
+        if legacy_programme:
+            names.add(legacy_programme.name)
+            programme_ids.add(str(legacy_programme.pk))
+
+    if programme_name:
+        names.add(programme_name)
+        for programme in Programme.objects.filter(name__iexact=programme_name):
+            programme_ids.add(str(programme.pk))
+
+    query = Q()
+    for name in names:
+        query |= Q(student__program__iexact=name)
+    if programme_ids:
+        mount_ids = [
+            str(pk) for pk in CourseOffering.objects.filter(programme_id__in=programme_ids)
+            .values_list('pk', flat=True)
+        ]
+        if mount_ids:
+            query |= Q(mount_id__in=mount_ids)
+    return query
+
+
+def _department_result_filter(department=''):
+    department = str(department or '').strip()
+    if not department:
+        return Q()
+    dept_codes = set(Course.objects.filter(department=department).values_list('code', flat=True))
+    query = Q(student__department__iexact=department)
+    if dept_codes:
+        query |= Q(course_code__in=dept_codes)
+    return query
+
+
 def _to_optional_float(value):
     if value in (None, ''):
         return None
@@ -371,6 +416,17 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         student_filter = self.request.query_params.get('student')
         if student_filter:
             qs = qs.filter(student__student_id=student_filter)
+
+        department_filter = self.request.query_params.get('department')
+        if department_filter:
+            qs = qs.filter(_department_result_filter(department_filter))
+
+        programme_filter = _programme_result_filter(
+            self.request.query_params.get('programme_id'),
+            self.request.query_params.get('programme') or self.request.query_params.get('program'),
+        )
+        if programme_filter:
+            qs = qs.filter(programme_filter)
 
         if _in_group(user, 'HOD') and not _in_group(user, 'Admin', 'Principal', 'Registrar'):
             staff = StaffProfile.objects.filter(user=user).first()
@@ -1492,6 +1548,19 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     semester=parts[2],
                     semester_type='RESIT' if is_resit else 'REGULAR',
                 )
+
+        department_filter = request.query_params.get('department')
+        if department_filter:
+            result_qs = result_qs.filter(_department_result_filter(department_filter))
+            offering_qs = offering_qs.filter(course__department=department_filter)
+
+        programme_id = request.query_params.get('programme_id')
+        programme_name = request.query_params.get('programme') or request.query_params.get('program')
+        programme_filter = _programme_result_filter(programme_id, programme_name)
+        if programme_filter:
+            result_qs = result_qs.filter(programme_filter)
+        if programme_id:
+            offering_qs = offering_qs.filter(programme_id=str(programme_id))
 
         if _in_group(request.user, 'HOD') and not _in_group(request.user, 'Admin', 'Principal', 'Registrar'):
             staff = StaffProfile.objects.filter(user=request.user).first()

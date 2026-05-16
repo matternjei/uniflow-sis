@@ -66,12 +66,18 @@ export async function getCourses(search?: string): Promise<CourseOffering[]> {
 export async function getCourseOfferings(params?: {
     semester?: string;
     year?: number;
+    semesterType?: 'REGULAR' | 'RESIT' | string;
     forResultsEntry?: boolean;
+    department?: string;
+    programmeId?: string;
 }): Promise<CourseOffering[]> {
     const qs = new URLSearchParams();
     if (params?.semester) qs.set('semester', params.semester);
     if (params?.year) qs.set('year', String(params.year));
+    if (params?.semesterType) qs.set('semester_type', params.semesterType);
     if (params?.forResultsEntry) qs.set('for_results_entry', '1');
+    if (params?.department) qs.set('department', params.department);
+    if (params?.programmeId) qs.set('programme_id', params.programmeId);
     const query = qs.toString() ? `?${qs.toString()}` : '';
     const raw = await fetchList<Record<string, unknown>>(`/course-offerings/${query}`);
     return raw.map(mapCourseOffering);
