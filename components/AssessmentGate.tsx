@@ -74,8 +74,9 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
                     if (activeSemester && c.semester !== activeSemester) {
                         return false;
                     }
+                    const mountId = String((c as any).mountId || c.id);
                     const hasAssessment = assessments.some(
-                        a => String(a.courseId) === String(c.id)
+                        a => String(a.courseId) === mountId
                     );
                     return !hasAssessment;
                 });
@@ -103,11 +104,12 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
         globalComment: string
     ) => {
         if (!courseToAssess) return;
+        const mountId = String((courseToAssess as any).mountId || courseToAssess.id);
 
         const assessment: TutorAssessment = {
-            id: `eval_${studentId}_${courseToAssess.id}`,
+            id: `eval_${studentId}_${mountId}`,
             studentId,
-            courseId: String(courseToAssess.id),
+            courseId: mountId,
             tutorId: courseToAssess.tutorId || 'Unknown',
             semester: courseToAssess.semester || config?.semester || '1',
             year: courseToAssess.year || new Date().getFullYear(),
@@ -119,7 +121,7 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
 
         try {
             await submitTutorAssessment(assessment);
-            const remaining = pendingEvaluations.filter(c => c.id !== courseToAssess.id);
+            const remaining = pendingEvaluations.filter(c => String((c as any).mountId || c.id) !== mountId);
             setPendingEvaluations(remaining);
             
             if (remaining.length === 0) {
