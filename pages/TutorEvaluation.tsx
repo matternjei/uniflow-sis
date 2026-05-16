@@ -173,6 +173,7 @@ const TutorEvaluation: React.FC = () => {
 
   // ── Active Evaluation Period ────────────────────────────────────────────────
   const submittedCount = courseRows.filter(r => submittedIds.has(r.mountId)).length;
+  const allEvaluationsSubmitted = courseRows.length > 0 && submittedCount === courseRows.length;
 
   return (
     <div className="space-y-6 pb-20 max-w-3xl mx-auto">
@@ -191,7 +192,7 @@ const TutorEvaluation: React.FC = () => {
       />
 
       {/* Progress bar */}
-      {courseRows.length > 0 && (
+      {courseRows.length > 0 && !allEvaluationsSubmitted && (
         <Card padding="sm">
           <div className="flex justify-between text-xs font-bold text-slate-500 mb-2">
             <span>Progress</span>
@@ -211,6 +212,13 @@ const TutorEvaluation: React.FC = () => {
           icon={<i className="fa-solid fa-clipboard-list text-4xl text-slate-300"></i>}
           title="No Evaluation Data"
           description="No evaluation data available for this period."
+        />
+      ) : allEvaluationsSubmitted ? (
+        <EmptyState
+          icon={<i className="fa-solid fa-circle-check text-4xl text-emerald-500"></i>}
+          title="Evaluations Complete"
+          description="Thank you. Your tutor evaluations for this semester have been submitted."
+          className="max-w-lg mx-auto mt-12"
         />
       ) : (
         <div className="space-y-3">
@@ -242,14 +250,6 @@ const TutorEvaluation: React.FC = () => {
               </Card>
             );
           })}
-        </div>
-      )}
-
-      {submittedCount === courseRows.length && courseRows.length > 0 && (
-        <div className="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-xl p-4 text-center">
-          <i className="fa-solid fa-trophy text-emerald-600 text-2xl mb-2"></i>
-          <p className="font-bold text-emerald-800 dark:text-emerald-300">All evaluations submitted!</p>
-          <p className="text-emerald-600 dark:text-emerald-400 text-sm">Thank you for your feedback.</p>
         </div>
       )}
 
