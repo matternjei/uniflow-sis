@@ -11,6 +11,7 @@ import {
     fetchCourses,
     fetchStaffUsers,
     subscribeToAssessmentRules,
+    fetchAcademicConfig,
 } from '../services/dataService';
 import { useAuth } from '../context/AuthContext';
 import AssessmentModal from '../components/AssessmentModal';
@@ -24,6 +25,8 @@ interface CourseRow {
   tutorId: string;
   tutorName: string;
 }
+
+const academicYearStart = (value?: string | number | null) => String(value || '').split('/')[0];
 
 const TutorEvaluation: React.FC = () => {
   const { user } = useAuth();
@@ -54,8 +57,9 @@ const TutorEvaluation: React.FC = () => {
     if (!user) return;
     setLoading(true);
     try {
-      const [cfg, mounted, registrations, assessments, courses, staffList] = await Promise.all([
+      const [cfg, activeAcademicConfig, mounted, registrations, assessments, courses, staffList] = await Promise.all([
         fetchAssessmentConfig(),
+        fetchAcademicConfig(),
         fetchMountedCourses(),
         fetchStudentRegistrations(user.id),
         fetchStudentAssessments(user.id),
@@ -72,11 +76,18 @@ const TutorEvaluation: React.FC = () => {
       // Find registered course mount IDs (normalize to string — offering PK shape)
       const registeredMountIds = new Set(
         registrations
-          .filter(r => r.status === 'REGISTERED' || r.status === 'PAID')
+          .filter(r => {
+            const status = (r as any).status || (r as any).registrationStatus;
+            return !status || status === 'REGISTERED' || status === 'PAID';
+          })
           .map(r => String(r.mountId || r.courseId))
       );
 
-      const courseMap = new Map(courses.map(c => [c.course.code, c]));
+      const courseMap = new Map<string, CourseOffering>();
+      for (const course of courses) {
+        courseMap.set(String(course.id), course);
+        courseMap.set(String(course.course.code), course);
+      }
       const staffMap = new Map(staffList.map(s => [s.id, s.name]));
 
       // Build course rows from mounted courses filtered to student's registrations.
@@ -88,7 +99,11 @@ const TutorEvaluation: React.FC = () => {
       for (const mount of mounted.raw) {
         const mountId = String(mount.mountId || '');
         if (!mountId || !registeredMountIds.has(mountId)) continue;
-        const offering = courseMap.get(mount.courseId);
+        if (
+          academicYearStart(mount.academicYear) !== academicYearStart(activeAcademicConfig?.academicYear) ||
+          String(mount.semester) !== String(activeAcademicConfig?.semester)
+        ) continue;
+        const offering = courseMap.get(String(mount.courseId)) || courseMap.get(String(mount.courseCode || ''));
         if (!offering) continue;
         rows.push({
           mountId,

@@ -448,6 +448,7 @@ export function mapRegistration(raw: Record<string, unknown>): CourseOffering {
             mountId: String(detail.id || ''),
             courseId: String(coursePk || mapped.course?.code || ''),
             registrationType: (raw.registrationType || 'REGULAR') as string,
+            registrationStatus: (raw.registrationStatus || 'REGISTERED') as string,
         } as CourseOffering;
     }
     const mapped = mapCourseOffering(raw);
@@ -455,6 +456,7 @@ export function mapRegistration(raw: Record<string, unknown>): CourseOffering {
         ...mapped,
         mountId: String(raw.id || ''),
         courseId: String(raw.course || mapped.course?.code || ''),
+        registrationStatus: (raw.registrationStatus || 'REGISTERED') as string,
     } as CourseOffering;
 }
 
