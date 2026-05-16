@@ -209,16 +209,16 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             return (
               <div className="px-3 pb-3">
                 <div className="rounded-2xl border border-[#bec9c5]/45 bg-white/80 px-3 py-3 shadow-[0_10px_26px_rgba(0,77,64,0.05)] dark:border-slate-800 dark:bg-slate-900/70">
-                <div className="flex items-center gap-2">
+                <div className="flex items-start gap-2">
                   <i
-                    className={`fa-solid fa-calendar-day text-sm ${hasConfig ? 'text-brand-500' : 'text-slate-400'}`}
+                    className={`fa-solid fa-calendar-day mt-0.5 text-sm ${hasConfig ? 'text-brand-500' : 'text-slate-400'}`}
                     aria-hidden="true"
                   />
-                  <div className="flex-1 min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="text-[10px] font-bold uppercase tracking-widest text-brand-600 dark:text-brand-300/80">
                       Active Session
                     </p>
-                    <p className="text-xs font-bold text-brand-900 dark:text-slate-200 leading-tight truncate">
+                    <p className="text-xs font-bold text-brand-900 dark:text-slate-200 leading-tight">
                       {year}
                       {hasConfig && <span className="text-slate-400 font-medium"> · {semester}</span>}
                     </p>
