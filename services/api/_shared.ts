@@ -430,6 +430,7 @@ export function mapResult(raw: Record<string, unknown>): AcademicResult {
         studentName: String(raw.studentName || ''),
         courseCode: String(raw.courseCode || ''),
         courseDepartment: String(raw.courseDepartment || raw.course_department || raw.department || ''),
+        publishedAt: (raw.publishedAt ?? raw.published_at ?? null) as string | null,
     } as AcademicResult;
 }
 

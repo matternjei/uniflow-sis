@@ -1471,6 +1471,85 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         return Response(list(summary))
 
 
+    @action(detail=False, methods=['get'], url_path='published-summary', permission_classes=[IsStaffRole])
+    def published_summary(self, request):
+        """Course-level published-result register summary for a semester."""
+        from django.db.models import Avg, Count, Max
+
+        semester_id = request.query_params.get('semester_id', '')
+        result_qs = AcademicResult.objects.filter(status='PUBLISHED')
+        if semester_id:
+            result_qs = result_qs.filter(semester_id=semester_id)
+
+        offering_qs = CourseOffering.objects.select_related('course').all()
+        if semester_id:
+            is_resit = semester_id.endswith('_RESIT')
+            base_id = semester_id[:-6] if is_resit else semester_id
+            parts = base_id.split('_')
+            if len(parts) >= 3 and parts[0].isdigit():
+                offering_qs = offering_qs.filter(
+                    year=int(parts[0]),
+                    semester=parts[2],
+                    semester_type='RESIT' if is_resit else 'REGULAR',
+                )
+
+        if _in_group(request.user, 'HOD') and not _in_group(request.user, 'Admin', 'Principal', 'Registrar'):
+            staff = StaffProfile.objects.filter(user=request.user).first()
+            hod_dept = (staff.department if staff else '').strip()
+            if not hod_dept:
+                return Response([])
+            dept_codes = set(Course.objects.filter(department=hod_dept).values_list('code', flat=True))
+            result_qs = result_qs.filter(course_code__in=dept_codes)
+            offering_qs = offering_qs.filter(course__department=hod_dept)
+
+        registered_by_course = {
+            row['course__code']: {
+                'course_code': row['course__code'],
+                'course_title': row['course__title'] or '',
+                'department': row['course__department'] or '',
+                'total_students': row['total_students'] or 0,
+            }
+            for row in offering_qs.values('course__code', 'course__title', 'course__department')
+            .annotate(total_students=Count('registrations', distinct=True))
+        }
+
+        published_rows = {
+            row['course_code']: row
+            for row in result_qs.values('course_code').annotate(
+                published=Count('id'),
+                average_score=Avg('score'),
+                published_at=Max('published_at'),
+            )
+        }
+
+        course_codes = sorted(set(registered_by_course) | set(published_rows))
+        response = []
+        for code in course_codes:
+            course = registered_by_course.get(code)
+            if course is None:
+                catalog = Course.objects.filter(code=code).first()
+                course = {
+                    'course_code': code,
+                    'course_title': catalog.title if catalog else '',
+                    'department': catalog.department if catalog else '',
+                    'total_students': 0,
+                }
+            published = published_rows.get(code, {})
+            published_count = published.get('published') or 0
+            total_students = course['total_students'] or published_count
+            response.append({
+                'course_code': code,
+                'course_title': course['course_title'],
+                'department': course['department'],
+                'total_students': total_students,
+                'published': published_count,
+                'pending': max(total_students - published_count, 0),
+                'average_score': round(float(published.get('average_score') or 0), 1),
+                'published_at': published.get('published_at'),
+            })
+        return Response(response)
+
+
 
 class ResitMountViewSet(viewsets.ModelViewSet):
     """

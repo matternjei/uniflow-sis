@@ -18,6 +18,7 @@ own `AuditLog` writes — we do not duplicate that here.
 from __future__ import annotations
 
 from django.db import transaction
+from django.utils import timezone
 
 from api.models.results import AcademicResult
 
@@ -46,7 +47,8 @@ class ResultService(BaseService):
                 return result
 
             result.status = "PUBLISHED"
-            result.save(update_fields=["status"])
+            result.published_at = timezone.now()
+            result.save(update_fields=["status", "published_at"])
 
             if result.semester_id:
                 self.gpa_service.update_student_gpa(result.student, result.semester_id)

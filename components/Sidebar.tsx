@@ -141,7 +141,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   useEffect(() => {
     const path = location.pathname;
     const getRouteGroup = (): string | null => {
-      if (['/courses', '/results-entry', '/resit-management', '/attendance', '/academic-setup', '/tutor-analytics', '/approvals', '/returned-results', '/timetable', '/exam-timetable', '/calendar'].some(p => path.startsWith(p))) return 'academics';
+      if (['/courses', '/results-entry', '/resit-management', '/attendance', '/academic-setup', '/tutor-analytics', '/approvals', '/published-results', '/returned-results', '/timetable', '/exam-timetable', '/calendar'].some(p => path.startsWith(p))) return 'academics';
       if (['/results', '/admin/requests', '/past-records', '/admin/transcript/generate'].some(p => path.startsWith(p))) return 'records';
       if (['/student-directory', '/promotions', '/clearance', '/graduation', '/nmc-management'].some(p => path.startsWith(p))) return 'students';
       if (['/clinical'].some(p => path.startsWith(p))) return 'clinical';
@@ -301,6 +301,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                   Principal Portal
                 </div>
                 <NavItem to="/approvals" icon="fa-solid fa-gavel" label="Principal Approvals" isActive={isActive('/approvals')} onClose={onClose} />
+                <NavItem to="/published-results" icon="fa-solid fa-file-circle-check" label="Published Results" isActive={isActive('/published-results')} onClose={onClose} />
                 <NavItem to="/reports/results" icon="fa-solid fa-file-contract" label="Result Reports" isActive={isActive('/reports/results')} onClose={onClose} />
                 <NavItem to="/reports/academic-board" icon="fa-solid fa-landmark" label="Board Report" isActive={isActive('/reports/academic-board')} onClose={onClose} />
                 <NavItem to="/calendar" icon="fa-solid fa-calendar-days" label="Calendar" isActive={isActive('/calendar')} onClose={onClose} />
@@ -351,6 +352,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                     <NavItem to="/resit-management" icon="fa-solid fa-rotate" label="Resit Management" isActive={isActive('/resit-management')} onClose={onClose} />
                     <NavItem to="/attendance" icon="fa-solid fa-clipboard-user" label="Attendance" isActive={isActive('/attendance')} onClose={onClose} />
                     <NavItem to="/approvals" icon="fa-solid fa-check-double" label="Approvals" isActive={isActive('/approvals')} onClose={onClose} />
+                    <NavItem to="/published-results" icon="fa-solid fa-file-circle-check" label="Published Results" isActive={isActive('/published-results')} onClose={onClose} />
                     <NavItem to="/tutor-analytics" icon="fa-solid fa-chart-pie" label="Assessment Reports" isActive={isActive('/tutor-analytics')} onClose={onClose} />
                     <NavItem to="/reports/results" icon="fa-solid fa-file-contract" label="Result Reports" isActive={isActive('/reports/results')} onClose={onClose} />
                     <NavItem to="/cohort-analytics" icon="fa-solid fa-chart-column" label="Cohort Analytics" isActive={isActive('/cohort-analytics')} onClose={onClose} />

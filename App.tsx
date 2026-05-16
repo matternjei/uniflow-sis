@@ -74,6 +74,7 @@ const NmcManagement       = lazy(() => import('./pages/NmcManagement'));
 const AlumniPortal        = lazy(() => import('./pages/AlumniPortal'));
 const NotificationLog     = lazy(() => import('./pages/notification-log'));
 const ResultReports       = lazy(() => import('./pages/ResultReports'));
+const PublishedResults    = lazy(() => import('./pages/PublishedResults'));
 const AcademicBoardReport = lazy(() => import('./pages/AcademicBoardReport'));
 const CohortAnalytics     = lazy(() => import('./pages/CohortAnalytics'));
 const FinanceReport       = lazy(() => import('./pages/FinanceReport'));
@@ -209,6 +210,7 @@ const AppRoutes = () => {
           {/* Phase 7 — Reports and Analytics */}
           <Route path="admin/notifications" element={<RoleRoute allowed={[UserRole.ADMIN]}><NotificationLog /></RoleRoute>} />
           <Route path="reports/results" element={<ResultReports />} />
+          <Route path="published-results" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]}><PublishedResults /></RoleRoute>} />
           <Route path="reports/academic-board" element={<AcademicBoardReport />} />
           <Route path="cohort-analytics" element={<CohortAnalytics />} />
           <Route path="finance/report" element={<RoleRoute allowed={[UserRole.ADMIN]}><FinanceReport /></RoleRoute>} />

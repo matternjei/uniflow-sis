@@ -47,7 +47,7 @@ const SemesterSelect: React.FC<SemesterSelectProps> = ({
   const selectId = id ?? `semester-select-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
   const filtered = useMemo(() => semesters.filter((s) => {
-    if (filter?.academicSession && s.academicSession !== filter.academicSession) return false;
+    if (filter?.academicSession && String(s.academicSession) !== String(filter.academicSession)) return false;
     if (filter?.semesterType && s.semesterType !== filter.semesterType) return false;
     return true;
   }), [semesters, filter?.academicSession, filter?.semesterType]);

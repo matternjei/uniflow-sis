@@ -93,6 +93,7 @@ class AcademicResult(models.Model):
     # (DEPT → EXAMS → BOARD).  They are critical for parity: toggling between
     # Firebase and Django modes must not lose these values.
     submitted_at = models.DateTimeField(null=True, blank=True)
+    published_at = models.DateTimeField(null=True, blank=True)
     # Firebase UID of the tutor who submitted the result
     submitted_by = models.CharField(max_length=128, blank=True)
     # Return-flow fields (set when a tier returns a result for correction)

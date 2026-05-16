@@ -31,7 +31,7 @@ class AcademicResultSerializer(serializers.ModelSerializer):
             'weighted_quiz_score', 'weighted_midsem_score',
             'is_ca_published', 'is_viewed', 'is_fail',
             # Approval-workflow parity fields (mirror Firestore three-tier flow)
-            'submitted_at', 'submitted_by',
+            'submitted_at', 'published_at', 'submitted_by',
             'return_reason', 'returned_at', 'returned_by', 'returned_by_tier',
             'created_at', 'updated_at',
         ]

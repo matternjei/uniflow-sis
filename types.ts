@@ -231,6 +231,7 @@ export interface AcademicResult {
   // Traceability
   semesterId?: string; // e.g. '2023_2024_1' — set at time of upload
   mountId?: string;    // Links result to the specific course offering mount
+  publishedAt?: string | null;
   isActiveForGpa?: boolean;
   isCarriedForward?: boolean;
 

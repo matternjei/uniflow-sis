@@ -28,6 +28,7 @@ const CommandPalette: React.FC = () => {
 
   const isAdmin = user?.role === UserRole.ADMIN;
   const isHOD = user?.role === UserRole.HOD;
+  const isPrincipal = user?.role === UserRole.PRINCIPAL;
   const isTutor = user?.role === UserRole.TUTOR;
   const isStudent = user?.role === UserRole.STUDENT;
   const isStaff = isAdmin || isHOD || isTutor;
@@ -153,6 +154,7 @@ const CommandPalette: React.FC = () => {
       { id: 'result-entry', label: 'Result Entry', icon: 'fa-solid fa-pen-to-square', category: 'Pages', action: () => go('/results-entry') },
       { id: 'attendance-mgr', label: 'Attendance', icon: 'fa-solid fa-clipboard-user', category: 'Pages', action: () => go('/attendance') },
       { id: 'approvals', label: 'Approvals', icon: 'fa-solid fa-check-double', category: 'Pages', action: () => go('/approvals'), keywords: 'approve results' },
+      { id: 'published-results', label: 'Published Results', icon: 'fa-solid fa-file-circle-check', category: 'Pages', action: () => go('/published-results'), keywords: 'released published register' },
       { id: 'student-dir', label: 'Student Directory', icon: 'fa-solid fa-address-book', category: 'Pages', action: () => go('/student-directory'), keywords: 'search students' },
       { id: 'transcript', label: 'Transcript Lookup', icon: 'fa-solid fa-file-invoice', category: 'Pages', action: () => go('/results') },
       { id: 'promotions', label: 'Promotions', icon: 'fa-solid fa-arrow-up-right-dots', category: 'Pages', action: () => go('/promotions') },
@@ -182,6 +184,15 @@ const CommandPalette: React.FC = () => {
         { id: 'settings', label: 'System Settings', icon: 'fa-solid fa-gears', category: 'Pages', action: () => go('/admin/settings') },
       );
     }
+  }
+
+  if (isPrincipal) {
+    items.push(
+      { id: 'approvals', label: 'Approvals', icon: 'fa-solid fa-check-double', category: 'Pages', action: () => go('/approvals'), keywords: 'approve results' },
+      { id: 'published-results', label: 'Published Results', icon: 'fa-solid fa-file-circle-check', category: 'Pages', action: () => go('/published-results'), keywords: 'released published register' },
+      { id: 'result-reports', label: 'Result Reports', icon: 'fa-solid fa-file-contract', category: 'Pages', action: () => go('/reports/results') },
+      { id: 'board-report', label: 'Board Report', icon: 'fa-solid fa-landmark', category: 'Pages', action: () => go('/reports/academic-board') },
+    );
   }
 
   // Filter

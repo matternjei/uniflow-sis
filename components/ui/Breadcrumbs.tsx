@@ -13,6 +13,7 @@ const pathLabels: Record<string, string> = {
   '/attendance': 'Attendance',
   '/requests': 'Document Requests',
   '/approvals': 'Approvals',
+  '/published-results': 'Published Results',
   '/promotions': 'Promotions',
   '/staff-analytics': 'Staff Analytics',
   '/tutor-analytics': 'Assessment Reports',

@@ -92,11 +92,22 @@ const ResultReports: React.FC = () => {
     }, [activeSemester, selectedSemesterId]);
 
     useEffect(() => {
-        setSelectedSemesterId('');
+        if (!selectedSessionId || sessionLoading) return;
+        const semesterBelongsToSession = semesters.some(
+            semester => semester.id === selectedSemesterId && String(semester.academicSession) === String(selectedSessionId),
+        );
+        if (selectedSemesterId && semesterBelongsToSession) return;
+        const preferred = String(activeSemester?.academicSession ?? '') === String(selectedSessionId)
+            ? activeSemester
+            : semesters.find(semester => String(semester.academicSession) === String(selectedSessionId));
+        setSelectedSemesterId(preferred?.id ?? '');
+    }, [activeSemester, selectedSemesterId, selectedSessionId, semesters, sessionLoading]);
+
+    useEffect(() => {
         setSelectedCourseCode('');
         setSummary(null);
         setCourseReport(null);
-    }, [selectedSessionId]);
+    }, [selectedSessionId, selectedSemesterId]);
 
     useEffect(() => {
         if (!selectedSemester || !selectedSession) {

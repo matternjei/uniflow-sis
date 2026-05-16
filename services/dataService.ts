@@ -28,7 +28,7 @@ export { USE_DJANGO_BACKEND } from './api';
 export { ApiError } from './api';
 export type { BackendHealthResult } from './api';
 export { checkDjangoBackendHealth } from './api';
-export type { ResitMount, EligibilityResult, CourseResultReport, SemesterResultSummary } from './api';
+export type { ResitMount, EligibilityResult, CourseResultReport, SemesterResultSummary, PublishedResultCourseSummary } from './api';
 
 import * as django from './api';
 import * as polling from './subscriptionPolling';
@@ -98,6 +98,7 @@ export const deptReturnResult = django.deptReturnResult;
 export const principalApproveResults = django.principalApproveResults;
 export const publishResults = django.publishResults;
 export const getBoardReport = django.getBoardReport;
+export const getPublishedResultSummary = django.getPublishedResultSummary;
 export const getStudentTranscript = django.getStudentTranscript;
 export const getOfficialStudentTranscript = django.getOfficialStudentTranscript;
 

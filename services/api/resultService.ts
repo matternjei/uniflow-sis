@@ -183,6 +183,21 @@ export async function getBoardReport(): Promise<Record<string, unknown>> {
     return apiFetch<Record<string, unknown>>('/results/board-report/');
 }
 
+export interface PublishedResultCourseSummary {
+    courseCode: string;
+    courseTitle: string;
+    department: string;
+    totalStudents: number;
+    published: number;
+    pending: number;
+    averageScore: number;
+    publishedAt?: string | null;
+}
+
+export async function getPublishedResultSummary(semesterId: string): Promise<PublishedResultCourseSummary[]> {
+    return apiFetch<PublishedResultCourseSummary[]>(`/results/published-summary/${qs({ semester_id: semesterId })}`);
+}
+
 export async function getAllResults(params?: {
     status?: string; semester_id?: string; search?: string; student?: string; course_code?: string;
 }): Promise<AcademicResult[]> {
