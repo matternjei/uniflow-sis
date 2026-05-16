@@ -60,12 +60,14 @@ export async function getResults(params?: {
     semester_id?: string;
     search?: string;
     student?: string | number;
+    course_code?: string;
 }): Promise<AcademicResult[]> {
     const qs = new URLSearchParams();
     if (params?.status) qs.set('status', params.status as string);
     if (params?.semester_id) qs.set('semester_id', params.semester_id);
     if (params?.search) qs.set('search', params.search);
     if (params?.student != null) qs.set('student', String(params.student));
+    if (params?.course_code) qs.set('course_code', params.course_code);
     const query = qs.toString() ? `?${qs.toString()}` : '';
     const raw = await fetchList<Record<string, unknown>>(`/results/${query}`);
     return raw.map(mapResult);
@@ -231,11 +233,87 @@ export interface SemesterResultSummary {
 }
 
 export async function getCourseResultReport(mountId: string): Promise<CourseResultReport> {
-    return apiFetch<CourseResultReport>(`/results/board-report/${qs({ semester_id: mountId })}`);
+    const [courseCode, semesterId] = mountId.includes('|')
+        ? mountId.split('|', 2)
+        : [mountId, undefined];
+    const results = await getAllResults({
+        status: 'PUBLISHED',
+        course_code: courseCode,
+        ...(semesterId ? { semester_id: semesterId } : {}),
+    });
+    const rows = results.map(r => ({
+        studentId: r.studentId,
+        name: r.studentName,
+        studentName: r.studentName,
+        score: Number(r.score ?? 0),
+        grade: r.grade || '',
+        status: r.status,
+        registrationType: r.registrationType,
+    }));
+    const total = rows.length;
+    const passCount = rows.filter(r => r.score >= 50).length;
+    const failCount = total - passCount;
+    const averageScore = total
+        ? Math.round((rows.reduce((sum, r) => sum + r.score, 0) / total) * 10) / 10
+        : 0;
+    return {
+        mountId,
+        courseCode,
+        courseTitle: '',
+        semesterId,
+        rows,
+        results: rows,
+        stats: {
+            total,
+            passed: passCount,
+            failed: failCount,
+            passRate: total ? Math.round((passCount / total) * 100) : 0,
+        },
+        passCount,
+        failCount,
+        averageScore,
+        total,
+    };
 }
 
 export async function getSemesterResultSummary(semesterId: string): Promise<SemesterResultSummary> {
-    return apiFetch<SemesterResultSummary>(`/results/board-report/${qs({ semester_id: semesterId })}`);
+    const results = await getAllResults({ status: 'PUBLISHED', semester_id: semesterId });
+    const totalResults = results.length;
+    const passCount = results.filter(r => Number(r.score ?? 0) >= 50).length;
+    const failCount = totalResults - passCount;
+    const averageScore = totalResults
+        ? Math.round((results.reduce((sum, r) => sum + Number(r.score ?? 0), 0) / totalResults) * 10) / 10
+        : 0;
+    const gradeDistribution = results.reduce<Record<string, number>>((acc, r) => {
+        const grade = r.grade || 'N/A';
+        acc[grade] = (acc[grade] || 0) + 1;
+        return acc;
+    }, {});
+    const courseMap = new Map<string, { total: number; passed: number }>();
+    for (const result of results) {
+        const courseCode = result.courseCode || 'Unknown';
+        const current = courseMap.get(courseCode) || { total: 0, passed: 0 };
+        current.total += 1;
+        if (Number(result.score ?? 0) >= 50) current.passed += 1;
+        courseMap.set(courseCode, current);
+    }
+    const courseBreakdown = Array.from(courseMap, ([courseCode, stats]) => ({
+        courseCode,
+        count: stats.total,
+        passRate: stats.total ? Math.round((stats.passed / stats.total) * 100) : 0,
+    })).sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+    return {
+        semesterId,
+        totalStudents: totalResults,
+        averageGPA: 0,
+        passRate: totalResults ? Math.round((passCount / totalResults) * 100) : 0,
+        courseBreakdown,
+        totalResults,
+        passCount,
+        failCount,
+        averageScore,
+        gradeDistribution,
+    };
 }
 
 export type HistoricalImportMode = 'CURRENT_STUDENT' | 'ALUMNI_WITH_SCORES' | 'ALUMNI_SERVICE_ONLY';
