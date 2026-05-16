@@ -46,6 +46,7 @@ const ResultsEntry: React.FC = () => {
 
   // Data State
   const [courseList, setCourseList] = useState<CourseOffering[]>([]);
+  const [completedTutorCourseIds, setCompletedTutorCourseIds] = useState<Set<string>>(new Set());
   const [allStudents, setAllStudents] = useState<Student[]>([]);
   const [enrolledStudentData, setEnrolledStudentData] = useState<EnrolledStudentMetadata[]>([]);
   const [results, setResults] = useState<AcademicResult[]>([]);
@@ -118,6 +119,11 @@ const ResultsEntry: React.FC = () => {
   const tutorCannotEnterSelectedCourse = isTutor && usesSingleScore;
   const isResitAttempt = (registrationType?: RegistrationType) =>
       registrationType === RegistrationType.TRAIL || registrationType === RegistrationType.RESIT;
+  const courseUsesSingleScore = (course: CourseOffering) =>
+      course.semesterType === 'RESIT' ||
+      course.gradingType === 'VACATION_PRACTICAL' ||
+      course.gradingType === 'PATIENT_FAMILY_CARE' ||
+      course.course.code.startsWith('VP ');
   const orderedAssessmentComponents = useMemo(
       () => [...assessmentComponents].sort((a, b) => a.order - b.order),
       [assessmentComponents],
@@ -172,6 +178,13 @@ const ResultsEntry: React.FC = () => {
       const base = `${course.year}_${course.year + 1}_${course.semester}`.replace(/[\/\s]/g, '_');
       return course.semesterType === 'RESIT' ? `${base}_RESIT` : base;
   };
+
+  const isReleasedForTutor = (result?: AcademicResult) =>
+      !!result && (
+          result.isCAPublished ||
+          result.status !== ResultStatus.DRAFT ||
+          !!result.returnReason
+      );
 
   // --- ERROR HELPER ---
   const getErrorMessage = (error: any, context?: 'course-load' | 'save'): string => {
@@ -230,6 +243,51 @@ const ResultsEntry: React.FC = () => {
 
      if (user) initData();
   }, [user, location.state]);
+
+  useEffect(() => {
+      let cancelled = false;
+      const loadCompletedTutorCourses = async () => {
+          if (!isTutor || courseList.length === 0) {
+              setCompletedTutorCourseIds(new Set());
+              return;
+          }
+
+          const completed = new Set<string>();
+          await Promise.all(courseList.map(async (course) => {
+              if (courseUsesSingleScore(course)) return;
+              try {
+                  const [regData, courseResults] = await Promise.all([
+                      fetchCourseRegistrations(course.id, { forResultsEntry: true }),
+                      fetchCourseResults(course.course.code, getCourseSemesterId(course)),
+                  ]);
+                  const validRegs = regData.filter(reg =>
+                      reg.registrationStatus === 'REGISTERED' ||
+                      (reg.registrationStatus as string) === 'PAID' ||
+                      reg.registrationStatus === 'DEBARRED'
+                  );
+                  if (validRegs.length === 0) return;
+                  const allReleased = validRegs.every(reg => {
+                      const studentKey = reg.studentIdNumber || reg.studentId || String(reg.student || '');
+                      const result = (courseResults || []).find(r => {
+                          const rAny = r as any;
+                          const resultStudentKey = r.studentId || rAny.studentIdNumber || String(rAny.student || '');
+                          return String(r.mountId || '') === String(course.id) &&
+                              String(resultStudentKey).toLowerCase() === String(studentKey).toLowerCase();
+                      });
+                      return isReleasedForTutor(result);
+                  });
+                  if (allReleased) completed.add(course.id);
+              } catch (error) {
+                  console.error(`Failed to check CA completion for ${course.course.code}`, error);
+              }
+          }));
+
+          if (!cancelled) setCompletedTutorCourseIds(completed);
+      };
+
+      loadCompletedTutorCourses();
+      return () => { cancelled = true; };
+  }, [courseList, isTutor]);
 
   // Click Outside to close dropdown
   useEffect(() => {
@@ -319,6 +377,7 @@ const ResultsEntry: React.FC = () => {
   };
 
   const shouldShowCourseInPicker = (course: CourseOffering): boolean => {
+      if (isTutor && completedTutorCourseIds.has(course.id)) return false;
       if (course.semesterType !== 'RESIT') return true;
       return (course.trailCount ?? 0) > 0;
   };
@@ -732,6 +791,22 @@ const ResultsEntry: React.FC = () => {
               ? `${batchResults.length} result(s) released successfully.`
               : `${batchResults.length} result(s) approved. HOD can now publish.`;
           showToast(successMsg, 'success');
+
+          if (isTutor && targetStatus === ResultStatus.SUBMITTED && !usesSingleScore) {
+              const allEnrolledReleased = enrolledStudents.every(student =>
+                  eligibleStudentIds.has(student.studentId || student.id) ||
+                  isReleasedForTutor(results.find(r =>
+                      r.studentId === (student.studentId || student.id) &&
+                      r.courseCode === selectedCourse.course.code &&
+                      String(r.mountId || selectedCourse.id) === String(selectedCourse.id)
+                  ))
+              );
+              if (allEnrolledReleased) {
+                  setCompletedTutorCourseIds(prev => new Set([...prev, selectedCourse.id]));
+                  setSelectedBulkCourseId('');
+                  setCourseSearchTerm('');
+              }
+          }
       } catch (error) {
           showToast(getErrorMessage(error), 'error');
       } finally {
