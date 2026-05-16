@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useOfficialTranscript } from '../hooks/useTranscript';
@@ -6,6 +6,7 @@ import { TranscriptView } from '../components/TranscriptView';
 import { searchStudents, demoteStudent } from '../services/dataService';
 import { downloadOfficialTranscript } from '../services/pdfService';
 import { useToast } from '../components/Toast';
+import { orderTranscript } from '../utils/transcriptOrdering';
 import { UserRole } from '../types';
 import type { Student } from '../types';
 
@@ -25,6 +26,10 @@ const GenerateTranscript: React.FC = () => {
   const { showToast } = useToast();
 
   const { data: transcript, isLoading: isLoadingTranscript, refetch: refetchTranscript } = useOfficialTranscript(selectedStudent?.studentId);
+  const orderedTranscript = useMemo(
+    () => transcript ? orderTranscript(transcript) : null,
+    [transcript],
+  );
 
   if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD) {
     return <Navigate to="/" replace />;
@@ -55,10 +60,10 @@ const GenerateTranscript: React.FC = () => {
   };
 
   const handleDownload = async () => {
-    if (!transcript) return;
+    if (!orderedTranscript) return;
     setIsDownloading(true);
     try {
-      await downloadOfficialTranscript(transcript, transcript.studentName);
+      await downloadOfficialTranscript(orderedTranscript, orderedTranscript.studentName);
     } catch (err) {
       showToast('Failed to generate PDF. Please try again.', 'error');
     } finally {
@@ -108,7 +113,7 @@ const GenerateTranscript: React.FC = () => {
             </button>
             <button
               onClick={handleDownload}
-              disabled={isDownloading || isLoadingTranscript || !transcript}
+              disabled={isDownloading || isLoadingTranscript || !orderedTranscript}
               className="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold hover-lift ui-interactive flex items-center gap-2 shadow-lg shadow-brand-200 dark:shadow-none disabled:opacity-50"
             >
               <i className={`fa-solid ${isDownloading ? 'fa-circle-notch fa-spin' : 'fa-file-pdf'}`}></i>
@@ -198,7 +203,7 @@ const GenerateTranscript: React.FC = () => {
              <p className="text-sm">Secure academic record portal governed by Bolga NTC regulations.</p>
           </div>
         </div>
-      ) : isLoadingTranscript || !transcript ? (
+      ) : isLoadingTranscript || !orderedTranscript ? (
         <div className="animate-slide-up">
           <TranscriptView
             transcript={{
@@ -218,7 +223,7 @@ const GenerateTranscript: React.FC = () => {
         </div>
       ) : (
         <div className="animate-slide-up">
-          <TranscriptView transcript={transcript} isLoading={false} />
+          <TranscriptView transcript={orderedTranscript} isLoading={false} />
         </div>
       )}
     </div>

@@ -5,6 +5,7 @@ import { useTranscript } from '../hooks/useTranscript';
 import { TranscriptView } from '../components/TranscriptView';
 import { Button, PageHeader, EmptyState, Card } from '../components/ui';
 import { downloadResultSlip } from '../services/pdfService';
+import { orderTranscript } from '../utils/transcriptOrdering';
 import type { TranscriptResponse, TranscriptYear, TranscriptSemester } from '../types';
 import { UserRole } from '../types';
 
@@ -43,36 +44,6 @@ function semesterOptions(year: TranscriptYear): string[] {
   return year.semesters.map((s: TranscriptSemester) => s.semesterLabel);
 }
 
-function sessionStart(label: string): number {
-  const match = String(label || '').match(/(\d{4})/);
-  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
-}
-
-function compareSemesters(a: TranscriptSemester, b: TranscriptSemester): number {
-  const typeRank = (semester: TranscriptSemester) => semester.semesterType === 'RESIT' ? 1 : 0;
-  return a.sequence - b.sequence
-    || typeRank(a) - typeRank(b)
-    || a.semesterLabel.localeCompare(b.semesterLabel);
-}
-
-function orderTranscript(transcript: TranscriptResponse): TranscriptResponse {
-  const orderedYears = [...transcript.years].sort((a, b) =>
-    sessionStart(a.academicSessionLabel) - sessionStart(b.academicSessionLabel)
-    || a.programmeYear - b.programmeYear
-    || a.academicSessionLabel.localeCompare(b.academicSessionLabel)
-  );
-
-  return {
-    ...transcript,
-    years: orderedYears
-      .map((year, index) => ({
-        ...year,
-        programmeYear: index + 1,
-        semesters: [...year.semesters].sort(compareSemesters),
-      })),
-  };
-}
-
 function filterTranscript(
   transcript: TranscriptResponse,
   selectedYearKey: string,
@@ -96,7 +67,7 @@ function filterTranscript(
     ];
   }
 
-  return orderTranscript({ ...transcript, years: filteredYears });
+  return orderTranscript({ ...transcript, years: filteredYears }, { normalizeProgrammeYears: false });
 }
 
 // ── Component ────────────────────────────────────────────────────────────────
