@@ -156,6 +156,7 @@ export interface AcademicSession {
   id: string;
   startYear: number;
   label: string;        // e.g. "2025/2026"
+  resitWindowClosed?: boolean;
 }
 
 // ── Semester (Semester model) ──────────────────────────────────────────────────
@@ -230,6 +231,8 @@ export interface AcademicResult {
   // Traceability
   semesterId?: string; // e.g. '2023_2024_1' — set at time of upload
   mountId?: string;    // Links result to the specific course offering mount
+  isActiveForGpa?: boolean;
+  isCarriedForward?: boolean;
 
   // Visibility Flags
   isCAPublished?: boolean; // Tier 1: Controls visibility of Quiz/Midsem to students

@@ -264,6 +264,25 @@ const CourseRegistration: React.FC = () => {
               
               const filteredReferred = referredRaw.filter(r => !registeredCourseCodes.has(r.courseCode));
               setReferredCourses(filteredReferred);
+              const carriedCodes = new Set(
+                  filteredReferred
+                      .filter(r => r.isCarriedForward)
+                      .map(r => r.courseCode)
+                      .filter(Boolean)
+              );
+              if (!isRegistered && carriedCodes.size > 0) {
+                  const carriedCourseIds = mountedData.instances
+                      .filter(inst =>
+                          inst.academicYear === activeYear &&
+                          inst.semester === activeSem &&
+                          carriedCodes.has(inst.courseCode || inst.code || inst.course?.code)
+                      )
+                      .map(inst => String(inst.courseId))
+                      .filter(Boolean);
+                  if (carriedCourseIds.length > 0) {
+                      setSelectedCourses(prev => Array.from(new Set([...prev, ...carriedCourseIds])));
+                  }
+              }
               if (existingResitIds.length > 0) {
                   setResitRegistered(true);
                   setSelectedResitCourses(existingResitIds);
@@ -464,12 +483,20 @@ const CourseRegistration: React.FC = () => {
         inst.academicYear === masterConfig.academicYear &&
         inst.semester === masterConfig.semester
     );
+    const courseCode = courseCatalog.find(c => c.id === id)?.course.code;
+    const isCarriedForward = referredCourses.some(r =>
+        r.isCarriedForward && r.courseCode === courseCode
+    );
+    if (isCarriedForward) return;
     if (mount?.type === 'CORE' || !mount?.type) return;
 
     setSelectedCourses(prev => prev.includes(id) ? prev.filter(c => c !== id) : [...prev, id]);
   };
 
   const visibleCourses = useMemo(() => {
+    const carriedCodes = new Set(
+        referredCourses.filter(r => r.isCarriedForward).map(r => r.courseCode)
+    );
     return courseCatalog.filter(c =>
         mountedInstances.some(inst =>
             inst.courseId === c.id &&
@@ -481,13 +508,13 @@ const CourseRegistration: React.FC = () => {
             (user?.role !== UserRole.STUDENT ||
                 (
                     offeringMatchesStudentProgramme(inst, user) &&
-                    (inst.level === ((user as any)?.level || 100)) &&
+                    (inst.level === ((user as any)?.level || 100) || carriedCodes.has(c.course.code)) &&
                     (inst.isRegistrationOpen || inst.is_registration_open || isRegisteredInSession)
                 )
             )
         )
     );
-  }, [mountedInstances, masterConfig, user, courseCatalog]);
+  }, [mountedInstances, masterConfig, user, courseCatalog, referredCourses, isRegisteredInSession]);
 
   // Referred courses that have an active ResitMount created by an Admin/HOD
   const resitOfferings = useMemo(() => {

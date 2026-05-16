@@ -100,6 +100,8 @@ export interface PromotionPreviewStudent {
     currentYear: number;
     newYear: number;
     newLevel: number | null;
+    outcome?: string;
+    carryForwardCourseCodes?: string[];
 }
 
 export interface PromotionPreviewResponse {
@@ -131,13 +133,28 @@ export async function promoteStudentsBatch(
     });
 }
 
-export type BulkPromoteAction = 'promote' | 'skip';
-export type BulkPromoteSkipReason = 'already_promoted' | 'level_cap';
+export type BulkPromoteAction = 'promote' | 'skip' | 'standing';
+export type BulkPromoteSkipReason =
+    | 'already_promoted'
+    | 'level_cap'
+    | 'resit_window_open'
+    | 'repeat_rule'
+    | 'withdrawal_rule'
+    | 'second_repeat_withdrawal'
+    | 'attendance_barred'
+    | 'blocked_standing'
+    | 'incomplete_results'
+    | 'target_level_mismatch'
+    | string;
 
 export interface BulkPromotePlanRow {
     studentId: string;
     action: BulkPromoteAction;
     reason?: BulkPromoteSkipReason;
+    recommendedStanding?: string;
+    outcome?: string;
+    carryForwardCourseCodes?: string[];
+    liveFailedCount?: number;
     currentYear?: number;
     newYear?: number;
     newLevel?: number | null;

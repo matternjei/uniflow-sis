@@ -9,7 +9,7 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Select, Badge, EmptyState, DataTable } from '../ui';
-import { fetchSemesters } from '../../services/api';
+import { fetchAcademicSessions, setAcademicSessionResitWindow } from '../../services/api';
 import {
     usePreviewPromotion,
     useBulkPromoteAllEligible,
@@ -20,27 +20,27 @@ import type {
 } from '../../services/api/orchestration';
 
 export default function BatchPromotionPanel() {
-    const semestersQ = useQuery({
-        queryKey: ['semesters', 'all'],
-        queryFn: () => fetchSemesters(),
+    const sessionsQ = useQuery({
+        queryKey: ['academic-sessions', 'all'],
+        queryFn: () => fetchAcademicSessions(),
     });
 
     const sessions = useMemo(() => {
-        const seen = new Map<string, string>();
-        (semestersQ.data ?? []).forEach((s) => {
-            if (!seen.has(s.academicSession)) {
-                seen.set(s.academicSession, s.academicSessionLabel);
-            }
-        });
-        return Array.from(seen.entries()).map(([id, label]) => ({ id, label }));
-    }, [semestersQ.data]);
+        return (sessionsQ.data ?? []).map((session) => ({
+            id: session.id,
+            label: session.label,
+            resitWindowClosed: !!session.resitWindowClosed,
+        }));
+    }, [sessionsQ.data]);
 
     const [sessionId, setSessionId] = useState('');
     const [preview, setPreview] = useState<PromotionPreviewResponse | null>(null);
     const [commitResult, setCommitResult] = useState<BulkPromoteResponse | null>(null);
+    const [windowBusy, setWindowBusy] = useState(false);
 
     const previewMut = usePreviewPromotion();
     const promoteMut = useBulkPromoteAllEligible();
+    const selectedSession = sessions.find((s) => String(s.id) === String(sessionId));
 
     const onPreview = () => {
         setCommitResult(null);
@@ -61,6 +61,19 @@ export default function BatchPromotionPanel() {
                 },
             },
         );
+    };
+
+    const onToggleResitWindow = async () => {
+        if (!selectedSession) return;
+        setWindowBusy(true);
+        try {
+            await setAcademicSessionResitWindow(sessionId, !selectedSession.resitWindowClosed);
+            await sessionsQ.refetch();
+            setPreview(null);
+            setCommitResult(null);
+        } finally {
+            setWindowBusy(false);
+        }
     };
 
     return (
@@ -98,6 +111,30 @@ export default function BatchPromotionPanel() {
                 </Button>
             </div>
 
+            {selectedSession && (
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-md border border-slate-200 dark:border-slate-700 p-3 text-sm">
+                    <div>
+                        <div className="font-semibold">Resit window</div>
+                        <div className="text-slate-500">
+                            {selectedSession.resitWindowClosed
+                                ? 'Closed. Failed main-result students can now be evaluated.'
+                                : 'Open. Failed main-result students wait until resits are finalized.'}
+                        </div>
+                    </div>
+                    <Button
+                        variant={selectedSession.resitWindowClosed ? 'secondary' : 'primary'}
+                        onClick={onToggleResitWindow}
+                        disabled={windowBusy}
+                    >
+                        {windowBusy
+                            ? 'Updating...'
+                            : selectedSession.resitWindowClosed
+                                ? 'Reopen Resit Window'
+                                : 'Close Resit Window'}
+                    </Button>
+                </div>
+            )}
+
             {(previewMut.error || promoteMut.error) && (
                 <p className="text-sm text-red-600">
                     {((previewMut.error ?? promoteMut.error) as Error).message}
@@ -131,6 +168,13 @@ export default function BatchPromotionPanel() {
                                     header: 'New level',
                                     render: (row) => (row.newLevel ? `Level ${row.newLevel}` : '—'),
                                 },
+                                {
+                                    key: 'outcome',
+                                    header: 'Outcome',
+                                    render: (row) => row.outcome === 'PROMOTE_WITH_CARRY_FORWARD'
+                                        ? `Carry forward ${(row.carryForwardCourseCodes ?? []).join(', ')}`
+                                        : 'Promote',
+                                },
                             ]}
                         />
                     )}
@@ -139,7 +183,7 @@ export default function BatchPromotionPanel() {
 
             {commitResult && (() => {
                 const skipReasons = commitResult.plan
-                    .filter((row) => row.action === 'skip')
+                    .filter((row) => row.action !== 'promote')
                     .reduce<Record<string, string[]>>((acc, row) => {
                         const key = row.reason ?? 'unknown';
                         (acc[key] ??= []).push(row.studentId);
@@ -148,6 +192,13 @@ export default function BatchPromotionPanel() {
                 const skipReasonLabels: Record<string, string> = {
                     already_promoted: 'Already promoted this session',
                     level_cap: 'At programme level cap',
+                    resit_window_open: 'Waiting for resit window to close',
+                    repeat_rule: 'Repeat',
+                    withdrawal_rule: 'Withdrawn',
+                    second_repeat_withdrawal: 'Withdrawn after repeat',
+                    attendance_barred: 'Barred by attendance',
+                    blocked_standing: 'Blocked standing',
+                    incomplete_results: 'Incomplete results',
                     unknown: 'Other',
                 };
                 return (

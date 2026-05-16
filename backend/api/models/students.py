@@ -95,6 +95,16 @@ class StudentProfile(models.Model):
     def __str__(self):
         return f'{self.user.get_full_name() or self.user.username} ({self.student_id})'
 
+    def save(self, *args, **kwargs):
+        self.is_deferred = self.academic_standing == 'DEFERRED'
+        update_fields = kwargs.get('update_fields')
+        if update_fields is not None:
+            fields = set(update_fields)
+            if 'academic_standing' in fields:
+                fields.add('is_deferred')
+                kwargs['update_fields'] = list(fields)
+        return super().save(*args, **kwargs)
+
 class StudentProgrammeYearHistory(models.Model):
     """
     Maps each AcademicSession to the programme year the student was in

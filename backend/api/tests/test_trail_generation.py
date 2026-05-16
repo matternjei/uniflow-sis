@@ -202,6 +202,43 @@ class GenerateTrailRegistrationsServiceTests(TestCase):
             '2030_2031_1_RESIT',
         )
 
+    def test_database_semester_ids_reject_mismatched_resit_parent(self):
+        session = AcademicSession.objects.create(
+            start_year=2031, label='2031/2032',
+        )
+        regular_1 = Semester.objects.create(
+            academic_session=session,
+            label='FIRST SEMESTER',
+            semester_number=1,
+            semester_type='REGULAR',
+            sequence=1,
+        )
+        regular_2 = Semester.objects.create(
+            academic_session=session,
+            label='SECOND SEMESTER',
+            semester_number=2,
+            semester_type='REGULAR',
+            sequence=2,
+        )
+        resit = Semester.objects.create(
+            academic_session=session,
+            label='SECOND SEMESTER RESIT',
+            semester_number=2,
+            semester_type='RESIT',
+            parent_semester=regular_2,
+            sequence=3,
+        )
+
+        with self.assertRaisesMessage(
+            ValueError,
+            'Target resit semester does not belong to the selected source semester.',
+        ):
+            AutomationService().generate_trail_registrations(
+                source_semester_id=str(regular_1.id),
+                target_semester_id=str(resit.id),
+                dry_run=True,
+            )
+
 
 class GenerateTrailsEndpointTests(TestCase):
     def setUp(self):

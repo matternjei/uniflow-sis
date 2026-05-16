@@ -14,6 +14,7 @@ class AcademicSession(models.Model):
     """calendar year (e.g. 2022/2023)"""
     start_year = models.PositiveIntegerField(unique=True)
     label = models.CharField(max_length=20, unique=True) # "2022/2023"
+    resit_window_closed = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['-start_year']

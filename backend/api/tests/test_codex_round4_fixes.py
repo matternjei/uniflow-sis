@@ -386,11 +386,9 @@ class PromotionEndpointCanonicalRulesTests(TestCase):
     def test_per_student_promote_blocks_derived_academic_rules(self):
         cases = [
             ('LOWCGPA', {'cgpa': 1.49}, 'repeat_rule', 'REPEAT'),
-            ('FAIL3', {'failed_courses_count': 3}, 'repeat_rule', 'REPEAT'),
             ('WITHCGPA', {'cgpa': 1.0}, 'withdrawal_rule', 'WITHDRAWN'),
-            ('FAIL4', {'failed_courses_count': 4}, 'withdrawal_rule', 'WITHDRAWN'),
             ('ATTEND', {'attendance_days_missed': 21}, 'attendance_barred', 'BARRED_EXAM'),
-            ('DEFER', {'is_deferred': True}, 'deferred_status', 'DEFERRED'),
+            ('DEFER', {'academic_standing': 'DEFERRED'}, 'blocked_standing', 'DEFERRED'),
         ]
         for student_id, overrides, reason, standing in cases:
             with self.subTest(student_id=student_id):
@@ -445,7 +443,7 @@ class PromotionEndpointCanonicalRulesTests(TestCase):
             format='json',
         )
         self.assertEqual(failed_resp.status_code, 400, msg=failed_resp.content)
-        self.assertEqual(failed_resp.json()['reason'], 'failed_results')
+        self.assertEqual(failed_resp.json()['reason'], 'resit_window_open')
 
     def test_per_student_promote_blocks_duration_cap_and_already_promoted(self):
         final_year = self._student('CAP', current_programme_year=3, level=300)

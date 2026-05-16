@@ -195,7 +195,10 @@ export async function saveStudentRegistrations(
 
 export async function fetchStudentReferredCourses(studentId: string): Promise<AcademicResult[]> {
     const results = await getResults({ student: studentId, status: 'PUBLISHED' });
-    return results.filter(r => r.grade === 'E' || r.grade === 'F');
+    return results.filter(r =>
+        (r.isActiveForGpa ?? true) &&
+        (r.grade === 'E' || r.grade === 'F')
+    );
 }
 
 export async function fetchStudentResitCourseIds(

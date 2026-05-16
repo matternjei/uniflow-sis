@@ -438,6 +438,16 @@ export async function createAcademicSession(payload: {
     });
 }
 
+export async function setAcademicSessionResitWindow(
+    sessionId: string | number,
+    closed: boolean,
+): Promise<AcademicSession> {
+    return apiFetch<AcademicSession>(`/academic-sessions/${sessionId}/resit-window/`, {
+        method: 'POST',
+        body: JSON.stringify({ closed }),
+    });
+}
+
 export async function createSemester(payload: CreateSemesterPayload): Promise<Semester> {
     return apiFetch<Semester>('/semesters/', {
         method: 'POST',

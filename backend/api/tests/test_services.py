@@ -685,7 +685,7 @@ class PromotionServiceTests(TestCase):
         self.s1.refresh_from_db()
         self.assertEqual(self.s1.current_programme_year, 1)
 
-    def test_promotion_blocks_students_with_active_failed_results(self):
+    def test_promotion_waits_for_resit_window_with_active_failed_results(self):
         course = _make_course("FAIL101", credits=3)
         offering = _make_offering(course, year=2024, semester="1", level=100)
         CourseRegistration.objects.create(student=self.s1, offering=offering)
@@ -698,7 +698,7 @@ class PromotionServiceTests(TestCase):
 
         preview = PromotionService().preview_promotion(self.session.id)
         skipped = {row["student_id"]: row for row in preview["skipped"]}
-        self.assertEqual(skipped["P001"]["reason"], "failed_results")
+        self.assertEqual(skipped["P001"]["reason"], "resit_window_open")
         self.assertEqual(skipped["P001"]["failed_course_codes"], ["FAIL101"])
 
         with self.captureOnCommitCallbacks(execute=True):
@@ -706,6 +706,93 @@ class PromotionServiceTests(TestCase):
         self.assertIn("P001", out["skipped"])
         self.s1.refresh_from_db()
         self.assertEqual(self.s1.current_programme_year, 1)
+
+    def test_promotion_carries_forward_one_or_two_fails_after_resit_window(self):
+        self.session.resit_window_closed = True
+        self.session.save(update_fields=["resit_window_closed"])
+        course = _make_course("CARRY101", credits=3)
+        offering = _make_offering(course, year=2024, semester="1", level=100)
+        CourseRegistration.objects.create(student=self.s1, offering=offering)
+        failed = _make_result(
+            self.s1, "CARRY101", "2024_2025_1",
+            quiz=40, midsem=40, exam=40,
+            status="PUBLISHED", grade_point=Decimal("0.00"), grade_letter="E",
+            mount_id=str(offering.id),
+        )
+        self.s1.cgpa = 2.5
+        self.s1.save(update_fields=["cgpa"])
+
+        preview = PromotionService().preview_promotion(self.session.id)
+        promotable = {row["student_id"]: row for row in preview["students"]}
+        self.assertEqual(
+            promotable["P001"]["outcome"], "PROMOTE_WITH_CARRY_FORWARD"
+        )
+        self.assertEqual(
+            promotable["P001"]["carry_forward_course_codes"], ["CARRY101"]
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            out = PromotionService().promote_students(self.session.id)
+        self.assertIn("P001", out["promoted"])
+        self.s1.refresh_from_db()
+        failed.refresh_from_db()
+        self.assertEqual(self.s1.current_programme_year, 2)
+        self.assertTrue(failed.is_carried_forward)
+
+    def test_stale_failed_courses_count_is_ignored_for_promotion(self):
+        self.s1.failed_courses_count = 4
+        self.s1.save(update_fields=["failed_courses_count"])
+        course = _make_course("PASS101", credits=3)
+        offering = _make_offering(course, year=2024, semester="1", level=100)
+        CourseRegistration.objects.create(student=self.s1, offering=offering)
+        _make_result(
+            self.s1, "PASS101", "2024_2025_1",
+            status="PUBLISHED", grade_point=Decimal("4.00"), grade_letter="A",
+            mount_id=str(offering.id),
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            out = PromotionService().promote_students(self.session.id)
+        self.assertIn("P001", out["promoted"])
+        self.s1.refresh_from_db()
+        self.assertEqual(self.s1.current_programme_year, 2)
+
+    def test_three_live_fails_after_resit_window_assigns_repeat_once(self):
+        self.session.resit_window_closed = True
+        self.session.save(update_fields=["resit_window_closed"])
+        for idx in range(3):
+            course = _make_course(f"REP10{idx}", credits=3)
+            offering = _make_offering(course, year=2024, semester="1", level=100)
+            CourseRegistration.objects.create(student=self.s1, offering=offering)
+            _make_result(
+                self.s1, course.code, "2024_2025_1",
+                quiz=40, midsem=40, exam=40,
+                status="PUBLISHED", grade_point=Decimal("0.00"), grade_letter="E",
+                mount_id=str(offering.id),
+            )
+        self.s1.cgpa = 2.5
+        self.s1.save(update_fields=["cgpa"])
+
+        out = PromotionService().promote_students(self.session.id)
+        self.assertIn("P001", out["skipped"])
+        self.s1.refresh_from_db()
+        self.assertEqual(self.s1.academic_standing, "REPEAT")
+        self.assertEqual(self.s1.repeat_count, 1)
+
+        out = PromotionService().promote_students(self.session.id)
+        self.assertIn("P001", out["skipped"])
+        self.s1.refresh_from_db()
+        self.assertEqual(self.s1.repeat_count, 1)
+
+    def test_attendance_bar_writes_standing_without_repeat_increment(self):
+        self.s1.attendance_days_missed = 21
+        self.s1.save(update_fields=["attendance_days_missed"])
+
+        out = PromotionService().promote_students(self.session.id)
+        self.assertIn("P001", out["skipped"])
+        self.s1.refresh_from_db()
+        self.assertEqual(self.s1.academic_standing, "BARRED_EXAM")
+        self.assertEqual(self.s1.repeat_count, 0)
 
     def test_promotion_succeeds_after_final_publish_and_stays_idempotent(self):
         course = _make_course("PROM201", credits=3)

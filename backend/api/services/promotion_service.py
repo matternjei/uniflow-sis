@@ -32,12 +32,12 @@ from .email_service import send_promotion_email_task
 LEVEL_MAP = {1: 100, 2: 200, 3: 300, 4: 400}
 BLOCKED_STANDINGS = [
     "BARRED_EXAM",
-    "REPEAT",
     "SUSPENDED",
     "WITHDRAWN",
     "DEFERRED",
     "GRADUATED",
 ]
+FAILING_GRADES = ["E", "F"]
 
 
 class PromotionService(BaseService):
@@ -65,6 +65,8 @@ class PromotionService(BaseService):
                     "current_year": row["student"].current_programme_year,
                     "new_year": row["new_year"],
                     "new_level": row["new_level"],
+                    "outcome": row.get("outcome", "PROMOTE"),
+                    "carry_forward_course_codes": row.get("carry_forward_course_codes", []),
                 }
                 for row in promotable
             ],
@@ -82,6 +84,10 @@ class PromotionService(BaseService):
         with transaction.atomic():
             for row in plan:
                 student = row["student"]
+                if row["action"] == "standing":
+                    self._apply_standing(student, row)
+                    skipped.append(student.student_id)
+                    continue
                 if row["action"] != "promote":
                     skipped.append(student.student_id)
                     continue
@@ -100,7 +106,12 @@ class PromotionService(BaseService):
 
                 student.current_programme_year = new_year
                 student.level = new_level
-                student.save(update_fields=["current_programme_year", "level"])
+                update_fields = ["current_programme_year", "level"]
+                if student.academic_standing == "REPEAT":
+                    student.academic_standing = "GOOD_STANDING"
+                    update_fields.append("academic_standing")
+                student.save(update_fields=update_fields)
+                self._mark_carried_forward(row)
 
                 promoted.append(student.student_id)
                 email = getattr(student.user, "email", "") if student.user_id else ""
@@ -143,6 +154,10 @@ class PromotionService(BaseService):
                 .get(pk=student.pk)
             )
             row = self._student_plan_row(locked, session)
+            if row["action"] == "standing":
+                self._apply_standing(locked, row)
+                row["student"] = locked
+                return self._public_plan_row(row)
             if row["action"] != "promote":
                 return self._public_plan_row(row)
 
@@ -162,7 +177,12 @@ class PromotionService(BaseService):
 
             locked.current_programme_year = new_year
             locked.level = new_level
-            locked.save(update_fields=["current_programme_year", "level"])
+            update_fields = ["current_programme_year", "level"]
+            if locked.academic_standing == "REPEAT":
+                locked.academic_standing = "GOOD_STANDING"
+                update_fields.append("academic_standing")
+            locked.save(update_fields=update_fields)
+            self._mark_carried_forward(row)
 
             email = getattr(locked.user, "email", "") if locked.user_id else ""
             if email:
@@ -372,12 +392,12 @@ class PromotionService(BaseService):
                 "recommended_standing": student.academic_standing,
             }
 
-        early_blocker = self._early_academic_blocker(student)
-        if early_blocker:
-            standing, reason = early_blocker
+        attendance_blocker = self._attendance_blocker(student)
+        if attendance_blocker:
+            standing, reason = attendance_blocker
             return {
                 "student": student,
-                "action": "skip",
+                "action": "standing",
                 "reason": reason,
                 "recommended_standing": standing,
             }
@@ -415,51 +435,73 @@ class PromotionService(BaseService):
                 "reason": "incomplete_results",
                 "completion": completion,
             }
-        failed_course_codes = self._failed_course_codes(student, session)
-        if failed_course_codes:
+
+        had_main_failures = self._had_regular_failed_results(student, session)
+        if had_main_failures and not session.resit_window_closed:
             return {
                 "student": student,
                 "action": "skip",
-                "reason": "failed_results",
-                "failed_course_codes": failed_course_codes,
+                "reason": "resit_window_open",
+                "failed_course_codes": self._failed_course_codes(student, session, active_only=False),
             }
 
-        derived = self._derived_academic_blocker(student)
-        if derived:
-            standing, reason = derived
+        live_failed_results = self._live_failed_results(student, session)
+        live_failed_count = live_failed_results.count()
+        outcome, reason = self._promotion_outcome(student, live_failed_count)
+        if outcome in ("WITHDRAWN", "REPEAT"):
             return {
                 "student": student,
-                "action": "skip",
+                "action": "standing",
                 "reason": reason,
-                "recommended_standing": standing,
+                "recommended_standing": outcome,
+                "live_failed_count": live_failed_count,
+                "failed_course_codes": list(
+                    live_failed_results.values_list("course_code", flat=True)
+                ),
             }
 
-        return {
+        row = {
             "student": student,
             "action": "promote",
+            "outcome": outcome,
             "current_level": student.level,
             "current_year": student.current_programme_year,
             "new_year": new_year,
             "new_level": new_level,
         }
+        if outcome == "PROMOTE_WITH_CARRY_FORWARD":
+            row["carry_forward_result_ids"] = list(
+                live_failed_results.values_list("id", flat=True)
+            )
+            row["carry_forward_course_codes"] = list(
+                live_failed_results.values_list("course_code", flat=True)
+            )
+        return row
 
-    def _early_academic_blocker(self, student: StudentProfile) -> tuple[str, str] | None:
-        if student.is_deferred:
-            return "DEFERRED", "deferred_status"
+    def _attendance_blocker(self, student: StudentProfile) -> tuple[str, str] | None:
         if int(student.attendance_days_missed or 0) >= 21:
             return "BARRED_EXAM", "attendance_barred"
         return None
 
-    def _derived_academic_blocker(self, student: StudentProfile) -> tuple[str, str] | None:
-        failed_count = int(student.failed_courses_count or 0)
+    def _promotion_outcome(
+        self, student: StudentProfile, live_failed_count: int
+    ) -> tuple[str, str]:
         cgpa = float(student.cgpa or 0)
-        if cgpa <= 1.0 or failed_count > 3:
+        if cgpa <= 1.0:
             return "WITHDRAWN", "withdrawal_rule"
-        if int(student.repeat_count or 0) >= 1 and (cgpa < 1.5 or failed_count == 3):
+        if live_failed_count >= 4:
+            return "WITHDRAWN", "withdrawal_rule"
+        if int(student.repeat_count or 0) >= 1 and (
+            cgpa < 1.5 or live_failed_count == 3
+        ):
             return "WITHDRAWN", "second_repeat_withdrawal"
-        if cgpa < 1.5 or failed_count == 3:
+        if cgpa < 1.5:
             return "REPEAT", "repeat_rule"
-        return None
+        if live_failed_count == 3:
+            return "REPEAT", "repeat_rule"
+        if live_failed_count == 0:
+            return "PROMOTE", ""
+        return "PROMOTE_WITH_CARRY_FORWARD", "carry_forward"
 
     def _public_plan_row(self, row: dict) -> dict:
         out = {
@@ -484,32 +526,94 @@ class PromotionService(BaseService):
             "already_promoted": "Student was already promoted for this academic session.",
             "incomplete_results": "Student has registered courses without active published results.",
             "failed_results": "Student has failed published results in this academic session.",
+            "resit_window_open": "Student has failed main-exam results; promotion waits until the session resit window is closed.",
+            "carry_forward": "Student is eligible for promotion with referred courses carried forward.",
             "target_level_mismatch": "Requested target level does not match the canonical next level.",
         }
         return details.get(reason, "Student is not eligible for promotion.")
 
-    def _failed_course_codes(
-        self, student: StudentProfile, session: AcademicSession
-    ) -> list[str]:
-        registered_codes = set(
-            CourseRegistration.objects.filter(
-                student=student,
-                offering__year=session.start_year,
-            ).values_list("offering__course__code", flat=True)
+    def _session_result_tokens(self, session: AcademicSession) -> list[str]:
+        semester_numbers = list(
+            session.semesters.values_list("semester_number", flat=True)
         )
-        if not registered_codes:
-            return []
-        return sorted(
+        if not semester_numbers:
+            semester_numbers = [1, 2]
+        tokens: list[str] = []
+        for semester_number in sorted({int(s) for s in semester_numbers if s}):
+            base = f"{session.start_year}_{session.start_year + 1}_{semester_number}"
+            tokens.append(base)
+            tokens.append(f"{base}_RESIT")
+        return tokens
+
+    def _failed_filter(self) -> Q:
+        return (
+            Q(score__lt=50)
+            | Q(grade__in=FAILING_GRADES)
+            | Q(grade_letter__in=FAILING_GRADES)
+        )
+
+    def _live_failed_results(self, student: StudentProfile, session: AcademicSession):
+        return (
             AcademicResult.objects.filter(
                 student=student,
-                course_code__in=registered_codes,
                 status="PUBLISHED",
                 is_active_for_gpa=True,
+                semester_id__in=self._session_result_tokens(session),
             )
-            .filter(Q(grade_letter="E") | Q(score__lt=50))
+            .filter(self._failed_filter())
+            .order_by("course_code", "id")
+        )
+
+    def _had_regular_failed_results(
+        self, student: StudentProfile, session: AcademicSession
+    ) -> bool:
+        regular_tokens = [
+            token for token in self._session_result_tokens(session)
+            if not token.endswith("_RESIT")
+        ]
+        return (
+            AcademicResult.objects.filter(
+                student=student,
+                status="PUBLISHED",
+                semester_id__in=regular_tokens,
+            )
+            .exclude(registration_type__in=["TRAIL", "RESIT"])
+            .filter(self._failed_filter())
+            .exists()
+        )
+
+    def _failed_course_codes(
+        self, student: StudentProfile, session: AcademicSession, *, active_only: bool = True
+    ) -> list[str]:
+        qs = AcademicResult.objects.filter(
+            student=student,
+            status="PUBLISHED",
+            semester_id__in=self._session_result_tokens(session),
+        )
+        if active_only:
+            qs = qs.filter(is_active_for_gpa=True)
+        return sorted(
+            qs.filter(self._failed_filter())
             .values_list("course_code", flat=True)
             .distinct()
         )
+
+    def _mark_carried_forward(self, row: dict) -> None:
+        result_ids = row.get("carry_forward_result_ids") or []
+        if not result_ids:
+            return
+        AcademicResult.objects.filter(pk__in=result_ids).update(is_carried_forward=True)
+
+    def _apply_standing(self, student: StudentProfile, row: dict) -> None:
+        standing = row.get("recommended_standing")
+        if standing not in {"BARRED_EXAM", "REPEAT", "WITHDRAWN"}:
+            return
+        update_fields = ["academic_standing"]
+        if standing == "REPEAT" and student.academic_standing != "REPEAT":
+            student.repeat_count = int(student.repeat_count or 0) + 1
+            update_fields.append("repeat_count")
+        student.academic_standing = standing
+        student.save(update_fields=update_fields)
 
     def _public_skip(self, row: dict) -> dict:
         data = self._public_plan_row(row)

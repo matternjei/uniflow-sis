@@ -206,6 +206,16 @@ class AutomationService(BaseService):
         if not source_semester_id or not target_semester_id:
             raise ValueError('source_semester_id and target_semester_id are required.')
 
+        source_semester = self._resolve_semester_object(source_semester_id)
+        target_semester = self._resolve_semester_object(target_semester_id)
+        if source_semester is not None and target_semester is not None:
+            if target_semester.semester_type != 'RESIT':
+                raise ValueError('Target semester must be a RESIT semester.')
+            if target_semester.parent_semester_id != source_semester.id:
+                raise ValueError(
+                    'Target resit semester does not belong to the selected source semester.'
+                )
+
         source_result_semester_id = _semester_result_token(source_semester_id)
         target_resit_semester_id = _semester_result_token(
             target_semester_id, resit=True
@@ -216,8 +226,8 @@ class AutomationService(BaseService):
             .filter(
                 semester_id=source_result_semester_id,
                 status='PUBLISHED',
-                grade__in=['E', 'F'],
             )
+            .filter(Q(score__lt=50) | Q(grade__in=['E', 'F']) | Q(grade_letter__in=['E', 'F']))
             .select_related('student')
         )
 
@@ -343,6 +353,12 @@ class AutomationService(BaseService):
         return summary
 
     # ── helpers ─────────────────────────────────────────────────────────────
+
+    def _resolve_semester_object(self, identifier: str) -> Semester | None:
+        try:
+            return Semester.objects.select_related('parent_semester').get(pk=int(identifier))
+        except (TypeError, ValueError, Semester.DoesNotExist):
+            return None
 
     def _current_debarment_threshold(self) -> int:
         cfg = AcademicConfig.objects.order_by('-updated_at').first()

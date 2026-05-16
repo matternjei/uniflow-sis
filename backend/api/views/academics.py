@@ -304,6 +304,23 @@ class AcademicSessionViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         return [IsAdminGroup()]
 
+    @action(detail=True, methods=['post'], url_path='resit-window', permission_classes=[IsAdminGroup])
+    def resit_window(self, request, pk=None):
+        session = self.get_object()
+        raw_closed = request.data.get('closed', request.data.get('resit_window_closed'))
+        if raw_closed is None:
+            return Response(
+                {'detail': 'closed is required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if isinstance(raw_closed, str):
+            closed = raw_closed.lower() in ('1', 'true', 'yes', 'closed')
+        else:
+            closed = bool(raw_closed)
+        session.resit_window_closed = closed
+        session.save(update_fields=['resit_window_closed'])
+        return Response(AcademicSessionSerializer(session).data)
+
 
 class SemesterViewSet(viewsets.ModelViewSet):
     """

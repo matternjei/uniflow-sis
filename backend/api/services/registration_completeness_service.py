@@ -5,7 +5,8 @@ from typing import Iterable
 
 from django.db.models import Q
 
-from api.models.academics import CourseOffering, CourseRegistration, Programme, ProgrammeCourse
+from api.models.academics import Course, CourseOffering, CourseRegistration, Programme, ProgrammeCourse
+from api.models.results import AcademicResult
 from api.models.students import StudentProfile
 
 
@@ -67,6 +68,30 @@ class RegistrationCompletenessService:
             for row in rows
         ]
 
+    def carried_forward_courses(self, student: StudentProfile) -> list[RequiredCourseRow]:
+        course_codes = list(
+            AcademicResult.objects.filter(
+                student=student,
+                status="PUBLISHED",
+                is_active_for_gpa=True,
+                is_carried_forward=True,
+            )
+            .values_list("course_code", flat=True)
+            .distinct()
+        )
+        if not course_codes:
+            return []
+        courses = Course.objects.filter(code__in=course_codes).order_by("code")
+        return [
+            RequiredCourseRow(
+                id=course.id,
+                code=course.code,
+                title=course.title,
+                credits=course.credits,
+            )
+            for course in courses
+        ]
+
     def _offering_queryset(
         self,
         programme: Programme,
@@ -116,8 +141,21 @@ class RegistrationCompletenessService:
             }
 
         required = self.required_courses(programme, student.level, semester)
+        carried = self.carried_forward_courses(student)
+        seen_required = {row.id for row in required}
+        required = required + [row for row in carried if row.id not in seen_required]
         required_ids = {row.id for row in required}
         offerings = list(self._offering_queryset(programme, academic_year, semester, student.level))
+        carried_ids = {row.id for row in carried}
+        if carried_ids:
+            offerings.extend(
+                CourseOffering.objects.filter(
+                    year=_start_year(academic_year),
+                    semester=str(semester),
+                    semester_type="REGULAR",
+                    course_id__in=carried_ids,
+                ).select_related("course")
+            )
         offering_course_ids = {offering.course_id for offering in offerings}
         registrations = list(
             CourseRegistration.objects
@@ -223,12 +261,25 @@ class RegistrationCompletenessService:
                 "setup_gaps": [],
             }
         required = self.required_courses(programme, student.level, semester)
+        carried = self.carried_forward_courses(student)
+        seen_required = {row.id for row in required}
+        required = required + [row for row in carried if row.id not in seen_required]
         selected_offerings = CourseOffering.objects.filter(id__in=list(offering_ids)).select_related("course")
         selected_course_ids = {offering.course_id for offering in selected_offerings}
         available_course_ids = {
             offering.course_id
             for offering in self._offering_queryset(programme, academic_year, semester, student.level)
         }
+        carried_ids = {row.id for row in carried}
+        if carried_ids:
+            available_course_ids.update(
+                CourseOffering.objects.filter(
+                    year=_start_year(academic_year),
+                    semester=str(semester),
+                    semester_type="REGULAR",
+                    course_id__in=carried_ids,
+                ).values_list("course_id", flat=True)
+            )
         return {
             "missing_courses": [row.__dict__ for row in required if row.id not in selected_course_ids],
             "setup_gaps": [row.__dict__ for row in required if row.id not in available_course_ids],

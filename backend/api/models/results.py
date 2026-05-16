@@ -70,6 +70,10 @@ class AcademicResult(models.Model):
         default=True,
         help_text="True only for the most recent attempt per student+course_code."
     )
+    is_carried_forward = models.BooleanField(
+        default=False,
+        help_text="True when a referred failed course has been carried into the next level."
+    )
     grade_letter = models.CharField(max_length=3, blank=True)
     grade_point = models.DecimalField(max_digits=4, decimal_places=2, default=0)
 
@@ -249,6 +253,14 @@ def update_attempt_tracking(sender, instance, created, **kwargs):
         grade_letter=gl,
         grade_point=gp
     )
+
+    is_pass = instance.score is not None and float(instance.score) >= 50
+    if is_pass and instance.grade not in ('E', 'F') and gl not in ('E', 'F'):
+        AcademicResult.objects.filter(
+            student=instance.student,
+            course_code=instance.course_code,
+            is_carried_forward=True,
+        ).exclude(pk=instance.pk).update(is_carried_forward=False)
 
     if instance.semester_id:
         from api.services.gpa_service import GPAService
