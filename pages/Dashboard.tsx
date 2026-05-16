@@ -27,6 +27,7 @@ import {
   fetchSessionConfig,
   fetchStudentAssessments,
   fetchStudentRegisteredCourseIds,
+  fetchStudentRegistrations,
   fetchStudentResults,
   fetchStudents,
   getStudentExamTimetable,
@@ -45,6 +46,8 @@ import StudentLevelWidget from '../components/dashboard/StudentLevelWidget';
 import ExamResultsWidget from '../components/dashboard/ExamResultsWidget';
 
 type PortalTone = 'teal' | 'amber' | 'red' | 'green' | 'indigo';
+
+const academicYearStart = (value?: string | number | null) => String(value || '').split('/')[0];
 
 const roleLabels: Record<string, string> = {
   [UserRole.ADMIN]: 'System Administrator',
@@ -288,12 +291,32 @@ const Dashboard: React.FC = () => {
           setUpcomingExams(exams.filter(e => e.date >= today).sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)).slice(0, 5));
 
           if (featureFlags.student_lecturer_assessment) {
-            const assessConfig = await fetchAssessmentConfig();
+            const studentIdentifier = profile?.studentId || user.id;
+            const [assessConfig, mounted, registrations, submitted] = await Promise.all([
+              fetchAssessmentConfig(),
+              fetchMountedCourses(),
+              fetchStudentRegistrations(studentIdentifier),
+              fetchStudentAssessments(studentIdentifier),
+            ]);
             if (assessConfig?.isActive) {
-              const submitted = await fetchStudentAssessments(user.id);
-              const submittedCourseIds = new Set(submitted.map(a => a.courseId));
+              const registeredMountIds = new Set(
+                registrations
+                  .filter(r => {
+                    const status = (r as any).status || (r as any).registrationStatus;
+                    return !status || status === 'REGISTERED' || status === 'PAID';
+                  })
+                  .map(r => String((r as any).mountId || (r as any).courseId))
+              );
+              const submittedCourseIds = new Set(submitted.map(a => String(a.courseId)));
+              const activeRegisteredMountIds = mounted.raw
+                .filter(m =>
+                  registeredMountIds.has(String(m.mountId || '')) &&
+                  academicYearStart(m.academicYear) === academicYearStart(config.academicYear) &&
+                  String(m.semester) === String(config.semester)
+                )
+                .map(m => String(m.mountId));
               setEvalGateActive(true);
-              setPendingEvalCount(regIds.filter(id => !submittedCourseIds.has(id)).length);
+              setPendingEvalCount(activeRegisteredMountIds.filter(id => !submittedCourseIds.has(id)).length);
             } else {
               setEvalGateActive(false);
               setPendingEvalCount(0);
