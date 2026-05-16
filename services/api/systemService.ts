@@ -786,12 +786,12 @@ export async function seedAssessmentQuestions(): Promise<void> {
         // Overall free-text
         { id: 'ov1', category: 'Overall Feedback', text: 'Please share any additional comments, suggestions, or concerns about this tutor.', type: 'TEXT' as const },
     ];
-    await saveAssessmentConfig({ questions: DEFAULT_QUESTIONS, isActive: false });
+    await saveAssessmentConfig({ semester: '1', questions: DEFAULT_QUESTIONS, isActive: false });
 }
 
 export async function toggleAssessmentStatus(isActive: boolean): Promise<void> {
     const config = await getAssessmentConfig();
-    await saveAssessmentConfig({ ...(config as any), isActive });
+    await saveAssessmentConfig({ semester: '1', ...(config as any), isActive });
 }
 
 export function courseOfferingBelongsToTutor(offering: Record<string, unknown>, identifiers: Iterable<string>): boolean {
