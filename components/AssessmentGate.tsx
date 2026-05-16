@@ -15,18 +15,19 @@ interface AssessmentGateProps {
     studentId: string;
     registeredCourses: CourseOffering[];
     isHOD: boolean;
+    evaluationsComplete?: boolean;
     onCompleted?: () => void;
     children: React.ReactNode;
 }
 
-const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCourses, isHOD, onCompleted, children }) => {
+const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCourses, isHOD, evaluationsComplete = false, onCompleted, children }) => {
     const { showToast } = useToast();
     const { flags } = useFeatures();
     const [rulesActive, setRulesActive] = useState(false);
     const [config, setConfig] = useState<AssessmentConfig | null>(null);
     const [pendingEvaluations, setPendingEvaluations] = useState<CourseOffering[]>([]);
-    const [allEvaluationsDone, setAllEvaluationsDone] = useState(false);
-    const [loading, setLoading] = useState(true);
+    const [allEvaluationsDone, setAllEvaluationsDone] = useState(evaluationsComplete);
+    const [loading, setLoading] = useState(!evaluationsComplete);
     const [showThankYou, setShowThankYou] = useState(false);
 
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -58,6 +59,13 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
 
     useEffect(() => {
         const checkCompliance = async () => {
+            if (evaluationsComplete) {
+                setPendingEvaluations([]);
+                setAllEvaluationsDone(true);
+                setLoading(false);
+                return;
+            }
+
             if (isHOD || !isActive || registeredCourses.length === 0) {
                 setPendingEvaluations([]);
                 setAllEvaluationsDone(true);
@@ -91,7 +99,7 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
         };
 
         checkCompliance();
-    }, [studentId, registeredCourses, isActive, isHOD, config]);
+    }, [studentId, registeredCourses, isActive, isHOD, config, evaluationsComplete]);
 
     const handleOpenAssessment = (course: CourseOffering) => {
         setCourseToAssess(course);
