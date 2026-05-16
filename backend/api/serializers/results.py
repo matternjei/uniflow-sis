@@ -169,12 +169,17 @@ class AssessmentConfigSerializer(serializers.ModelSerializer):
 
 
 class TutorAssessmentSerializer(serializers.ModelSerializer):
+    student = serializers.PrimaryKeyRelatedField(
+        queryset=StudentProfile.objects.all(),
+        required=False,
+    )
     student_id_number = serializers.CharField(source='student.student_id', read_only=True)
 
     class Meta:
         model = TutorAssessment
         fields = '__all__'
         read_only_fields = ['id', 'timestamp']
+        validators = []
         extra_kwargs = {
             'student': {'required': False},
         }
