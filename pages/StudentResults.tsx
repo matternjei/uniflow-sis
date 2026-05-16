@@ -5,6 +5,7 @@ import { ResultStatus, AcademicResult, UserRole, CourseOffering, RegistrationTyp
 type HydratedCourseOffering = CourseOffering & { academicYear?: string; registrationType?: RegistrationType };
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useFeatures } from '../context/FeatureContext';
 import ApiErrorBanner from '../components/ApiErrorBanner';
 import { ApiError } from '../services/api';
 import { PageHeader, Badge, Button, EmptyState, Modal, Card } from '../components/ui';
@@ -20,6 +21,7 @@ import {
     getAuditLogsForDocument,
     fetchStudentResults,
     fetchStudentAssessments,
+    fetchAssessmentConfig,
     markResultsAsViewed,
     USE_DJANGO_BACKEND,
     subscribeToStudentResults,
@@ -41,6 +43,8 @@ interface SessionCourseRow {
 
 const isResitRegistration = (registrationType?: RegistrationType | string) =>
     registrationType === RegistrationType.TRAIL || registrationType === RegistrationType.RESIT;
+
+const academicYearStart = (value?: string | number | null) => String(value || '').split('/')[0];
 
 const semesterIdFor = (academicYear: string | undefined, semester: string | undefined, registrationType?: RegistrationType | string) => {
     if (!academicYear || !semester) return undefined;
@@ -125,6 +129,7 @@ const AuditHistoryModal: React.FC<{ resultId: string; onClose: () => void }> = (
 
 const StudentResults: React.FC = () => {
   const { user } = useAuth();
+  const { flags } = useFeatures();
   const location = useLocation(); 
   const [allRegistrations, setAllRegistrations] = useState<HydratedCourseOffering[]>([]);
   const [allResults, setAllResults] = useState<AcademicResult[]>([]);
@@ -138,6 +143,7 @@ const StudentResults: React.FC = () => {
 
   const [assessmentGateOpen, setAssessmentGateOpen] = useState(false);
   const [allEvalsComplete, setAllEvalsComplete] = useState(false);
+  const [gateCompletedAt, setGateCompletedAt] = useState(0);
   useEffect(() => {
     const unsub = subscribeToAssessmentRules(setAssessmentGateOpen);
     return () => unsub();
@@ -171,14 +177,13 @@ const StudentResults: React.FC = () => {
 
         setLoading(true);
         try {
-            const [catalogData, mountedData, registrations, config, history] = await Promise.all([
+            const [catalogData, mountedData, registrations, config, assessmentConfig] = await Promise.all([
                 fetchCourses(),
                 fetchMountedCourses(),
                 fetchStudentRegistrations(effectiveStudentId),
                 fetchAcademicConfig(),
-                fetchGpaHistory(effectiveStudentId)
+                fetchAssessmentConfig(),
             ]);
-            setGpaHistory(history);
 
             const finalCatalog = catalogData;
             setCourseCatalog(finalCatalog);
@@ -204,26 +209,52 @@ const StudentResults: React.FC = () => {
 
             setAllRegistrations(hydratedRegs);
 
+            let shouldHoldAtAssessmentGate = false;
             if (!isManagement && effectiveStudentId) {
                 try {
                     const assessments = await fetchStudentAssessments(effectiveStudentId);
                     const submittedCourseIds = new Set(assessments.map((a: any) => String(a.courseId)));
-                    const allDone = hydratedRegs.length > 0 && hydratedRegs.every(
+                    const activeHydratedRegs = hydratedRegs.filter(r =>
+                        academicYearStart((r as any).academicYear) === academicYearStart(config?.academicYear) &&
+                        String(r.semester) === String(config?.semester)
+                    );
+                    const allDone = activeHydratedRegs.length > 0 && activeHydratedRegs.every(
                         r => submittedCourseIds.has(String((r as any).mountId || r.id))
                     );
                     setAllEvalsComplete(allDone);
+                    shouldHoldAtAssessmentGate = !!(
+                        assessmentConfig?.isActive &&
+                        flags.student_lecturer_assessment &&
+                        activeHydratedRegs.length > 0 &&
+                        !allDone
+                    );
                 } catch {
                     setAllEvalsComplete(false);
                 }
             }
 
+            if (shouldHoldAtAssessmentGate) {
+                setAllResults([]);
+                setGpaHistory([]);
+                setLoading(false);
+                return;
+            }
+
+            const historyPromise = fetchGpaHistory(effectiveStudentId);
+
             if (USE_DJANGO_BACKEND) {
                 // Django mode: fetch results directly (Firestore subscription uses
                 // Firestore doc IDs which don't match Django student IDs)
-                const results = await fetchStudentResults(effectiveStudentId);
+                const [history, results] = await Promise.all([
+                    historyPromise,
+                    fetchStudentResults(effectiveStudentId)
+                ]);
+                setGpaHistory(history);
                 setAllResults(results);
                 setLoading(false);
             } else {
+                const history = await historyPromise;
+                setGpaHistory(history);
                 unsubscribe = subscribeToStudentResults(effectiveStudentId, (fetchedResults) => {
                     setAllResults(fetchedResults);
                     setLoading(false);
@@ -251,7 +282,7 @@ const StudentResults: React.FC = () => {
 
     loadFullAcademicHistory();
     return () => { if (unsubscribe) unsubscribe(); };
-  }, [effectiveStudentId]);
+  }, [effectiveStudentId, flags.student_lecturer_assessment, gateCompletedAt]);
 
   const groupedSessions = useMemo(() => {
     // CourseOffering is augmented at hydration time with academicYear/semester fields
@@ -378,9 +409,18 @@ const StudentResults: React.FC = () => {
   const activeSessionKey = `${activeConfig?.academicYear} Session (Semester ${activeConfig?.semester})`;
   const hasReleasedResultsInActiveSession = groupedSessions[activeSessionKey]?.some(r => r.isReleased) || false;
   const hasCAVisibleInActiveSession = groupedSessions[activeSessionKey]?.some(r => r.isCAVisible) || false;
+  const activeRegistrations = allRegistrations.filter(r =>
+      academicYearStart((r as any).academicYear) === academicYearStart(activeConfig?.academicYear) &&
+      String(r.semester) === String(activeConfig?.semester)
+  );
 
   return (
-    <AssessmentGate studentId={effectiveStudentId || ''} registeredCourses={allRegistrations} isHOD={isManagement}>
+    <AssessmentGate
+        studentId={effectiveStudentId || ''}
+        registeredCourses={activeRegistrations}
+        isHOD={isManagement}
+        onCompleted={() => setGateCompletedAt(Date.now())}
+    >
         {/* Tutor Evaluation Prompt — shown to students when the HOD has opened the gate */}
         {!isManagement && assessmentGateOpen && !allEvalsComplete && (
             <div className="flex items-center gap-4 p-4 mb-2 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-2xl shadow-sm">

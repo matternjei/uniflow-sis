@@ -15,10 +15,11 @@ interface AssessmentGateProps {
     studentId: string;
     registeredCourses: CourseOffering[];
     isHOD: boolean;
+    onCompleted?: () => void;
     children: React.ReactNode;
 }
 
-const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCourses, isHOD, children }) => {
+const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCourses, isHOD, onCompleted, children }) => {
     const { showToast } = useToast();
     const { flags } = useFeatures();
     const [rulesActive, setRulesActive] = useState(false);
@@ -124,6 +125,7 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
             if (remaining.length === 0) {
                 setShowThankYou(true);
                 setAllEvaluationsDone(true);
+                onCompleted?.();
             }
             
             setIsModalOpen(false);
