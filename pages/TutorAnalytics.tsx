@@ -19,6 +19,21 @@ interface TutorStats {
     overallAverage: number;
 }
 
+const staffIdentityValues = (staff?: Partial<User> | null): string[] => {
+    if (!staff) return [];
+    return [
+        staff.id,
+        staff.authUid,
+        (staff as any).firebaseUid,
+        (staff as any).firebase_uid,
+        (staff as any).userId,
+        (staff as any).user_id,
+    ]
+        .map(value => value == null ? '' : String(value))
+        .flatMap(value => value.startsWith('local:') ? [value, value.slice(6)] : [value])
+        .filter(Boolean);
+};
+
 const TutorAnalytics: React.FC = () => {
     const { user } = useAuth();
     const [loading, setLoading] = useState(true);
@@ -91,11 +106,12 @@ const TutorAnalytics: React.FC = () => {
             name: string 
         }>();
 
-        // Initialize Tutors from real Firestore staff (to show 0 scores if no data)
+        const staffByIdentifier = new Map<string, User>();
         const staff = isHOD ? staffUsers : [user];
-        
         staff.forEach(s => {
-            tutorMap.set(s.id, { scores: {}, comments: [], name: s.name });
+            staffIdentityValues(s).forEach(identifier => staffByIdentifier.set(identifier, s));
+            const primaryId = staffIdentityValues(s)[0] || s.id;
+            tutorMap.set(primaryId, { scores: {}, comments: [], name: s.name });
         });
 
         let filteredCount = 0;
@@ -108,17 +124,19 @@ const TutorAnalytics: React.FC = () => {
 
             // 2. Role Filter
             // If Tutor, filter only own assessments
-            if (!isHOD && ass.tutorId !== user.id) return;
+            const currentUserIdentifiers = new Set(staffIdentityValues(user));
+            if (!isHOD && !currentUserIdentifiers.has(String(ass.tutorId))) return;
 
             filteredCount++;
 
             // Get or Init Tutor Record
-            let tData = tutorMap.get(ass.tutorId);
+            const matchedStaff = staffByIdentifier.get(String(ass.tutorId));
+            const tutorKey = matchedStaff ? (staffIdentityValues(matchedStaff)[0] || String(ass.tutorId)) : String(ass.tutorId);
+            let tData = tutorMap.get(tutorKey);
             if (!tData) {
-                // If tutor not in staff list mock, add them dynamically
-                const tName = ass.tutorId; // Fallback name
+                const tName = matchedStaff?.name || ass.tutorId;
                 tData = { scores: {}, comments: [], name: tName };
-                tutorMap.set(ass.tutorId, tData);
+                tutorMap.set(tutorKey, tData);
             }
 
             // Process Responses
@@ -156,6 +174,11 @@ const TutorAnalytics: React.FC = () => {
         // Calculate Averages
         const calculatedStats: TutorStats[] = [];
         tutorMap.forEach((data, tId) => {
+            const staffForTutor = staffByIdentifier.get(tId);
+            const tutorIdentifiers = new Set([
+                tId,
+                ...staffIdentityValues(staffForTutor),
+            ]);
             const catAvg: Record<string, number> = {};
             let totalSum = 0;
             let totalCount = 0;
@@ -172,7 +195,10 @@ const TutorAnalytics: React.FC = () => {
             calculatedStats.push({
                 tutorId: tId,
                 tutorName: data.name,
-                totalResponses: assessments.filter(a => a.tutorId === tId && a.semester === currentSemester).length,
+                totalResponses: assessments.filter(a =>
+                    tutorIdentifiers.has(String(a.tutorId)) &&
+                    a.semester === currentSemester
+                ).length,
                 categoryScores: catAvg,
                 rawComments: data.comments,
                 overallAverage: overall
@@ -180,7 +206,8 @@ const TutorAnalytics: React.FC = () => {
         });
 
         setStats(calculatedStats);
-        if (!selectedTutorId && calculatedStats.length > 0) {
+        const selectionExists = calculatedStats.some(stat => stat.tutorId === selectedTutorId);
+        if ((!selectedTutorId || !selectionExists) && calculatedStats.length > 0) {
             setSelectedTutorId(calculatedStats[0].tutorId);
         }
 

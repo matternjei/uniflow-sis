@@ -1738,12 +1738,27 @@ class TutorAssessmentViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
+        queryset = TutorAssessment.objects.select_related('student')
         if _in_group(user, 'Admin', 'HOD'):
-            return TutorAssessment.objects.select_related('student').all()
+            tutor = self.request.query_params.get('tutor')
+            if tutor:
+                queryset = queryset.filter(tutor_id=tutor)
+            student = self.request.query_params.get('student')
+            if student:
+                student_filter = (
+                    Q(student__student_id__iexact=student) |
+                    Q(student__firebase_uid__iexact=student)
+                )
+                if str(student).isdigit():
+                    student_filter |= Q(student_id=int(student))
+                queryset = queryset.filter(student_filter)
+            return queryset
+        if _in_group(user, 'Tutor'):
+            return queryset.filter(tutor_id=user.username)
         profile = _student_profile_for_user(user)
         if not profile:
             return TutorAssessment.objects.none()
-        return TutorAssessment.objects.filter(student=profile).select_related('student')
+        return queryset.filter(student=profile)
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve', 'create'):
