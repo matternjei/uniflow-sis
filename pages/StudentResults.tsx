@@ -63,6 +63,47 @@ const sessionKeyFromResult = (semesterId: string | undefined) => {
     return `${parts[0]}/${parts[1]} Session (Semester ${semester}${isResit ? ' Resit' : ''})`;
 };
 
+const sessionSortParts = (sessionName: string): [number, number, number, string] => {
+    const match = sessionName.match(/(\d{4})(?:\/\d{4})?.*Semester\s+(\d+)(\s+Resit)?/i);
+    if (!match) return [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, 0, sessionName];
+    return [
+        Number(match[1]),
+        Number(match[2]),
+        match[3] ? 1 : 0,
+        sessionName,
+    ];
+};
+
+const compareSessionNames = (a: string, b: string) => {
+    const left = sessionSortParts(a);
+    const right = sessionSortParts(b);
+    return left[0] - right[0]
+        || left[1] - right[1]
+        || left[2] - right[2]
+        || left[3].localeCompare(right[3]);
+};
+
+const gpaSnapshotSortParts = (snapshot: GpaSnapshot): [number, number, number] => {
+    const parts = String(snapshot.semesterId || '').split('_');
+    const year = Number(parts[0] || academicYearStart(snapshot.academicYear));
+    const semester = Number(parts.find((part, index) => index >= 2 && /^\d+$/.test(part)) || snapshot.semester);
+    const isResit = parts.some(part => part.toUpperCase().includes('RESIT')) || String(snapshot.semester).toUpperCase().includes('RESIT');
+    return [
+        Number.isFinite(year) ? year : Number.MAX_SAFE_INTEGER,
+        Number.isFinite(semester) ? semester : Number.MAX_SAFE_INTEGER,
+        isResit ? 1 : 0,
+    ];
+};
+
+const compareGpaSnapshots = (a: GpaSnapshot, b: GpaSnapshot) => {
+    const left = gpaSnapshotSortParts(a);
+    const right = gpaSnapshotSortParts(b);
+    return left[0] - right[0]
+        || left[1] - right[1]
+        || left[2] - right[2]
+        || String(a.semesterId).localeCompare(String(b.semesterId));
+};
+
 // --- Audit History Modal ---
 const AuditHistoryModal: React.FC<{ resultId: string; onClose: () => void }> = ({ resultId, onClose }) => {
     const [logs, setLogs] = useState<AuditLog[]>([]);
@@ -296,11 +337,11 @@ const StudentResults: React.FC = () => {
         const hydrated = reg as HydratedOffering;
         const year = hydrated.academicYear;
         const sem = hydrated.semester;
-        const key = `${year} Session (Semester ${sem})`;
+        const regType = hydrated.registrationType || RegistrationType.REGULAR;
+        const key = `${year} Session (Semester ${sem}${isResitRegistration(regType) ? ' Resit' : ''})`;
 
         if (!sessions[key]) sessions[key] = [];
 
-        const regType = hydrated.registrationType || RegistrationType.REGULAR;
         const hydratedSemesterId = semesterIdFor(hydrated.academicYear, hydrated.semester, regType);
         const result = allResults.find(r =>
             r.courseCode === reg.course.code &&
@@ -398,7 +439,8 @@ const StudentResults: React.FC = () => {
       );
   }
 
-  const sessionKeys = Object.keys(groupedSessions);
+  const sessionKeys = Object.keys(groupedSessions).sort(compareSessionNames);
+  const orderedGpaHistory = [...gpaHistory].sort(compareGpaSnapshots);
   const cumulativeGPA = calculateGPA(Object.values(groupedSessions).flat());
 
   const filteredSessionKeys = selectedSessionFilter === 'ALL'
@@ -469,15 +511,15 @@ const StudentResults: React.FC = () => {
                                     `Generated,${new Date().toLocaleDateString()}`,
                                     '',
                                     'Semester,Course Code,Course Title,Credits,Score,Grade,Status',
-                                    ...Object.entries(groupedSessions).flatMap(([session, records]) =>
-                                        records.map(r =>
+                                    ...sessionKeys.flatMap(session =>
+                                        (groupedSessions[session] || []).map(r =>
                                             `"${session}","${r.course?.code || ''}","${r.course?.title || ''}",${r.course?.credits || ''},${r.result?.score ?? ''},${r.result?.grade || ''},${r.isReleased ? 'Published' : r.isApproved ? 'Approved' : 'Pending'}`
                                         )
                                     ),
                                     '',
                                     'GPA History',
                                     'Academic Year,Semester,Semester GPA,Cumulative GPA,Credits',
-                                    ...gpaHistory.map(s =>
+                                    ...orderedGpaHistory.map(s =>
                                         `${s.academicYear},${s.semester},${s.semesterGpa.toFixed(2)},${s.cgpa.toFixed(2)},${s.creditsAttempted}`
                                     ),
                                 ];
@@ -502,26 +544,29 @@ const StudentResults: React.FC = () => {
                             onClick={async () => {
                                 setPdfLoading(true);
                                 try {
-                                    const sessions: TranscriptSession[] = Object.entries(groupedSessions).map(([name, records]) => ({
-                                        sessionName: name,
-                                        termGPA: hasPublishedGpaRecords(records) ? calculateGPA(records) : 'Pending final',
-                                        rows: records.map(r => ({
-                                            courseCode: r.course?.code || '',
-                                            courseTitle: r.course?.title || '',
-                                            credits: r.course?.credits || 0,
-                                            score: r.result?.score,
-                                            grade: r.result?.grade,
-                                            status: r.isReleased ? 'Published' : r.isApproved ? 'Approved' : 'Pending',
-                                            isResit: r.registrationType === RegistrationType.TRAIL,
-                                        } as TranscriptSessionRow)),
-                                    }));
+                                    const sessions: TranscriptSession[] = sessionKeys.map(name => {
+                                        const records = groupedSessions[name] || [];
+                                        return {
+                                            sessionName: name,
+                                            termGPA: hasPublishedGpaRecords(records) ? calculateGPA(records) : 'Pending final',
+                                            rows: records.map(r => ({
+                                                courseCode: r.course?.code || '',
+                                                courseTitle: r.course?.title || '',
+                                                credits: r.course?.credits || 0,
+                                                score: r.result?.score,
+                                                grade: r.result?.grade,
+                                                status: r.isReleased ? 'Published' : r.isApproved ? 'Approved' : 'Pending',
+                                                isResit: isResitRegistration(r.registrationType),
+                                            } as TranscriptSessionRow)),
+                                        };
+                                    });
                                     await downloadPDF(
                                         <TranscriptPDF
                                             studentName={effectiveStudentName || 'Student'}
                                             studentId={effectiveStudentId || ''}
                                             cumulativeGPA={cumulativeGPA}
                                             sessions={sessions}
-                                            gpaHistory={gpaHistory}
+                                            gpaHistory={orderedGpaHistory}
                                             isOfficial={isManagement}
                                         />,
                                         `transcript_${effectiveStudentId || 'student'}.pdf`,
@@ -543,14 +588,14 @@ const StudentResults: React.FC = () => {
             />
 
             {/* GPA TREND HISTORY */}
-            {gpaHistory.length > 0 && (
+            {orderedGpaHistory.length > 0 && (
                 <Card variant="panel" className="p-5">
                     <div className="flex items-center gap-2 mb-4">
                         <i className="fa-solid fa-chart-line text-brand-600"></i>
                         <h3 className="text-sm font-bold text-slate-500 uppercase tracking-widest">GPA Trend</h3>
                     </div>
                     <ResponsiveContainer width="100%" height={200}>
-                        <LineChart data={gpaHistory.map(s => ({ name: `${s.academicYear} S${s.semester}`, gpa: parseFloat(s.semesterGpa.toFixed(2)), cgpa: parseFloat(s.cgpa.toFixed(2)) }))}>
+                        <LineChart data={orderedGpaHistory.map(s => ({ name: `${s.academicYear} S${s.semester}`, gpa: parseFloat(s.semesterGpa.toFixed(2)), cgpa: parseFloat(s.cgpa.toFixed(2)) }))}>
                             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                             <XAxis dataKey="name" tick={{ fontSize: 10 }} />
                             <YAxis domain={[0, 4]} tick={{ fontSize: 10 }} />

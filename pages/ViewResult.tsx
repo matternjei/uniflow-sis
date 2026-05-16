@@ -43,12 +43,42 @@ function semesterOptions(year: TranscriptYear): string[] {
   return year.semesters.map((s: TranscriptSemester) => s.semesterLabel);
 }
 
+function sessionStart(label: string): number {
+  const match = String(label || '').match(/(\d{4})/);
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+}
+
+function compareSemesters(a: TranscriptSemester, b: TranscriptSemester): number {
+  const typeRank = (semester: TranscriptSemester) => semester.semesterType === 'RESIT' ? 1 : 0;
+  return a.sequence - b.sequence
+    || typeRank(a) - typeRank(b)
+    || a.semesterLabel.localeCompare(b.semesterLabel);
+}
+
+function orderTranscript(transcript: TranscriptResponse): TranscriptResponse {
+  const orderedYears = [...transcript.years].sort((a, b) =>
+    sessionStart(a.academicSessionLabel) - sessionStart(b.academicSessionLabel)
+    || a.programmeYear - b.programmeYear
+    || a.academicSessionLabel.localeCompare(b.academicSessionLabel)
+  );
+
+  return {
+    ...transcript,
+    years: orderedYears
+      .map((year, index) => ({
+        ...year,
+        programmeYear: index + 1,
+        semesters: [...year.semesters].sort(compareSemesters),
+      })),
+  };
+}
+
 function filterTranscript(
   transcript: TranscriptResponse,
   selectedYearKey: string,
   selectedSemester: string,
 ): TranscriptResponse {
-  if (selectedYearKey === ALL) return transcript;
+  if (selectedYearKey === ALL) return orderTranscript(transcript);
 
   const [yearNum, sessionLabel] = selectedYearKey.split('|');
   let filteredYears: TranscriptYear[] = transcript.years.filter(
@@ -66,7 +96,7 @@ function filterTranscript(
     ];
   }
 
-  return { ...transcript, years: filteredYears };
+  return orderTranscript({ ...transcript, years: filteredYears });
 }
 
 // ── Component ────────────────────────────────────────────────────────────────
@@ -90,6 +120,10 @@ const ViewResult: React.FC = () => {
     ?? '';
 
   const { data: transcript, isLoading, isError } = useTranscript(studentId || undefined);
+  const orderedTranscript = useMemo(
+    () => transcript ? orderTranscript(transcript) : null,
+    [transcript],
+  );
 
   const handleYearChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     setSelectedYearKey(e.target.value);
@@ -103,27 +137,27 @@ const ViewResult: React.FC = () => {
   };
 
   const availableSemesters = useMemo<string[]>(() => {
-    if (!transcript || selectedYearKey === ALL) return [];
+    if (!orderedTranscript || selectedYearKey === ALL) return [];
     const [yearNum, sessionLabel] = selectedYearKey.split('|');
-    const year = transcript.years.find(
+    const year = orderedTranscript.years.find(
       (y) => y.programmeYear === Number(yearNum) && y.academicSessionLabel === sessionLabel,
     );
     return year ? semesterOptions(year) : [];
-  }, [transcript, selectedYearKey]);
+  }, [orderedTranscript, selectedYearKey]);
 
   const filteredTranscript = useMemo<TranscriptResponse | null>(() => {
-    if (!transcript || !proceeded) return null;
-    return filterTranscript(transcript, selectedYearKey, selectedSemester);
-  }, [transcript, selectedYearKey, selectedSemester, proceeded]);
+    if (!orderedTranscript || !proceeded) return null;
+    return filterTranscript(orderedTranscript, selectedYearKey, selectedSemester);
+  }, [orderedTranscript, selectedYearKey, selectedSemester, proceeded]);
 
   const hasResults = !!(filteredTranscript && filteredTranscript.years.length > 0);
 
   const handleSaveCopy = async () => {
-    if (!transcript) return;
+    if (!orderedTranscript) return;
     const [yearNum] = selectedYearKey !== ALL ? selectedYearKey.split('|') : [];
     await downloadResultSlip(
-      transcript,
-      transcript.studentName,
+      orderedTranscript,
+      orderedTranscript.studentName,
       yearNum ? Number(yearNum) : undefined,
       selectedSemester !== ALL ? selectedSemester : undefined,
     );
@@ -149,11 +183,11 @@ const ViewResult: React.FC = () => {
               className="w-full rounded-xl border border-[#bec9c5] bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               value={selectedYearKey}
               onChange={handleYearChange}
-              disabled={isLoading || !transcript}
+              disabled={isLoading || !orderedTranscript}
               aria-label="Programme Year"
             >
               <option value={ALL}>ALL</option>
-              {(transcript?.years ?? []).map((year) => (
+              {(orderedTranscript?.years ?? []).map((year) => (
                 <option key={yearKey(year)} value={yearKey(year)}>
                   {yearLabel(year)}
                 </option>
@@ -186,7 +220,7 @@ const ViewResult: React.FC = () => {
 
           <Button
             onClick={() => setProceeded(true)}
-            disabled={isLoading || !transcript}
+            disabled={isLoading || !orderedTranscript}
             className="self-end"
           >
             Proceed
@@ -216,7 +250,7 @@ const ViewResult: React.FC = () => {
         />
       )}
 
-      {!isLoading && !isError && !proceeded && transcript && transcript.years.length === 0 && (
+      {!isLoading && !isError && !proceeded && orderedTranscript && orderedTranscript.years.length === 0 && (
         <EmptyState
           icon="fa-solid fa-file-invoice"
           title="No published results yet"
