@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import AdminCourseMounting from '../components/AdminCourseMounting';
-import BulkMountPanel, { CloneSemesterSetupUtility } from '../components/admin/BulkMountPanel';
+import {
+  CloneSemesterSetupUtility,
+  MountByProgrammeLevelCard,
+  ResitWorkflowCards,
+} from '../components/admin/BulkMountPanel';
 import AcademicPeriodWorkflowPanel from '../components/admin/AcademicPeriodWorkflowPanel';
 import SetupStepper, {
   deriveCompletedSteps,
@@ -64,6 +69,46 @@ function buildDepartmentProgress(rows: MountedWorkflowRow[]) {
     map.set(department, current);
   }
   return [...map.values()].sort((a, b) => a.department.localeCompare(b.department));
+}
+
+export function ResitWorkflowStepper() {
+  const steps = [
+    {
+      label: 'Clone Offerings',
+      icon: 'fa-solid fa-copy',
+      description: 'Copy regular course offerings into the matching resit semester.',
+    },
+    {
+      label: 'Generate Trail Registrations',
+      icon: 'fa-solid fa-user-plus',
+      description: 'Create resit registrations for students with published failed results.',
+    },
+  ];
+
+  return (
+    <ol
+      aria-label="Resit setup workflow"
+      className="grid grid-cols-1 md:grid-cols-2 gap-3"
+    >
+      {steps.map((step, index) => (
+        <li
+          key={step.label}
+          className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900"
+        >
+          <div className="flex items-start gap-3">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300">
+              <i className={step.icon} aria-hidden="true" />
+            </span>
+            <div>
+              <p className="text-xs font-bold uppercase text-slate-500">Step {index + 1}</p>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">{step.label}</h3>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{step.description}</p>
+            </div>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 const CourseManager: React.FC = () => {
@@ -137,15 +182,15 @@ const CourseManager: React.FC = () => {
     window.history.replaceState(null, '', `#${next}`);
   };
 
+  const finalGateOpen = !!activeConfig?.isOpen && !!activeConfig?.feeGateOpen;
   const gatesConfigured =
     !!activeConfig?.autoGateEnabled
-    || (!!activeConfig?.registrationOpenAt && !!activeConfig?.registrationCloseAt);
+    || (!!activeConfig?.registrationOpenAt && !!activeConfig?.registrationCloseAt)
+    || finalGateOpen;
   const setupUnlocked = !!selectedSessionId && !!selectedSemesterId && gatesConfigured;
   const hasMountedCourses = mountedRows.length > 0;
   const allTutorsAssigned = hasMountedCourses && mountedRows.every(row => !!row.tutorId);
   const registrationFullyOpen = hasMountedCourses && mountedRows.every(row => !!row.isRegistrationOpen);
-  const finalGateOpen = !!activeConfig?.isOpen && !!activeConfig?.feeGateOpen;
-
   const stepperState: SetupStepperState = {
     hasActiveConfig: !!selectedSessionId && !!selectedSemesterId,
     gatesConfigured,
@@ -159,8 +204,30 @@ const CourseManager: React.FC = () => {
   const canOpenStudentGate =
     progressRows.length > 0
     && progressRows.every(row => row.total > 0 && row.assigned === row.total && row.open === row.total);
-  const selectedPeriodIsActive = !!selectedSemester && String(selectedSemester.id) === String(activeSemester?.id ?? '');
+  const effectiveSelectedSessionId = selectedSessionId || activeSession?.id || '';
+  const regularSemestersForSelectedSession = useMemo(
+    () => semesters.filter(s =>
+      s.semesterType === 'REGULAR'
+      && (!effectiveSelectedSessionId || String(s.academicSession) === String(effectiveSelectedSessionId))
+    ),
+    [effectiveSelectedSessionId, semesters],
+  );
+  const resitSemestersForSelectedSession = useMemo(
+    () => semesters.filter(s =>
+      s.semesterType === 'RESIT'
+      && (!effectiveSelectedSessionId || String(s.academicSession) === String(effectiveSelectedSessionId))
+    ),
+    [effectiveSelectedSessionId, semesters],
+  );
+  const selectedPeriodIsActive = !!selectedSemester && (
+    String(selectedSemester.id) === String(activeSemester?.id ?? '')
+    || (
+      selectedSemester.semesterType === 'RESIT'
+      && String(selectedSemester.parentSemester ?? '') === String(activeSemester?.id ?? '')
+    )
+  );
   const isHistoricalPeriod = !!selectedSemester && !selectedPeriodIsActive;
+  const selectedRegularSemesterId = selectedSemester?.semesterType === 'REGULAR' ? selectedSemesterId : '';
 
   const tabs = [
     ...(isAdmin ? [{ key: 'period', label: 'Academic Period', icon: 'fa-solid fa-calendar-days' }] : []),
@@ -272,14 +339,76 @@ const CourseManager: React.FC = () => {
           canOpenStudentGate={canOpenStudentGate}
           studentGateLockReason="All department rows must have mounted courses, assigned tutors and open course registration before opening the student registration gate."
         />
+      ) : activeTab === 'mount' ? (
+        <div className="space-y-5">
+          <section className="space-y-3">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">Mount by Programme & Level</h2>
+              <p className="text-sm text-slate-500">Bulk mount all mapped courses for one programme, level, and selected regular semester.</p>
+            </div>
+            <MountByProgrammeLevelCard
+              regularSemesters={regularSemestersForSelectedSession}
+              selectedSemesterId={selectedRegularSemesterId}
+              onSemesterChange={setSelectedSemesterId}
+              onMountComplete={refreshMounted}
+            />
+          </section>
+
+          <section className="space-y-3">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">Mount Individual Course</h2>
+              <p className="text-sm text-slate-500">Select courses manually, assign tutors, and manage per-course registration controls.</p>
+            </div>
+            <AdminCourseMounting
+              focus="mount"
+              selectedSessionId={selectedSessionId}
+              selectedSemesterId={selectedSemesterId}
+              onSessionChange={setSelectedSessionId}
+              onSemesterChange={setSelectedSemesterId}
+              onMountingChanged={refreshMounted}
+              readOnly={isHistoricalPeriod}
+              setupUnlocked={setupUnlocked}
+            />
+          </section>
+        </div>
       ) : activeTab === 'resit' ? (
-        <Card variant="panel" padding="md" className="space-y-4">
+        <section className="space-y-4">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-white">Resit Workflow</h2>
-            <p className="text-sm text-slate-500">Clone regular offerings into resit semesters and generate trail registrations.</p>
+            <p className="text-sm text-slate-500">Complete the local resit setup, then continue to results, approvals, and resit closure.</p>
           </div>
-          <BulkMountPanel />
-        </Card>
+          <ResitWorkflowStepper />
+          <ResitWorkflowCards
+            regularSemesters={regularSemestersForSelectedSession}
+            resitSemesters={resitSemestersForSelectedSession}
+          />
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900/50">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Next steps</h3>
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <Link
+                to="/results-entry"
+                className="inline-flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                Enter Results
+                <i className="fa-solid fa-arrow-right text-xs" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/approvals"
+                className="inline-flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                Approve/Publish
+                <i className="fa-solid fa-arrow-right text-xs" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/promotions"
+                className="inline-flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                Close Resit Window
+                <i className="fa-solid fa-arrow-right text-xs" aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        </section>
       ) : activeTab === 'tools' && isAdmin ? (
         <Card variant="panel" padding="md" className="space-y-4">
           <div>
@@ -290,11 +419,12 @@ const CourseManager: React.FC = () => {
         </Card>
       ) : (
         <AdminCourseMounting
-          focus={activeTab === 'assign' ? 'assign' : 'mount'}
+          focus="assign"
           selectedSessionId={selectedSessionId}
           selectedSemesterId={selectedSemesterId}
           onSessionChange={setSelectedSessionId}
           onSemesterChange={setSelectedSemesterId}
+          onMountingChanged={refreshMounted}
           readOnly={isHistoricalPeriod}
           setupUnlocked={setupUnlocked}
         />

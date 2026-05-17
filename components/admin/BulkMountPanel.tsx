@@ -1,12 +1,8 @@
 /**
- * Admin bulk-mount panel.
+ * Admin course setup utilities.
  *
- * Two-step workflow mandated by Rule 7 (ProgrammeCourse level data is
- * incomplete → always require an explicit level + preview before write).
- * Renders four cards: bulk-mount-by-programme/level, clone-regular→resit,
- * clone-semester-setup, and generate-trail-registrations. P5 swapped every
- * typed semester_id input + plain <Select> over semesters for the shared
- * <SemesterSelect> primitive, pre-seeded via useActiveSession.
+ * Exports the bulk mounting card for Mount Courses, local resit setup cards
+ * for Resit Workflow, and the clone-semester utility for Admin Tools.
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -43,9 +39,34 @@ const LEVEL_OPTIONS = [
 
 interface BulkMountPanelProps {
     includeCloneSemester?: boolean;
+    semesters?: Semester[];
+    academicSessionId?: string;
+    selectedSemesterId?: string;
+    onSemesterChange?: (id: string) => void;
+    onMountComplete?: () => void | Promise<void>;
 }
 
-export default function BulkMountPanel({ includeCloneSemester = false }: BulkMountPanelProps) {
+interface MountByProgrammeLevelCardProps {
+    regularSemesters: Semester[];
+    selectedSemesterId?: string;
+    onSemesterChange?: (id: string) => void;
+    onMountComplete?: () => void | Promise<void>;
+}
+
+interface ResitWorkflowCardsProps {
+    regularSemesters: Semester[];
+    resitSemesters: Semester[];
+}
+
+export default function BulkMountPanel({
+    includeCloneSemester = false,
+    semesters: providedSemesters,
+    academicSessionId,
+    selectedSemesterId,
+    onSemesterChange,
+    onMountComplete,
+}: BulkMountPanelProps) {
+    const { activeSession } = useActiveSession();
     const programmesQ = useQuery({
         queryKey: ['programmes'],
         queryFn: () => getProgrammes(),
@@ -53,9 +74,17 @@ export default function BulkMountPanel({ includeCloneSemester = false }: BulkMou
     const semestersQ = useQuery({
         queryKey: ['semesters', 'all'],
         queryFn: () => fetchSemesters(),
+        enabled: !providedSemesters || providedSemesters.length === 0,
     });
 
-    const semesters = semestersQ.data ?? [];
+    const allSemesters = providedSemesters?.length ? providedSemesters : semestersQ.data ?? [];
+    const sessionFilterId = academicSessionId || activeSession?.id || '';
+    const semesters = useMemo(
+        () => sessionFilterId
+            ? allSemesters.filter((s) => String(s.academicSession) === String(sessionFilterId))
+            : allSemesters,
+        [sessionFilterId, allSemesters],
+    );
     const regularSemesters = useMemo(
         () => semesters.filter((s) => s.semesterType === 'REGULAR'),
         [semesters],
@@ -67,9 +96,12 @@ export default function BulkMountPanel({ includeCloneSemester = false }: BulkMou
 
     return (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <BulkMountCard
+            <MountByProgrammeLevelForm
                 programmes={programmesQ.data ?? []}
                 regularSemesters={regularSemesters}
+                selectedSemesterId={selectedSemesterId}
+                onSemesterChange={onSemesterChange}
+                onMountComplete={onMountComplete}
             />
             <CloneResitCard
                 regularSemesters={regularSemesters}
@@ -84,6 +116,46 @@ export default function BulkMountPanel({ includeCloneSemester = false }: BulkMou
     );
 }
 
+export function MountByProgrammeLevelCard({
+    regularSemesters,
+    selectedSemesterId,
+    onSemesterChange,
+    onMountComplete,
+}: MountByProgrammeLevelCardProps) {
+    const programmesQ = useQuery({
+        queryKey: ['programmes'],
+        queryFn: () => getProgrammes(),
+    });
+
+    return (
+        <MountByProgrammeLevelForm
+            programmes={programmesQ.data ?? []}
+            regularSemesters={regularSemesters}
+            selectedSemesterId={selectedSemesterId}
+            onSemesterChange={onSemesterChange}
+            onMountComplete={onMountComplete}
+        />
+    );
+}
+
+export function ResitWorkflowCards({
+    regularSemesters,
+    resitSemesters,
+}: ResitWorkflowCardsProps) {
+    return (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <CloneResitCard
+                regularSemesters={regularSemesters}
+                resitSemesters={resitSemesters}
+            />
+            <TrailGenerationCard
+                regularSemesters={regularSemesters}
+                resitSemesters={resitSemesters}
+            />
+        </div>
+    );
+}
+
 export function CloneSemesterSetupUtility() {
     const semestersQ = useQuery({
         queryKey: ['semesters', 'all'],
@@ -92,29 +164,49 @@ export function CloneSemesterSetupUtility() {
     return <CloneSemesterCard semesters={semestersQ.data ?? []} />;
 }
 
-function BulkMountCard({
+function MountByProgrammeLevelForm({
     programmes,
     regularSemesters,
+    selectedSemesterId,
+    onSemesterChange,
+    onMountComplete,
 }: {
     programmes: Array<{ id: string; name: string }>;
     regularSemesters: Semester[];
+    selectedSemesterId?: string;
+    onSemesterChange?: (id: string) => void;
+    onMountComplete?: () => void | Promise<void>;
 }) {
     const [programmeId, setProgrammeId] = useState('');
-    const [semesterId, setSemesterId] = useState('');
+    const [localSemesterId, setLocalSemesterId] = useState('');
     const [level, setLevel] = useState<string>('100');
     const [preview, setPreview] = useState<MountPreviewResponse | null>(null);
     const [commitResult, setCommitResult] = useState<MountResult | null>(null);
 
     const { activeSemester } = useActiveSession();
+    const isSemesterControlled = selectedSemesterId !== undefined;
+    const semesterId = isSemesterControlled ? (selectedSemesterId ?? '') : localSemesterId;
+    const setSemesterId = isSemesterControlled ? onSemesterChange : setLocalSemesterId;
 
     // Pre-select the active REGULAR semester once on first non-null read so
     // the operator's choice survives any re-fetch (P4 contract).
     useEffect(() => {
-        if (semesterId) return;
-        if (activeSemester && activeSemester.semesterType === 'REGULAR') {
-            setSemesterId(String(activeSemester.id));
+        if (isSemesterControlled) return;
+        if (localSemesterId && !regularSemesters.some((s) => String(s.id) === String(localSemesterId))) {
+            setLocalSemesterId('');
+            return;
         }
-    }, [activeSemester, semesterId]);
+        if (localSemesterId) return;
+        if (
+            activeSemester
+            && activeSemester.semesterType === 'REGULAR'
+            && regularSemesters.some((s) => String(s.id) === String(activeSemester.id))
+        ) {
+            setLocalSemesterId(String(activeSemester.id));
+            return;
+        }
+        if (regularSemesters[0]) setLocalSemesterId(String(regularSemesters[0].id));
+    }, [activeSemester, isSemesterControlled, localSemesterId, regularSemesters]);
 
     const previewMut = usePreviewBulkMount();
     const mountMut = useBulkMountCourses();
@@ -144,9 +236,10 @@ function BulkMountCard({
                 level: preview.level,
             },
             {
-                onSuccess: (r) => {
+                onSuccess: async (r) => {
                     setCommitResult(r);
                     setPreview(null);
+                    await Promise.resolve(onMountComplete?.());
                 },
             },
         );
@@ -156,25 +249,34 @@ function BulkMountCard({
         <Card className="p-6 space-y-4">
             <div>
                 <h3 className="font-bold text-lg inline-flex items-center gap-2">
-                    Bulk Mount Courses
-                    <HelpHint content="Mount every course defined in ProgrammeCourse for the chosen programme, semester and level. Idempotent — existing offerings are skipped." />
+                    Mount by Programme & Level
+                    <HelpHint content="Mount every course defined in ProgrammeCourse for the chosen programme, semester and level. Idempotent -- existing offerings are skipped." />
                 </h3>
                 <p className="text-sm text-slate-500">Mount a programme's full course list into one semester slot.</p>
             </div>
+
+            {!semesterId && (
+                <EmptyState
+                    icon="fa-solid fa-calendar-days"
+                    title="Select a semester to begin mounting courses."
+                    description="Use the Academic Year and Semester selectors above, then choose a programme and level for bulk mounting."
+                />
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <Select
                     label="Programme"
                     value={programmeId}
                     onChange={(e) => setProgrammeId(e.target.value)}
-                    placeholder="Select…"
+                    placeholder="Select..."
                     options={programmes.map((p) => ({ value: p.id, label: p.name }))}
                 />
                 <SemesterSelect
                     label="Semester"
                     value={semesterId}
-                    onChange={setSemesterId}
+                    onChange={setSemesterId ?? (() => undefined)}
                     semesters={regularSemesters}
+                    disabled={isSemesterControlled && !onSemesterChange}
                     helpHint="REGULAR semester to mount this programme's courses into. Pre-selected to the currently active REGULAR semester."
                 />
                 <Select
@@ -191,15 +293,15 @@ function BulkMountCard({
                     disabled={!canPreview || previewMut.isPending}
                     variant="secondary"
                 >
-                    {previewMut.isPending ? 'Previewing…' : 'Preview'}
+                    {previewMut.isPending ? 'Previewing...' : 'Preview'}
                 </Button>
                 <Button
                     onClick={onConfirm}
                     disabled={!preview || preview.totalToMount === 0 || mountMut.isPending}
                 >
-                    {mountMut.isPending ? 'Mounting…' : `Confirm Mount (${preview?.totalToMount ?? 0})`}
+                    {mountMut.isPending ? 'Mounting...' : `Confirm Mount (${preview?.totalToMount ?? 0})`}
                 </Button>
-                <HelpHint content="Preview lists every offering that would be created. Confirm Mount writes them — already-mounted offerings are skipped." />
+                <HelpHint content="Preview lists every offering that would be created. Confirm Mount writes them -- already-mounted offerings are skipped." />
             </div>
 
             {previewMut.error && (
@@ -212,7 +314,7 @@ function BulkMountCard({
                 <div className="border rounded-md p-3 space-y-2">
                     <div className="flex items-center justify-between">
                         <span className="font-semibold">
-                            {preview.semesterLabel} — Level {preview.level}
+                            {preview.semesterLabel} -- Level {preview.level}
                         </span>
                         <div className="flex gap-2">
                             <Badge variant="success">To mount: {preview.toMount.length}</Badge>
@@ -232,7 +334,7 @@ function BulkMountCard({
                         <ul className="text-sm divide-y">
                             {preview.toMount.map((e) => (
                                 <li key={e.courseCode} className="py-1 flex justify-between">
-                                    <span>{e.courseCode} — {e.courseName}</span>
+                                    <span>{e.courseCode} -- {e.courseName}</span>
                                     <span className="text-slate-500">{e.creditHours} cr</span>
                                 </li>
                             ))}
@@ -267,14 +369,31 @@ function CloneResitCard({
 
     // Pre-select active REGULAR + its matching RESIT semester.
     useEffect(() => {
-        if (regularId || !activeSemester || activeSemester.semesterType !== 'REGULAR') return;
-        setRegularId(String(activeSemester.id));
-    }, [activeSemester, regularId]);
+        if (regularId && !regularSemesters.some((s) => String(s.id) === String(regularId))) {
+            setRegularId('');
+            setResitId('');
+            return;
+        }
+        if (regularId) return;
+        if (
+            activeSemester
+            && activeSemester.semesterType === 'REGULAR'
+            && regularSemesters.some((s) => String(s.id) === String(activeSemester.id))
+        ) {
+            setRegularId(String(activeSemester.id));
+            return;
+        }
+        if (regularSemesters[0]) setRegularId(String(regularSemesters[0].id));
+    }, [activeSemester, regularId, regularSemesters]);
 
     useEffect(() => {
-        if (!regularId) return;
-        const match = resitSemesters.find((s) => s.parentSemester === regularId);
+        if (!regularId) {
+            if (resitId) setResitId('');
+            return;
+        }
+        const match = resitSemesters.find((s) => String(s.parentSemester) === String(regularId));
         if (match && String(match.id) !== resitId) setResitId(String(match.id));
+        if (!match && resitId) setResitId('');
     }, [regularId, resitId, resitSemesters]);
 
     const onConfirm = () => {
@@ -321,7 +440,7 @@ function CloneResitCard({
                     onClick={onConfirm}
                     disabled={!regularId || !resitId || cloneMut.isPending}
                 >
-                    {cloneMut.isPending ? 'Cloning…' : 'Clone Offerings'}
+                    {cloneMut.isPending ? 'Cloning...' : 'Clone Offerings'}
                 </Button>
                 <HelpHint content="Copies every regular CourseOffering into the matching resit semester. Re-running is a no-op." />
             </div>
@@ -428,22 +547,22 @@ function CloneSemesterCard({ semesters }: { semesters: Semester[] }) {
                 <label className="flex items-center gap-1">
                     <input type="checkbox" checked={includeConfig} onChange={(e) => setIncludeConfig(e.target.checked)} className="accent-brand-600" /> Academic config
                 </label>
-                <HelpHint content="Pick which categories of data to copy from source → target. Defaults to all three." />
+                <HelpHint content="Pick which categories of data to copy from source -> target. Defaults to all three." />
             </div>
             <div className="flex gap-2 items-center">
                 <Button variant="secondary" disabled={!canRun || busy} onClick={onPreview}>
-                    {busy && !preview ? 'Previewing…' : 'Preview'}
+                    {busy && !preview ? 'Previewing...' : 'Preview'}
                 </Button>
                 <Button disabled={!preview || busy} onClick={onConfirm}>
-                    {busy && !!preview ? 'Cloning…' : 'Clone'}
+                    {busy && !!preview ? 'Cloning...' : 'Clone'}
                 </Button>
-                <HelpHint content="Preview lists what would be created in the target. Clone executes the copy — existing rows are never overwritten." />
+                <HelpHint content="Preview lists what would be created in the target. Clone executes the copy -- existing rows are never overwritten." />
             </div>
             {error && <p className="text-sm text-red-600">{error}</p>}
             {preview && (
                 <div className="text-xs text-slate-600 dark:text-slate-300 border-t pt-2 space-y-1">
-                    <div>Offerings to create: <span className="font-mono">{preview.offerings.toCreate.length}</span> · already present: <span className="font-mono">{preview.offerings.alreadyPresent.length}</span></div>
-                    <div>Fee items to create: <span className="font-mono">{preview.fees.toCreate.length}</span> · already present: <span className="font-mono">{preview.fees.alreadyPresent.length}</span></div>
+                    <div>Offerings to create: <span className="font-mono">{preview.offerings.toCreate.length}</span> - already present: <span className="font-mono">{preview.offerings.alreadyPresent.length}</span></div>
+                    <div>Fee items to create: <span className="font-mono">{preview.fees.toCreate.length}</span> - already present: <span className="font-mono">{preview.fees.alreadyPresent.length}</span></div>
                     <div>Config: {preview.config.toCreate ? 'will be cloned' : preview.config.alreadyPresent ? 'already present' : 'no source config'}</div>
                 </div>
             )}
@@ -476,14 +595,31 @@ function TrailGenerationCard({
 
     // Pre-select active REGULAR as source + matching RESIT as target.
     useEffect(() => {
-        if (sourceSemId || !activeSemester || activeSemester.semesterType !== 'REGULAR') return;
-        setSourceSemId(String(activeSemester.id));
-    }, [activeSemester, sourceSemId]);
+        if (sourceSemId && !regularSemesters.some((s) => String(s.id) === String(sourceSemId))) {
+            setSourceSemId('');
+            setTargetSemId('');
+            return;
+        }
+        if (sourceSemId) return;
+        if (
+            activeSemester
+            && activeSemester.semesterType === 'REGULAR'
+            && regularSemesters.some((s) => String(s.id) === String(activeSemester.id))
+        ) {
+            setSourceSemId(String(activeSemester.id));
+            return;
+        }
+        if (regularSemesters[0]) setSourceSemId(String(regularSemesters[0].id));
+    }, [activeSemester, regularSemesters, sourceSemId]);
 
     useEffect(() => {
-        if (!sourceSemId) return;
-        const match = resitSemesters.find((s) => s.parentSemester === sourceSemId);
+        if (!sourceSemId) {
+            if (targetSemId) setTargetSemId('');
+            return;
+        }
+        const match = resitSemesters.find((s) => String(s.parentSemester) === String(sourceSemId));
         if (match && String(match.id) !== targetSemId) setTargetSemId(String(match.id));
+        if (!match && targetSemId) setTargetSemId('');
     }, [sourceSemId, targetSemId, resitSemesters]);
 
     const canRun = !!sourceSemId.trim() && !!targetSemId.trim();
@@ -566,19 +702,19 @@ function TrailGenerationCard({
             </div>
             <div className="flex gap-2 items-center">
                 <Button variant="secondary" disabled={!canRun || busy} onClick={onPreview}>
-                    {busy && !preview ? 'Previewing…' : 'Preview'}
+                    {busy && !preview ? 'Previewing...' : 'Preview'}
                 </Button>
                 <Button disabled={!preview || preview.registrationsToCreate === 0 || busy} onClick={onConfirm}>
-                    {busy && !!preview ? 'Generating…' : `Generate (${preview?.registrationsToCreate ?? 0})`}
+                    {busy && !!preview ? 'Generating...' : `Generate (${preview?.registrationsToCreate ?? 0})`}
                 </Button>
-                <HelpHint content="Preview lists every failed result + the registrations that would be created. Generate writes them — idempotent on re-run." />
+                <HelpHint content="Preview lists every failed result + the registrations that would be created. Generate writes them -- idempotent on re-run." />
             </div>
             {error && <p className="text-sm text-red-600">{error}</p>}
             {preview && (
                 <div className="text-xs text-slate-600 dark:text-slate-300 border-t pt-2">
-                    Failed results: <span className="font-mono">{preview.failedResultCount}</span> ·
-                    Distinct courses: <span className="font-mono">{preview.distinctCourses}</span> ·
-                    Mounts to create: <span className="font-mono">{preview.mountsToCreate}</span> ·
+                    Failed results: <span className="font-mono">{preview.failedResultCount}</span> -
+                    Distinct courses: <span className="font-mono">{preview.distinctCourses}</span> -
+                    Mounts to create: <span className="font-mono">{preview.mountsToCreate}</span> -
                     Registrations to create: <span className="font-mono">{preview.registrationsToCreate}</span>
                 </div>
             )}

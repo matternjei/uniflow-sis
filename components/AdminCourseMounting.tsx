@@ -78,6 +78,7 @@ interface AdminCourseMountingProps {
   selectedSemesterId?: string;
   onSessionChange?: (id: string) => void;
   onSemesterChange?: (id: string) => void;
+  onMountingChanged?: () => void | Promise<void>;
   readOnly?: boolean;
   setupUnlocked?: boolean;
 }
@@ -88,6 +89,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
   selectedSemesterId: controlledSemesterId,
   onSessionChange,
   onSemesterChange,
+  onMountingChanged,
   readOnly = false,
   setupUnlocked = true,
 }) => {
@@ -168,7 +170,13 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
     () => hookSemesters.find(s => String(s.id) === String(selectedSemesterId)) ?? null,
     [hookSemesters, selectedSemesterId],
   );
-  const selectedPeriodIsActive = !!selectedSemester && String(selectedSemester.id) === String(hookActiveSemester?.id ?? '');
+  const selectedPeriodIsActive = !!selectedSemester && (
+    String(selectedSemester.id) === String(hookActiveSemester?.id ?? '')
+    || (
+      selectedSemester.semesterType === 'RESIT'
+      && String(selectedSemester.parentSemester ?? '') === String(hookActiveSemester?.id ?? '')
+    )
+  );
   const isHistoricalReadOnly = !!selectedSemester && !selectedPeriodIsActive;
   const isReadOnly = readOnly || isHistoricalReadOnly;
 
@@ -424,6 +432,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
       setSelectedIds(new Set());
       setStage('VIEW');
       await loadData();
+      await Promise.resolve(onMountingChanged?.());
     } catch (e: any) {
       console.error('Save session failed:', e);
       showToast(`Failed to save: ${e?.message || 'Unknown error'}`, 'error');
@@ -439,6 +448,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
       await unmountCourseInstance(unmountTarget.id);
       setMounted(prev => prev.filter(m => m.id !== unmountTarget.id));
       showToast(`${unmountTarget.courseCode} unmounted.`, 'success');
+      await Promise.resolve(onMountingChanged?.());
     } catch (e) {
       showToast('Failed to unmount course.', 'error');
     }
@@ -453,6 +463,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
         ? { ...m, tutorId, tutorName: staff.find(s => sameStaffAssignment(s, tutorId))?.name || '' }
         : m
       ));
+      await Promise.resolve(onMountingChanged?.());
     } catch (e) {
       showToast('Failed to reassign tutor.', 'error');
     }
@@ -488,6 +499,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
           : m
       ));
       showToast(`Successfully ${open ? 'opened' : 'closed'} registration for all courses ${bulkDeadline ? 'with a deadline' : ''}.`, 'success');
+      await Promise.resolve(onMountingChanged?.());
     } catch (e) {
       showToast('Bulk update failed.', 'error');
     } finally {
