@@ -187,8 +187,17 @@ export async function deleteSchedule(id: string): Promise<void> {
 // ─── Assessment Config & Tutor Assessments ───────────────────────────────────
 
 export async function getAssessmentConfig(): Promise<AssessmentConfig | null> {
-    const list = await fetchList<AssessmentConfig>('/assessment-config/');
-    return list[0] ?? null;
+    const [list, activeConfig] = await Promise.all([
+        fetchList<AssessmentConfig>('/assessment-config/'),
+        getAcademicConfig().catch(() => null),
+    ]);
+    const activeSemester = activeConfig?.semester ? String(activeConfig.semester) : '';
+    return (
+        (activeSemester ? list.find(config => String(config.semester) === activeSemester) : undefined) ||
+        list.find(config => config.isActive) ||
+        list[0] ||
+        null
+    );
 }
 
 export async function saveAssessmentConfig(config: Partial<AssessmentConfig>): Promise<AssessmentConfig> {
@@ -786,12 +795,16 @@ export async function seedAssessmentQuestions(): Promise<void> {
         // Overall free-text
         { id: 'ov1', category: 'Overall Feedback', text: 'Please share any additional comments, suggestions, or concerns about this tutor.', type: 'TEXT' as const },
     ];
-    await saveAssessmentConfig({ semester: '1', questions: DEFAULT_QUESTIONS, isActive: false });
+    const activeConfig = await getAcademicConfig().catch(() => null);
+    await saveAssessmentConfig({ semester: activeConfig?.semester || '1', questions: DEFAULT_QUESTIONS, isActive: false });
 }
 
 export async function toggleAssessmentStatus(isActive: boolean): Promise<void> {
-    const config = await getAssessmentConfig();
-    await saveAssessmentConfig({ semester: '1', ...(config as any), isActive });
+    const [config, activeConfig] = await Promise.all([
+        getAssessmentConfig(),
+        getAcademicConfig().catch(() => null),
+    ]);
+    await saveAssessmentConfig({ ...(config as any), semester: activeConfig?.semester || config?.semester || '1', isActive });
 }
 
 export function courseOfferingBelongsToTutor(offering: Record<string, unknown>, identifiers: Iterable<string>): boolean {

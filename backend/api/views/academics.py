@@ -678,7 +678,7 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
             academic_year=academic_year,
             semester=semester,
         )
-        if missing['missing_courses'] or missing['setup_gaps']:
+        if missing['missing_courses']:
             return Response(
                 {
                     'detail': 'Registration incomplete. All required courses must be registered before finalization.',

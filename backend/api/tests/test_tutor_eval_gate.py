@@ -290,6 +290,61 @@ class TutorEvalAdminFeatureFlagTests(TestCase):
 
 
 @override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
+class TutorEvalGateActiveSemesterTests(TestCase):
+    """The gate follows the active academic semester, not a stale config semester."""
+
+    def setUp(self):
+        self.student_u, self.student = _student('uid_active_s', 'AS1')
+        self.tutor_u = _staff('uid_active_tutor', 'Tutor')
+        course = Course.objects.create(code='NUR402', title='Leadership', credits=3)
+        self.offering = CourseOffering.objects.create(
+            course=course, semester='2', year=2026, level=400,
+            tutor=self.tutor_u,
+        )
+        CourseRegistration.objects.create(student=self.student, offering=self.offering)
+        AssessmentConfig.objects.update_or_create(
+            semester='1', defaults={'is_active': True, 'questions': []},
+        )
+        AcademicConfig.objects.create(
+            academic_year='2026/2027', semester='2', is_open=True, fee_gate_open=True,
+        )
+        AcademicResult.objects.create(
+            student=self.student, course_code='NUR402',
+            quiz_score=80, midsem_score=80, exam_score=80,
+            status='PUBLISHED', semester_id='2026_2027_2',
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.student_u)
+
+    def test_gate_uses_active_academic_semester_when_config_semester_is_stale(self):
+        resp = self.client.get('/api/v1/results/')
+        rows = resp.json().get('results', resp.json())
+        self.assertFalse(any(r['semester_id'] == '2026_2027_2' for r in rows))
+
+        transcript = self.client.get(
+            f'/api/v1/students/{self.student.student_id}/transcript/'
+        )
+        self.assertEqual(transcript.status_code, 423, transcript.content)
+        self.assertEqual(transcript.json().get('pending_semester'), '2')
+
+    def test_submission_accepts_active_academic_semester(self):
+        resp = self.client.post(
+            '/api/v1/tutor-assessments/',
+            data={
+                'student': self.student.pk,
+                'course_id': str(self.offering.id),
+                'tutor_id': self.tutor_u.username,
+                'semester': '2',
+                'year': 2026,
+                'responses': {},
+                'comments': '',
+            },
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 201, resp.content)
+
+
+@override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
 class AssessmentConfigToggleRoundTripTests(TestCase):
     """The HOD 'Global Assessment Gate' toggle in AdminAssessmentConfig.tsx
     writes is_active via PATCH /api/v1/assessment-config/<id>/.

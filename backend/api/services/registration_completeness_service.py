@@ -164,7 +164,12 @@ class RegistrationCompletenessService:
         )
         registered_course_ids = {reg.offering.course_id for reg in registrations}
 
-        missing = [row for row in required if row.id not in registered_course_ids]
+        # A student can only register courses that are actually mounted for the
+        # active session. Keep unmounted curriculum rows as setup gaps for admin
+        # visibility, but do not make them part of the student-facing completion
+        # gate.
+        required_for_registration = [row for row in required if row.id in offering_course_ids]
+        missing = [row for row in required_for_registration if row.id not in registered_course_ids]
         setup_gaps = [row for row in required if row.id not in offering_course_ids]
 
         return {
@@ -175,7 +180,7 @@ class RegistrationCompletenessService:
             "programme_name": programme.name,
             "department": programme.department.name if programme.department_id else student.department,
             "level": student.level,
-            "complete": len(missing) == 0 and len(setup_gaps) == 0,
+            "complete": len(missing) == 0,
             "registered_courses": [
                 {
                     "code": reg.offering.course.code,
@@ -280,7 +285,12 @@ class RegistrationCompletenessService:
                     course_id__in=carried_ids,
                 ).values_list("course_id", flat=True)
             )
+        required_for_registration = [row for row in required if row.id in available_course_ids]
         return {
-            "missing_courses": [row.__dict__ for row in required if row.id not in selected_course_ids],
+            "missing_courses": [
+                row.__dict__
+                for row in required_for_registration
+                if row.id not in selected_course_ids
+            ],
             "setup_gaps": [row.__dict__ for row in required if row.id not in available_course_ids],
         }

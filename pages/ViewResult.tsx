@@ -5,6 +5,7 @@ import { useTranscript } from '../hooks/useTranscript';
 import { TranscriptView } from '../components/TranscriptView';
 import { Button, PageHeader, EmptyState, Card } from '../components/ui';
 import { downloadResultSlip } from '../services/pdfService';
+import { ApiError } from '../services/api';
 import { orderTranscript } from '../utils/transcriptOrdering';
 import type { TranscriptResponse, TranscriptYear, TranscriptSemester } from '../types';
 import { UserRole } from '../types';
@@ -90,7 +91,7 @@ const ViewResult: React.FC = () => {
     ?? (user as { id?: string; uid?: string } | null)?.uid
     ?? '';
 
-  const { data: transcript, isLoading, isError } = useTranscript(studentId || undefined);
+  const { data: transcript, isLoading, isError, error } = useTranscript(studentId || undefined);
   const orderedTranscript = useMemo(
     () => transcript ? orderTranscript(transcript) : null,
     [transcript],
@@ -122,6 +123,7 @@ const ViewResult: React.FC = () => {
   }, [orderedTranscript, selectedYearKey, selectedSemester, proceeded]);
 
   const hasResults = !!(filteredTranscript && filteredTranscript.years.length > 0);
+  const transcriptLocked = error instanceof ApiError && error.status === 423;
 
   const handleSaveCopy = async () => {
     if (!orderedTranscript) return;
@@ -213,7 +215,18 @@ const ViewResult: React.FC = () => {
       {/* Results panel */}
       {isLoading && <TranscriptView transcript={EMPTY_TRANSCRIPT} isLoading />}
 
-      {isError && !isLoading && (
+      {transcriptLocked && !isLoading && (
+        <EmptyState
+          icon="fa-solid fa-lock"
+          title="Tutor Evaluation Required"
+          description="Complete your tutor evaluations for the current semester before viewing your transcript."
+          actionLabel="Rate My Tutors"
+          actionIcon="fa-solid fa-star"
+          onAction={() => navigate('/evaluation')}
+        />
+      )}
+
+      {isError && !isLoading && !transcriptLocked && (
         <EmptyState
           icon="fa-solid fa-triangle-exclamation"
           title="Could not load results"

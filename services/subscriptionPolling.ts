@@ -96,9 +96,10 @@ export const subscribeToStudentRegistrations = (
     callback: (courseIds: string[]) => void,
     academicYear?: string,
     semester?: string,
+    level?: number,
 ): Unsubscribe =>
     createPoller(
-        () => django.getStudentRegisteredCourseIds(studentId, academicYear, semester),
+        () => django.getStudentRegisteredCourseIds(studentId, academicYear, semester, level),
         callback,
         POLL_INTERVAL_MS,
         { fallback: [] },

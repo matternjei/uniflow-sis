@@ -136,6 +136,22 @@ const MiniCalendar: React.FC = () => {
 const getDayNumber = (day: string) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].indexOf(day);
 const getDayName = (num: number) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][num];
 
+const offeringMatchesStudentProgramme = (offering: any, student: any): boolean => {
+  const offeringProgrammeId = String(offering.programmeId || offering.programme_id || '').trim().toLowerCase();
+  const offeringProgrammeName = String(offering.programmeName || offering.programme_name || '').trim().toLowerCase();
+  const studentProgrammeId = String(student?.programmeId || student?.programme_id || '').trim().toLowerCase();
+  const studentProgrammeName = String(student?.program || '').trim().toLowerCase();
+
+  if (!offeringProgrammeId && !offeringProgrammeName) return true;
+  if (!studentProgrammeId && !studentProgrammeName) return true;
+
+  return (
+    (!!studentProgrammeId && offeringProgrammeId === studentProgrammeId) ||
+    (!!studentProgrammeName && offeringProgrammeName === studentProgrammeName) ||
+    (!!studentProgrammeName && offeringProgrammeId === studentProgrammeName)
+  );
+};
+
 const Dashboard: React.FC = () => {
   const { user } = useAuth();
   const { flags: featureFlags } = useFeatures();
@@ -147,6 +163,7 @@ const Dashboard: React.FC = () => {
   const [academicConfig, setAcademicConfig] = useState<any>(null);
   const [sessionConfig, setSessionConfig] = useState<any>(null);
   const [isRegistered, setIsRegistered] = useState(false);
+  const [showRegistrationNotice, setShowRegistrationNotice] = useState(false);
   const [unassignedCount, setUnassignedCount] = useState(0);
   const [returnedResults, setReturnedResults] = useState<AcademicResult[]>([]);
   const [upcomingExams, setUpcomingExams] = useState<ExamSlot[]>([]);
@@ -280,13 +297,27 @@ const Dashboard: React.FC = () => {
           const config = await fetchAcademicConfig();
           if (!config) {
             setIsRegistered(false);
+            setShowRegistrationNotice(false);
             setUpcomingExams([]);
             processScheduleQueue([]);
             return;
           }
-          const regIds = await fetchStudentRegisteredCourseIds(user.id, config.academicYear, config.semester);
-          setIsRegistered(regIds.length > 0);
-          processScheduleQueue(regIds.length > 0 ? await fetchSchedulesForCourses(regIds) : []);
+          const studentForRegistration = profile || user;
+          const studentLevel = Number((studentForRegistration as any)?.level || 0);
+          const [regIds, mountedData] = await Promise.all([
+            fetchStudentRegisteredCourseIds(user.id, config.academicYear, config.semester, studentLevel || undefined),
+            fetchMountedCourses().catch(() => ({ instances: [] as CourseOffering[] })),
+          ]);
+          const currentLevelOfferings = (mountedData.instances || []).filter((offering: any) =>
+            offering.academicYear === config.academicYear &&
+            String(offering.semester) === String(config.semester) &&
+            (!studentLevel || Number(offering.level) === studentLevel) &&
+            offeringMatchesStudentProgramme(offering, studentForRegistration)
+          );
+          const registeredForCurrentLevel = regIds.length > 0;
+          setIsRegistered(registeredForCurrentLevel);
+          setShowRegistrationNotice(!registeredForCurrentLevel && currentLevelOfferings.length > 0);
+          processScheduleQueue(registeredForCurrentLevel ? await fetchSchedulesForCourses(regIds) : []);
           const today = new Date().toISOString().slice(0, 10);
           const exams = await getStudentExamTimetable(user.id);
           setUpcomingExams(exams.filter(e => e.date >= today).sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)).slice(0, 5));
@@ -328,6 +359,7 @@ const Dashboard: React.FC = () => {
           }
         } catch (error) {
           console.error('Failed to check registration status', error);
+          setShowRegistrationNotice(false);
           processScheduleQueue([]);
         }
       } else {
@@ -539,7 +571,7 @@ const Dashboard: React.FC = () => {
 
           {isStudent ? (
             <>
-              {academicConfig && sessionConfig && (
+              {academicConfig && sessionConfig && showRegistrationNotice && (
                 <div className="mb-6">
                   <RegistrationStatus
                     academicYear={academicConfig.academicYear}

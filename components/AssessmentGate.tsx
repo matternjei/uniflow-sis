@@ -16,11 +16,12 @@ interface AssessmentGateProps {
     registeredCourses: CourseOffering[];
     isHOD: boolean;
     evaluationsComplete?: boolean;
+    activeSemester?: string;
     onCompleted?: () => void;
     children: React.ReactNode;
 }
 
-const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCourses, isHOD, evaluationsComplete = false, onCompleted, children }) => {
+const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCourses, isHOD, evaluationsComplete = false, activeSemester, onCompleted, children }) => {
     const { showToast } = useToast();
     const { flags } = useFeatures();
     const [rulesActive, setRulesActive] = useState(false);
@@ -76,10 +77,10 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
             setLoading(true);
             try {
                 const assessments = await fetchStudentAssessments(studentId);
-                const activeSemester = config?.semester;
+                const gateSemester = activeSemester || config?.semester;
 
                 const pending = registeredCourses.filter(c => {
-                    if (activeSemester && c.semester !== activeSemester) {
+                    if (gateSemester && c.semester && String(c.semester) !== String(gateSemester)) {
                         return false;
                     }
                     const mountId = String((c as any).mountId || c.id);
@@ -99,7 +100,7 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
         };
 
         checkCompliance();
-    }, [studentId, registeredCourses, isActive, isHOD, config, evaluationsComplete]);
+    }, [studentId, registeredCourses, isActive, isHOD, config, evaluationsComplete, activeSemester]);
 
     const handleOpenAssessment = (course: CourseOffering) => {
         setCourseToAssess(course);
@@ -119,7 +120,7 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
             studentId,
             courseId: mountId,
             tutorId: courseToAssess.tutorId || 'Unknown',
-            semester: courseToAssess.semester || config?.semester || '1',
+            semester: courseToAssess.semester || activeSemester || config?.semester || '1',
             year: courseToAssess.year || new Date().getFullYear(),
             responses,
             questionComments, 

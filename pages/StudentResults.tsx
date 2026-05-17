@@ -462,6 +462,7 @@ const StudentResults: React.FC = () => {
         registeredCourses={activeRegistrations}
         isHOD={isManagement}
         evaluationsComplete={allEvalsComplete}
+        activeSemester={activeConfig?.semester}
         onCompleted={() => setGateCompletedAt(Date.now())}
     >
         {/* Tutor Evaluation Prompt — shown to students when the HOD has opened the gate */}

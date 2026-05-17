@@ -34,6 +34,8 @@ const TutorEvaluation: React.FC = () => {
 
   const [isActive, setIsActive] = useState(false);
   const [config, setConfig] = useState<AssessmentConfig | null>(null);
+  const [activeSemester, setActiveSemester] = useState('1');
+  const [activeYear, setActiveYear] = useState(new Date().getFullYear());
   const [courseRows, setCourseRows] = useState<CourseRow[]>([]);
   const [submittedIds, setSubmittedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
@@ -68,6 +70,10 @@ const TutorEvaluation: React.FC = () => {
       ]);
 
       setConfig(cfg);
+      const semester = String(activeAcademicConfig?.semester || cfg?.semester || '1');
+      const year = Number(String(activeAcademicConfig?.academicYear || '').split('/')[0]) || new Date().getFullYear();
+      setActiveSemester(semester);
+      setActiveYear(year);
 
       // Build the set of already-submitted mountIds (normalize to string for comparison)
       const submitted = new Set(assessments.map(a => String(a.courseId)));
@@ -139,8 +145,8 @@ const TutorEvaluation: React.FC = () => {
         studentId: user.id,
         courseId: String(selectedRow.mountId),
         tutorId: selectedRow.tutorId,
-        semester: config?.semester || '1',
-        year: new Date().getFullYear(),
+        semester: activeSemester,
+        year: activeYear,
         responses,
         questionComments,
         comments: globalComment,

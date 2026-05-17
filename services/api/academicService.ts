@@ -137,7 +137,7 @@ export async function updateRegistrationStatus(regId: string, status: string): P
     await apiFetch(`/registrations/${regId}/`, { method: 'PATCH', body: JSON.stringify({ registration_type: status }) });
 }
 
-export async function getStudentRegisteredCourseIds(studentId: string, _academicYear?: string, _semester?: string): Promise<string[]> {
+export async function getStudentRegisteredCourseIds(studentId: string, _academicYear?: string, _semester?: string, _level?: number): Promise<string[]> {
     const regs = await fetchList<Record<string, unknown>>(`/registrations/${qs({ student: studentId })}`);
     return regs
         .map(mapRegistration)
@@ -148,6 +148,7 @@ export async function getStudentRegisteredCourseIds(studentId: string, _academic
                 if (Number(reg.year) !== startYear) return false;
             }
             if (_semester && String(reg.semester) !== String(_semester)) return false;
+            if (_level && Number(reg.level) !== Number(_level)) return false;
             return true;
         })
         .map(reg => String(reg.courseId || ''))

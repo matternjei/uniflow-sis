@@ -147,6 +147,23 @@ def _notify_dept_return(returned_result_ids, reason, actor):
         pass
 
 
+def _active_academic_config_for_assessment(cfg):
+    active = (
+        AcademicConfig.objects
+        .filter(is_open=True)
+        .order_by('-academic_year', '-semester')
+        .first()
+    )
+    if active:
+        return active
+    return (
+        AcademicConfig.objects
+        .filter(semester=cfg.semester)
+        .order_by('-academic_year')
+        .first()
+    )
+
+
 def _assessment_gate_context(student_profile):
     """
     Returns a dict describing pending tutor evaluations for the active
@@ -179,27 +196,19 @@ def _assessment_gate_context(student_profile):
     cfg = AssessmentConfig.objects.filter(is_active=True).order_by('-updated_at').first()
     if not cfg:
         return None
-    ac = (
-        AcademicConfig.objects
-        .filter(semester=cfg.semester, is_open=True)
-        .order_by('-academic_year')
-        .first()
-        or AcademicConfig.objects
-        .filter(semester=cfg.semester)
-        .order_by('-academic_year')
-        .first()
-    )
+    ac = _active_academic_config_for_assessment(cfg)
     if not ac:
         return None
     try:
         start_year = int(str(ac.academic_year).split('/')[0])
     except (ValueError, AttributeError):
         return None
-    active_semester_id = f'{start_year}_{start_year + 1}_{cfg.semester}'
+    active_semester_code = str(ac.semester)
+    active_semester_id = f'{start_year}_{start_year + 1}_{active_semester_code}'
     registered_ids = set(
         str(i) for i in CourseRegistration.objects.filter(
             student=student_profile,
-            offering__semester=cfg.semester,
+            offering__semester=active_semester_code,
             offering__year=start_year,
         ).values_list('offering_id', flat=True)
     )
@@ -207,7 +216,7 @@ def _assessment_gate_context(student_profile):
         return None
     submitted = set(
         TutorAssessment.objects.filter(
-            student=student_profile, semester=cfg.semester
+            student=student_profile, semester=active_semester_code
         ).values_list('course_id', flat=True)
     )
     pending = registered_ids - submitted
@@ -217,7 +226,7 @@ def _assessment_gate_context(student_profile):
         'pending_course_ids': pending,
         'pending_count': len(pending),
         'active_semester_id': active_semester_id,
-        'active_semester_code': cfg.semester,
+        'active_semester_code': active_semester_code,
     }
 
 
@@ -1935,8 +1944,10 @@ class TutorAssessmentViewSet(viewsets.ModelViewSet):
             raise ValidationError('Evaluation window is closed.')
 
         # 2. Semester aligned?
+        active_ac = _active_academic_config_for_assessment(cfg)
+        active_semester = str(active_ac.semester) if active_ac else str(cfg.semester)
         submitted_semester = serializer.validated_data.get('semester')
-        if submitted_semester != cfg.semester:
+        if str(submitted_semester) != active_semester:
             raise ValidationError('Semester does not match the active assessment window.')
 
         # 3. Resolve student profile

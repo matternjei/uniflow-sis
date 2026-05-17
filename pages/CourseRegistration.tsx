@@ -186,14 +186,14 @@ const CourseRegistration: React.FC = () => {
           }
 
           if (user?.role === UserRole.STUDENT) {
-              const allRegs = await fetchStudentRegisteredCourseIds(user.id, activeYear, activeSem);
+              const studentLevel = Number((user as any)?.level || 100);
+              const allRegs = await fetchStudentRegisteredCourseIds(user.id, activeYear, activeSem, studentLevel);
               const isRegistered = allRegs.length > 0;
               setIsRegisteredInSession(isRegistered);
 
               if (isRegistered) {
                   setSelectedCourses(allRegs);
               } else {
-                  const studentLevel = (user as any)?.level || 100;
                   const coreIds = mountedData.instances
                       .filter(inst =>
                           inst.academicYear === activeYear &&
@@ -254,7 +254,7 @@ const CourseRegistration: React.FC = () => {
               
               const registeredCourseCodes = new Set(
                   mountedData.instances
-                      .filter(inst => allRegs.includes(String(inst.id || inst.mountId)))
+                      .filter(inst => allRegs.includes(String(inst.courseId || '')))
                       .map(inst => inst.courseCode || inst.code || (inst as any).course?.code)
                       .filter(code => !!code && !currentSemCourseCodes.has(code))
               );
@@ -332,7 +332,7 @@ const CourseRegistration: React.FC = () => {
                 const registered = ids.length > 0;
                 setIsRegisteredInSession(registered);
                 if (registered) setSelectedCourses(ids);
-            }, active.academicYear, active.semester);
+            }, active.academicYear, active.semester, Number((user as any)?.level || 100));
         });
     }
     return () => {
@@ -691,6 +691,7 @@ const CourseRegistration: React.FC = () => {
                     closeDate={currentSessionConfig.registrationCloseDate}
                     isOpenManual={currentSessionConfig.isOpen}
                     isRegistered={isRegisteredInSession}
+                    showMyCoursesHint={false}
                 />
 
                 {/* Per-offering registration countdown */}

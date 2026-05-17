@@ -110,6 +110,27 @@ class RegistrationCompletenessTests(TestCase):
         self.assertTrue(response.json()['registration']['complete'])
         self.assertEqual(CourseRegistration.objects.filter(student=self.student).count(), 2)
 
+    def test_finalize_ignores_required_courses_without_active_offerings(self):
+        course_c = Course.objects.create(code='REQ103', title='Required Three', credits=3, department='Nursing')
+        ProgrammeCourse.objects.create(
+            programme=self.programme,
+            course=course_c,
+            level_id=100,
+            semester_number=1,
+        )
+
+        response = self.student_client.post(
+            '/api/v1/registrations/finalize/',
+            data={'student': self.student.pk, 'offerings': [self.offering_a.pk, self.offering_b.pk]},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertTrue(body['registration']['complete'])
+        self.assertEqual([row['code'] for row in body['registration']['setup_gaps']], ['REQ103'])
+        self.assertEqual(CourseRegistration.objects.filter(student=self.student).count(), 2)
+
     def test_semester_close_is_blocked_when_registration_incomplete(self):
         cfg = AcademicConfig.objects.get(academic_year='2025/2026', semester='1')
         response = self.admin_client.patch(
