@@ -41,7 +41,11 @@ const LEVEL_OPTIONS = [
     { value: '400', label: 'Level 400' },
 ];
 
-export default function BulkMountPanel() {
+interface BulkMountPanelProps {
+    includeCloneSemester?: boolean;
+}
+
+export default function BulkMountPanel({ includeCloneSemester = false }: BulkMountPanelProps) {
     const programmesQ = useQuery({
         queryKey: ['programmes'],
         queryFn: () => getProgrammes(),
@@ -75,9 +79,17 @@ export default function BulkMountPanel() {
                 regularSemesters={regularSemesters}
                 resitSemesters={resitSemesters}
             />
-            <CloneSemesterCard semesters={semesters} />
+            {includeCloneSemester && <CloneSemesterCard semesters={semesters} />}
         </div>
     );
+}
+
+export function CloneSemesterSetupUtility() {
+    const semestersQ = useQuery({
+        queryKey: ['semesters', 'all'],
+        queryFn: () => fetchSemesters(),
+    });
+    return <CloneSemesterCard semesters={semestersQ.data ?? []} />;
 }
 
 function BulkMountCard({
@@ -260,9 +272,9 @@ function CloneResitCard({
     }, [activeSemester, regularId]);
 
     useEffect(() => {
-        if (resitId || !regularId) return;
+        if (!regularId) return;
         const match = resitSemesters.find((s) => s.parentSemester === regularId);
-        if (match) setResitId(String(match.id));
+        if (match && String(match.id) !== resitId) setResitId(String(match.id));
     }, [regularId, resitId, resitSemesters]);
 
     const onConfirm = () => {
@@ -469,9 +481,9 @@ function TrailGenerationCard({
     }, [activeSemester, sourceSemId]);
 
     useEffect(() => {
-        if (targetSemId || !sourceSemId) return;
+        if (!sourceSemId) return;
         const match = resitSemesters.find((s) => s.parentSemester === sourceSemId);
-        if (match) setTargetSemId(String(match.id));
+        if (match && String(match.id) !== targetSemId) setTargetSemId(String(match.id));
     }, [sourceSemId, targetSemId, resitSemesters]);
 
     const canRun = !!sourceSemId.trim() && !!targetSemId.trim();

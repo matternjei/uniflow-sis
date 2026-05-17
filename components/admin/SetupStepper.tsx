@@ -2,11 +2,11 @@ import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 export const ACADEMIC_SETUP_STEPS = [
-  { key: 'semester', label: 'Create Semester',   route: '/academic-setup#semesters', icon: 'fa-solid fa-calendar-plus' },
-  { key: 'gates',    label: 'Schedule Gates',    route: '/academic-setup#semesters', icon: 'fa-solid fa-clock' },
+  { key: 'semester', label: 'Create Semester',   route: '/course-manager#period', icon: 'fa-solid fa-calendar-plus' },
+  { key: 'gates',    label: 'Schedule Gates',    route: '/course-manager#period', icon: 'fa-solid fa-clock' },
   { key: 'mount',    label: 'Mount Courses',     route: '/course-manager#mount', icon: 'fa-solid fa-layer-group' },
   { key: 'assign',   label: 'Assign Tutors',     route: '/course-manager#assign', icon: 'fa-solid fa-user-check' },
-  { key: 'open',     label: 'Open Registration', route: '/academic-setup#semesters', icon: 'fa-solid fa-door-open' },
+  { key: 'open',     label: 'Open Registration', route: '/course-manager#period', icon: 'fa-solid fa-door-open' },
 ] as const;
 
 export type SetupStepKey = typeof ACADEMIC_SETUP_STEPS[number]['key'];

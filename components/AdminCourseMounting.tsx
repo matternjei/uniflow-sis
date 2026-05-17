@@ -5,6 +5,7 @@ import { mountCourseInstance, assignTutorToMountedCourse, unmountCourseInstance,
 import { updateCourseOffering } from '../services/api';
 import { Badge, Button, Card, Input, ConfirmDialog, HelpHint } from './ui';
 import SessionSelect from './admin/SessionSelect';
+import SemesterSelect from './admin/SemesterSelect';
 import { useActiveSession } from '../hooks/useActiveSession';
 import { useToast } from './Toast';
 
@@ -35,10 +36,12 @@ interface MountedCourse {
   programmeName?: string;
   isRegistrationOpen: boolean;
   registrationDeadline: string; // ISO string or ''
+  courseDepartment?: string;
+  semesterType?: 'REGULAR' | 'RESIT';
 }
 
-const SEMESTERS = ['1', '2'];
 const LEGACY_PROGRAMME_FILTER = '__legacy__';
+const PAGE_SIZE = 25;
 
 const defaultRegistrationDeadline = () => {
   const deadline = new Date();
@@ -71,9 +74,23 @@ interface AdminCourseMountingProps {
    * pragmatic equivalent.
    */
   focus?: 'mount' | 'assign';
+  selectedSessionId?: string;
+  selectedSemesterId?: string;
+  onSessionChange?: (id: string) => void;
+  onSemesterChange?: (id: string) => void;
+  readOnly?: boolean;
+  setupUnlocked?: boolean;
 }
 
-const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'mount' }) => {
+const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
+  focus = 'mount',
+  selectedSessionId: controlledSessionId,
+  selectedSemesterId: controlledSemesterId,
+  onSessionChange,
+  onSemesterChange,
+  readOnly = false,
+  setupUnlocked = true,
+}) => {
   const { showToast } = useToast();
   const [stage, setStage] = useState<Stage>('VIEW');
   // When focus='assign', start with the unassigned-only filter on. The
@@ -92,11 +109,18 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
   const [semester, setSemester] = useState('');
   // P5 — canonical session list comes from useActiveSession. `selectedSessionId`
   // owns the dropdown choice so a user override survives the hook's re-fetch.
-  const [selectedSessionId, setSelectedSessionId] = useState('');
+  const [localSessionId, setLocalSessionId] = useState('');
+  const [localSemesterId, setLocalSemesterId] = useState('');
+  const selectedSessionId = controlledSessionId ?? localSessionId;
+  const selectedSemesterId = controlledSemesterId ?? localSemesterId;
+  const setSelectedSessionId = onSessionChange ?? setLocalSessionId;
+  const setSelectedSemesterId = onSemesterChange ?? setLocalSemesterId;
   const {
     sessions: hookSessions,
     activeSession: hookActiveSession,
     activeSemester: hookActiveSemester,
+    semesters: hookSemesters,
+    activeConfig,
     loading: hookSessionLoading,
   } = useActiveSession();
   const [level, setLevel] = useState('100');
@@ -106,6 +130,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
   const [stagedCourses, setStagedCourses] = useState<StagedCourse[]>([]);
   const [viewSearch, setViewSearch] = useState('');
   const [unmountTarget, setUnmountTarget] = useState<MountedCourse | null>(null);
+  const [mountedPage, setMountedPage] = useState(1);
 
   const tutors = useMemo(() => staff.filter(s => s.role === UserRole.TUTOR || s.role === UserRole.HOD), [staff]);
   const selectedProgramme = useMemo(() => programmes.find(p => String(p.id) === programmeId), [programmes, programmeId]);
@@ -121,23 +146,37 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
     setSelectedSessionId(hookActiveSession.id);
   }, [hookActiveSession, selectedSessionId]);
 
+  useEffect(() => {
+    if (selectedSemesterId || !hookActiveSemester) return;
+    setSelectedSemesterId(hookActiveSemester.id);
+  }, [hookActiveSemester, selectedSemesterId]);
+
   // Keep the existing `academicYear` state in sync with the SessionSelect.
   useEffect(() => {
     const sess = hookSessions.find(s => s.id === selectedSessionId);
     if (sess) setAcademicYear(sess.label);
   }, [selectedSessionId, hookSessions]);
 
-  // Pre-populate the semester filter from the active config once.
   useEffect(() => {
-    if (semester || !hookActiveSemester) return;
-    setSemester(String(hookActiveSemester.semesterNumber));
-  }, [hookActiveSemester, semester]);
+    const sem = hookSemesters.find(s => String(s.id) === String(selectedSemesterId));
+    if (!sem) return;
+    setAcademicYear(sem.academicSessionLabel);
+    setSemester(String(sem.semesterNumber));
+  }, [selectedSemesterId, hookSemesters]);
+
+  const selectedSemester = useMemo(
+    () => hookSemesters.find(s => String(s.id) === String(selectedSemesterId)) ?? null,
+    [hookSemesters, selectedSemesterId],
+  );
+  const selectedPeriodIsActive = !!selectedSemester && String(selectedSemester.id) === String(hookActiveSemester?.id ?? '');
+  const isHistoricalReadOnly = !!selectedSemester && !selectedPeriodIsActive;
+  const isReadOnly = readOnly || isHistoricalReadOnly;
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const [instances, catalogData, staffData, config, programmeData] = await Promise.all([
-        fetchMountedInstances(),
+        fetchMountedInstances(selectedSemesterId ? { semesterId: selectedSemesterId } : undefined),
         fetchCourses() as Promise<any[]>,
         fetchStaffUsers(),
         fetchAcademicConfig(),
@@ -185,10 +224,10 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
       setProgrammes(programmeData as Programme[]);
       setProgrammeId(prev => prev || ((programmeData as Programme[]).length === 1 ? String((programmeData as Programme[])[0].id) : prev));
 
-      if (config) {
+      if (config && !selectedSemesterId) {
         setAcademicYear(config.academicYear);
         setSemester(config.semester);
-      } else {
+      } else if (!selectedSemesterId) {
         showToast('No active academic semester. Ask Admin to open a semester in Settings.', 'error');
       }
     } catch (e) {
@@ -197,7 +236,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [selectedSemesterId, showToast]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
@@ -222,6 +261,16 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
     }
     return result.sort((a, b) => a.courseCode.localeCompare(b.courseCode));
   }, [mounted, academicYear, semester, level, programmeId, viewSearch, showOnlyUnassigned]);
+
+  useEffect(() => {
+    setMountedPage(1);
+  }, [academicYear, semester, level, programmeId, viewSearch, showOnlyUnassigned]);
+
+  const totalMountedPages = Math.max(1, Math.ceil(currentMounted.length / PAGE_SIZE));
+  const visibleMounted = useMemo(() => {
+    const safePage = Math.min(mountedPage, totalMountedPages);
+    return currentMounted.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  }, [currentMounted, mountedPage, totalMountedPages]);
 
   useEffect(() => {
     if (bulkDeadline || currentMounted.length === 0) return;
@@ -263,6 +312,14 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
   }, [sortedCatalog, mountedCourseIds, catalogSearch]);
 
   const handleStartSetup = () => {
+    if (isReadOnly) {
+      showToast('Past academic periods are read-only.', 'error');
+      return;
+    }
+    if (!setupUnlocked) {
+      showToast('Complete the academic year, semester and schedule setup first.', 'error');
+      return;
+    }
     if (!canMountForProgramme) {
       showToast('Select a programme before setting up courses.', 'error');
       return;
@@ -328,6 +385,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
   const allTutorsAssigned = stagedCourses.length > 0 && stagedCourses.every(c => c.tutorId);
 
   const handleSaveSession = async () => {
+    if (isReadOnly || !setupUnlocked) return;
     if (!allTutorsAssigned) return;
     if (!canMountForProgramme) {
       showToast('Select a programme before saving mounted courses.', 'error');
@@ -375,6 +433,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
   };
 
   const handleUnmount = async () => {
+    if (isReadOnly) return;
     if (!unmountTarget) return;
     try {
       await unmountCourseInstance(unmountTarget.id);
@@ -387,6 +446,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
   };
 
   const handleReassignTutor = async (mountId: string, tutorId: string) => {
+    if (isReadOnly || !setupUnlocked) return;
     try {
       await assignTutorToMountedCourse(mountId, tutorId);
       setMounted(prev => prev.map(m => m.id === mountId
@@ -399,6 +459,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
   };
 
   const handleBulkRegistrationUpdate = async (open: boolean) => {
+    if (isReadOnly || !setupUnlocked) return;
     if (currentMounted.length === 0) return;
     if (open) {
       if (!bulkDeadline) {
@@ -682,23 +743,27 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
           <div className="grid grid-cols-2 gap-x-3 gap-y-3 sm:flex sm:items-center sm:gap-4 sm:flex-wrap">
             <SessionSelect
               value={selectedSessionId}
-              onChange={setSelectedSessionId}
+              onChange={(id) => {
+                setSelectedSessionId(id);
+                const first = hookSemesters.find(s => String(s.academicSession) === String(id));
+                setSelectedSemesterId(first?.id ?? '');
+              }}
               sessions={hookSessions}
               loading={hookSessionLoading && hookSessions.length === 0}
               label="Academic Year"
               helpHint="Pre-selected to the currently active session. Switch to a different session to browse historical mounts."
               className="col-span-2 min-w-0 sm:min-w-[180px]"
             />
-            <div className="min-w-0">
-              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Semester</label>
-              <select
-                value={semester}
-                onChange={e => setSemester(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
-              >
-                {SEMESTERS.map(s => <option key={s} value={s}>Semester {s}</option>)}
-              </select>
-            </div>
+            <SemesterSelect
+              value={selectedSemesterId}
+              onChange={setSelectedSemesterId}
+              semesters={hookSemesters}
+              filter={{ academicSession: selectedSessionId }}
+              loading={hookSessionLoading && hookSemesters.length === 0}
+              label="Semester"
+              helpHint="Choose a regular or resit semester. Historical semesters are shown read-only."
+              className="min-w-0 sm:min-w-[220px]"
+            />
             <div className="min-w-0">
               <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Level</label>
               <select
@@ -726,12 +791,36 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
           </div>
           <div className="flex items-center gap-2 flex-wrap">
 
-              <Button variant="primary" onClick={handleStartSetup} disabled={!canMountForProgramme} icon="fa-solid fa-plus-circle">
+              <Button
+                variant="primary"
+                onClick={handleStartSetup}
+                disabled={!canMountForProgramme || isReadOnly || !setupUnlocked}
+                icon="fa-solid fa-plus-circle"
+                title={isReadOnly ? 'Past academic periods are read-only.' : !setupUnlocked ? 'Complete academic year, semester and schedule setup first.' : undefined}
+              >
                 Setup Courses
               </Button>
             </div>
         </div>
       </Card>
+
+      {(isReadOnly || !setupUnlocked) && (
+        <Card className={isReadOnly ? 'border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/20' : 'border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/40'}>
+          <div className="flex items-start gap-3 text-sm">
+            <i className={`fa-solid ${isReadOnly ? 'fa-clock-rotate-left text-amber-600' : 'fa-lock text-slate-500'} mt-0.5`} />
+            <div>
+              <p className="font-bold text-slate-800 dark:text-slate-100">
+                {isReadOnly ? 'Historical semester view' : 'Waiting for academic setup'}
+              </p>
+              <p className="text-slate-600 dark:text-slate-300">
+                {isReadOnly
+                  ? 'Mounted courses for this period can be reviewed, but edits, unmounting, tutor changes and registration gates are disabled.'
+                  : 'Admin must create the academic year, create the semester and save the registration schedule before department setup starts.'}
+              </p>
+            </div>
+          </div>
+        </Card>
+      )}
 
       {/* Empty state or table */}
       {currentMounted.length === 0 && !viewSearch ? (
@@ -746,7 +835,12 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
             <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mb-6">
               Mount courses from the catalog, assign tutors, and open registration for students.
             </p>
-            <Button variant="primary" onClick={handleStartSetup} disabled={!canMountForProgramme} icon="fa-solid fa-plus-circle">
+            <Button
+              variant="primary"
+              onClick={handleStartSetup}
+              disabled={!canMountForProgramme || isReadOnly || !setupUnlocked}
+              icon="fa-solid fa-plus-circle"
+            >
               Setup Courses
             </Button>
           </div>
@@ -796,7 +890,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
             </div>
           </div>
 
-          {currentMounted.length > 0 && (() => {
+          {currentMounted.length > 0 && !isReadOnly && setupUnlocked && (() => {
             const isAllOpen = currentMounted.every(m => m.isRegistrationOpen === true);
             const isSomeOpen = currentMounted.some(m => m.isRegistrationOpen === true);
             
@@ -866,7 +960,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {currentMounted.map(m => (
+                    {visibleMounted.map(m => (
                       <tr key={m.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                         <td className="py-3 pr-4">
                           <div className="font-semibold text-slate-900 dark:text-white">{m.courseCode}</div>
@@ -884,6 +978,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
                           <select
                             value={m.tutorId || ''}
                             onChange={e => handleReassignTutor(m.id, e.target.value)}
+                            disabled={isReadOnly || !setupUnlocked}
                             className="px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white max-w-[180px]"
                           >
                             <option value="">Unassigned</option>
@@ -891,18 +986,38 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({ focus = 'moun
                           </select>
                         </td>
                         <td className="py-3">
-                          <button
-                            onClick={() => setUnmountTarget(m)}
-                            className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded cursor-pointer"
-                            title="Unmount course"
-                          >
-                            <i className="fa-solid fa-trash-can text-xs" />
-                          </button>
+                          {isReadOnly || !setupUnlocked ? (
+                            <span className="text-xs text-slate-400">Read-only</span>
+                          ) : (
+                            <button
+                              onClick={() => setUnmountTarget(m)}
+                              className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded cursor-pointer"
+                              title="Unmount course"
+                            >
+                              <i className="fa-solid fa-trash-can text-xs" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                {currentMounted.length > PAGE_SIZE && (
+                  <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 px-4 py-3 text-xs text-slate-500">
+                    <span>
+                      Showing {(mountedPage - 1) * PAGE_SIZE + 1}-{Math.min(mountedPage * PAGE_SIZE, currentMounted.length)} of {currentMounted.length}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Button variant="ghost" size="sm" onClick={() => setMountedPage(p => Math.max(1, p - 1))} disabled={mountedPage <= 1}>
+                        Previous
+                      </Button>
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">Page {mountedPage} / {totalMountedPages}</span>
+                      <Button variant="ghost" size="sm" onClick={() => setMountedPage(p => Math.min(totalMountedPages, p + 1))} disabled={mountedPage >= totalMountedPages}>
+                        Next
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </Card>

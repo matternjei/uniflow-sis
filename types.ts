@@ -139,12 +139,14 @@ export interface CourseOffering {
   // Extended fields from Django mapCourseOffering
   courseId?: string;
   courseCode?: string;
+  courseDepartment?: string;
   academicYear?: string;
   mountId?: string;
   status?: string;
   code?: string;
   is_registration_open?: boolean;
   isRegistrationOpen?: boolean;
+  registrationDeadline?: string;
   semesterType?: 'REGULAR' | 'RESIT';
   trailCount?: number;
   gradingType?: 'STANDARD' | 'VACATION_PRACTICAL' | 'PATIENT_FAMILY_CARE';

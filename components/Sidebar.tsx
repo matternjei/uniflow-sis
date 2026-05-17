@@ -228,8 +228,8 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                   </Badge>
                   <HelpHint
                     content={hasConfig
-                      ? "The currently active academic session and semester. Set by Admin in Academic Setup → Open Registration."
-                      : "No active academic session yet. An admin must open one in Academic Setup → Semesters."}
+                      ? "The currently active academic session and semester. Set by Admin in Course Manager → Academic Period."
+                      : "No active academic session yet. An admin must create one in Course Manager → Academic Period."}
                     side="bottom"
                   />
                 </div>

@@ -150,7 +150,7 @@ const CommandPalette: React.FC = () => {
   if (isAdmin || isHOD) {
     items.push(
       { id: 'academic-setup', label: 'Academic Setup', icon: 'fa-solid fa-screwdriver-wrench', category: 'Pages', action: () => go('/academic-setup') },
-      { id: 'course-manager', label: 'Course Manager', icon: 'fa-solid fa-chalkboard-user', category: 'Pages', action: () => go('/courses') },
+      { id: 'course-manager', label: 'Course Manager', icon: 'fa-solid fa-chalkboard-user', category: 'Pages', action: () => go('/course-manager') },
       { id: 'result-entry', label: 'Result Entry', icon: 'fa-solid fa-pen-to-square', category: 'Pages', action: () => go('/results-entry') },
       { id: 'attendance-mgr', label: 'Attendance', icon: 'fa-solid fa-clipboard-user', category: 'Pages', action: () => go('/attendance') },
       { id: 'approvals', label: 'Approvals', icon: 'fa-solid fa-check-double', category: 'Pages', action: () => go('/approvals'), keywords: 'approve results' },

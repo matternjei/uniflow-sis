@@ -48,8 +48,15 @@ export const unmountCourseInstance = async (mountId: string) => {
   await django.deleteCourseOffering(mountId);
 };
 
-export const fetchMountedInstances = async () => {
-  const offerings = await django.getCourseOfferings();
+export const fetchMountedInstances = async (params?: {
+  sessionId?: string;
+  semesterId?: string;
+  semester?: string;
+  year?: number;
+  semesterType?: 'REGULAR' | 'RESIT' | string;
+  programmeId?: string;
+}) => {
+  const offerings = await django.getCourseOfferings(params);
   return offerings.map(o => {
     const year = (o as any).year as number | undefined;
     const coursePk = (o as any).coursePk;
@@ -58,12 +65,18 @@ export const fetchMountedInstances = async () => {
       id: o.id,
       courseId: coursePk != null ? String(coursePk) : o.id,
       courseCode: o.course?.code || '',
+      courseDepartment: (o as any).courseDepartment || o.course?.department || '',
       academicYear: year ? `${year}/${year + 1}` : '',
       semester: String((o as any).semester || ''),
       type: (o as any).type || 'CORE',
       level: (o as any).level || 100,
       tutorId: o.tutorId || '',
+      tutorName: (o as any).tutorName || '',
       programmeId: (o as any).programmeId || (o as any).programme_id || '',
+      programmeName: (o as any).programmeName || (o as any).programme_name || '',
+      semesterType: (o as any).semesterType || 'REGULAR',
+      isRegistrationOpen: !!(o as any).isRegistrationOpen,
+      registrationDeadline: (o as any).registrationDeadline || '',
       status: 'OPEN',
     };
   });

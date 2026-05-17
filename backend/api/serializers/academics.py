@@ -47,6 +47,7 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
     course_code = serializers.CharField(source='course.code', read_only=True)
     course_title = serializers.CharField(source='course.title', read_only=True)
     course_credits = serializers.IntegerField(source='course.credits', read_only=True)
+    course_department = serializers.CharField(source='course.department', read_only=True)
     tutor_name = serializers.SerializerMethodField()
     tutor_firebase_uid = serializers.SerializerMethodField()
     programme_name = serializers.SerializerMethodField()
@@ -56,6 +57,7 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
         model = CourseOffering
         fields = [
             'id', 'course', 'course_code', 'course_title', 'course_credits',
+            'course_department',
             'tutor', 'tutor_name', 'tutor_firebase_uid',
             'semester', 'year', 'enrolled', 'capacity',
             'type', 'level', 'programme_id', 'programme_name',

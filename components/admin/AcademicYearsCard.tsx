@@ -1,9 +1,8 @@
 /**
  * P2a — Academic Years management card.
  *
- * Sits above the "Manage Semesters" card on the Semesters tab. Academic
- * years are a prerequisite setup item (not one of the five workflow steps),
- * so this card is deliberately kept out of SetupStepper.
+ * Academic Setup owns academic-year creation. Course Manager consumes these
+ * sessions for semester scheduling, course mounting, and registration gates.
  *
  * Admin: full form (Start Year + Advanced label override + Create button).
  * HOD : list-only — no form.
@@ -107,7 +106,7 @@ const AcademicYearsCard: React.FC<AcademicYearsCardProps> = ({
       <header className="mb-4">
         <h2 className="text-lg font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
           Academic Years
-          <HelpHint content="An academic year (a.k.a. AcademicSession) is the calendar period (e.g. 2025/2026) that contains its semesters. Create the year first; then add Sem 1 / Sem 2 (plus their resits) via the Manage Semesters card below." />
+          <HelpHint content="An academic year (a.k.a. AcademicSession) is the calendar period (e.g. 2025/2026) that contains its semesters. Create the year first; then add Sem 1 / Sem 2 (plus their resits) in Course Manager." />
         </h2>
         <p className="text-sm text-slate-500 mt-1">
           Prerequisite setup. Create the academic year before adding its semesters.
@@ -187,7 +186,7 @@ const AcademicYearsCard: React.FC<AcademicYearsCardProps> = ({
             >
               Create Academic Year
             </Button>
-            <HelpHint content="Adds a new AcademicSession row. Start year and label must both be unique. After creation the year is auto-selected in the Manage Semesters card below." />
+            <HelpHint content="Adds a new AcademicSession row. Start year and label must both be unique. After creation, continue semester setup in Course Manager." />
           </div>
         </div>
       ) : (

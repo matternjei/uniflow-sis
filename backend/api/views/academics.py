@@ -151,9 +151,25 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
             qs = qs.filter(_tutor_user_filter(user))
         semester = self.request.query_params.get('semester')
         year = self.request.query_params.get('year')
+        session_id = self.request.query_params.get('session_id')
+        semester_id = self.request.query_params.get('semester_id')
         semester_type = self.request.query_params.get('semester_type')
         department = self.request.query_params.get('department')
         programme_id = self.request.query_params.get('programme_id')
+        if semester_id:
+            sem = Semester.objects.select_related('academic_session').filter(pk=semester_id).first()
+            if sem is None:
+                return qs.none()
+            qs = qs.filter(
+                year=sem.academic_session.start_year,
+                semester=str(sem.semester_number),
+                semester_type=sem.semester_type,
+            )
+        elif session_id:
+            session = AcademicSession.objects.filter(pk=session_id).first()
+            if session is None:
+                return qs.none()
+            qs = qs.filter(year=session.start_year)
         if semester:
             qs = qs.filter(semester=semester)
         if year:

@@ -396,14 +396,19 @@ export function mapCourseOffering(raw: Record<string, unknown>): CourseOffering 
             code: (raw.courseCode || raw.code || '') as string,
             title: (raw.courseTitle || raw.title || '') as string,
             credits: (raw.courseCredits || raw.credits || 0) as number,
-            department: (raw.department || '') as string,
+            department: (raw.courseDepartment || raw.course_department || raw.department || '') as string,
         },
+        courseDepartment: String(raw.courseDepartment || raw.course_department || raw.department || ''),
         tutorId: String(raw.tutorFirebaseUid || raw.tutor_firebase_uid || raw.tutor || raw.tutorId || ''),
         tutorFirebaseUid: String(raw.tutorFirebaseUid || raw.tutor_firebase_uid || ''),
         tutorName: (raw.tutorName || '') as string,
         programmeId: String(raw.programmeId || raw.programme_id || ''),
         programmeName: (raw.programmeName || raw.programme_name || '') as string,
         trailCount: Number(raw.trailCount || raw.trail_count || 0),
+        isRegistrationOpen: Boolean(raw.isRegistrationOpen ?? raw.is_registration_open ?? false),
+        registrationDeadline: String(raw.registrationDeadline || raw.registration_deadline || ''),
+        semesterType: (raw.semesterType || raw.semester_type || 'REGULAR') as 'REGULAR' | 'RESIT',
+        gradingType: raw.gradingType || raw.grading_type,
     } as unknown as CourseOffering;
 }
 

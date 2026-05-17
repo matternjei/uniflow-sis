@@ -66,6 +66,8 @@ export async function getCourses(search?: string): Promise<CourseOffering[]> {
 export async function getCourseOfferings(params?: {
     semester?: string;
     year?: number;
+    sessionId?: string;
+    semesterId?: string;
     semesterType?: 'REGULAR' | 'RESIT' | string;
     forResultsEntry?: boolean;
     department?: string;
@@ -74,6 +76,8 @@ export async function getCourseOfferings(params?: {
     const qs = new URLSearchParams();
     if (params?.semester) qs.set('semester', params.semester);
     if (params?.year) qs.set('year', String(params.year));
+    if (params?.sessionId) qs.set('session_id', params.sessionId);
+    if (params?.semesterId) qs.set('semester_id', params.semesterId);
     if (params?.semesterType) qs.set('semester_type', params.semesterType);
     if (params?.forResultsEntry) qs.set('for_results_entry', '1');
     if (params?.department) qs.set('department', params.department);
