@@ -15,6 +15,7 @@ class AcademicSession(models.Model):
     start_year = models.PositiveIntegerField(unique=True)
     label = models.CharField(max_length=20, unique=True) # "2022/2023"
     resit_window_closed = models.BooleanField(default=False)
+    bypass_attendance_check = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['-start_year']

@@ -6,7 +6,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Card, Select, Badge, EmptyState, HelpHint } from '../ui';
 import SemesterSelect from './SemesterSelect';
 import { getProgrammes, fetchSemesters } from '../../services/api';
@@ -70,11 +70,13 @@ export default function BulkMountPanel({
     const programmesQ = useQuery({
         queryKey: ['programmes'],
         queryFn: () => getProgrammes(),
+        placeholderData: keepPreviousData,
     });
     const semestersQ = useQuery({
         queryKey: ['semesters', 'all'],
         queryFn: () => fetchSemesters(),
         enabled: !providedSemesters || providedSemesters.length === 0,
+        placeholderData: keepPreviousData,
     });
 
     const allSemesters = providedSemesters?.length ? providedSemesters : semestersQ.data ?? [];
@@ -98,6 +100,9 @@ export default function BulkMountPanel({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <MountByProgrammeLevelForm
                 programmes={programmesQ.data ?? []}
+                programmesRefreshing={programmesQ.isFetching}
+                programmesError={programmesQ.isError}
+                onRetryProgrammes={() => programmesQ.refetch()}
                 regularSemesters={regularSemesters}
                 selectedSemesterId={selectedSemesterId}
                 onSemesterChange={onSemesterChange}
@@ -125,11 +130,15 @@ export function MountByProgrammeLevelCard({
     const programmesQ = useQuery({
         queryKey: ['programmes'],
         queryFn: () => getProgrammes(),
+        placeholderData: keepPreviousData,
     });
 
     return (
         <MountByProgrammeLevelForm
             programmes={programmesQ.data ?? []}
+            programmesRefreshing={programmesQ.isFetching}
+            programmesError={programmesQ.isError}
+            onRetryProgrammes={() => programmesQ.refetch()}
             regularSemesters={regularSemesters}
             selectedSemesterId={selectedSemesterId}
             onSemesterChange={onSemesterChange}
@@ -160,18 +169,25 @@ export function CloneSemesterSetupUtility() {
     const semestersQ = useQuery({
         queryKey: ['semesters', 'all'],
         queryFn: () => fetchSemesters(),
+        placeholderData: keepPreviousData,
     });
     return <CloneSemesterCard semesters={semestersQ.data ?? []} />;
 }
 
 function MountByProgrammeLevelForm({
     programmes,
+    programmesRefreshing = false,
+    programmesError = false,
+    onRetryProgrammes,
     regularSemesters,
     selectedSemesterId,
     onSemesterChange,
     onMountComplete,
 }: {
     programmes: Array<{ id: string; name: string }>;
+    programmesRefreshing?: boolean;
+    programmesError?: boolean;
+    onRetryProgrammes?: () => void;
     regularSemesters: Semester[];
     selectedSemesterId?: string;
     onSemesterChange?: (id: string) => void;
@@ -250,10 +266,18 @@ function MountByProgrammeLevelForm({
             <div>
                 <h3 className="font-bold text-lg inline-flex items-center gap-2">
                     Mount by Programme & Level
+                    {programmesRefreshing && <i className="fa-solid fa-spinner fa-spin text-xs text-brand-600" aria-label="Refreshing programmes" />}
                     <HelpHint content="Mount every course defined in ProgrammeCourse for the chosen programme, semester and level. Idempotent -- existing offerings are skipped." />
                 </h3>
                 <p className="text-sm text-slate-500">Mount a programme's full course list into one semester slot.</p>
             </div>
+
+            {programmesError && (
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/20 dark:text-red-300">
+                    <span>Could not load programmes.</span>
+                    <button type="button" className="font-semibold underline" onClick={onRetryProgrammes}>Retry</button>
+                </div>
+            )}
 
             {!semesterId && (
                 <EmptyState

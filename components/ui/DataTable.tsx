@@ -251,6 +251,7 @@ function DataTable<T extends Record<string, any>>({
   const totalPageCount = table.getPageCount();
   const currentPage = pagination.pageIndex;
   const totalRowCount = serverSide ? (totalRows ?? 0) : table.getFilteredRowModel().rows.length;
+  const skeletonWidths = ['72%', '88%', '64%', '78%', '56%', '84%'];
 
   if (loading) {
     return (
@@ -268,9 +269,9 @@ function DataTable<T extends Record<string, any>>({
           <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
             {Array.from({ length: skeletonRows }).map((_, i) => (
               <tr key={i}>
-                {columns.map((col) => (
+                {columns.map((col, colIndex) => (
                   <td key={col.key} className={cellPadding}>
-                    <Skeleton variant="text" width={`${60 + Math.random() * 30}%`} />
+                    <Skeleton variant="text" width={skeletonWidths[(i + colIndex) % skeletonWidths.length]} />
                   </td>
                 ))}
               </tr>

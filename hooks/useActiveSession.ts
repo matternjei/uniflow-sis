@@ -14,10 +14,12 @@
  * empty value rather than rejecting the whole hook, so the UI stays usable
  * (and the SessionSelect simply shows "No sessions available").
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { AcademicConfig, AcademicSession, Semester } from '../types';
 import { fetchAcademicSessions, fetchSemesters } from '../services/api';
 import { fetchAcademicConfig } from '../services/dataService';
+import { useAuth } from '../context/AuthContext';
 
 /**
  * Pure derivation — find the session whose label matches the active
@@ -61,34 +63,39 @@ export interface UseActiveSessionResult {
 }
 
 export function useActiveSession(): UseActiveSessionResult {
-  const [activeConfig, setActiveConfig] = useState<AcademicConfig | null>(null);
-  const [sessions, setSessions] = useState<AcademicSession[]>([]);
-  const [semesters, setSemesters] = useState<Semester[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const enabled = !authLoading && isAuthenticated;
+  const activeConfigQ = useQuery({
+    queryKey: ['active-session', 'config'],
+    queryFn: () => fetchAcademicConfig().catch(() => null),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+  const sessionsQ = useQuery({
+    queryKey: ['active-session', 'sessions'],
+    queryFn: () => fetchAcademicSessions().catch(() => [] as AcademicSession[]),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+  const semestersQ = useQuery({
+    queryKey: ['active-session', 'semesters'],
+    queryFn: () => fetchSemesters().catch(() => [] as Semester[]),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
 
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
+  const activeConfig = activeConfigQ.data ?? null;
+  const sessions = sessionsQ.data ?? [];
+  const semesters = semestersQ.data ?? [];
+  const loading = authLoading || activeConfigQ.isLoading || sessionsQ.isLoading || semestersQ.isLoading;
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const [cfg, sess, sems] = await Promise.all([
-      fetchAcademicConfig().catch(() => null),
-      fetchAcademicSessions().catch(() => [] as AcademicSession[]),
-      fetchSemesters().catch(() => [] as Semester[]),
+  const refetch = useCallback(async () => {
+    await Promise.all([
+      activeConfigQ.refetch(),
+      sessionsQ.refetch(),
+      semestersQ.refetch(),
     ]);
-    if (!mountedRef.current) return;
-    setActiveConfig(cfg ?? null);
-    setSessions(sess ?? []);
-    setSemesters(sems ?? []);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  }, [activeConfigQ, sessionsQ, semestersQ]);
 
   const activeSession = useMemo<AcademicSession | null>(
     () => findActiveSession(activeConfig, sessions),
@@ -107,6 +114,6 @@ export function useActiveSession(): UseActiveSessionResult {
     sessions,
     semesters,
     loading,
-    refetch: load,
+    refetch,
   };
 }

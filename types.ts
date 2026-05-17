@@ -159,6 +159,7 @@ export interface AcademicSession {
   startYear: number;
   label: string;        // e.g. "2025/2026"
   resitWindowClosed?: boolean;
+  bypassAttendanceCheck?: boolean;
 }
 
 // ── Semester (Semester model) ──────────────────────────────────────────────────

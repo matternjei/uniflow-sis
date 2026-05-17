@@ -12,6 +12,7 @@ this puts the email straight into ``django.core.mail.outbox``.
 """
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 from django.contrib.auth.models import User
@@ -36,7 +37,7 @@ from api.models.students import (
     StudentProfile,
     StudentProgrammeYearHistory,
 )
-from api.models.system import SystemFeatureFlag
+from api.models.system import AttendanceRecord, SystemFeatureFlag
 from api.serializers import CourseOfferingSerializer
 from api.services import (
     AcademicCompletionService,
@@ -639,11 +640,27 @@ class PromotionServiceTests(TestCase):
         User.objects.exclude(is_superuser=True).delete()
 
         self.session = _make_session(2024)
+        _make_semester(self.session, 1)
+        _make_semester(self.session, 2)
         self.s1 = _make_student("P001", programme_year=1, email="p001@ntcbolga.edu")
         self.s2 = _make_student("P002", programme_year=2, email="p002@ntcbolga.edu")
         self.s_grad = _make_student("P003", programme_year=3, email="p003@ntcbolga.edu")
         self.s_blocked = _make_student(
             "P004", programme_year=1, standing="SUSPENDED",
+        )
+        self.attendance_course = _make_course("ATT100", credits=1)
+        self.attendance_offering = _make_offering(
+            self.attendance_course, year=2024, semester="1", level=100
+        )
+        self._record_attendance(self.s1)
+        self._record_attendance(self.s2)
+
+    def _record_attendance(self, student: StudentProfile, status: str = "PRESENT"):
+        return AttendanceRecord.objects.create(
+            student=student,
+            offering=self.attendance_offering,
+            date=date(2024, 1, 10),
+            status=status,
         )
 
     def test_promote_students_increments_year_and_records_history(self):
@@ -834,6 +851,31 @@ class PromotionServiceTests(TestCase):
         self.assertEqual(self.s1.academic_standing, "BARRED_EXAM")
         self.assertEqual(self.s1.repeat_count, 0)
 
+    def test_missing_attendance_blocks_promotion_without_barring_student(self):
+        AttendanceRecord.objects.filter(student=self.s1).delete()
+
+        preview = PromotionService().preview_promotion(self.session.id)
+        skipped = {row["student_id"]: row for row in preview["skipped"]}
+        self.assertEqual(skipped["P001"]["reason"], "attendance_not_recorded")
+
+        out = PromotionService().promote_students(self.session.id)
+        self.assertIn("P001", out["skipped"])
+        self.s1.refresh_from_db()
+        self.assertEqual(self.s1.current_programme_year, 1)
+        self.assertEqual(self.s1.academic_standing, "GOOD_STANDING")
+
+    def test_attendance_bypass_allows_promotion_without_attendance_records(self):
+        AttendanceRecord.objects.filter(student=self.s1).delete()
+        self.session.bypass_attendance_check = True
+        self.session.save(update_fields=["bypass_attendance_check"])
+
+        with self.captureOnCommitCallbacks(execute=True):
+            out = PromotionService().promote_students(self.session.id)
+
+        self.assertIn("P001", out["promoted"])
+        self.s1.refresh_from_db()
+        self.assertEqual(self.s1.current_programme_year, 2)
+
     def test_promotion_succeeds_after_final_publish_and_stays_idempotent(self):
         course = _make_course("PROM201", credits=3)
         offering = _make_offering(course, year=2024, semester="1", level=100)
@@ -870,6 +912,7 @@ class PromotionServiceTests(TestCase):
             program=programme.name,
             email="p400@ntcbolga.edu",
         )
+        self._record_attendance(student)
 
         with self.captureOnCommitCallbacks(execute=True):
             out = PromotionService().promote_students(self.session.id)

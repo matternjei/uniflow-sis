@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
@@ -67,7 +67,9 @@ const Layout: React.FC = () => {
               {/* key resets the boundary on every navigation so stale errors don't bleed across pages */}
               <ErrorBoundary key={location.pathname}>
                 <PageTransition>
-                  <Outlet context={{ isDark, toggleTheme }} />
+                  <Suspense fallback={<RouteContentFallback />}>
+                    <Outlet context={{ isDark, toggleTheme }} />
+                  </Suspense>
                 </PageTransition>
               </ErrorBoundary>
             </div>
@@ -82,5 +84,30 @@ const Layout: React.FC = () => {
     </ToastProvider>
   );
 };
+
+const RouteContentFallback: React.FC = () => (
+  <div className="space-y-5" aria-label="Loading page content">
+    <div className="rounded-[24px] border border-[#bec9c5]/70 bg-white/90 p-5 shadow-soft dark:border-slate-700 dark:bg-slate-900">
+      <div className="h-5 w-44 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
+      <div className="mt-3 h-3 w-72 max-w-full animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+    </div>
+    <div className="rounded-[24px] border border-[#bec9c5]/70 bg-white/90 p-5 shadow-soft dark:border-slate-700 dark:bg-slate-900">
+      <div className="mb-4 flex items-center gap-3">
+        <div className="h-4 w-32 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
+        <div className="h-4 w-24 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+      </div>
+      <div className="space-y-3">
+        {[0, 1, 2, 3, 4].map((row) => (
+          <div key={row} className="grid grid-cols-4 gap-3">
+            <div className="h-3 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+            <div className="h-3 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+            <div className="h-3 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+            <div className="h-3 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+);
 
 export default Layout;

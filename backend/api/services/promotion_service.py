@@ -23,6 +23,7 @@ from django.db.models import Q
 from api.models.academics import AcademicSession, CourseRegistration, Programme
 from api.models.results import AcademicResult
 from api.models.students import StudentProfile, StudentProgrammeYearHistory
+from api.models.system import AttendanceRecord
 
 from .automation_service import audit_system
 from .academic_completion_service import AcademicCompletionService
@@ -392,6 +393,13 @@ class PromotionService(BaseService):
                 "recommended_standing": student.academic_standing,
             }
 
+        if not self._attendance_recorded_for_session(student, session):
+            return {
+                "student": student,
+                "action": "skip",
+                "reason": "attendance_not_recorded",
+            }
+
         attendance_blocker = self._attendance_blocker(student)
         if attendance_blocker:
             standing, reason = attendance_blocker
@@ -483,6 +491,23 @@ class PromotionService(BaseService):
             return "BARRED_EXAM", "attendance_barred"
         return None
 
+    def _attendance_recorded_for_session(
+        self, student: StudentProfile, session: AcademicSession
+    ) -> bool:
+        if session.bypass_attendance_check:
+            return True
+        semester_numbers = [
+            str(number)
+            for number in session.semesters.values_list("semester_number", flat=True)
+            if number
+        ]
+        return AttendanceRecord.objects.filter(
+            student=student,
+            offering__year=session.start_year,
+            offering__semester__in=semester_numbers,
+            offering__semester_type__in=["REGULAR", "RESIT"],
+        ).exists()
+
     def _promotion_outcome(
         self, student: StudentProfile, live_failed_count: int
     ) -> tuple[str, str]:
@@ -518,6 +543,7 @@ class PromotionService(BaseService):
             "inactive_status": f"Student status is {row.get('status')}; only Active students can be promoted.",
             "blocked_standing": f"Academic standing is {row.get('recommended_standing')}; promotion is blocked.",
             "deferred_status": "Student is deferred and must rejoin before promotion.",
+            "attendance_not_recorded": "Attendance not yet recorded for this student. A tutor must submit attendance before promotion can be evaluated.",
             "attendance_barred": "Student missed 21 or more attendance days and is barred from exams.",
             "withdrawal_rule": "Student meets withdrawal criteria based on CGPA or failed courses.",
             "second_repeat_withdrawal": "Student meets second-repeat withdrawal criteria.",

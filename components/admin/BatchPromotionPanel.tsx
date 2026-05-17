@@ -9,7 +9,11 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Select, Badge, EmptyState, DataTable } from '../ui';
-import { fetchAcademicSessions, setAcademicSessionResitWindow } from '../../services/api';
+import {
+    fetchAcademicSessions,
+    setAcademicSessionAttendanceBypass,
+    setAcademicSessionResitWindow,
+} from '../../services/api';
 import {
     usePreviewPromotion,
     useBulkPromoteAllEligible,
@@ -18,8 +22,12 @@ import type {
     PromotionPreviewResponse,
     BulkPromoteResponse,
 } from '../../services/api/orchestration';
+import { useAuth } from '../../context/AuthContext';
+import { UserRole } from '../../types';
 
 export default function BatchPromotionPanel() {
+    const { user } = useAuth();
+    const isAdmin = user?.role === UserRole.ADMIN;
     const sessionsQ = useQuery({
         queryKey: ['academic-sessions', 'all'],
         queryFn: () => fetchAcademicSessions(),
@@ -30,6 +38,7 @@ export default function BatchPromotionPanel() {
             id: session.id,
             label: session.label,
             resitWindowClosed: !!session.resitWindowClosed,
+            bypassAttendanceCheck: !!session.bypassAttendanceCheck,
         }));
     }, [sessionsQ.data]);
 
@@ -37,6 +46,7 @@ export default function BatchPromotionPanel() {
     const [preview, setPreview] = useState<PromotionPreviewResponse | null>(null);
     const [commitResult, setCommitResult] = useState<BulkPromoteResponse | null>(null);
     const [windowBusy, setWindowBusy] = useState(false);
+    const [attendanceBusy, setAttendanceBusy] = useState(false);
 
     const previewMut = usePreviewPromotion();
     const promoteMut = useBulkPromoteAllEligible();
@@ -76,6 +86,22 @@ export default function BatchPromotionPanel() {
         }
     };
 
+    const onToggleAttendanceBypass = async () => {
+        if (!selectedSession) return;
+        setAttendanceBusy(true);
+        try {
+            await setAcademicSessionAttendanceBypass(
+                sessionId,
+                !selectedSession.bypassAttendanceCheck,
+            );
+            await sessionsQ.refetch();
+            setPreview(null);
+            setCommitResult(null);
+        } finally {
+            setAttendanceBusy(false);
+        }
+    };
+
     return (
         <Card className="p-6 space-y-4">
             <div>
@@ -112,26 +138,51 @@ export default function BatchPromotionPanel() {
             </div>
 
             {selectedSession && (
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-md border border-slate-200 dark:border-slate-700 p-3 text-sm">
-                    <div>
-                        <div className="font-semibold">Resit window</div>
-                        <div className="text-slate-500">
-                            {selectedSession.resitWindowClosed
-                                ? 'Closed. Failed main-result students can now be evaluated.'
-                                : 'Open. Failed main-result students wait until resits are finalized.'}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-md border border-slate-200 dark:border-slate-700 p-3 text-sm">
+                        <div>
+                            <div className="font-semibold">Resit window</div>
+                            <div className="text-slate-500">
+                                {selectedSession.resitWindowClosed
+                                    ? 'Closed. Failed main-result students can now be evaluated.'
+                                    : 'Open. Failed main-result students wait until resits are finalized.'}
+                            </div>
                         </div>
+                        <Button
+                            variant={selectedSession.resitWindowClosed ? 'secondary' : 'primary'}
+                            onClick={onToggleResitWindow}
+                            disabled={windowBusy}
+                        >
+                            {windowBusy
+                                ? 'Updating...'
+                                : selectedSession.resitWindowClosed
+                                    ? 'Reopen Resit Window'
+                                    : 'Close Resit Window'}
+                        </Button>
                     </div>
-                    <Button
-                        variant={selectedSession.resitWindowClosed ? 'secondary' : 'primary'}
-                        onClick={onToggleResitWindow}
-                        disabled={windowBusy}
-                    >
-                        {windowBusy
-                            ? 'Updating...'
-                            : selectedSession.resitWindowClosed
-                                ? 'Reopen Resit Window'
-                                : 'Close Resit Window'}
-                    </Button>
+                    {isAdmin && (
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50/60 dark:border-amber-900/60 dark:bg-amber-950/20 p-3 text-sm">
+                            <div>
+                                <div className="font-semibold text-amber-900 dark:text-amber-200">Attendance gate</div>
+                                <div className="text-amber-700 dark:text-amber-300">
+                                    {selectedSession.bypassAttendanceCheck
+                                        ? 'Bypassed. Students without attendance can still be evaluated.'
+                                        : 'Required. Tutors must record attendance before promotion evaluation.'}
+                                </div>
+                            </div>
+                            <Button
+                                variant={selectedSession.bypassAttendanceCheck ? 'secondary' : 'primary'}
+                                onClick={onToggleAttendanceBypass}
+                                disabled={attendanceBusy}
+                            >
+                                {attendanceBusy
+                                    ? 'Updating...'
+                                    : selectedSession.bypassAttendanceCheck
+                                        ? 'Require Attendance'
+                                        : 'Bypass Attendance'}
+                            </Button>
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -196,10 +247,23 @@ export default function BatchPromotionPanel() {
                     repeat_rule: 'Repeat',
                     withdrawal_rule: 'Withdrawn',
                     second_repeat_withdrawal: 'Withdrawn after repeat',
+                    attendance_not_recorded: 'Attendance not recorded',
                     attendance_barred: 'Barred by attendance',
                     blocked_standing: 'Blocked standing',
                     incomplete_results: 'Incomplete results',
                     unknown: 'Other',
+                };
+                const skipReasonMessages: Record<string, string> = {
+                    attendance_not_recorded: 'Attendance not yet recorded for this student. A tutor must submit attendance before promotion can be evaluated.',
+                };
+                const skipReasonClass = (reason: string) => {
+                    if (reason === 'attendance_not_recorded') {
+                        return 'text-amber-700 dark:text-amber-300';
+                    }
+                    if (reason === 'attendance_barred') {
+                        return 'text-red-700 dark:text-red-300';
+                    }
+                    return 'text-slate-500';
                 };
                 return (
                     <div className="text-sm space-y-1 border-t pt-3">
@@ -208,10 +272,11 @@ export default function BatchPromotionPanel() {
                             {(commitResult.skipped ?? []).length}. Audit log entry written.
                         </div>
                         {Object.entries(skipReasons).map(([reason, ids]) => (
-                            <div key={reason} className="text-xs text-slate-500">
+                            <div key={reason} className={`text-xs ${skipReasonClass(reason)}`}>
                                 <span className="font-semibold">
                                     {skipReasonLabels[reason] ?? reason}:
                                 </span>{' '}
+                                {skipReasonMessages[reason] ? `${skipReasonMessages[reason]} ` : ''}
                                 {ids.length} student(s) ({ids.slice(0, 6).join(', ')}
                                 {ids.length > 6 ? '…' : ''})
                             </div>

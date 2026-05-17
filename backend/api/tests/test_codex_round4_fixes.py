@@ -26,7 +26,7 @@ from api.models import (
     AcademicConfig, AcademicResult,
     Announcement, ServiceRequest, OnboardingChecklist,
     SmsLog, Hold,
-    AcademicSession, Semester, StudentProgrammeYearHistory,
+    AcademicSession, Semester, StudentProgrammeYearHistory, AttendanceRecord,
 )
 
 
@@ -344,6 +344,21 @@ class PromotionEndpointCanonicalRulesTests(TestCase):
             start_year=2024,
             label='2024/2025',
         )
+        Semester.objects.create(
+            academic_session=self.session,
+            sequence=1,
+            semester_number=1,
+            label='2024/2025 S1',
+        )
+        self.attendance_course = Course.objects.create(
+            code='ATT400', title='Attendance Marker', credits=1,
+        )
+        self.attendance_offering = CourseOffering.objects.create(
+            course=self.attendance_course,
+            year=2024,
+            semester='1',
+            level=100,
+        )
         admin = User.objects.create_user(username='admin_promote_rules', password='x')
         admin.groups.add(_ensure_group('Admin'))
         self.client = APIClient()
@@ -351,6 +366,7 @@ class PromotionEndpointCanonicalRulesTests(TestCase):
 
     def _student(self, student_id='PROMO1', **overrides):
         user = User.objects.create_user(username=f'u_{student_id}', password='x')
+        with_attendance = overrides.pop('with_attendance', True)
         defaults = {
             'user': user,
             'firebase_uid': f'u_{student_id}',
@@ -365,7 +381,43 @@ class PromotionEndpointCanonicalRulesTests(TestCase):
             'is_deferred': False,
         }
         defaults.update(overrides)
-        return StudentProfile.objects.create(**defaults)
+        student = StudentProfile.objects.create(**defaults)
+        if with_attendance:
+            AttendanceRecord.objects.create(
+                student=student,
+                offering=self.attendance_offering,
+                date=date(2024, 1, 10),
+                status='PRESENT',
+            )
+        return student
+
+    def test_admin_can_toggle_attendance_bypass(self):
+        resp = self.client.post(
+            f'/api/v1/academic-sessions/{self.session.id}/bypass-attendance-check/',
+            data={'enabled': True},
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, 200, msg=resp.content)
+        self.session.refresh_from_db()
+        self.assertTrue(self.session.bypass_attendance_check)
+        self.assertTrue(resp.json()['bypass_attendance_check'])
+
+    def test_non_admin_cannot_toggle_attendance_bypass(self):
+        hod = User.objects.create_user(username='hod_promote_rules', password='x')
+        hod.groups.add(_ensure_group('HOD'))
+        hod_client = APIClient()
+        hod_client.force_authenticate(user=hod)
+
+        resp = hod_client.post(
+            f'/api/v1/academic-sessions/{self.session.id}/bypass-attendance-check/',
+            data={'enabled': True},
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, 403, msg=resp.content)
+        self.session.refresh_from_db()
+        self.assertFalse(self.session.bypass_attendance_check)
 
     def test_check_only_is_read_only(self):
         student = self._student()

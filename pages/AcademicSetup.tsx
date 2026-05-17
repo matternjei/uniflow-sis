@@ -10,15 +10,17 @@ import AcademicYearsCard from '../components/admin/AcademicYearsCard';
 import { useActiveSession } from '../hooks/useActiveSession';
 import type { AcademicSession } from '../types';
 
-type AcademicSetupTab = 'ASSESSMENT' | 'ATTENDANCE' | 'SEMESTERS' | 'MAINTENANCE';
+type AcademicSetupTab = 'ASSESSMENT' | 'ATTENDANCE' | 'ACADEMIC_YEARS' | 'MAINTENANCE';
 
 function tabFromHash(): AcademicSetupTab {
   if (typeof window === 'undefined') return 'ASSESSMENT';
   switch (window.location.hash.replace('#', '').toLowerCase()) {
     case 'attendance':
       return 'ATTENDANCE';
+    case 'academic-years':
+    case 'years':
     case 'semesters':
-      return 'SEMESTERS';
+      return 'ACADEMIC_YEARS';
     case 'maintenance':
       return 'MAINTENANCE';
     default:
@@ -29,7 +31,7 @@ function tabFromHash(): AcademicSetupTab {
 const TAB_HASH: Record<AcademicSetupTab, string> = {
   ASSESSMENT: '#assessment',
   ATTENDANCE: '#attendance',
-  SEMESTERS: '#semesters',
+  ACADEMIC_YEARS: '#academic-years',
   MAINTENANCE: '#maintenance',
 };
 
@@ -59,7 +61,14 @@ const AcademicSetup: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const onHashChange = () => setActiveTab(tabFromHash());
+    const onHashChange = () => {
+      const tab = tabFromHash();
+      setActiveTab(tab);
+      if (window.location.hash.toLowerCase() === '#semesters') {
+        window.history.replaceState(null, '', TAB_HASH[tab]);
+      }
+    };
+    onHashChange();
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
@@ -95,11 +104,16 @@ const AcademicSetup: React.FC = () => {
   }
 
   const isAdmin = user?.role === UserRole.ADMIN;
-  const tabCls = (t: string, danger = false) => {
+  const tabVariant = (t: AcademicSetupTab, danger = false) => {
+    if (activeTab !== t) return 'ghost';
+    return danger ? 'danger' : 'primary';
+  };
+
+  const tabCls = (t: AcademicSetupTab, danger = false) => {
     const active = activeTab === t;
     const base = 'px-4 py-2.5 text-sm font-bold rounded-2xl border';
-    if (active && danger) return `${base} border-red-200 bg-red-50 text-red-700 dark:text-red-400 dark:border-red-900/60 dark:bg-red-950/20`;
-    if (active) return `${base} border-brand-700 bg-brand-700 text-white dark:border-brand-500 dark:bg-brand-500/20 dark:text-brand-100`;
+    if (active && danger) return `${base} border-red-700`;
+    if (active) return `${base} border-brand-700`;
     return `${base} border-transparent text-slate-500 hover:text-brand-800 hover:bg-brand-50 dark:text-slate-400 dark:hover:bg-slate-800`;
   };
 
@@ -113,17 +127,41 @@ const AcademicSetup: React.FC = () => {
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 rounded-[24px] border border-[#bec9c5]/70 bg-white/90 p-1.5 shadow-soft dark:border-slate-700 dark:bg-slate-800">
-        <Button variant="ghost" onClick={() => handleTabChange('ASSESSMENT')} icon="fa-solid fa-clipboard-question" className={tabCls('ASSESSMENT')}>
+        <Button
+          variant={tabVariant('ASSESSMENT')}
+          onClick={() => handleTabChange('ASSESSMENT')}
+          icon="fa-solid fa-clipboard-question"
+          className={tabCls('ASSESSMENT')}
+          aria-current={activeTab === 'ASSESSMENT' ? 'page' : undefined}
+        >
           Assessments
         </Button>
-        <Button variant="ghost" onClick={() => handleTabChange('ATTENDANCE')} icon="fa-solid fa-clipboard-user" className={tabCls('ATTENDANCE')}>
+        <Button
+          variant={tabVariant('ATTENDANCE')}
+          onClick={() => handleTabChange('ATTENDANCE')}
+          icon="fa-solid fa-clipboard-user"
+          className={tabCls('ATTENDANCE')}
+          aria-current={activeTab === 'ATTENDANCE' ? 'page' : undefined}
+        >
           Attendance
         </Button>
-        <Button variant="ghost" onClick={() => handleTabChange('SEMESTERS')} icon="fa-solid fa-calendar-days" className={tabCls('SEMESTERS')}>
+        <Button
+          variant={tabVariant('ACADEMIC_YEARS')}
+          onClick={() => handleTabChange('ACADEMIC_YEARS')}
+          icon="fa-solid fa-calendar-days"
+          className={tabCls('ACADEMIC_YEARS')}
+          aria-current={activeTab === 'ACADEMIC_YEARS' ? 'page' : undefined}
+        >
           Academic Years
         </Button>
         {isAdmin && (
-          <Button variant="ghost" onClick={() => handleTabChange('MAINTENANCE')} icon="fa-solid fa-screwdriver-wrench" className={tabCls('MAINTENANCE', true)}>
+          <Button
+            variant={tabVariant('MAINTENANCE', true)}
+            onClick={() => handleTabChange('MAINTENANCE')}
+            icon="fa-solid fa-screwdriver-wrench"
+            className={tabCls('MAINTENANCE', true)}
+            aria-current={activeTab === 'MAINTENANCE' ? 'page' : undefined}
+          >
             Maintenance
           </Button>
         )}
@@ -188,7 +226,7 @@ const AcademicSetup: React.FC = () => {
               </ul>
             </div>
           </div>
-         ) : activeTab === 'SEMESTERS' ? (
+         ) : activeTab === 'ACADEMIC_YEARS' ? (
           <div className="max-w-3xl space-y-6">
             <AcademicYearsCard
               sessions={hookSessions}

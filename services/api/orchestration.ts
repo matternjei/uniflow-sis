@@ -141,6 +141,7 @@ export type BulkPromoteSkipReason =
     | 'repeat_rule'
     | 'withdrawal_rule'
     | 'second_repeat_withdrawal'
+    | 'attendance_not_recorded'
     | 'attendance_barred'
     | 'blocked_standing'
     | 'incomplete_results'

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import AdminCourseMounting from '../components/AdminCourseMounting';
 import {
   CloneSemesterSetupUtility,
@@ -127,8 +128,6 @@ const CourseManager: React.FC = () => {
   } = useActiveSession();
   const [selectedSessionId, setSelectedSessionId] = useState('');
   const [selectedSemesterId, setSelectedSemesterId] = useState('');
-  const [mountedRows, setMountedRows] = useState<MountedWorkflowRow[]>([]);
-  const [mountedLoading, setMountedLoading] = useState(false);
 
   useEffect(() => {
     const onHashChange = () => setActiveTab(tabFromHash(isAdmin));
@@ -157,23 +156,20 @@ const CourseManager: React.FC = () => {
     [semesters, selectedSemesterId],
   );
 
+  const mountedQ = useQuery({
+    queryKey: ['course-manager', 'mounted-progress', selectedSemesterId],
+    queryFn: async () => {
+      if (!selectedSemesterId) return [] as MountedWorkflowRow[];
+      return fetchMountedInstances({ semesterId: selectedSemesterId }) as Promise<MountedWorkflowRow[]>;
+    },
+    placeholderData: keepPreviousData,
+  });
+  const mountedRows = mountedQ.data ?? [];
+  const mountedLoading = mountedQ.isLoading && mountedRows.length === 0;
+  const mountedRefreshing = mountedQ.isFetching && !mountedQ.isLoading;
   const refreshMounted = useCallback(async () => {
-    if (!selectedSemesterId) {
-      setMountedRows([]);
-      return;
-    }
-    setMountedLoading(true);
-    try {
-      const rows = await fetchMountedInstances({ semesterId: selectedSemesterId });
-      setMountedRows(rows as MountedWorkflowRow[]);
-    } finally {
-      setMountedLoading(false);
-    }
-  }, [selectedSemesterId]);
-
-  useEffect(() => {
-    refreshMounted();
-  }, [refreshMounted]);
+    await mountedQ.refetch();
+  }, [mountedQ.refetch]);
 
   const handleTabChange = (key: string) => {
     const next = key as CourseManagerTab;
@@ -270,13 +266,19 @@ const CourseManager: React.FC = () => {
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-base font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
               Department Progress
+              {mountedRefreshing && <i className="fa-solid fa-spinner fa-spin text-xs text-brand-600" aria-label="Refreshing department progress" />}
               <HelpHint content="Derived from mounted courses for the selected semester. Final student registration stays locked until every department row is fully assigned and open." />
             </h2>
             <Badge variant={canOpenStudentGate ? 'success' : 'warning'}>
               {canOpenStudentGate ? 'Ready for final gate' : 'Final gate locked'}
             </Badge>
           </div>
-          {mountedLoading ? (
+          {mountedQ.isError ? (
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/20 dark:text-red-300">
+              <span>Could not load department progress.</span>
+              <button type="button" className="font-semibold underline" onClick={() => mountedQ.refetch()}>Retry</button>
+            </div>
+          ) : mountedLoading ? (
             <p className="text-sm text-slate-500"><i className="fa-solid fa-spinner fa-spin mr-2" />Loading department progress...</p>
           ) : progressRows.length === 0 ? (
             <EmptyState

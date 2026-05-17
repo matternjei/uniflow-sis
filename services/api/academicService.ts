@@ -477,6 +477,16 @@ export async function setAcademicSessionResitWindow(
     });
 }
 
+export async function setAcademicSessionAttendanceBypass(
+    sessionId: string | number,
+    enabled: boolean,
+): Promise<AcademicSession> {
+    return apiFetch<AcademicSession>(`/academic-sessions/${sessionId}/bypass-attendance-check/`, {
+        method: 'POST',
+        body: JSON.stringify({ enabled }),
+    });
+}
+
 export async function createSemester(payload: CreateSemesterPayload): Promise<Semester> {
     return apiFetch<Semester>('/semesters/', {
         method: 'POST',

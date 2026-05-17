@@ -1,11 +1,10 @@
 /**
  * P4 — useActiveSession pure derivations.
  *
- * The hook itself wraps `useState` + `useEffect` and fans out to three
- * network endpoints; the dynamic load/refetch flow is verified by the
- * manual P4 walk-through in the plan. These tests pin down the pure
- * matching logic (active-session by year label, active-semester by
- * year + semesterNumber) so consumers can rely on the contract.
+ * The hook fetches three active-session inputs through React Query. These
+ * tests pin down the pure matching logic (active-session by year label,
+ * active-semester by year + semesterNumber) so consumers can rely on the
+ * contract while the hook implementation evolves.
  */
 import { describe, expect, it } from 'vitest';
 import type { AcademicConfig, AcademicSession, Semester } from '../types';

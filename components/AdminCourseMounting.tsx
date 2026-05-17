@@ -8,6 +8,7 @@ import SessionSelect from './admin/SessionSelect';
 import SemesterSelect from './admin/SemesterSelect';
 import { useActiveSession } from '../hooks/useActiveSession';
 import { useToast } from './Toast';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
 
 type Stage = 'VIEW' | 'SELECT' | 'ASSIGN';
 
@@ -42,6 +43,7 @@ interface MountedCourse {
 
 const LEGACY_PROGRAMME_FILTER = '__legacy__';
 const PAGE_SIZE = 25;
+const CATALOG_PAGE_SIZE = 25;
 
 const defaultRegistrationDeadline = () => {
   const deadline = new Date();
@@ -52,12 +54,15 @@ const defaultRegistrationDeadline = () => {
 };
 
 const staffAssignmentId = (staffMember: User) =>
-  String((staffMember as any).firebaseUid || (staffMember as any).authUid || staffMember.id || '');
+  String((staffMember as any).userId || (staffMember as any).user_id || staffMember.id || '');
 
 const sameStaffAssignment = (staffMember: User, tutorId: string) => {
   const ids = [
+    (staffMember as any).userId,
+    (staffMember as any).user_id,
     staffMember.id,
     (staffMember as any).firebaseUid,
+    (staffMember as any).firebase_uid,
     (staffMember as any).authUid,
     (staffMember as any).email,
   ].filter(Boolean).map(String);
@@ -99,6 +104,8 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
   // operator can clear it via a toggle in the active-courses header.
   const [showOnlyUnassigned, setShowOnlyUnassigned] = useState<boolean>(focus === 'assign');
   const [loading, setLoading] = useState(true);
+  const [hasLoadedData, setHasLoadedData] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [processing, setProcessing] = useState(false);
   
@@ -129,10 +136,13 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
   const [programmeId, setProgrammeId] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [catalogSearch, setCatalogSearch] = useState('');
+  const debouncedCatalogSearch = useDebouncedValue(catalogSearch, 300);
   const [stagedCourses, setStagedCourses] = useState<StagedCourse[]>([]);
   const [viewSearch, setViewSearch] = useState('');
+  const debouncedViewSearch = useDebouncedValue(viewSearch, 300);
   const [unmountTarget, setUnmountTarget] = useState<MountedCourse | null>(null);
   const [mountedPage, setMountedPage] = useState(1);
+  const [catalogPage, setCatalogPage] = useState(1);
 
   const tutors = useMemo(() => staff.filter(s => s.role === UserRole.TUTOR || s.role === UserRole.HOD), [staff]);
   const selectedProgramme = useMemo(() => programmes.find(p => String(p.id) === programmeId), [programmes, programmeId]);
@@ -141,6 +151,11 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
     : selectedProgramme?.name || 'All programmes';
   const canMountForProgramme = !!programmeId && programmeId !== LEGACY_PROGRAMME_FILTER;
   const catalogById = useMemo(() => new Map(catalog.map(c => [String((c as any).id), c as any])), [catalog]);
+  const tutorSelectValue = useCallback((tutorId: string) => {
+    if (!tutorId) return '';
+    const matchedStaff = staff.find(s => sameStaffAssignment(s, tutorId));
+    return matchedStaff ? staffAssignmentId(matchedStaff) : tutorId;
+  }, [staff]);
 
   // Pre-select the active session on first non-null read.
   useEffect(() => {
@@ -193,7 +208,15 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
 
       const staffMap = new Map<string, string>();
       staffData.forEach(s => {
-        [s.id, (s as any).firebaseUid, (s as any).authUid, (s as any).email]
+        [
+          (s as any).userId,
+          (s as any).user_id,
+          s.id,
+          (s as any).firebaseUid,
+          (s as any).firebase_uid,
+          (s as any).authUid,
+          (s as any).email,
+        ]
           .filter(Boolean)
           .forEach(id => staffMap.set(String(id), s.name));
       });
@@ -230,6 +253,8 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
       setCatalog(catalogData as Course[]);
       setStaff(staffData);
       setProgrammes(programmeData as Programme[]);
+      setLoadError(null);
+      setHasLoadedData(true);
       setProgrammeId(prev => prev || ((programmeData as Programme[]).length === 1 ? String((programmeData as Programme[])[0].id) : prev));
 
       if (config && !selectedSemesterId) {
@@ -240,6 +265,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
       }
     } catch (e) {
       console.error('Failed to load course mounting data:', e);
+      setLoadError('Failed to load course mounting data.');
       showToast('Failed to load data. Please try again.', 'error');
     } finally {
       setLoading(false);
@@ -259,8 +285,8 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
     if (showOnlyUnassigned) {
       result = result.filter(m => !m.tutorId);
     }
-    if (viewSearch) {
-      const s = viewSearch.toLowerCase();
+    if (debouncedViewSearch) {
+      const s = debouncedViewSearch.toLowerCase();
       result = result.filter(m =>
         m.courseCode.toLowerCase().includes(s) ||
         m.courseTitle.toLowerCase().includes(s) ||
@@ -268,11 +294,11 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
       );
     }
     return result.sort((a, b) => a.courseCode.localeCompare(b.courseCode));
-  }, [mounted, academicYear, semester, level, programmeId, viewSearch, showOnlyUnassigned]);
+  }, [mounted, academicYear, semester, level, programmeId, debouncedViewSearch, showOnlyUnassigned]);
 
   useEffect(() => {
     setMountedPage(1);
-  }, [academicYear, semester, level, programmeId, viewSearch, showOnlyUnassigned]);
+  }, [academicYear, semester, level, programmeId, debouncedViewSearch, showOnlyUnassigned]);
 
   const totalMountedPages = Math.max(1, Math.ceil(currentMounted.length / PAGE_SIZE));
   const visibleMounted = useMemo(() => {
@@ -309,15 +335,23 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
   );
   const filteredCatalog = useMemo(() => {
     let result = sortedCatalog.filter((c: any) => !mountedCourseIds.has(String(c.id)));
-    if (catalogSearch) {
-      const s = catalogSearch.toLowerCase();
+    if (debouncedCatalogSearch) {
+      const s = debouncedCatalogSearch.toLowerCase();
       result = result.filter((c: any) =>
         (c.code || '').toLowerCase().includes(s) ||
         (c.title || '').toLowerCase().includes(s)
       );
     }
     return result;
-  }, [sortedCatalog, mountedCourseIds, catalogSearch]);
+  }, [sortedCatalog, mountedCourseIds, debouncedCatalogSearch]);
+  useEffect(() => {
+    setCatalogPage(1);
+  }, [academicYear, semester, level, programmeId, debouncedCatalogSearch]);
+  const totalCatalogPages = Math.max(1, Math.ceil(filteredCatalog.length / CATALOG_PAGE_SIZE));
+  const safeCatalogPage = Math.min(catalogPage, totalCatalogPages);
+  const visibleCatalog = useMemo(() => {
+    return filteredCatalog.slice((safeCatalogPage - 1) * CATALOG_PAGE_SIZE, safeCatalogPage * CATALOG_PAGE_SIZE);
+  }, [filteredCatalog, safeCatalogPage]);
 
   const handleStartSetup = () => {
     if (isReadOnly) {
@@ -508,12 +542,26 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
   };
 
 
-  if (loading) {
+  if (loading && !hasLoadedData) {
     return (
       <Card>
         <div className="flex items-center justify-center py-16">
           <i className="fa-solid fa-spinner fa-spin text-2xl text-brand-500 mr-3" />
           <span className="text-slate-500">Loading course data...</span>
+        </div>
+      </Card>
+    );
+  }
+
+  if (loadError && !hasLoadedData) {
+    return (
+      <Card>
+        <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+          <i className="fa-solid fa-triangle-exclamation text-2xl text-red-500" />
+          <p className="text-sm text-slate-600 dark:text-slate-300">{loadError}</p>
+          <Button variant="secondary" onClick={loadData} icon="fa-solid fa-rotate-right">
+            Retry
+          </Button>
         </div>
       </Card>
     );
@@ -573,7 +621,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
             </div>
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[60vh] overflow-y-auto">
-              {filteredCatalog.map((c: any) => {
+              {visibleCatalog.map((c: any) => {
                 const id = String(c.id);
                 const isSelected = selectedIds.has(id);
                 return (
@@ -599,6 +647,22 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
                   </label>
                 );
               })}
+              {filteredCatalog.length > CATALOG_PAGE_SIZE && (
+                <div className="flex items-center justify-between px-4 py-3 text-xs text-slate-500">
+                  <span>
+                    Showing {(safeCatalogPage - 1) * CATALOG_PAGE_SIZE + 1}-{Math.min(safeCatalogPage * CATALOG_PAGE_SIZE, filteredCatalog.length)} of {filteredCatalog.length}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button variant="ghost" size="sm" onClick={() => setCatalogPage(p => Math.max(1, p - 1))} disabled={safeCatalogPage <= 1}>
+                      Previous
+                    </Button>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">Page {safeCatalogPage} / {totalCatalogPages}</span>
+                    <Button variant="ghost" size="sm" onClick={() => setCatalogPage(p => Math.min(totalCatalogPages, p + 1))} disabled={safeCatalogPage >= totalCatalogPages}>
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </Card>
@@ -802,6 +866,12 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+              {loading && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+                  <i className="fa-solid fa-spinner fa-spin text-brand-600" aria-hidden="true" />
+                  Refreshing
+                </span>
+              )}
 
               <Button
                 variant="primary"
@@ -815,6 +885,15 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
             </div>
         </div>
       </Card>
+
+      {loadError && hasLoadedData && (
+        <Card className="border-red-200 bg-red-50 dark:border-red-900/60 dark:bg-red-950/20">
+          <div className="flex items-center justify-between gap-3 text-sm text-red-700 dark:text-red-300">
+            <span>{loadError}</span>
+            <button type="button" className="font-semibold underline" onClick={loadData}>Retry</button>
+          </div>
+        </Card>
+      )}
 
       {(isReadOnly || !setupUnlocked) && (
         <Card className={isReadOnly ? 'border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/20' : 'border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/40'}>
@@ -835,7 +914,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
       )}
 
       {/* Empty state or table */}
-      {currentMounted.length === 0 && !viewSearch ? (
+      {currentMounted.length === 0 && !debouncedViewSearch ? (
         <Card>
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <div className="w-20 h-20 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center mb-6">
@@ -864,6 +943,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
             <div className="flex items-center gap-3 flex-wrap">
               <h2 className="text-lg font-bold text-slate-900 dark:text-white">
                 Active Courses
+                {loading && <i className="ml-2 fa-solid fa-spinner fa-spin text-xs text-brand-600" aria-label="Refreshing active courses" />}
                 <span className="ml-2 text-sm font-normal text-slate-500">({currentMounted.length})</span>
               </h2>
               {/* Focus chip — visible whenever there's something unassigned to fix,
@@ -988,7 +1068,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
                         </td>
                         <td className="py-3 pr-4">
                           <select
-                            value={m.tutorId || ''}
+                            value={tutorSelectValue(m.tutorId)}
                             onChange={e => handleReassignTutor(m.id, e.target.value)}
                             disabled={isReadOnly || !setupUnlocked}
                             className="px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white max-w-[180px]"

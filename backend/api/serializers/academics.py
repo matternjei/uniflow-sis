@@ -16,7 +16,10 @@ class AcademicSessionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AcademicSession
-        fields = ['id', 'start_year', 'label', 'resit_window_closed']
+        fields = [
+            'id', 'start_year', 'label', 'resit_window_closed',
+            'bypass_attendance_check',
+        ]
         read_only_fields = ['id']
 
 

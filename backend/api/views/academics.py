@@ -356,6 +356,23 @@ class AcademicSessionViewSet(viewsets.ModelViewSet):
         session.save(update_fields=['resit_window_closed'])
         return Response(AcademicSessionSerializer(session).data)
 
+    @action(detail=True, methods=['post'], url_path='bypass-attendance-check', permission_classes=[IsAdminGroup])
+    def bypass_attendance_check(self, request, pk=None):
+        session = self.get_object()
+        raw_enabled = request.data.get('enabled', request.data.get('bypass_attendance_check'))
+        if raw_enabled is None:
+            return Response(
+                {'detail': 'enabled is required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if isinstance(raw_enabled, str):
+            enabled = raw_enabled.lower() in ('1', 'true', 'yes', 'enabled')
+        else:
+            enabled = bool(raw_enabled)
+        session.bypass_attendance_check = enabled
+        session.save(update_fields=['bypass_attendance_check'])
+        return Response(AcademicSessionSerializer(session).data)
+
 
 class SemesterViewSet(viewsets.ModelViewSet):
     """
