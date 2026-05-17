@@ -272,12 +272,31 @@ export async function deleteProgramme(id: string): Promise<void> {
 
 // ─── Programme Courses ───────────────────────────────────────────────────────
 
+function mapProgrammeCourse(row: ProgrammeCourse & {
+    programme?: string | number;
+    course?: string | number;
+}): ProgrammeCourse {
+    return {
+        ...row,
+        id: String(row.id),
+        programmeId: String(row.programmeId ?? row.programme ?? ''),
+        courseId: String(row.courseId ?? row.course ?? ''),
+        levelId: Number(row.levelId),
+        semesterNumber: Number(row.semesterNumber),
+        isCompulsory: Boolean(row.isCompulsory),
+    };
+}
+
 export async function getProgrammeCourses(programmeId?: string): Promise<ProgrammeCourse[]> {
-    return fetchList<ProgrammeCourse>(`/programme-courses/${qs({ programme: programmeId })}`);
+    const rows = await fetchList<ProgrammeCourse>(`/programme-courses/${qs({ programme: programmeId })}`);
+    const mapped = rows.map(mapProgrammeCourse);
+    if (!programmeId) return mapped;
+    return mapped.filter(row => String(row.programmeId) === String(programmeId));
 }
 
 export async function saveProgrammeCourse(data: Partial<ProgrammeCourse>): Promise<ProgrammeCourse> {
-    return apiFetch<ProgrammeCourse>('/programme-courses/', { method: 'POST', body: JSON.stringify(data) });
+    const saved = await apiFetch<ProgrammeCourse>('/programme-courses/', { method: 'POST', body: JSON.stringify(data) });
+    return mapProgrammeCourse(saved);
 }
 
 export async function deleteProgrammeCourse(id: string): Promise<void> {

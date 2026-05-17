@@ -181,9 +181,36 @@ class MountingService(BaseService):
 
         with transaction.atomic():
             for offering in regular_offerings:
+                existing = CourseOffering.objects.filter(
+                    course=offering.course,
+                    level=offering.level,
+                    programme_id=str(offering.programme_id or ""),
+                    semester_type="RESIT",
+                    **resit_keys,
+                ).first()
+                if existing is not None:
+                    skipped.append(offering.course.code)
+                    continue
+
+                blank_offering = CourseOffering.objects.filter(
+                    course=offering.course,
+                    level=offering.level,
+                    programme_id="",
+                    semester_type="RESIT",
+                    **resit_keys,
+                ).first()
+                if blank_offering is not None and not blank_offering.registrations.exists():
+                    blank_offering.programme_id = str(offering.programme_id or "")
+                    blank_offering.tutor = offering.tutor
+                    blank_offering.grading_type = offering.grading_type
+                    blank_offering.save(update_fields=["programme_id", "tutor", "grading_type"])
+                    skipped.append(offering.course.code)
+                    continue
+
                 _, was_created = CourseOffering.objects.get_or_create(
                     course=offering.course,
                     level=offering.level,
+                    programme_id=str(offering.programme_id or ""),
                     semester_type="RESIT",
                     **resit_keys,
                     defaults={

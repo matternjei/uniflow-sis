@@ -575,11 +575,51 @@ class MountingServiceTests(TestCase):
         self.assertEqual(
             CourseOffering.objects.filter(semester_type="RESIT").count(), 2
         )
+        self.assertEqual(
+            set(CourseOffering.objects.filter(semester_type="RESIT").values_list("programme_id", flat=True)),
+            {str(self.prog.id)},
+        )
 
         # Idempotent re-run.
         out2 = MountingService().clone_resit_offerings(self.regular.id, self.resit.id)
         self.assertEqual(out2["created"], [])
         self.assertCountEqual(out2["skipped"], ["NUR111", "NUR112"])
+
+    def test_clone_resit_offerings_preserves_programme_for_shared_courses(self):
+        bsc = _make_programme(self.dept, name="BSc Nursing", duration=4)
+        _make_programme_course(bsc, self.c1, level=100, sem=1)
+        MountingService().bulk_mount(self.prog.id, self.regular.id, 100)
+        MountingService().bulk_mount(bsc.id, self.regular.id, 100)
+
+        out = MountingService().clone_resit_offerings(self.regular.id, self.resit.id)
+
+        self.assertCountEqual(out["created"], ["NUR111", "NUR111", "NUR112"])
+        self.assertCountEqual(
+            CourseOffering.objects.filter(
+                semester_type="RESIT",
+                course=self.c1,
+            ).values_list("programme_id", flat=True),
+            [str(self.prog.id), str(bsc.id)],
+        )
+
+    def test_clone_resit_backfills_unregistered_blank_resit_offering(self):
+        MountingService().bulk_mount(self.prog.id, self.regular.id, 100)
+        _make_offering(
+            self.c1,
+            self.session.start_year,
+            semester=str(self.resit.semester_number),
+            semester_type="RESIT",
+            programme_id="",
+        )
+
+        out = MountingService().clone_resit_offerings(self.regular.id, self.resit.id)
+
+        self.assertCountEqual(out["created"], ["NUR112"])
+        self.assertCountEqual(out["skipped"], ["NUR111"])
+        self.assertEqual(
+            CourseOffering.objects.get(semester_type="RESIT", course=self.c1).programme_id,
+            str(self.prog.id),
+        )
 
     def test_clone_resit_rejects_unrelated_resit_semester(self):
         other_session = _make_session(2025)

@@ -847,6 +847,16 @@ class ProgrammeCourseViewSet(viewsets.ModelViewSet):
     queryset = ProgrammeCourse.objects.select_related('programme', 'course').all()
     serializer_class = ProgrammeCourseSerializer
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        programme = (
+            self.request.query_params.get('programme')
+            or self.request.query_params.get('programme_id')
+        )
+        if programme:
+            qs = qs.filter(programme_id=programme)
+        return qs
+
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]

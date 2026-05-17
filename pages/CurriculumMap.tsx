@@ -43,12 +43,18 @@ const CurriculumMap: React.FC = () => {
     if (!curriculumProgId) { setProgrammeCourses([]); return; }
     setCurriculumLoading(true);
     const loadCourses = async () => {
-      const pcs = await fetchProgrammeCourses(curriculumProgId);
-      setProgrammeCourses(pcs);
-      setCurriculumLoading(false);
+      try {
+        const pcs = await fetchProgrammeCourses(curriculumProgId);
+        setProgrammeCourses(pcs);
+      } catch (error) {
+        console.error('Failed to load curriculum map:', error);
+        showToast('Could not load curriculum map.', 'error');
+      } finally {
+        setCurriculumLoading(false);
+      }
     };
     loadCourses();
-  }, [curriculumProgId]);
+  }, [curriculumProgId, showToast]);
 
   const handleAddCurriculumCourse = async () => {
     if (!newPcForm.courseId) { showToast('Select a course.', 'warning'); return; }
@@ -60,20 +66,30 @@ const CurriculumMap: React.FC = () => {
       semesterNumber: newPcForm.semesterNumber,
       isCompulsory: newPcForm.isCompulsory,
     };
-    await saveProgrammeCourse(pc);
-    setProgrammeCourses(prev => [...prev, pc]);
-    setNewPcForm({ courseId: '', levelId: 100, semesterNumber: 1, isCompulsory: true });
-    setAddingCourse(false);
+    try {
+      const saved = await saveProgrammeCourse(pc);
+      setProgrammeCourses(prev => [...prev, saved]);
+      setNewPcForm({ courseId: '', levelId: 100, semesterNumber: 1, isCompulsory: true });
+      setAddingCourse(false);
+    } catch (error) {
+      console.error('Failed to add curriculum course:', error);
+      showToast('Could not add course to curriculum.', 'error');
+    }
   };
 
   const handleRemoveCurriculumCourse = async (pcId: string) => {
-    await deleteProgrammeCourse(pcId);
-    setProgrammeCourses(prev => prev.filter(pc => pc.id !== pcId));
+    try {
+      await deleteProgrammeCourse(pcId);
+      setProgrammeCourses(prev => prev.filter(pc => pc.id !== pcId));
+    } catch (error) {
+      console.error('Failed to remove curriculum course:', error);
+      showToast('Could not remove course from curriculum.', 'error');
+    }
   };
 
   const getCourseLabel = (courseId: string) => {
     const entry = courseCatalog.find(c => c.id === courseId);
-    return entry ? `${entry.course.code} — ${entry.course.title}` : courseId;
+    return entry ? `${entry.course.code} - ${entry.course.title}` : courseId;
   };
 
   const levelGroups = [100, 200, 300, 400].map(level => ({
@@ -132,7 +148,7 @@ const CurriculumMap: React.FC = () => {
                   >
                     <option value="">-- Select Course --</option>
                     {courseCatalog.map(c => (
-                      <option key={c.id} value={c.id}>{c.course.code} — {c.course.title}</option>
+                      <option key={c.id} value={c.id}>{c.course.code} - {c.course.title}</option>
                     ))}
                   </select>
                   <select
