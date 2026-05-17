@@ -1312,7 +1312,11 @@ def health_check(request):
 
     try:
         import redis as redis_client
-        r = redis_client.from_url(settings.CELERY_BROKER_URL)
+        r = redis_client.from_url(
+            settings.CELERY_BROKER_URL,
+            socket_connect_timeout=0.2,
+            socket_timeout=0.2,
+        )
         r.ping()
         checks['redis'] = 'ok'
     except Exception as e:

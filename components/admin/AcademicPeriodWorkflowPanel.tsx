@@ -186,10 +186,6 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
   const selectedSemesterNumber = selectedSemester ? String(selectedSemester.semesterNumber) : config?.semester ?? '';
 
   const handleSaveSchedule = async () => {
-    if (!canOpenStudentGate) {
-      setError(studentGateLockReason);
-      return;
-    }
     if (!selectedYear || !selectedSemesterNumber) {
       setError('Select a semester before saving its schedule.');
       return;
