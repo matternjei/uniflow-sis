@@ -47,8 +47,9 @@ class ResultService(BaseService):
                 return result
 
             result.status = "PUBLISHED"
+            result.is_ca_published = True
             result.published_at = timezone.now()
-            result.save(update_fields=["status", "published_at"])
+            result.save(update_fields=["status", "is_ca_published", "published_at"])
 
             if result.semester_id:
                 self.gpa_service.update_student_gpa(result.student, result.semester_id)

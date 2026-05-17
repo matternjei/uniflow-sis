@@ -124,6 +124,11 @@ const ResultsEntry: React.FC = () => {
       course.gradingType === 'VACATION_PRACTICAL' ||
       course.gradingType === 'PATIENT_FAMILY_CARE' ||
       course.course.code.startsWith('VP ');
+  const resultMatchesCourseMount = (result: AcademicResult, course: CourseOffering): boolean => {
+      const resultMountId = String((result as AcademicResult & { mountId?: string | number }).mountId || '');
+      if (resultMountId) return resultMountId === String(course.id);
+      return result.courseCode === course.course.code;
+  };
   const orderedAssessmentComponents = useMemo(
       () => [...assessmentComponents].sort((a, b) => a.order - b.order),
       [assessmentComponents],
@@ -137,7 +142,7 @@ const ResultsEntry: React.FC = () => {
   const caMaxScoresLocked = useMemo(() => {
       if (!selectedCourseObj || usesSingleScore) return false;
       return results.some(r => (
-          r.courseCode === selectedCourseObj.course.code &&
+          resultMatchesCourseMount(r, selectedCourseObj) &&
           (r.isCAPublished || !!r.returnReason || r.status !== ResultStatus.DRAFT)
       ));
   }, [results, selectedCourseObj, usesSingleScore]);
@@ -258,7 +263,7 @@ const ResultsEntry: React.FC = () => {
               try {
                   const [regData, courseResults] = await Promise.all([
                       fetchCourseRegistrations(course.id, { forResultsEntry: true }),
-                      fetchCourseResults(course.course.code, getCourseSemesterId(course)),
+                      fetchCourseResults(course.course.code, getCourseSemesterId(course), course.id),
                   ]);
                   const validRegs = regData.filter(reg =>
                       reg.registrationStatus === 'REGISTERED' ||
@@ -316,6 +321,7 @@ const ResultsEntry: React.FC = () => {
                       fetchCourseResults(
                           selectedCourse.course.code,
                           getCourseSemesterId(selectedCourse),
+                          selectedCourse.id,
                       ),
                       fetchCourseRegistrations(selectedBulkCourseId, { forResultsEntry: true }),
                       getAssessmentComponents(selectedBulkCourseId)
@@ -332,7 +338,8 @@ const ResultsEntry: React.FC = () => {
                   setEditingComponents(resolvedComps);
 
                   // Map results with names from regData
-                  const hydratedResults = (courseResults || []).map(r => {
+                  const mountScopedResults = (courseResults || []).filter(r => resultMatchesCourseMount(r, selectedCourse));
+                  const hydratedResults = mountScopedResults.map(r => {
                       const rAny = r as any;
                       const reg = regData.find(reg => reg.studentId === r.studentId || String(reg.student) === String(rAny.student) || reg.studentId === rAny.studentIdNumber);
                       return {
@@ -540,13 +547,13 @@ const ResultsEntry: React.FC = () => {
           return;
       }
 
-      const entryIndex = results.findIndex(r => r.studentId === studentId && r.courseCode === course.course.code);
+      const entryIndex = results.findIndex(r => r.studentId === studentId && resultMatchesCourseMount(r, course));
       const newResults = [...results];
       let entry: AcademicResult;
 
       if (entryIndex === -1) {
           if (!student) return;
-          entry = { id: `${studentId}_${course.course.code}`, studentName: student.name, studentId, courseCode: course.course.code, score: null as any, grade: '-', status: ResultStatus.DRAFT };
+          entry = { id: `${studentId}_${course.id}_${course.course.code}`, studentName: student.name, studentId, courseCode: course.course.code, mountId: course.id, score: null as any, grade: '-', status: ResultStatus.DRAFT };
           newResults.push(entry);
       } else {
           entry = { ...newResults[entryIndex] };
@@ -599,7 +606,7 @@ const ResultsEntry: React.FC = () => {
           enrolledStudents
               .map(s => s.studentId || s.id)
               .filter(sId => {
-                  const existing = results.find(r => r.studentId === sId && r.courseCode === selectedCourse.course.code);
+                  const existing = results.find(r => r.studentId === sId && resultMatchesCourseMount(r, selectedCourse));
                   const currentStatus = existing?.status ?? ResultStatus.DRAFT;
                   if (targetStatus === ResultStatus.DRAFT)     return currentStatus === ResultStatus.DRAFT || currentStatus === ResultStatus.DEPT_RETURNED || (isHODOrAdmin && currentStatus === ResultStatus.SUBMITTED);
                   if (targetStatus === ResultStatus.SUBMITTED) return currentStatus === ResultStatus.DRAFT || currentStatus === ResultStatus.DEPT_RETURNED || (isHODOrAdmin && currentStatus === ResultStatus.SUBMITTED);
@@ -623,7 +630,7 @@ const ResultsEntry: React.FC = () => {
       for (const student of enrolledStudents) {
           const sId = student.studentId || student.id;
           if (!eligibleStudentIds.has(sId)) continue;
-          const existing = results.find(r => r.studentId === sId && r.courseCode === selectedCourse.course.code);
+          const existing = results.find(r => r.studentId === sId && resultMatchesCourseMount(r, selectedCourse));
           if (!existing) continue;
           const studentMeta = enrolledStudentData.find(r => r.studentId === sId);
           const isTrail = isResitAttempt(studentMeta?.registrationType) || isSelectedResitCourse;
@@ -662,7 +669,7 @@ const ResultsEntry: React.FC = () => {
               .filter(student => eligibleStudentIds.has(student.studentId || student.id))
               .map(student => {
                   const sId = student.studentId || student.id;
-                  const existing = results.find(r => r.studentId === sId && r.courseCode === selectedCourse.course.code);
+                  const existing = results.find(r => r.studentId === sId && resultMatchesCourseMount(r, selectedCourse));
                   const base = existing ?? {
                       id: `${sId}_${selectedCourse.course.code}`,
                       studentName: student.name,
@@ -797,8 +804,7 @@ const ResultsEntry: React.FC = () => {
                   eligibleStudentIds.has(student.studentId || student.id) ||
                   isReleasedForTutor(results.find(r =>
                       r.studentId === (student.studentId || student.id) &&
-                      r.courseCode === selectedCourse.course.code &&
-                      String(r.mountId || selectedCourse.id) === String(selectedCourse.id)
+                      resultMatchesCourseMount(r, selectedCourse)
                   ))
               );
               if (allEnrolledReleased) {
@@ -816,7 +822,7 @@ const ResultsEntry: React.FC = () => {
 
       if (targetStatus === ResultStatus.SUBMITTED) {
           const hasExamScores = Array.from(eligibleStudentIds).some(sId => {
-              const existing = results.find(r => r.studentId === sId && r.courseCode === selectedCourse.course.code);
+              const existing = results.find(r => r.studentId === sId && resultMatchesCourseMount(r, selectedCourse));
               return Number(existing?.examScore || 0) > 0;
           });
           setPendingAction(() => proceedWithSave);
@@ -898,7 +904,7 @@ const ResultsEntry: React.FC = () => {
           const course = courseList.find(c => c.id === selectedBulkCourseId);
           if (course) {
               setResults(prev => prev.map(r => {
-                  if (r.courseCode === course.course.code) {
+                  if (resultMatchesCourseMount(r, course)) {
                       // Re-calculate using BOTH helpers to ensure consistency across UI columns
                       const isTrail = isSelectedResitCourse || isResitAttempt(r.registrationType);
                       const { total, grade } = calculateTotalAndGrade(r.quizScore, r.midsemScore, r.examScore, newConfig, isVacationPracticum, isTrail);
@@ -988,7 +994,7 @@ const ResultsEntry: React.FC = () => {
       const rawExamScore = Math.round((row.osceTotal / 100) * examMax * 100) / 100;
 
       const entryIndex = newResults.findIndex(
-        r => r.studentId === row.studentId && r.courseCode === course.course.code
+        r => r.studentId === row.studentId && resultMatchesCourseMount(r, course)
       );
 
       let entry: AcademicResult;
@@ -1000,6 +1006,7 @@ const ResultsEntry: React.FC = () => {
           studentName: student.name,
           studentId: row.studentId,
           courseCode: course.course.code,
+          mountId: course.id,
           quizScore: 0, midsemScore: 0, examScore: rawExamScore,
           score: 0, grade: 'F',
           status: ResultStatus.DRAFT,
@@ -1080,11 +1087,12 @@ const ResultsEntry: React.FC = () => {
 
   const tableData = useMemo(() => {
       if (!selectedBulkCourseId) return [];
-      const code = courseList.find(c => c.id === selectedBulkCourseId)?.course.code;
-      if (!code) return [];
+      const selectedCourse = courseList.find(c => c.id === selectedBulkCourseId);
+      const code = selectedCourse?.course.code;
+      if (!code || !selectedCourse) return [];
       const returnedIds = new Set(
           results
-              .filter(r => r.courseCode === code && r.status === ResultStatus.DEPT_RETURNED)
+              .filter(r => resultMatchesCourseMount(r, selectedCourse) && r.status === ResultStatus.DEPT_RETURNED)
               .map(r => r.studentId)
       );
       const visibleStudents = isTutor && returnedIds.size > 0
@@ -1092,20 +1100,20 @@ const ResultsEntry: React.FC = () => {
           : enrolledStudents;
       return visibleStudents.map(student => {
           const sId = student.studentId || student.id;
-          const result = results.find(r => r.studentId === sId && r.courseCode === code);
+          const result = results.find(r => r.studentId === sId && resultMatchesCourseMount(r, selectedCourse));
           const regType = student.registrationType ?? RegistrationType.REGULAR;
           const isTrail = isResitAttempt(regType) || isSelectedResitCourse;
           const isDebarred = student.registrationStatus === 'DEBARRED';
           // CA total = sum of weighted non-isExamOnly components
           const caComponents = assessmentComponents.filter(c => !c.isExamOnly);
-          const resultOrEmpty = result || { id: `temp_${sId}`, studentName: student.name, studentId: sId, courseCode: code, score: 0, grade: '-', status: ResultStatus.DRAFT } as AcademicResult;
+          const resultOrEmpty = result || { id: `temp_${sId}_${selectedCourse.id}`, studentName: student.name, studentId: sId, courseCode: code, mountId: selectedCourse.id, score: 0, grade: '-', status: ResultStatus.DRAFT } as AcademicResult;
           const caTotal = caComponents.reduce((sum, comp) => {
               const raw = getScoreForComponent(resultOrEmpty, comp.id) ?? 0;
               return sum + (raw / (comp.maxScore || 100)) * comp.weight;
           }, 0).toFixed(1);
           return { student, registrationType: regType, isTrail, isDebarred, result: resultOrEmpty, caTotal };
       });
-  }, [selectedBulkCourseId, enrolledStudents, results, courseConfig, assessmentComponents, isTutor, isSelectedResitCourse]);
+  }, [selectedBulkCourseId, courseList, enrolledStudents, results, courseConfig, assessmentComponents, isTutor, isSelectedResitCourse]);
 
   if (loading && allStudents.length === 0) return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] animate-fade-in">

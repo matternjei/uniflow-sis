@@ -218,6 +218,58 @@ def test_correcting_published_result_resets_publication_and_gpa_state(api_client
 
 
 @pytest.mark.django_db
+def test_result_correction_cannot_change_locked_max_scores(api_client):
+    admin = make_staff('correction-max-lock-admin', 'Admin')
+    student = make_student('S-CORR-MAX')
+    offering = make_registered_course(student, code='NUR-MAXLOCK')
+    result = AcademicResult.objects.create(
+        student=student,
+        course_code=offering.course.code,
+        semester_id=offering.standard_semester_id,
+        mount_id=str(offering.id),
+        quiz_score=12,
+        midsem_score=20,
+        exam_score=70,
+        quiz_max=15,
+        midsem_max=25,
+        exam_max=100,
+        status='PUBLISHED',
+        score=76,
+        grade='B+',
+        is_ca_published=True,
+        is_active_for_gpa=True,
+    )
+    api_client.force_authenticate(user=admin)
+
+    for field, value in (
+        ('quiz_max', 20),
+        ('midsem_max', 30),
+        ('exam_max', 90),
+    ):
+        response = api_client.post(
+            reverse('result-correct'),
+            {
+                'student_id': student.student_id,
+                'offering_id': offering.id,
+                'quiz_score': 12,
+                'midsem_score': 20,
+                'exam_score': 70,
+                'quiz_max': 15,
+                'midsem_max': 25,
+                'exam_max': 100,
+                field: value,
+            },
+            format='json',
+        )
+        result.refresh_from_db()
+        assert response.status_code == 400
+        assert result.status == 'PUBLISHED'
+        assert result.quiz_max == 15
+        assert result.midsem_max == 25
+        assert result.exam_max == 100
+
+
+@pytest.mark.django_db
 def test_resit_correction_uses_single_score_and_keeps_regular_attempt_separate(api_client):
     admin = make_staff('correction-resit-admin', 'Admin')
     student = make_student()

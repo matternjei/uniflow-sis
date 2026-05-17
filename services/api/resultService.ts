@@ -61,6 +61,8 @@ export async function getResults(params?: {
     search?: string;
     student?: string | number;
     course_code?: string;
+    mount_id?: string | number;
+    mountId?: string | number;
 }): Promise<AcademicResult[]> {
     const qs = new URLSearchParams();
     if (params?.status) qs.set('status', params.status as string);
@@ -68,6 +70,8 @@ export async function getResults(params?: {
     if (params?.search) qs.set('search', params.search);
     if (params?.student != null) qs.set('student', String(params.student));
     if (params?.course_code) qs.set('course_code', params.course_code);
+    if (params?.mount_id != null) qs.set('mount_id', String(params.mount_id));
+    if (params?.mountId != null) qs.set('mount_id', String(params.mountId));
     const query = qs.toString() ? `?${qs.toString()}` : '';
     const raw = await fetchList<Record<string, unknown>>(`/results/${query}`);
     return raw.map(mapResult);
@@ -211,6 +215,7 @@ export async function getPublishedResultSummary(semesterId: string, filters: Res
 
 export async function getAllResults(params?: {
     status?: string; semester_id?: string; search?: string; student?: string; course_code?: string;
+    mount_id?: string | number; mountId?: string | number;
     department?: string; programme_id?: string; programme?: string;
 }): Promise<AcademicResult[]> {
     const raw = await fetchList<Record<string, unknown>>(`/results/${qs(params ?? {})}`);

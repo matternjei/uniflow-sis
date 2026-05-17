@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  areResultCorrectionMaxScoresLocked,
   semesterIdForOffering,
   sessionLabelForYear,
   validateResultCorrectionScores,
 } from '../utils/resultCorrection';
+import { mapResult } from '../services/api/_shared';
 
 describe('result correction helpers', () => {
   it('validates regular component scores and defaults max scores', () => {
@@ -53,5 +55,43 @@ describe('result correction helpers', () => {
   it('builds stable session and semester identifiers from offerings', () => {
     expect(sessionLabelForYear(2025)).toBe('2025/2026');
     expect(semesterIdForOffering(2025, '1')).toBe('2025_2026_1');
+  });
+
+  it('locks max-score denominators for existing result corrections', () => {
+    expect(areResultCorrectionMaxScoresLocked({ id: 631 })).toBe(true);
+    expect(areResultCorrectionMaxScoresLocked(null)).toBe(false);
+  });
+
+  it('normalizes backend result fields needed to find existing corrections', () => {
+    const result = mapResult({
+      id: 631,
+      student_id_number: 'NTCBGRGN220004',
+      student_name: 'Sandra Benkae',
+      course_code: 'SUR317',
+      semester_id: '2027_2028_1',
+      mount_id: 561,
+      quiz_score: 45,
+      midsem_score: 32,
+      exam_score: 35,
+      quiz_max: 60,
+      midsem_max: 40,
+      exam_max: 100,
+      status: 'PUBLISHED',
+    });
+
+    expect(result).toMatchObject({
+      id: '631',
+      studentId: 'NTCBGRGN220004',
+      studentName: 'Sandra Benkae',
+      courseCode: 'SUR317',
+      semesterId: '2027_2028_1',
+      mountId: '561',
+      quizScore: 45,
+      midsemScore: 32,
+      examScore: 35,
+      quizMax: 60,
+      midsemMax: 40,
+      examMax: 100,
+    });
   });
 });

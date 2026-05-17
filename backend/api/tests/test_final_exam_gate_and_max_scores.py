@@ -256,6 +256,69 @@ class TestBulkUploadMaxScorePrecedence(TestCase):
 @override_settings(
     DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}},
 )
+class TestAcademicResultMountScoping(TestCase):
+    def setUp(self):
+        tutor_group, _ = Group.objects.get_or_create(name='Tutor')
+        self.tutor_user = User.objects.create_user(
+            username='tutor_scope', password='testpass', is_staff=True,
+        )
+        self.tutor_user.groups.add(tutor_group)
+
+        self.student_user = User.objects.create_user(username='stu_scope', password='testpass')
+        self.profile = StudentProfile.objects.create(
+            user=self.student_user, firebase_uid='stu_scope',
+            student_id='NTC-SCOPE1', level=300, status='Active',
+        )
+        course = Course.objects.create(code='PED313', title='Paediatric Nursing I', credits=3)
+        self.locked_mount = CourseOffering.objects.create(
+            course=course, tutor=self.tutor_user, year=2027, semester='1',
+            level=300, programme_id='2',
+        )
+        self.editable_mount = CourseOffering.objects.create(
+            course=course, tutor=self.tutor_user, year=2027, semester='1',
+            level=300, programme_id='1',
+        )
+        AcademicResult.objects.create(
+            student=self.profile,
+            course_code='PED313',
+            semester_id='2027_2028_1',
+            mount_id=str(self.locked_mount.id),
+            quiz_score=25,
+            midsem_score=25,
+            quiz_max=50,
+            midsem_max=50,
+            status='SUBMITTED',
+            is_ca_published=True,
+        )
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.tutor_user)
+
+    def _rows(self, mount_id):
+        resp = self.client.get(
+            '/api/v1/results/',
+            {
+                'course_code': 'PED313',
+                'semester_id': '2027_2028_1',
+                'mount_id': str(mount_id),
+            },
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        payload = resp.json()
+        return payload.get('results', payload) if isinstance(payload, dict) else payload
+
+    def test_duplicate_course_code_results_are_filtered_by_mount_id(self):
+        locked_rows = self._rows(self.locked_mount.id)
+        editable_rows = self._rows(self.editable_mount.id)
+
+        self.assertEqual(len(locked_rows), 1)
+        self.assertEqual(locked_rows[0]['mount_id'], str(self.locked_mount.id))
+        self.assertEqual(editable_rows, [])
+
+
+@override_settings(
+    DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}},
+)
 class TestAssessmentComponentPermissions(TestCase):
     """Assigned tutors may write AssessmentComponents for their own mounts.
     Unassigned tutors must be blocked."""

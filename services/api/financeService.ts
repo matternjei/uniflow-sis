@@ -217,6 +217,7 @@ export async function copyFeeItemsFromSemester(
     targetSemesterId: string,
     copiedBy: string,
 ): Promise<number> {
+    void copiedBy;
     const sourceItems = await fetchList<Record<string, unknown>>(
         '/fees/' + qs({ semester_id: sourceSemesterId, is_active: 'true' }),
     );
@@ -228,10 +229,8 @@ export async function copyFeeItemsFromSemester(
                 name: (item as any).name,
                 amount: (item as any).amount,
                 semester_id: targetSemesterId,
-                level: (item as any).level,
-                programme: (item as any).programme,
+                description: (item as any).description || '',
                 is_active: true,
-                created_by: copiedBy,
             }),
         });
         count++;

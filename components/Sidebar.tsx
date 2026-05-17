@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { UserRole, Student, AcademicConfig } from '../types';
+import { UserRole, Student } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { SCHOOL_ASSETS } from '../services/mockData';
-import { fetchAcademicConfig, formatActiveSession, subscribeToUnreadResultsCount } from '../services/dataService';
+import { formatActiveSession, subscribeToUnreadResultsCount } from '../services/dataService';
 import { Badge, HelpHint } from './ui';
 import FeatureGuard from './FeatureGuard';
+import { useActiveSession } from '../hooks/useActiveSession';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -97,7 +98,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
   // Badge States
   const [unreadResults, setUnreadResults] = useState(0);
-  const [currentConfig, setCurrentConfig] = useState<AcademicConfig | null>(null);
+  const { activeConfig: currentConfig } = useActiveSession();
 
   const isAdmin = user?.role === UserRole.ADMIN;
   const isHOD = user?.role === UserRole.HOD;
@@ -120,22 +121,6 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           if (unsubscribe) unsubscribe();
       };
   }, [user]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!user) {
-      setCurrentConfig(null);
-      return;
-    }
-    fetchAcademicConfig()
-      .then(config => {
-        if (!cancelled) setCurrentConfig(config ?? null);
-      })
-      .catch(() => {
-        if (!cancelled) setCurrentConfig(null);
-      });
-    return () => { cancelled = true; };
-  }, [user, location.pathname]);
 
   // Auto-open the group matching the current route
   useEffect(() => {

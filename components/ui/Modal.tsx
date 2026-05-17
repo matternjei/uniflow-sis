@@ -47,6 +47,14 @@ const Modal: React.FC<ModalProps> = ({
     }, 200);
   }, [onClose]);
 
+  const handleDirectClose = useCallback(() => {
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = null;
+    setClosing(false);
+    setVisible(false);
+    onClose();
+  }, [onClose]);
+
   useEffect(() => () => {
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
   }, []);
@@ -133,7 +141,8 @@ const Modal: React.FC<ModalProps> = ({
                 {title}
               </h3>
               <button
-                onClick={handleClose}
+                type="button"
+                onClick={handleDirectClose}
                 aria-label="Close dialog"
                 className="w-8 h-8 flex items-center justify-center rounded-xl text-slate-400 hover:text-brand-800 hover:bg-brand-50 dark:hover:text-slate-300 dark:hover:bg-slate-800 transition-all"
               >

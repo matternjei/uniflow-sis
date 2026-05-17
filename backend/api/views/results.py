@@ -422,6 +422,14 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         if course_code_filter:
             qs = qs.filter(course_code=course_code_filter)
 
+        mount_id_filter = (
+            self.request.query_params.get('mount_id')
+            or self.request.query_params.get('mountId')
+            or self.request.query_params.get('mount')
+        )
+        if mount_id_filter:
+            qs = qs.filter(mount_id=str(mount_id_filter))
+
         student_filter = self.request.query_params.get('student')
         if student_filter:
             qs = qs.filter(student__student_id=student_filter)
@@ -450,11 +458,18 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 return AcademicResult.objects.none()
 
         if _in_group(user, 'Tutor') and not _in_group(user, 'Admin', 'HOD', 'Principal', 'Registrar'):
-            tutor_codes = set(
+            tutor_mount_ids = [
+                str(pk) for pk in CourseOffering.objects.filter(tutor=user)
+                .values_list('pk', flat=True)
+            ]
+            tutor_codes = list(
                 CourseOffering.objects.filter(tutor=user)
                 .values_list('course__code', flat=True)
             )
-            qs = qs.filter(course_code__in=tutor_codes)
+            qs = qs.filter(
+                Q(mount_id__in=tutor_mount_ids) |
+                Q(mount_id='', course_code__in=tutor_codes)
+            )
 
         return qs
 
@@ -596,13 +611,15 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             exam_score = numeric('exam_score')
             quiz_max = numeric('quiz_max', result.quiz_max or 100.0)
             midsem_max = numeric('midsem_max', result.midsem_max or 100.0)
+            incoming_exam_max = numeric('exam_max', result.exam_max or 100.0)
             exam_max = 100.0
             if _ca_denominator_locked(result) and (
                 _changed_number(quiz_max, result.quiz_max)
                 or _changed_number(midsem_max, result.midsem_max)
+                or _changed_number(incoming_exam_max, result.exam_max or 100.0)
             ):
                 return Response(
-                    {'detail': 'Quiz and Mid-Semester max scores are locked after CA release. Correct student CA scores without changing tutor-set max scores.'},
+                    {'detail': 'Quiz, Mid-Semester, and Exam max scores are locked after result release. Correct student scores without changing assessment max scores.'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             required = {
@@ -1990,7 +2007,11 @@ class TutorAssessmentViewSet(viewsets.ModelViewSet):
                 )
 
         # 7. Persist with normalized course_id + stamped student.
-        save_kwargs = {'course_id': str(offering.id)}
+        save_kwargs = {
+            'course_id': str(offering.id),
+            'year': offering.year,
+            'semester': str(offering.semester),
+        }
         if not is_staff_seed:
             save_kwargs['student'] = profile
         serializer.save(**save_kwargs)

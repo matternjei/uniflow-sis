@@ -447,8 +447,8 @@ export const fetchAllResults = getAllResults;
 export const fetchPendingResults = getDeptPendingResults;
 export const fetchDeptPendingResults = getDeptPendingResults;
 export const fetchPrincipalPendingResults = getPrincipalPendingResults;
-export const fetchCourseResults = async (courseCode: string, semesterId?: string) =>
-    django.getAllResults({ course_code: courseCode, ...(semesterId ? { semester_id: semesterId } : {}) });
+export const fetchCourseResults = async (courseCode: string, semesterId?: string, mountId?: string | number) =>
+    django.getAllResults({ course_code: courseCode, ...(semesterId ? { semester_id: semesterId } : {}), ...(mountId ? { mount_id: mountId } : {}) });
 export const fetchReturnedResultsForTutor = async (_tutorId?: string) =>
     django.getAllResults({ status: 'RETURNED' });
 export const resubmitResult = async (resultId: string, data?: Partial<AcademicResult>) =>

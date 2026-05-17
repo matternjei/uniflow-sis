@@ -819,6 +819,20 @@ export function courseOfferingBelongsToTutor(offering: Record<string, unknown>, 
     ].some(value => value != null && tutorIdentifiers.has(String(value)));
 }
 
+export function activeCourseOfferingParams(activeConfig: Pick<AcademicConfig, 'academicYear' | 'semester'> | null | undefined): { year?: number; semester?: string } {
+    const yearStart = activeConfig?.academicYear?.split('/')[0];
+    const year = yearStart ? Number(yearStart) : undefined;
+    return {
+        year: Number.isFinite(year) ? year : undefined,
+        semester: activeConfig?.semester,
+    };
+}
+
+async function getActiveCourseOfferingScope(): Promise<{ year?: number; semester?: string }> {
+    const activeConfig = await getAcademicConfig();
+    return activeCourseOfferingParams(activeConfig);
+}
+
 async function attachTrailCounts(offerings: CourseOffering[]): Promise<CourseOffering[]> {
     const resitOfferings = offerings.filter(offering => offering.semesterType === 'RESIT');
     if (resitOfferings.length === 0) return offerings;
@@ -853,18 +867,16 @@ export async function fetchActiveCoursesForEntry(
     options?: { resultEntry?: boolean },
 ): Promise<CourseOffering[]> {
     let offerings: CourseOffering[];
+    const activeScope = await getActiveCourseOfferingScope().catch(() => ({}));
     if (options?.resultEntry) {
-        const activeConfig = await getAcademicConfig();
-        const yearStart = activeConfig?.academicYear?.split('/')[0];
-        const year = yearStart ? Number(yearStart) : undefined;
         offerings = await getCourseOfferings({
             forResultsEntry: true,
-            semester: activeConfig?.semester,
-            year: Number.isFinite(year) ? year : undefined,
+            semester: activeScope.semester,
+            year: activeScope.year,
         });
         offerings = await attachTrailCounts(offerings);
     } else {
-        offerings = await getCourseOfferings();
+        offerings = await getCourseOfferings(activeScope);
     }
     if (role === 'TUTOR') {
         // Prefer the app user id passed by AuthContext, and also accept the

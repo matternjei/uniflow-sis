@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ResultStatus, UserRole, type AcademicResult } from '../types';
 import { mapCourseOffering } from '../services/api/_shared';
-import { courseOfferingBelongsToTutor } from '../services/api/systemService';
+import { activeCourseOfferingParams, courseOfferingBelongsToTutor } from '../services/api/systemService';
 import { canEditAssessmentMaxScores, filterResultsByCourse, getResultFieldLocks, releaseDialogCopy } from '../utils/workflowGuards';
 
 describe('workflow guard regressions', () => {
@@ -80,5 +80,12 @@ describe('workflow guard regressions', () => {
       { tutorId: 'someone-else', tutor: 3 },
       ['firebase-sarah', '2'],
     )).toBe(false);
+  });
+
+  it('builds active academic period filters for tutor course lists', () => {
+    expect(activeCourseOfferingParams({ academicYear: '2027/2028', semester: '1' } as any))
+      .toEqual({ year: 2027, semester: '1' });
+    expect(activeCourseOfferingParams({ academicYear: '', semester: '2' } as any))
+      .toEqual({ year: undefined, semester: '2' });
   });
 });

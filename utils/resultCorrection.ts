@@ -71,6 +71,10 @@ export function validateResultCorrectionScores(
   };
 }
 
+export function areResultCorrectionMaxScoresLocked(existingResult?: { id?: string | number } | null): boolean {
+  return !!existingResult?.id;
+}
+
 export function semesterIdForOffering(year: number, semester: string | number): string {
   return `${year}_${year + 1}_${semester}`;
 }

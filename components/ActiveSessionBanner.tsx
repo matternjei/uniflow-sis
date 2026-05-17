@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import type { AcademicConfig } from '../types';
-import { fetchAcademicConfig, formatActiveSession } from '../services/dataService';
+import React from 'react';
+import { formatActiveSession } from '../services/dataService';
+import { useActiveSession } from '../hooks/useActiveSession';
 
 interface ActiveSessionBannerProps {
   className?: string;
@@ -15,15 +15,7 @@ interface ActiveSessionBannerProps {
  * so the two surfaces never disagree about what is "current".
  */
 const ActiveSessionBanner: React.FC<ActiveSessionBannerProps> = ({ className = '' }) => {
-  const [config, setConfig] = useState<AcademicConfig | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchAcademicConfig()
-      .then((cfg) => { if (!cancelled) setConfig(cfg ?? null); })
-      .catch(() => { if (!cancelled) setConfig(null); });
-    return () => { cancelled = true; };
-  }, []);
+  const { activeConfig: config } = useActiveSession();
 
   const { year, semester, isOpen } = formatActiveSession(config);
   const hasConfig = !!config?.academicYear;

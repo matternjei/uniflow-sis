@@ -37,6 +37,17 @@ function toLocalInput(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function defaultScheduleWindow(): { openAt: string; closeAt: string } {
+  const now = new Date();
+  now.setSeconds(0, 0);
+  const close = new Date(now);
+  close.setDate(close.getDate() + 90);
+  return {
+    openAt: toLocalInput(now.toISOString()),
+    closeAt: toLocalInput(close.toISOString()),
+  };
+}
+
 const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = ({
   sessions,
   semesters,
@@ -185,18 +196,38 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
   const selectedYear = selectedSemester?.academicSessionLabel ?? selectedSession?.label ?? config?.academicYear ?? '';
   const selectedSemesterNumber = selectedSemester ? String(selectedSemester.semesterNumber) : config?.semester ?? '';
 
+  useEffect(() => {
+    if (!selectedYear || !selectedSemesterNumber || gateOpenAt || gateCloseAt) return;
+    const defaults = defaultScheduleWindow();
+    setGateOpenAt(defaults.openAt);
+    setGateCloseAt(defaults.closeAt);
+  }, [selectedYear, selectedSemesterNumber, gateOpenAt, gateCloseAt]);
+
   const handleSaveSchedule = async () => {
     if (!selectedYear || !selectedSemesterNumber) {
       setError('Select a semester before saving its schedule.');
       return;
     }
+    const fallback = defaultScheduleWindow();
+    const openAt = gateOpenAt || fallback.openAt;
+    const closeAt = gateCloseAt || fallback.closeAt;
+    const openDate = new Date(openAt);
+    const closeDate = new Date(closeAt);
+    if (Number.isNaN(openDate.getTime()) || Number.isNaN(closeDate.getTime()) || closeDate <= openDate) {
+      setError('Enter a valid registration schedule with a close time after the open time.');
+      setGateOpenAt(openAt);
+      setGateCloseAt(closeAt);
+      return;
+    }
+    setGateOpenAt(openAt);
+    setGateCloseAt(closeAt);
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
       await saveSessionConfig(selectedYear, selectedSemesterNumber, {
-        registrationOpenAt: gateOpenAt ? new Date(gateOpenAt).toISOString() : null,
-        registrationCloseAt: gateCloseAt ? new Date(gateCloseAt).toISOString() : null,
+        registrationOpenAt: openDate.toISOString(),
+        registrationCloseAt: closeDate.toISOString(),
         autoGateEnabled: gateEnabled,
       });
       setMessage('Schedule saved. Department setup is ready when the schedule exists.');

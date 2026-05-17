@@ -450,6 +450,7 @@ class ResultServicePublishTests(TestCase):
         self.assertEqual(published.status, "PUBLISHED")
         self.result.refresh_from_db()
         self.assertEqual(self.result.status, "PUBLISHED")
+        self.assertTrue(self.result.is_ca_published)
 
         # GPA snapshot written (3 credits * 4.0 grade-point = 4.0 GPA)
         snap = GpaSnapshot.objects.get(

@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types';
-import type { FeeItem } from '../types';
+import type { AcademicSession, FeeItem, Semester } from '../types';
 import { Navigate } from 'react-router-dom';
 import {
     getFeeItems,
@@ -9,15 +9,37 @@ import {
     updateFeeItem,
     deactivateFeeItem,
     fetchAcademicConfig,
+    fetchAcademicSessions,
+    fetchSemesters,
     copyFeeItemsFromSemester,
     generateBillsForAllStudents,
 } from '../services/dataService';
 import { useToast } from '../components/Toast';
-import { PageHeader, Badge, Button, Card, Modal, DataTable, Input, EmptyState } from '../components/ui';
+import { PageHeader, Button, Card, Modal, DataTable, Input, Select } from '../components/ui';
 
 const money = (value: unknown): number => {
     const n = Number(value ?? 0);
     return Number.isFinite(n) ? n : 0;
+};
+
+interface SourcePeriodOption {
+    value: string;
+    label: string;
+    sortKey: number;
+}
+
+const deriveSemesterId = (academicYear: string, semester: string | number, semesterType?: string) => {
+    const base = academicYear.replace(/\//g, '_') + '_' + semester;
+    return semesterType === 'RESIT' ? `${base}_RESIT` : base;
+};
+
+const deriveSemesterIdFromRows = (session: AcademicSession, semester: Semester) =>
+    deriveSemesterId(session.label || `${session.startYear}/${session.startYear + 1}`, semester.semesterNumber, semester.semesterType);
+
+const sourcePeriodLabel = (session: AcademicSession, semester: Semester, value: string) => {
+    void value;
+    const semesterLabel = semester.label || `Semester ${semester.semesterNumber}`;
+    return `${session.label} - ${semesterLabel}`;
 };
 
 const FeeManagement: React.FC = () => {
@@ -40,6 +62,8 @@ const FeeManagement: React.FC = () => {
     const [showCopyModal, setShowCopyModal] = useState(false);
     const [copySource, setCopySource] = useState('');
     const [copying, setCopying] = useState(false);
+    const [sourcePeriodOptions, setSourcePeriodOptions] = useState<SourcePeriodOption[]>([]);
+    const [loadingSourcePeriods, setLoadingSourcePeriods] = useState(false);
 
     // Generate bills
     const [generating, setGenerating] = useState(false);
@@ -47,9 +71,6 @@ const FeeManagement: React.FC = () => {
     if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD) {
         return <Navigate to="/" replace />;
     }
-
-    const deriveSemesterId = (academicYear: string, semester: string) =>
-        academicYear.replace(/\//g, '_') + '_' + semester;
 
     const loadItems = useCallback(async (sid: string) => {
         if (!sid) return;
@@ -66,17 +87,61 @@ const FeeManagement: React.FC = () => {
 
     useEffect(() => {
         const loadConfig = async () => {
+            setLoadingSourcePeriods(true);
             try {
-                const cfg = await fetchAcademicConfig();
+                const [cfg, sessions, semesters] = await Promise.all([
+                    fetchAcademicConfig(),
+                    fetchAcademicSessions(),
+                    fetchSemesters(),
+                ]);
+                if (!cfg) {
+                    setLoading(false);
+                    setSourcePeriodOptions([]);
+                    return;
+                }
+
                 const sid = deriveSemesterId(cfg.academicYear, cfg.semester);
                 setSemesterId(sid);
                 loadItems(sid);
+                const sessionsById = new Map(sessions.map(session => [String(session.id), session]));
+                const seenPeriodIds = new Set<string>();
+                const options = semesters
+                    .map((semester): SourcePeriodOption | null => {
+                        const session = sessionsById.get(String(semester.academicSession));
+                        if (!session) return null;
+                        const value = deriveSemesterIdFromRows(session, semester);
+                        if (value === sid) return null;
+                        if (seenPeriodIds.has(value)) return null;
+                        seenPeriodIds.add(value);
+                        return {
+                            value,
+                            label: sourcePeriodLabel(session, semester, value),
+                            sortKey: (Number(session.startYear) || 0) * 10 + Number(semester.semesterNumber || 0) + (semester.semesterType === 'RESIT' ? 0.5 : 0),
+                        };
+                    })
+                    .filter((option): option is SourcePeriodOption => Boolean(option))
+                    .sort((a, b) => b.sortKey - a.sortKey);
+                setSourcePeriodOptions(options);
+                setCopySource(current => options.some(option => option.value === current) ? current : options[0]?.value || '');
             } catch {
                 setLoading(false);
+                setSourcePeriodOptions([]);
+            } finally {
+                setLoadingSourcePeriods(false);
             }
         };
         loadConfig();
     }, [loadItems]);
+
+    const copySelectOptions = useMemo(
+        () => sourcePeriodOptions.map(option => ({ value: option.value, label: option.label })),
+        [sourcePeriodOptions],
+    );
+
+    const openCopy = () => {
+        setCopySource(current => sourcePeriodOptions.some(option => option.value === current) ? current : sourcePeriodOptions[0]?.value || '');
+        setShowCopyModal(true);
+    };
 
     const openAdd = () => {
         setEditingItem(null);
@@ -144,13 +209,12 @@ const FeeManagement: React.FC = () => {
 
     const handleCopy = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!copySource.trim()) return;
+        if (!copySource) return;
         setCopying(true);
         try {
-            const count = await copyFeeItemsFromSemester(copySource.trim(), semesterId, user?.id || '');
+            const count = await copyFeeItemsFromSemester(copySource, semesterId, user?.id || '');
             showToast(`Copied ${count} fee item(s) from ${copySource}.`);
             setShowCopyModal(false);
-            setCopySource('');
             loadItems(semesterId);
         } catch {
             showToast('Failed to copy fee items.', 'error');
@@ -185,7 +249,7 @@ const FeeManagement: React.FC = () => {
                 icon="fa-solid fa-money-bill-wave"
                 actions={
                     <>
-                        <Button variant="outline" icon="fa-solid fa-copy" onClick={() => setShowCopyModal(true)}>
+                        <Button variant="outline" icon="fa-solid fa-copy" onClick={openCopy}>
                             Copy from Previous Year
                         </Button>
                         <Button variant="primary" icon="fa-solid fa-plus" onClick={openAdd}>
@@ -332,24 +396,32 @@ const FeeManagement: React.FC = () => {
                         <Button variant="ghost" onClick={() => setShowCopyModal(false)} disabled={copying}>
                             Cancel
                         </Button>
-                        <Button type="submit" form="copyFeeForm" loading={copying} icon="fa-solid fa-copy">
+                        <Button
+                            type="submit"
+                            form="copyFeeForm"
+                            loading={copying}
+                            disabled={loadingSourcePeriods || copySelectOptions.length === 0}
+                            icon="fa-solid fa-copy"
+                        >
                             Copy Items
                         </Button>
                     </>
                 }
             >
                 <p className="text-sm text-slate-500 mb-5">
-                    Enter the semester ID to copy active fee items from. All active items from that semester will be duplicated for <span className="font-mono font-bold text-brand-600">{semesterId}</span>.
+                    Select the academic period to copy active fee items from. All active items from that period will be duplicated for <span className="font-mono font-bold text-brand-600">{semesterId}</span>.
                 </p>
                 <form id="copyFeeForm" onSubmit={handleCopy} className="space-y-4">
-                    <Input
-                        label="Source Semester ID"
-                        type="text"
+                    <Select
+                        label="Source Academic Period"
                         value={copySource}
                         onChange={e => setCopySource(e.target.value)}
-                        placeholder="e.g. 2023_2024_1"
+                        options={copySelectOptions}
+                        placeholder={loadingSourcePeriods ? 'Loading academic periods...' : 'Select academic period'}
+                        disabled={loadingSourcePeriods || copying || copySelectOptions.length === 0}
                         required
                         className="font-mono"
+                        helperText={copySelectOptions.length === 0 && !loadingSourcePeriods ? 'No other academic periods are available to copy from.' : undefined}
                     />
                 </form>
             </Modal>

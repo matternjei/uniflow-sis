@@ -20,7 +20,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
   return (
     <div className={`mb-5 rounded-[28px] border border-[#bec9c5]/70 bg-white/95 p-4 shadow-soft dark:border-slate-700 dark:bg-slate-800 sm:p-5 ${className}`}>
       {breadcrumb && <div className="mb-2">{breadcrumb}</div>}
-      <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex min-w-0 items-center gap-3">
           {icon && (
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-50 dark:bg-brand-900/20">
@@ -39,7 +39,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
           </div>
         </div>
         {actions && (
-          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap sm:justify-end sm:[&>button]:whitespace-nowrap [&>button]:max-w-full [&>button]:whitespace-normal">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 xl:w-auto xl:max-w-[60%] xl:justify-end [&>button]:max-w-full [&>button]:whitespace-normal">
             {actions}
           </div>
         )}

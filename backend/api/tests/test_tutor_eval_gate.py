@@ -445,10 +445,14 @@ class TutorIdValidationTests(TestCase):
     def test_correct_tutor_accepted(self):
         resp = self.client.post(
             '/api/v1/tutor-assessments/',
-            data=self._payload(),
+            data=self._payload(year=2024),
             format='json',
         )
         self.assertEqual(resp.status_code, 201, resp.content)
+        assessment = TutorAssessment.objects.get()
+        self.assertEqual(assessment.course_id, str(self.offering.id))
+        self.assertEqual(assessment.year, self.offering.year)
+        self.assertEqual(assessment.semester, self.offering.semester)
 
     def test_wrong_tutor_rejected(self):
         resp = self.client.post(

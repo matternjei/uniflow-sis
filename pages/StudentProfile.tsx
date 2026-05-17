@@ -14,6 +14,7 @@ import { useToast } from '../components/Toast';
 import {
     correctStudentResult,
     fetchAcademicSessions,
+    fetchCourseResults,
     fetchStudentRegistrations,
     fetchStudentResults,
     getStudentById,
@@ -22,6 +23,7 @@ import {
 import { Badge, Button, Card, EmptyState, PageHeader } from '../components/ui';
 import StudentTimeline from '../components/StudentTimeline';
 import {
+    areResultCorrectionMaxScoresLocked,
     semesterIdForOffering,
     sessionLabelForYear,
     validateResultCorrectionScores,
@@ -223,7 +225,13 @@ const StudentProfile: React.FC = () => {
             }
             return { ...prev, sessionLabel, semester, offeringId };
         });
-    }, [registeredCourses, sessionOptions]);
+    }, [
+        correction.offeringId,
+        correction.semester,
+        correction.sessionLabel,
+        registeredCourses,
+        sessionOptions,
+    ]);
 
     const selectedCourse = useMemo(
         () => courseOptions.find(course => String(course.id) === correction.offeringId) ?? null,
@@ -234,11 +242,13 @@ const StudentProfile: React.FC = () => {
         : '';
     const selectedResult = useMemo(() => {
         if (!selectedCourse || !selectedSemesterId) return undefined;
-        return studentResults.find(result =>
-            result.courseCode === selectedCourse.course.code &&
-            result.semesterId === selectedSemesterId
-        );
+        const selectedMountId = String(selectedCourse.id);
+        return studentResults.find(result => {
+            if (result.mountId && String(result.mountId) === selectedMountId) return true;
+            return result.courseCode === selectedCourse.course.code && result.semesterId === selectedSemesterId;
+        });
     }, [selectedCourse, selectedSemesterId, studentResults]);
+    const correctionMaxScoresLocked = areResultCorrectionMaxScoresLocked(selectedResult);
     const isResitAttempt = !!selectedCourse && (
         selectedCourse.registrationType === 'TRAIL' ||
         selectedCourse.registrationType === 'RESIT' ||
@@ -256,6 +266,35 @@ const StudentProfile: React.FC = () => {
             examMax: selectedResult?.examMax != null ? String(selectedResult.examMax) : '100',
         }));
     }, [selectedResult?.id, selectedCourse?.id]);
+
+    useEffect(() => {
+        if (!student || !studentId || !selectedCourse || !selectedSemesterId || selectedResult) return;
+        let cancelled = false;
+        const loadSelectedCourseResult = async () => {
+            try {
+                const rows = await fetchCourseResults(
+                    selectedCourse.course.code,
+                    selectedSemesterId,
+                    selectedCourse.id,
+                );
+                const match = rows.find(result =>
+                    String(result.studentId) === String(student.studentId) ||
+                    String(result.studentId) === String(studentId)
+                );
+                if (cancelled || !match) return;
+                setStudentResults(prev => [
+                    match,
+                    ...prev.filter(result => String(result.id) !== String(match.id)),
+                ]);
+            } catch (err) {
+                console.error('Failed to load selected course result:', err);
+            }
+        };
+        loadSelectedCourseResult();
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedCourse, selectedResult, selectedSemesterId, student, studentId]);
 
     const handleUpdateProfile = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -284,11 +323,17 @@ const StudentProfile: React.FC = () => {
 
         setSavingCorrection(true);
         try {
+            const scores = validation.valid && correctionMaxScoresLocked && selectedResult ? {
+                ...validation.scores,
+                quizMax: selectedResult.quizMax ?? validation.scores.quizMax,
+                midsemMax: selectedResult.midsemMax ?? validation.scores.midsemMax,
+                examMax: selectedResult.examMax ?? validation.scores.examMax ?? 100,
+            } : validation.scores;
             const response = await correctStudentResult({
                 studentId: student.studentId,
                 offeringId: selectedCourse.id,
                 semesterId: selectedSemesterId,
-                ...validation.scores,
+                ...scores,
             });
             setStudentResults(prev => [
                 response.result,
@@ -587,16 +632,18 @@ const StudentProfile: React.FC = () => {
                                                     </label>
                                                     <label className="block">
                                                         <span className="block text-xs font-medium text-slate-500 mb-1">Max</span>
-                                                        <input
-                                                            type="number"
-                                                            min="1"
-                                                            max="100"
-                                                            step="0.01"
-                                                            value={(correction as any)[maxKey]}
-                                                            onChange={(e) => setCorrection(prev => ({ ...prev, [maxKey]: e.target.value }))}
-                                                            required
-                                                            className="w-full p-2.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-600/20 outline-none font-mono"
-                                                        />
+                                                            <input
+                                                                type="number"
+                                                                min="1"
+                                                                max="100"
+                                                                step="0.01"
+                                                                value={(correction as any)[maxKey]}
+                                                                onChange={(e) => setCorrection(prev => ({ ...prev, [maxKey]: e.target.value }))}
+                                                                required
+                                                                disabled
+                                                                title="Assessment max scores are locked for result corrections"
+                                                                className="w-full p-2.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-brand-600/20 outline-none font-mono disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 dark:disabled:bg-slate-900 dark:disabled:text-slate-500"
+                                                            />
                                                     </label>
                                                 </div>
                                             </div>
