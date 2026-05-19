@@ -146,9 +146,6 @@ const _createFirebaseAuthAccount = async (email: string, password: string): Prom
     }
 };
 
-// Admin email constant for production login
-const ADMIN_EMAIL = 'admin@ntcbolga.edu';
-
 // ============================================================================
 // AUTH: LOGIN / LOGOUT / PASSWORD
 // ============================================================================
@@ -160,13 +157,6 @@ export const loginUser = async (identifier: string, password: string): Promise<U
 
     // --- Step 1: Resolve the email to sign in with ---
     let emailToSignIn = cleanId.includes('@') ? cleanId : '';
-
-    if (!emailToSignIn) {
-        // Admin shorthand
-        if (cleanId === 'admin') {
-            emailToSignIn = ADMIN_EMAIL;
-        }
-    }
 
     // Resolve non-email identifiers (student index numbers, staff IDs) via Cloud Function
     if (!emailToSignIn) {

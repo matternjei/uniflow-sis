@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback, useState } from 'react';
+import React, { useEffect, useRef, useCallback, useState, useId } from 'react';
 import { createPortal } from 'react-dom';
 
 type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'full';
@@ -34,9 +34,11 @@ const Modal: React.FC<ModalProps> = ({
 }) => {
   const contentRef = useRef<HTMLDivElement>(null);
   const didFocusRef = useRef(false);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [visible, setVisible] = useState(false);
   const [closing, setClosing] = useState(false);
+  const titleId = useId();
 
   const handleClose = useCallback(() => {
     setClosing(true);
@@ -59,11 +61,36 @@ const Modal: React.FC<ModalProps> = ({
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
   }, []);
 
+  const getFocusableElements = useCallback((): HTMLElement[] => {
+    const el = contentRef.current;
+    if (!el) return [];
+    return Array.from(el.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )).filter(node => !node.hasAttribute('disabled') && node.getAttribute('aria-hidden') !== 'true');
+  }, []);
+
   const handleEscape = useCallback(
     (e: KeyboardEvent) => {
       if (e.key === 'Escape' && closeOnEscape) handleClose();
+      if (e.key === 'Tab') {
+        const focusable = getFocusableElements();
+        if (focusable.length === 0) {
+          e.preventDefault();
+          contentRef.current?.focus();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     },
-    [handleClose, closeOnEscape]
+    [closeOnEscape, getFocusableElements, handleClose]
   );
 
   useEffect(() => {
@@ -72,6 +99,7 @@ const Modal: React.FC<ModalProps> = ({
       setVisible(true);
       setClosing(false);
       didFocusRef.current = false;
+      previouslyFocusedRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     } else if (visible && !closing) {
       handleClose();
     }
@@ -91,10 +119,9 @@ const Modal: React.FC<ModalProps> = ({
       requestAnimationFrame(() => {
         const el = contentRef.current;
         if (el) {
-          const focusable = el.querySelectorAll<HTMLElement>(
-            'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-          );
+          const focusable = getFocusableElements();
           if (focusable.length) focusable[0].focus();
+          else el.focus();
         }
       });
     }
@@ -102,8 +129,9 @@ const Modal: React.FC<ModalProps> = ({
     return () => {
       document.removeEventListener('keydown', listener);
       document.body.style.overflow = '';
+      previouslyFocusedRef.current?.focus();
     };
-  }, [visible]);
+  }, [getFocusableElements, visible]);
 
   if (!visible) return null;
 
@@ -120,7 +148,8 @@ const Modal: React.FC<ModalProps> = ({
           ref={contentRef}
           role="dialog"
           aria-modal="true"
-          aria-labelledby={title ? 'modal-title' : undefined}
+          aria-labelledby={title ? titleId : undefined}
+          tabIndex={-1}
           className={`
             relative bg-white dark:bg-slate-900 rounded-t-[28px] sm:rounded-[28px] w-full
             max-h-[90vh] flex flex-col
@@ -137,7 +166,7 @@ const Modal: React.FC<ModalProps> = ({
         >
           {title && (
             <div className="flex-shrink-0 bg-white dark:bg-slate-900 flex items-center justify-between px-5 sm:px-6 py-4 border-b border-[#bec9c5]/60 dark:border-slate-700 rounded-t-[28px]">
-              <h3 id="modal-title" className="text-lg font-semibold text-brand-900 dark:text-white">
+              <h3 id={titleId} className="text-lg font-semibold text-brand-900 dark:text-white">
                 {title}
               </h3>
               <button

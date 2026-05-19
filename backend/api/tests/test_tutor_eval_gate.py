@@ -6,7 +6,7 @@ Tests for the server-side tutor-evaluation gate:
   2. Same student gets HTTP 423 on /api/v1/students/<id>/transcript/.
   3. After all evaluations are submitted, both endpoints return the
      published payload.
-  4. Staff (Admin/HOD/Tutor) always see the full set.
+  4. Management users bypass the gate.
   5. TutorAssessment POST rejected when AssessmentConfig.is_active=False.
   6. TutorAssessment POST rejected when student is not registered.
   7. TutorAssessment POST normalizes course_id to str(offering.id) when

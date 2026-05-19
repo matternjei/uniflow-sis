@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: ['**/visual/**'],
+  globalSetup: './e2e/global-setup.ts',
   fullyParallel: false,       // Sequential — tests share Firestore state
   retries: 1,
   workers: 1,

@@ -1085,10 +1085,19 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 update_fields['registration_type'] = 'RESIT'
             is_single_score = _is_single_score_offering(offering, registration_type, course_code)
 
-            # Upsert: match on student + course_code + semester_id.
-            lookup = {'student': profile, 'course_code': course_code}
-            if semester_id:
-                lookup['semester_id'] = semester_id
+            # Upsert on the same identity that the database now enforces.
+            lookup = {
+                'student': profile,
+                'registration_type': registration_type or 'REGULAR',
+            }
+            if mount_id:
+                lookup['mount_id'] = str(mount_id)
+            else:
+                lookup.update({'course_code': course_code, 'semester_id': semester_id, 'mount_id': ''})
+            update_fields.setdefault('course_code', course_code)
+            update_fields.setdefault('semester_id', semester_id)
+            update_fields.setdefault('mount_id', str(mount_id or ''))
+            update_fields.setdefault('registration_type', registration_type or 'REGULAR')
             existing = AcademicResult.objects.select_for_update().filter(**lookup).first()
 
             # Resolve max scores. Explicit incoming record wins only while CA
@@ -2211,6 +2220,25 @@ class StudentTranscriptView(APIView):
     permission_classes = [IsAuthenticated]
     official_transcript = False
 
+    def _hod_matches_student_department(self, user, student):
+        staff = StaffProfile.objects.filter(user=user).first()
+        hod_dept = (staff.department if staff else '').strip()
+        student_dept = (student.department or '').strip()
+        return bool(hod_dept and student_dept and hod_dept.casefold() == student_dept.casefold())
+
+    def _user_can_access_regular(self, user, student):
+        if student.firebase_uid == user.username:
+            return True, ''
+        group_names = set(user.groups.values_list('name', flat=True))
+        is_admin = user.is_superuser or 'Admin' in group_names
+        if is_admin or {'Registrar', 'Principal'} & group_names:
+            return True, ''
+        if 'HOD' in group_names:
+            if self._hod_matches_student_department(user, student):
+                return True, ''
+            return False, 'HODs can only access transcripts for students in their department.'
+        return False, 'Access denied.'
+
     def _user_can_access_official(self, user, student):
         is_admin = user.is_superuser or _in_group(user, 'Admin')
         is_hod = _in_group(user, 'HOD')
@@ -2256,21 +2284,21 @@ class StudentTranscriptView(APIView):
             return Response({'detail': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         # Access check. Official generation is intentionally narrower than
-        # student result viewing, which still allows student-owner access.
-        is_staff_role = user.is_staff or user.is_superuser or _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor')
+        # regular transcript viewing, which still allows student-owner access.
         if official_requested:
             allowed, reason = self._user_can_access_official(user, student)
             if not allowed:
                 return Response({'detail': reason}, status=status.HTTP_403_FORBIDDEN)
-        elif not is_staff_role:
-            # Identity: studentId passed must belong to the authenticated user's profile
-            if student.firebase_uid != user.username:
-                return Response({'detail': 'Access denied.'}, status=status.HTTP_403_FORBIDDEN)
+        else:
+            allowed, reason = self._user_can_access_regular(user, student)
+            if not allowed:
+                return Response({'detail': reason}, status=status.HTTP_403_FORBIDDEN)
 
         # Tutor-evaluation gate: student owners must complete evaluations
         # before the transcript renders published rows for the active
-        # assessment semester. Staff roles always bypass.
-        if not is_staff_role:
+        # assessment semester. Management roles always bypass.
+        is_student_owner = student.firebase_uid == user.username
+        if is_student_owner and not official_requested:
             gate = _assessment_gate_context(student)
             if gate:
                 return Response(

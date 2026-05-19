@@ -19,6 +19,32 @@ from api.serializers import *  # noqa: F403
 from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
 
 
+def _hod_department_name(user) -> str:
+    staff = StaffProfile.objects.filter(user=user).first()
+    return (staff.department if staff else '').strip()
+
+
+def _finance_scope_for_user(qs, user):
+    if _in_group(user, 'HOD') and not _in_group(user, 'Admin', 'Registrar'):
+        dept = _hod_department_name(user)
+        if not dept:
+            return qs.none()
+        return qs.filter(student__department__iexact=dept)
+    return qs
+
+
+def _assert_hod_student_scope(user, student):
+    if _in_group(user, 'HOD') and not _in_group(user, 'Admin', 'Registrar'):
+        dept = _hod_department_name(user)
+        student_dept = (getattr(student, 'department', '') or '').strip()
+        if not dept or dept.casefold() != student_dept.casefold():
+            raise ValidationError({'student': 'HOD finance actions are limited to students in their department.'})
+
+
+def _assert_hod_bill_scope(user, bill):
+    if bill:
+        _assert_hod_student_scope(user, bill.student)
+
 
 class FeeItemViewSet(viewsets.ModelViewSet):
     """
@@ -94,6 +120,7 @@ class StudentBillViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if _in_group(user, 'Admin', 'HOD', 'Registrar'):
             qs = StudentBill.objects.select_related('student').all()
+            qs = _finance_scope_for_user(qs, user)
             semester_id = self.request.query_params.get('semester_id') or self.request.query_params.get('semesterId')
             student = self.request.query_params.get('student') or self.request.query_params.get('student_id')
             if semester_id:
@@ -117,6 +144,20 @@ class StudentBillViewSet(viewsets.ModelViewSet):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
         return [IsAdminOrHODOrRegistrar()]
+
+    def perform_create(self, serializer):
+        student = serializer.validated_data.get('student')
+        _assert_hod_student_scope(self.request.user, student)
+        serializer.save()
+
+    def perform_update(self, serializer):
+        student = serializer.validated_data.get('student') or serializer.instance.student
+        _assert_hod_student_scope(self.request.user, student)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        _assert_hod_student_scope(self.request.user, instance.student)
+        instance.delete()
 
     @action(detail=False, methods=['post'], url_path='bulk-generate', permission_classes=[IsAdminGroup])
     @transaction.atomic
@@ -144,6 +185,9 @@ class StudentBillViewSet(viewsets.ModelViewSet):
             total_amount = sum((fee.amount for fee in fee_items), Decimal('0.00'))
 
         students = StudentProfile.objects.filter(status='Active')
+        if _in_group(request.user, 'HOD') and not _in_group(request.user, 'Admin', 'Registrar'):
+            dept = _hod_department_name(request.user)
+            students = students.filter(department__iexact=dept) if dept else students.none()
         created = 0
         synced_items = 0
         for student in students:
@@ -223,6 +267,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
             qs = PaymentRecord.objects.select_related(
                 'student', 'student_bill', 'recorded_by'
             ).all()
+            qs = _finance_scope_for_user(qs, user)
             semester_id = self.request.query_params.get('semester_id') or self.request.query_params.get('semesterId')
             student = self.request.query_params.get('student') or self.request.query_params.get('student_id')
             if semester_id:
@@ -257,6 +302,9 @@ class PaymentViewSet(viewsets.ModelViewSet):
         bill = serializer.validated_data.get('student_bill')
         student = serializer.validated_data.get('student')
         amount = serializer.validated_data.get('amount')
+        _assert_hod_bill_scope(self.request.user, bill)
+        if student:
+            _assert_hod_student_scope(self.request.user, student)
         save_kwargs = {'recorded_by': self.request.user}
         if not serializer.validated_data.get('description'):
             save_kwargs['description'] = 'Manual payment'
@@ -277,6 +325,17 @@ class PaymentViewSet(viewsets.ModelViewSet):
             return
         serializer.save(**save_kwargs)
 
+    def perform_update(self, serializer):
+        bill = serializer.validated_data.get('student_bill') or serializer.instance.student_bill
+        student = serializer.validated_data.get('student') or serializer.instance.student
+        _assert_hod_bill_scope(self.request.user, bill)
+        _assert_hod_student_scope(self.request.user, student)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        _assert_hod_student_scope(self.request.user, instance.student)
+        instance.delete()
+
     @action(detail=False, methods=['get'], url_path='collection-summary', permission_classes=[IsAdminOrHODOrRegistrar])
     def collection_summary(self, request):
         """GET /api/payments/collection-summary/?semester_id=2025_2026_1"""
@@ -285,6 +344,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
 
         # Aggregate billing stats from StudentBill for the semester
         bill_qs = StudentBill.objects.all()
+        bill_qs = _finance_scope_for_user(bill_qs, request.user)
         if semester_id:
             bill_qs = bill_qs.filter(semester_id=semester_id)
 
@@ -304,6 +364,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
 
         # Transaction-level breakdown by channel (PaymentRecord)
         payment_qs = PaymentRecord.objects.all()
+        payment_qs = _finance_scope_for_user(payment_qs, request.user)
         if semester_id:
             payment_qs = payment_qs.filter(student_bill__semester_id=semester_id)
 
@@ -338,6 +399,7 @@ class StudentBillItemViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if _in_group(user, 'Admin', 'HOD', 'Registrar'):
             qs = StudentBillItem.objects.select_related('bill', 'student', 'fee_item').all()
+            qs = _finance_scope_for_user(qs, user)
             bill = self.request.query_params.get('bill') or self.request.query_params.get('bill_id')
             student = self.request.query_params.get('student') or self.request.query_params.get('student_id')
             semester_id = self.request.query_params.get('semester_id') or self.request.query_params.get('semesterId')
@@ -367,5 +429,23 @@ class StudentBillItemViewSet(viewsets.ModelViewSet):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
         return [IsAdminOrHODOrRegistrar()]
+
+    def perform_create(self, serializer):
+        student = serializer.validated_data.get('student')
+        bill = serializer.validated_data.get('bill')
+        _assert_hod_student_scope(self.request.user, student)
+        _assert_hod_bill_scope(self.request.user, bill)
+        serializer.save()
+
+    def perform_update(self, serializer):
+        student = serializer.validated_data.get('student') or serializer.instance.student
+        bill = serializer.validated_data.get('bill') or serializer.instance.bill
+        _assert_hod_student_scope(self.request.user, student)
+        _assert_hod_bill_scope(self.request.user, bill)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        _assert_hod_student_scope(self.request.user, instance.student)
+        instance.delete()
 
 

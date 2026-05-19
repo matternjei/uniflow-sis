@@ -77,6 +77,7 @@ router.register(r'notifications',         views.AppNotificationViewSet,      bas
 router.register(r'assessment-config',     views.AssessmentConfigViewSet,     basename='assessment-config')
 router.register(r'tutor-assessments',     views.TutorAssessmentViewSet,      basename='tutor-assessment')
 router.register(r'academic-config',       views.AcademicConfigViewSet,       basename='academic-config')
+router.register(r'promotion-rules',       views.PromotionRuleConfigViewSet,  basename='promotion-rule')
 router.register(r'feature-flags',         views.SystemFeatureFlagViewSet,    basename='feature-flag')
 router.register(r'institution-settings',  views.InstitutionSettingsViewSet,  basename='institution-settings')
 router.register(r'request-types',         views.RequestTypeConfigViewSet,    basename='request-type')
@@ -107,6 +108,7 @@ router.register(r'privacy/export-requests', views.DataExportRequestViewSet,   ba
 urlpatterns = [
     # ── Legacy non-router endpoints (preserved) ────────────────────────────────
     path('health/', views.health_check, name='health_check'),
+    path('health/diagnostics/', views.health_diagnostics, name='health_diagnostics'),
     path('staff/<str:staff_id>/', views.get_staff_profile, name='staff_profile'),
     # ── Current user profile ──────────────────────────────────────────────────
     path('me/', views.get_current_user, name='current-user'),
@@ -134,6 +136,13 @@ urlpatterns = [
     path('promotion/preview/',           views.promotion_preview,           name='promotion-preview'),
     path('promotion/promote/',           views.promotion_promote,           name='promotion-promote'),
     path('promotion/bulk-promote-all/',  views.promotion_bulk_promote_all,  name='promotion-bulk-promote-all'),
+    path('promotion/card-status/',       views.promotion_card_status,       name='promotion-card-status'),
+    path('dashboard/level-counts/',              views.dashboard_level_counts,              name='dashboard-level-counts'),
+    path('dashboard/programme-counts/',          views.dashboard_programme_counts,          name='dashboard-programme-counts'),
+    path('dashboard/graduation-eligible/',       views.dashboard_graduation_eligible,       name='dashboard-graduation-eligible'),
+    path('dashboard/earlier-completion/',        views.dashboard_earlier_completion,        name='dashboard-earlier-completion'),
+    path('dashboard/student-analytics/',         views.dashboard_student_analytics,         name='dashboard-student-analytics'),
+    path('dashboard/student-analytics/export/',  views.dashboard_student_analytics_export,  name='dashboard-student-analytics-export'),
     # ── Automation orchestration (ADMIN/HOD; opt-in per row in AdminSettings) ──
     path('automation/apply-debarment/',  views.automation_apply_debarment,  name='automation-apply-debarment'),
     path('automation/generate-trails/',  views.automation_generate_trails,  name='automation-generate-trails'),

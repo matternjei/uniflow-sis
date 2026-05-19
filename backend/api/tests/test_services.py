@@ -743,6 +743,43 @@ class PromotionServiceTests(TestCase):
         self.s1.refresh_from_db()
         self.assertEqual(self.s1.current_programme_year, 1)
 
+    def test_promotion_blocks_incomplete_current_programme_level(self):
+        dept = _make_dept("BSC")
+        programme = _make_programme(dept, "BSc Test Programme", duration=4)
+        completed_course = _make_course("LVL101", credits=3)
+        unresolved_course = _make_course("LVL102", credits=3)
+        unregistered_course = _make_course("LVL103", credits=3)
+        for course in (completed_course, unresolved_course, unregistered_course):
+            _make_programme_course(programme, course, level=100, sem=1)
+
+        self.s1.program = programme.name
+        self.s1.save(update_fields=["program"])
+        completed_offering = _make_offering(completed_course, year=2024, semester="1", level=100)
+        unresolved_offering = _make_offering(unresolved_course, year=2024, semester="1", level=100)
+        CourseRegistration.objects.create(student=self.s1, offering=completed_offering)
+        CourseRegistration.objects.create(student=self.s1, offering=unresolved_offering)
+        _make_result(
+            self.s1, "LVL101", "2024_2025_1",
+            status="PUBLISHED", grade_point=Decimal("4.00"), grade_letter="A",
+            mount_id=str(completed_offering.id),
+        )
+
+        preview = PromotionService().preview_promotion(self.session.id)
+        skipped = {row["student_id"]: row for row in preview["skipped"]}
+        self.assertEqual(skipped["P001"]["reason"], "incomplete_level")
+        self.assertEqual(
+            skipped["P001"]["level_completion"]["missing_registration_courses"],
+            ["LVL103"],
+        )
+        self.assertEqual(
+            skipped["P001"]["level_completion"]["unresolved_result_courses"],
+            ["LVL102"],
+        )
+
+        status = PromotionService().card_status(self.s1, self.session)
+        self.assertFalse(status["actions"]["can_promote"])
+        self.assertIn("Required level 100 courses not registered: LVL103.", status["reason"])
+
     def test_promotion_waits_for_resit_window_with_active_failed_results(self):
         course = _make_course("FAIL101", credits=3)
         offering = _make_offering(course, year=2024, semester="1", level=100)
@@ -764,6 +801,43 @@ class PromotionServiceTests(TestCase):
         self.assertIn("P001", out["skipped"])
         self.s1.refresh_from_db()
         self.assertEqual(self.s1.current_programme_year, 1)
+
+    def test_card_status_resit_window_is_per_student(self):
+        failed_course = _make_course("FAILCARD", credits=3)
+        failed_offering = _make_offering(failed_course, year=2024, semester="1", level=200)
+        CourseRegistration.objects.create(student=self.s2, offering=failed_offering)
+        _make_result(
+            self.s2, "FAILCARD", "2024_2025_1",
+            quiz=40, midsem=40, exam=40,
+            status="PUBLISHED", grade_point=Decimal("0.00"), grade_letter="E",
+            mount_id=str(failed_offering.id),
+        )
+
+        statuses = {
+            row["student_id"]: row
+            for row in PromotionService().card_statuses(
+                self.session.id,
+                StudentProfile.objects.filter(student_id__in=["P001", "P002"]).order_by("student_id"),
+                can_demote_year=True,
+            )
+        }
+        self.assertTrue(statuses["P001"]["actions"]["can_promote"])
+        self.assertEqual(statuses["P001"]["primary_action"], "PROMOTE")
+        self.assertFalse(statuses["P002"]["actions"]["can_promote"])
+        self.assertEqual(statuses["P002"]["checks"][0]["code"], "resit_window_open")
+
+    def test_card_status_reports_demotion_blockers(self):
+        statuses = {
+            row["student_id"]: row
+            for row in PromotionService().card_statuses(
+                self.session.id,
+                StudentProfile.objects.filter(student_id__in=["P001", "P002"]).order_by("student_id"),
+                can_demote_year=True,
+            )
+        }
+        self.assertFalse(statuses["P001"]["actions"]["can_demote_year"])
+        self.assertIn("Cannot demote below year 1", statuses["P001"]["actions"]["demote_year_reason"])
+        self.assertTrue(statuses["P002"]["actions"]["can_demote_year"])
 
     def test_promotion_carries_forward_one_or_two_fails_after_resit_window(self):
         self.session.resit_window_closed = True
@@ -1005,6 +1079,11 @@ class RegistrationServiceTests(TestCase):
         self._config(is_open=True, fee_gate_open=True)
         # No FeeItem, no StudentBill — must NOT raise.
         RegistrationService().validate_registration_eligibility(self.student, self.SEM)
+
+    def test_no_fee_item_blocks_when_gate_not_explicitly_open(self):
+        self._config(is_open=True, fee_gate_open=False)
+        with self.assertRaises(Exception):
+            RegistrationService().validate_registration_eligibility(self.student, self.SEM)
 
     def test_partial_bill_blocks(self):
         self._config(is_open=True, fee_gate_open=True)

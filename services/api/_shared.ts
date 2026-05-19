@@ -1,9 +1,8 @@
 /**
  * UniFlow SIS — Django REST API Client
  *
- * Dual-mode data layer.  When VITE_USE_DJANGO_BACKEND=true this module is the
- * authoritative data source; when false the frontend continues to use Firebase
- * directly via firebaseService.ts.
+ * Django REST data layer. Firebase remains available for Auth and support
+ * metadata, but SIS data access is routed through this API client.
  *
  * Design decisions:
  *  - Uses the native fetch API (no extra dependency required).
@@ -17,8 +16,8 @@
  * Environment variables (set in .env.local):
  *   VITE_API_BASE_URL        — e.g. http://localhost:8000/api/v1
  *                              Defaults to empty string (disables this client).
- *   VITE_USE_DJANGO_BACKEND  — 'true' to route calls here; 'false' (default)
- *                              leaves Firebase as the active backend.
+ *   VITE_USE_DJANGO_BACKEND  — optional legacy flag. Only an explicit 'false'
+ *                              in a dev/test build disables Django routing.
  */
 
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, updatePassword } from 'firebase/auth';
@@ -79,9 +78,10 @@ import type {
 export const API_BASE_URL: string =
     (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://localhost:8000/api/v1';
 
-/** When true, all data calls in this module route through the Django REST API. */
+/** When true, all data calls route through the Django REST API. */
 export const USE_DJANGO_BACKEND: boolean =
-    (import.meta.env.VITE_USE_DJANGO_BACKEND as string | undefined)?.toLowerCase() === 'true';
+    (import.meta.env.VITE_USE_DJANGO_BACKEND as string | undefined)?.toLowerCase() !== 'false' ||
+    import.meta.env.PROD;
 
 const LOCAL_AUTH_TOKEN_KEY = 'uniflow_local_auth_token';
 
@@ -267,6 +267,24 @@ export async function apiFetch<T>(
     // ── Incoming: convert snake_case response → camelCase ────────────────────
     const json = await response.json();
     return snakeToCamel(json) as T;
+}
+
+export async function apiFetchText(
+    path: string,
+    options: RequestInit = {},
+): Promise<string> {
+    const token = await _getIdToken();
+    const url = `${API_BASE_URL}${path}`;
+    const headers: HeadersInit = {
+        Accept: 'text/csv,text/plain,*/*',
+        Authorization: `Bearer ${token}`,
+        ...((options.headers as Record<string, string>) ?? {}),
+    };
+    const response = await fetch(url, { ...options, headers });
+    if (!response.ok) {
+        throw new ApiError(response.status, `HTTP ${response.status}`);
+    }
+    return response.text();
 }
 
 /** Structured error thrown by apiFetch. */

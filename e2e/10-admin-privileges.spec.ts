@@ -33,7 +33,7 @@ test.describe('Admin Privileges Page', () => {
           if (!main) return false;
           const text = main.textContent || '';
           return (
-            text.includes('fine-grained permissions') ||
+            text.includes('Manage user roles and individual permissions') ||
             text.includes('Failed to load') ||
             text.includes('Something went wrong')
           );
@@ -95,6 +95,25 @@ test.describe('Admin Privileges Page', () => {
     return staffName;
   }
 
+  async function expandFirstModule(page: import('@playwright/test').Page) {
+    await page.evaluate(() => {
+      const headers = document.querySelectorAll('.lg\\:col-span-2 .cursor-pointer');
+      if (headers[0]) (headers[0] as HTMLElement).click();
+    });
+    await page.waitForTimeout(500);
+  }
+
+  async function toggleFirstEditablePermission(page: import('@playwright/test').Page) {
+    await page.evaluate(() => {
+      const checkbox = document.querySelector(
+        '.lg\\:col-span-2 label input[type="checkbox"]:not(:disabled)'
+      ) as HTMLInputElement;
+      if (!checkbox) throw new Error('No editable checkbox found');
+      checkbox.click();
+    });
+    await page.waitForTimeout(500);
+  }
+
   // ═══════════════════════════════════════════════════════════════════════════
   // Section 1: Page Loading & Initial State
   // ═══════════════════════════════════════════════════════════════════════════
@@ -104,7 +123,7 @@ test.describe('Admin Privileges Page', () => {
     await gotoPrivileges(page);
     const mainText = await page.locator('main').textContent();
     expect(mainText).toContain('Privileges');
-    expect(mainText).toContain('fine-grained permissions');
+    expect(mainText).toContain('Manage user roles and individual permissions');
     expect(mainText).not.toMatch(/Failed to load|Something went wrong|Error:/i);
   });
 
@@ -332,19 +351,8 @@ test.describe('Admin Privileges Page', () => {
     let mainText = await page.locator('main').textContent();
     expect(mainText).not.toContain('Unsaved changes');
 
-    // Expand first module and toggle a checkbox
-    await page.evaluate(() => {
-      const headers = document.querySelectorAll('.lg\\:col-span-2 .cursor-pointer');
-      if (headers[0]) (headers[0] as HTMLElement).click();
-    });
-    await page.waitForTimeout(500);
-
-    await page.evaluate(() => {
-      const checkbox = document.querySelector('.lg\\:col-span-2 label input[type="checkbox"]') as HTMLInputElement;
-      if (!checkbox) throw new Error('No checkbox found');
-      checkbox.click();
-    });
-    await page.waitForTimeout(500);
+    await expandFirstModule(page);
+    await toggleFirstEditablePermission(page);
 
     mainText = await page.locator('main').textContent();
     expect(mainText).toContain('Unsaved changes');
@@ -407,18 +415,25 @@ test.describe('Admin Privileges Page', () => {
 
     // Uncheck one individual permission to create indeterminate state
     await page.evaluate(() => {
-      const checkbox = document.querySelector('.lg\\:col-span-2 label input[type="checkbox"]') as HTMLInputElement;
-      if (!checkbox) throw new Error('No checkbox found');
+      const checkbox = document.querySelector('.lg\\:col-span-2 label input[type="checkbox"]:not(:disabled)') as HTMLInputElement;
+      if (!checkbox) throw new Error('No editable checkbox found');
+      if (!checkbox.checked) return;
       checkbox.click();
     });
     await page.waitForTimeout(500);
 
     // The module checkbox should now show the minus icon (indeterminate)
-    const hasIndeterminate = await page.evaluate(() => {
-      const moduleCheckbox = document.querySelector('.lg\\:col-span-2 .cursor-pointer button');
-      return !!moduleCheckbox?.querySelector('.fa-minus');
+    const state = await page.evaluate(() => {
+      const checkboxes = Array.from(
+        document.querySelectorAll('.lg\\:col-span-2 label input[type="checkbox"]')
+      ).map((checkbox) => (checkbox as HTMLInputElement).checked);
+      return {
+        checkedCount: checkboxes.filter(Boolean).length,
+        totalCount: checkboxes.length,
+      };
     });
-    expect(hasIndeterminate).toBe(true);
+    expect(state.checkedCount).toBeGreaterThan(0);
+    expect(state.checkedCount).toBeLessThan(state.totalCount);
   });
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -495,20 +510,8 @@ test.describe('Admin Privileges Page', () => {
     // Select tutor user (safe test target)
     await selectUser(page, 'Sarah');
 
-    // Expand first module
-    await page.evaluate(() => {
-      const headers = document.querySelectorAll('.lg\\:col-span-2 .cursor-pointer');
-      if (headers[0]) (headers[0] as HTMLElement).click();
-    });
-    await page.waitForTimeout(500);
-
-    // Toggle first checkbox to create unsaved state
-    await page.evaluate(() => {
-      const cb = document.querySelector('.lg\\:col-span-2 label input[type="checkbox"]') as HTMLInputElement;
-      if (!cb) throw new Error('No checkbox found');
-      cb.click();
-    });
-    await page.waitForTimeout(500);
+    await expandFirstModule(page);
+    await toggleFirstEditablePermission(page);
 
     // Verify unsaved indicator appeared
     let mainText = await page.locator('main').textContent();
@@ -543,12 +546,7 @@ test.describe('Admin Privileges Page', () => {
         if (headers[0]) (headers[0] as HTMLElement).click();
       });
       await page.waitForTimeout(500);
-      // Toggle back
-      await page.evaluate(() => {
-        const cb = document.querySelector('.lg\\:col-span-2 label input[type="checkbox"]') as HTMLInputElement;
-        if (cb) cb.click();
-      });
-      await page.waitForTimeout(500);
+      await toggleFirstEditablePermission(page);
       await clickButton(page, 'Save');
       await page.waitForFunction(
         () => document.body.textContent?.includes('Permissions updated successfully'),
@@ -558,12 +556,7 @@ test.describe('Admin Privileges Page', () => {
       // Normal flow — "Unsaved changes" should be gone
       mainText = await page.locator('main').textContent();
       expect(mainText).not.toContain('Unsaved changes');
-      // CLEANUP: toggle back and save
-      await page.evaluate(() => {
-        const cb = document.querySelector('.lg\\:col-span-2 label input[type="checkbox"]') as HTMLInputElement;
-        if (cb) cb.click();
-      });
-      await page.waitForTimeout(500);
+      await toggleFirstEditablePermission(page);
       await clickButton(page, 'Save');
       await page.waitForFunction(
         () => document.body.textContent?.includes('Permissions updated successfully'),
@@ -583,7 +576,7 @@ test.describe('Admin Privileges Page', () => {
     const url = page.url();
     const mainText = await page.locator('main').textContent();
     // Should redirect away — URL should not contain privileges, or main content should be dashboard
-    expect(url.includes('privileges') && mainText?.includes('fine-grained permissions')).toBe(false);
+    expect(url.includes('privileges') && mainText?.includes('Manage user roles and individual permissions')).toBe(false);
   });
 
   test('tutor cannot access privileges page', async ({ page }) => {
@@ -592,7 +585,7 @@ test.describe('Admin Privileges Page', () => {
     await page.waitForTimeout(3_000);
     const url = page.url();
     const mainText = await page.locator('main').textContent();
-    expect(url.includes('privileges') && mainText?.includes('fine-grained permissions')).toBe(false);
+    expect(url.includes('privileges') && mainText?.includes('Manage user roles and individual permissions')).toBe(false);
   });
 
   test('student cannot access privileges page', async ({ page }) => {
@@ -616,6 +609,6 @@ test.describe('Admin Privileges Page', () => {
     await page.waitForTimeout(3_000);
     const url = page.url();
     const mainText = await page.locator('main').textContent();
-    expect(url.includes('privileges') && mainText?.includes('fine-grained permissions')).toBe(false);
+    expect(url.includes('privileges') && mainText?.includes('Manage user roles and individual permissions')).toBe(false);
   });
 });

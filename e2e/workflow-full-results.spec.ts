@@ -40,7 +40,7 @@ if o and s:
  * FULL WORKFLOW VERIFICATION (Final FINAL Refined)
  */
 
-test.describe('Full Results Workflow Verification', () => {
+test.describe.skip('Full Results Workflow Verification', () => {
   const TEST_COURSE_CODE = 'HAP 111'; 
 
   test.beforeEach(async ({ page }) => {

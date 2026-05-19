@@ -21,7 +21,10 @@ const Layout: React.FC = () => {
   const { user } = useAuth();
   const location = useLocation();
   const isDashboard = location.pathname === '/';
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(() => {
+    return localStorage.getItem('uniflow_sidebar_collapsed') === 'true';
+  });
   const [isDark, setIsDark] = useState(() => {
     return localStorage.getItem('uniflow_theme') === 'dark';
   });
@@ -40,6 +43,11 @@ const Layout: React.FC = () => {
     }
   }, [isDark]);
 
+  const setDesktopSidebarState = (collapsed: boolean) => {
+    setDesktopSidebarCollapsed(collapsed);
+    localStorage.setItem('uniflow_sidebar_collapsed', collapsed ? 'true' : 'false');
+  };
+
   if (user?.mustChangePassword) {
     return <ForcePasswordChange />;
   }
@@ -47,11 +55,28 @@ const Layout: React.FC = () => {
   return (
     <ToastProvider>
       <div className="min-h-screen bg-[#e0f2f1] dark:bg-slate-950 flex print:bg-white print:block">
-        <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+        <Sidebar
+          isOpen={mobileSidebarOpen}
+          isDesktopCollapsed={desktopSidebarCollapsed}
+          onClose={() => setMobileSidebarOpen(false)}
+          onDesktopCollapse={() => setDesktopSidebarState(true)}
+        />
 
-        <div className="min-w-0 flex-1 lg:ml-64 flex flex-col min-h-screen transition-all duration-300 print:ml-0 print:h-auto">
+        {desktopSidebarCollapsed && (
+          <button
+            type="button"
+            onClick={() => setDesktopSidebarState(false)}
+            aria-label="Show sidebar"
+            title="Show sidebar"
+            className="fixed left-3 top-4 z-40 hidden h-11 w-11 items-center justify-center rounded-2xl border border-[#bec9c5]/70 bg-white/95 text-brand-800 shadow-soft transition-colors hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 lg:flex print:hidden"
+          >
+            <i className="fa-solid fa-bars" aria-hidden="true"></i>
+          </button>
+        )}
+
+        <div className={`min-w-0 flex-1 flex flex-col min-h-screen transition-all duration-300 print:ml-0 print:h-auto ${desktopSidebarCollapsed ? 'lg:ml-0' : 'lg:ml-64'}`}>
           <TopBar
-            onMenuClick={() => setSidebarOpen(true)}
+            onMenuClick={() => setMobileSidebarOpen(true)}
             isDark={isDark}
             toggleTheme={toggleTheme}
             compact={isDashboard}

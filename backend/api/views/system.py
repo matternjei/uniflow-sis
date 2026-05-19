@@ -11,7 +11,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle
 from django.db.models import Count, Q
 from django.db import transaction
 from django.contrib.auth.models import User, Group, Permission
@@ -29,6 +29,27 @@ class ResolveEmailThrottle(AnonRateThrottle):
     """
 
     scope = 'resolve-email'
+
+
+class LocalLoginThrottle(SimpleRateThrottle):
+    """Throttle local password login by caller IP plus attempted identifier."""
+
+    scope = 'local-login'
+
+    def get_cache_key(self, request, view):
+        import hashlib
+
+        try:
+            identifier = (request.data.get('identifier') or '').strip().casefold()
+        except Exception:
+            identifier = ''
+        if not identifier:
+            identifier = 'missing'
+        digest = hashlib.sha256(identifier.encode('utf-8')).hexdigest()[:24]
+        return self.cache_format % {
+            'scope': self.scope,
+            'ident': f'{self.get_ident(request)}:{digest}',
+        }
 
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
@@ -1290,14 +1311,29 @@ def admin_system_reset(request):
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def health_check(request):
-    """Heartbeat endpoint with structured checks for database, Redis, and SMTP.
+    """Public liveness endpoint. Detailed diagnostics are kept off this route."""
+    from django.db import connection
 
-    Preserves legacy top-level keys (`message`, `version`, `database`) so
-    existing frontend consumers (services/api/_shared.ts, services/apiService.ts)
-    continue to work. `status` is now `'ok'` when all checks pass, `'degraded'`
-    otherwise. HTTP status remains 200 in either case so the frontend's
-    `response.ok` probe still reflects reachability.
-    """
+    try:
+        connection.ensure_connection()
+        database = 'connected'
+        overall = 'ok'
+    except Exception:
+        database = 'unavailable'
+        overall = 'degraded'
+
+    return JsonResponse({
+        'status': overall,
+        'message': 'UniFlow Backend is responsive',
+        'version': '1.0.0-stable',
+        'database': database,
+    })
+
+
+@api_view(['GET'])
+@permission_classes([IsAdminGroup])
+def health_diagnostics(request):
+    """Authenticated operational diagnostics for database, Redis, and SMTP."""
     from django.conf import settings
     from django.db import connection
     from django.core.mail import get_connection as get_mail_connection
@@ -1330,13 +1366,8 @@ def health_check(request):
     except Exception as e:
         checks['smtp'] = f'error: {e}'
 
-    overall = 'ok' if all(v == 'ok' for v in checks.values()) else 'degraded'
-
-    return JsonResponse({
-        'status': overall,
-        'message': 'UniFlow Backend is responsive',
-        'version': '1.0.0-stable',
-        'database': 'connected' if checks['database'] == 'ok' else 'unavailable',
+    return Response({
+        'status': 'ok' if all(v == 'ok' for v in checks.values()) else 'degraded',
         'checks': checks,
     })
 
@@ -1482,7 +1513,7 @@ def resolve_user_email(request):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
-@throttle_classes([ResolveEmailThrottle])
+@throttle_classes([LocalLoginThrottle])
 def local_password_login(request):
     """
     Local-only password bridge for browser E2E when Firebase Auth is offline.
@@ -1500,6 +1531,23 @@ def local_password_login(request):
     password = (request.data.get('password') or '').strip()
     if not identifier or not password:
         return Response({'detail': 'identifier and password are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    def log_failed(reason: str) -> None:
+        try:
+            AuditLog.objects.create(
+                user_id='anonymous',
+                action='LOCAL_LOGIN_FAILED',
+                entity_name='auth',
+                entity_id=identifier[:200],
+                details=f'Local login failed: {reason}',
+                new_value={
+                    'identifier': identifier,
+                    'ip_address': _client_ip(request),
+                    'reason': reason,
+                },
+            )
+        except Exception:
+            pass
 
     user = None
     auth_map = None
@@ -1520,11 +1568,12 @@ def local_password_login(request):
                 user = profile.user
 
     if not user:
+        log_failed('unknown_identifier')
         return Response({'detail': 'Authentication failed.'}, status=status.HTTP_401_UNAUTHORIZED)
 
-    default_local_password = getattr(settings, 'LOCAL_DEV_PASSWORD', '123456')
-    password_ok = user.check_password(password) or password == default_local_password
+    password_ok = user.check_password(password)
     if not password_ok:
+        log_failed('bad_password')
         return Response({'detail': 'Authentication failed.'}, status=status.HTTP_401_UNAUTHORIZED)
 
     role = (

@@ -162,6 +162,76 @@ export interface AcademicSession {
   bypassAttendanceCheck?: boolean;
 }
 
+export interface DashboardGenderBreakdown {
+  Male: number;
+  Female: number;
+  Unknown: number;
+  [key: string]: number;
+}
+
+export interface DashboardLevelCount {
+  level: number;
+  total: number;
+  gender: DashboardGenderBreakdown;
+}
+
+export interface DashboardProgrammeCount {
+  department: string;
+  programme: string;
+  total: number;
+  gender: DashboardGenderBreakdown;
+  completionSessions?: Record<string, number>;
+}
+
+export interface DashboardLevelCountsResponse {
+  academicSessionId: number;
+  academicSessionLabel: string;
+  total: number;
+  levels: DashboardLevelCount[];
+}
+
+export interface DashboardProgrammeCountsResponse {
+  academicSessionId: number;
+  academicSessionLabel: string;
+  total: number;
+  programmes: DashboardProgrammeCount[];
+}
+
+export interface StudentAnalyticsRow {
+  studentId: string;
+  name: string;
+  department: string;
+  programme: string;
+  level: number;
+  gender: string;
+  completionSession: string;
+  graduationYear: number | null;
+  graduationEligible: boolean;
+}
+
+export interface StudentAnalyticsResponse {
+  academicSessionId: number;
+  academicSessionLabel: string;
+  count: number;
+  page: number;
+  pageSize: number;
+  numPages: number;
+  results: StudentAnalyticsRow[];
+}
+
+export interface StudentAnalyticsFilters {
+  academicSessionId?: string | number;
+  department?: string;
+  programme?: string;
+  level?: string | number;
+  gender?: string;
+  completionYear?: string | number;
+  graduationYear?: string | number;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}
+
 // ── Semester (Semester model) ──────────────────────────────────────────────────
 export interface Semester {
   id: string;
@@ -326,6 +396,119 @@ export interface ProgrammeCourse {
   levelId: number;       // 100, 200, 300, 400
   semesterNumber: number; // 1 or 2
   isCompulsory: boolean;
+}
+
+export type PromotionRuleScope = 'SYSTEM' | 'PROGRAMME' | 'SESSION';
+export type PromotionRuleKey =
+  | 'cgpaWithdrawal'
+  | 'cgpaRepeat'
+  | 'cgpaPromotion'
+  | 'cgpaGraduation'
+  | 'failedCoursesRepeat'
+  | 'failedCoursesWithdrawal'
+  | 'carryForwardLimit'
+  | 'attendanceDaysLimit';
+
+export interface PromotionRuleConfig {
+  id: number;
+  scope: PromotionRuleScope;
+  programme?: number | string | null;
+  programmeName?: string;
+  academicSession?: number | string | null;
+  academicSessionLabel?: string;
+  cgpaWithdrawal: string | number | null;
+  cgpaRepeat: string | number | null;
+  cgpaPromotion: string | number | null;
+  cgpaGraduation: string | number | null;
+  failedCoursesRepeat: number | null;
+  failedCoursesWithdrawal: number | null;
+  carryForwardLimit: number | null;
+  attendanceDaysLimit: number | null;
+  createdAt?: string;
+  updatedAt?: string;
+  updatedBy?: number | null;
+  updatedByName?: string;
+}
+
+export interface PromotionRuleSource {
+  scope: 'SESSION' | 'PROGRAMME' | 'SYSTEM' | 'PROGRAMME_FIELD' | 'HARD_DEFAULT';
+  configId?: number;
+  programmeId?: number;
+  programmeName?: string;
+  academicSessionId?: number;
+  academicSessionLabel?: string;
+  field?: string;
+}
+
+export interface ResolvedPromotionRules {
+  programmeId: number;
+  programmeName: string;
+  academicSessionId: number;
+  academicSessionLabel: string;
+  values: Record<PromotionRuleKey, number | string>;
+  sources: Record<PromotionRuleKey, PromotionRuleSource>;
+  rules: Array<{ key: PromotionRuleKey; value: number | string; source: PromotionRuleSource }>;
+}
+
+export interface PromotionCardCheck {
+  label: string;
+  passed: boolean;
+  detail: string;
+  code: string;
+  meta?: Record<string, unknown>;
+}
+
+export type PromotionCardPrimaryAction =
+  | 'PROMOTE'
+  | 'PROMOTE_WITH_CARRY_FORWARD'
+  | 'GRADUATE'
+  | 'REPEAT'
+  | 'WITHDRAWN'
+  | 'BARRED_EXAM'
+  | 'DEFERRED'
+  | 'BLOCKED';
+
+export interface PromotionCardStatus {
+  studentId: string;
+  studentPk: number;
+  name: string;
+  department: string;
+  program: string;
+  status: Student['status'] | string;
+  academicStanding: AcademicStanding | string;
+  currentYear: number;
+  currentLevel: number;
+  programmeDurationYears: number;
+  programmeName: string;
+  academicSessionId: number;
+  academicSessionLabel: string;
+  primaryAction: PromotionCardPrimaryAction;
+  statusLabel: string;
+  reason: string;
+  blockers: string[];
+  checks: PromotionCardCheck[];
+  actions: {
+    canPromote: boolean;
+    canGraduate: boolean;
+    canSetRepeat: boolean;
+    canDemoteYear: boolean;
+    promoteLabel: string;
+    graduateLabel: string;
+    setRepeatLabel: string;
+    demoteYearLabel: string;
+    promoteReason: string;
+    graduateReason: string;
+    demoteYearReason: string;
+  };
+  carryForwardCourseCodes: string[];
+  failedCourseCodes: string[];
+  ruleSources?: Partial<Record<PromotionRuleKey, PromotionRuleSource>>;
+}
+
+export interface PromotionCardStatusResponse {
+  academicSessionId: number;
+  count: number;
+  students: PromotionCardStatus[];
 }
 
 export interface CoursePrerequisite {

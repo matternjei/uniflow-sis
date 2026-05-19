@@ -1,97 +1,59 @@
-import { test } from '@playwright/test';
-import { ACCOUNTS, setReactInput } from './helpers';
-
-const BASE = 'https://gen-lang-client-0681402585.web.app';
-
-async function loginAsAdmin(page: any) {
-  await page.goto(`${BASE}/login`);
-  await page.waitForTimeout(2000);
-  await setReactInput(page, 'input[type="text"]', ACCOUNTS.admin.id);
-  await page.waitForTimeout(300);
-  await setReactInput(page, 'input[type="password"]', ACCOUNTS.admin.password);
-  await page.waitForTimeout(300);
-  await page.click('button[type="submit"]');
-  await page.waitForTimeout(5000);
-}
+import { test, expect } from '@playwright/test';
+import { login, navigateTo, setupAppCheckDebug, clearPWACache } from './helpers';
 
 test.describe('Modal positioning verification', () => {
-  test('User Management edit modal', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await loginAsAdmin(page);
-
-    // Navigate via hash change (preserves auth)
-    await page.evaluate(() => { window.history.pushState({}, '', '/admin/users'); window.dispatchEvent(new PopStateEvent('popstate')); });
-    await page.waitForTimeout(4000);
-    await page.screenshot({ path: '/tmp/modal-screenshots/v2-01-users-page.png' });
-
-    // Click edit button
-    const editBtn = page.locator('button[title="Edit"]').first();
-    if (await editBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
-      await editBtn.click();
-      await page.waitForTimeout(1500);
-      await page.screenshot({ path: '/tmp/modal-screenshots/v2-02-edit-modal.png' });
-    } else {
-      // Try any clickable icon button
-      const iconBtn = page.locator('button i.fa-pen').first();
-      if (await iconBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
-        await iconBtn.click();
-        await page.waitForTimeout(1500);
-        await page.screenshot({ path: '/tmp/modal-screenshots/v2-02-edit-modal.png' });
-      } else {
-        await page.screenshot({ path: '/tmp/modal-screenshots/v2-02-no-edit-found.png' });
-      }
-    }
+  test.beforeEach(async ({ page }) => {
+    await setupAppCheckDebug(page);
+    await page.goto('/');
+    await clearPWACache(page);
+    await login(page, 'admin');
   });
 
-  test('User Management edit modal - mobile', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 667 });
-    await loginAsAdmin(page);
-    await page.evaluate(() => { window.history.pushState({}, '', '/admin/users'); window.dispatchEvent(new PopStateEvent('popstate')); });
-    await page.waitForTimeout(4000);
+  test('User Management edit modal', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await navigateTo(page, '#/admin/users');
 
     const editBtn = page.locator('button[title="Edit"], button:has(i.fa-pen)').first();
     if (await editBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
       await editBtn.click();
-      await page.waitForTimeout(1500);
-      await page.screenshot({ path: '/tmp/modal-screenshots/v2-03-edit-modal-mobile.png' });
-    } else {
-      await page.screenshot({ path: '/tmp/modal-screenshots/v2-03-users-mobile.png' });
+      await expect(page.locator('[role="dialog"]').first()).toBeVisible({ timeout: 5000 });
     }
+    await page.screenshot({ path: testInfo.outputPath('users-modal.png') });
   });
 
-  test('Profile password modal', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await loginAsAdmin(page);
-    await page.evaluate(() => { window.history.pushState({}, '', '/profile'); window.dispatchEvent(new PopStateEvent('popstate')); });
-    await page.waitForTimeout(4000);
-    await page.screenshot({ path: '/tmp/modal-screenshots/v2-04-profile.png' });
+  test('User Management edit modal - mobile', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await navigateTo(page, '#/admin/users');
 
-    // Look for Change Password button/link
+    const editBtn = page.locator('button[title="Edit"], button:has(i.fa-pen)').first();
+    if (await editBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+      await editBtn.click();
+      await expect(page.locator('[role="dialog"]').first()).toBeVisible({ timeout: 5000 });
+    }
+    await page.screenshot({ path: testInfo.outputPath('users-modal-mobile.png') });
+  });
+
+  test('Profile password modal', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await navigateTo(page, '#/profile');
+
     const pwBtn = page.locator('button:has-text("Change Password"), button[title="Change Password"], [title="Change Password"]').first();
     if (await pwBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
       await pwBtn.click();
-      await page.waitForTimeout(1500);
-      await page.screenshot({ path: '/tmp/modal-screenshots/v2-05-pw-modal.png' });
-    } else {
-      await page.screenshot({ path: '/tmp/modal-screenshots/v2-05-no-pw-btn.png' });
+      await expect(page.locator('[role="dialog"]').first()).toBeVisible({ timeout: 5000 });
     }
+    await page.screenshot({ path: testInfo.outputPath('profile-password-modal.png') });
   });
 
-  test('Student Directory navigates to profile page', async ({ page }) => {
+  test('Student Directory navigates to profile page', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1280, height: 720 });
-    await loginAsAdmin(page);
-    await page.evaluate(() => { window.history.pushState({}, '', '/student-directory'); window.dispatchEvent(new PopStateEvent('popstate')); });
-    await page.waitForTimeout(4000);
-    await page.screenshot({ path: '/tmp/modal-screenshots/v2-06-directory.png' });
+    await navigateTo(page, '#/student-directory');
 
-    // Click on a student card to navigate to profile page
-    const card = page.locator('.cursor-pointer').first();
+    const card = page.locator('main .cursor-pointer').first();
     if (await card.isVisible({ timeout: 5000 }).catch(() => false)) {
       await card.click();
       await page.waitForTimeout(3000);
-      await page.screenshot({ path: '/tmp/modal-screenshots/v2-07-student-profile.png' });
-    } else {
-      await page.screenshot({ path: '/tmp/modal-screenshots/v2-07-no-cards.png' });
     }
+    await page.screenshot({ path: testInfo.outputPath('student-profile.png') });
   });
 });

@@ -1,90 +1,85 @@
 version: '3.8'
 
-# ─── UniFlow SIS — Docker Compose ─────────────────────────────────────────────
-# Copy .env.example → .env and fill in required secrets before running.
-# Start: docker compose up --build
-# Stop:  docker compose down
-
 services:
-
-  # ── PostgreSQL ───────────────────────────────────────────────────────────────
   db:
     image: postgres:15-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: uniflow
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      # POSTGRES_PASSWORD must be set in .env — no default for security.
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    ports:
-      - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d uniflow"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 10s
 
-  # ── Django REST Backend ───────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    env_file:
+      - .env.prod
     restart: unless-stopped
-    working_dir: /app
-    volumes:
-      - ./backend:/app
-    # Run migrations before starting the dev server.
-    # makemigrations is included so the api app tables are always current
-    # when the container starts fresh (safe to run repeatedly).
-    command: >
-      sh -c "python manage.py makemigrations --noinput &&
-             python manage.py migrate --noinput &&
-             python manage.py runserver 0.0.0.0:8000"
-    ports:
-      - "8000:8000"
     environment:
-      DJANGO_DEBUG: "true"
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-INSECURE-DEV-KEY-CHANGE-IN-PRODUCTION}
+      ENVIRONMENT: production
+      DJANGO_DEBUG: "false"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:?Set DJANGO_ALLOWED_HOSTS in .env}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?Set CORS_ALLOWED_ORIGINS in .env}
+      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:?Set CSRF_TRUSTED_ORIGINS in .env}
       DB_HOST: db
-      DB_NAME: uniflow
-      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_NAME: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      DB_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
       DB_PASS: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       DB_PORT: "5432"
-      # Path to Firebase service-account JSON inside the container.
-      # Mount the file via a volume or Docker secret and set this path.
-      GOOGLE_APPLICATION_CREDENTIALS: ${GOOGLE_APPLICATION_CREDENTIALS:-}
-      # Comma-separated extra CORS origins for production deployments.
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      CELERY_BROKER_URL: redis://redis:6379/0
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:?Set FIREBASE_PROJECT_ID in .env}
+      GOOGLE_APPLICATION_CREDENTIALS: ${GOOGLE_APPLICATION_CREDENTIALS:?Set GOOGLE_APPLICATION_CREDENTIALS in .env}
+      LOCAL_PASSWORD_AUTH_ENABLED: "false"
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ${FIREBASE_CREDENTIALS_HOST_PATH:?Set FIREBASE_CREDENTIALS_HOST_PATH in .env}:${GOOGLE_APPLICATION_CREDENTIALS:?Set GOOGLE_APPLICATION_CREDENTIALS in .env}:ro
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/v1/health/ || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/api/v1/health/ || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 30s
 
-  # ── React / Vite Frontend ─────────────────────────────────────────────────────
   frontend:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
+        VITE_USE_DJANGO_BACKEND: "true"
     restart: unless-stopped
+    env_file:
+      - .env.prod
     ports:
-      - "3000:80"
-    environment:
-      # Consumed at build time by Vite — override via .env.local for dev.
-      VITE_API_BASE_URL: http://localhost:8000/api/v1
-      VITE_USE_DJANGO_BACKEND: "false"
+      - "${FRONTEND_PORT:-80}:80"
     depends_on:
       backend:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:80/ || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost/ >/dev/null || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3

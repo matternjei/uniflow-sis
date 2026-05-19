@@ -11,6 +11,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Select, Badge, EmptyState, DataTable } from '../ui';
 import {
     fetchAcademicSessions,
+    getProgrammes,
+    getResolvedPromotionRules,
     setAcademicSessionAttendanceBypass,
     setAcademicSessionResitWindow,
 } from '../../services/api';
@@ -25,12 +27,41 @@ import type {
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../types';
 
-export default function BatchPromotionPanel() {
+const RULE_LABELS: Record<string, string> = {
+    cgpaWithdrawal: 'CGPA Withdrawal',
+    cgpaRepeat: 'CGPA Repeat',
+    cgpaPromotion: 'CGPA Promotion',
+    cgpaGraduation: 'CGPA Graduation',
+    failedCoursesRepeat: 'Failed Courses Repeat',
+    failedCoursesWithdrawal: 'Failed Courses Withdrawal',
+    carryForwardLimit: 'Carry-Forward Limit',
+    attendanceDaysLimit: 'Attendance Days Limit',
+};
+
+const sourceLabel = (scope: string) => {
+    if (scope === 'SYSTEM') return 'System Default';
+    if (scope === 'PROGRAMME') return 'Programme Override';
+    if (scope === 'SESSION') return 'Session Override';
+    if (scope === 'PROGRAMME_FIELD') return 'Programme Graduation Minimum';
+    return 'Built-in Default';
+};
+
+interface BatchPromotionPanelProps {
+    sessionId?: string;
+    onSessionChange?: (sessionId: string) => void;
+}
+
+export default function BatchPromotionPanel({ sessionId: controlledSessionId, onSessionChange }: BatchPromotionPanelProps = {}) {
     const { user } = useAuth();
     const isAdmin = user?.role === UserRole.ADMIN;
     const sessionsQ = useQuery({
         queryKey: ['academic-sessions', 'all'],
         queryFn: () => fetchAcademicSessions(),
+    });
+    const programmesQ = useQuery({
+        queryKey: ['programmes'],
+        queryFn: () => getProgrammes(),
+        enabled: isAdmin,
     });
 
     const sessions = useMemo(() => {
@@ -42,15 +73,29 @@ export default function BatchPromotionPanel() {
         }));
     }, [sessionsQ.data]);
 
-    const [sessionId, setSessionId] = useState('');
+    const [localSessionId, setLocalSessionId] = useState('');
+    const sessionId = controlledSessionId ?? localSessionId;
+    const setSessionId = (value: string) => {
+        if (onSessionChange) {
+            onSessionChange(value);
+        } else {
+            setLocalSessionId(value);
+        }
+    };
     const [preview, setPreview] = useState<PromotionPreviewResponse | null>(null);
     const [commitResult, setCommitResult] = useState<BulkPromoteResponse | null>(null);
+    const [rulesProgrammeId, setRulesProgrammeId] = useState('');
     const [windowBusy, setWindowBusy] = useState(false);
     const [attendanceBusy, setAttendanceBusy] = useState(false);
 
     const previewMut = usePreviewPromotion();
     const promoteMut = useBulkPromoteAllEligible();
     const selectedSession = sessions.find((s) => String(s.id) === String(sessionId));
+    const resolvedRulesQ = useQuery({
+        queryKey: ['promotion-rules', 'resolved', rulesProgrammeId, sessionId],
+        queryFn: () => getResolvedPromotionRules({ programmeId: rulesProgrammeId, sessionId }),
+        enabled: isAdmin && !!rulesProgrammeId && !!sessionId,
+    });
 
     const onPreview = () => {
         setCommitResult(null);
@@ -182,6 +227,47 @@ export default function BatchPromotionPanel() {
                                         : 'Bypass Attendance'}
                             </Button>
                         </div>
+                    )}
+                </div>
+            )}
+
+            {isAdmin && sessionId && (
+                <div className="rounded-md border border-slate-200 dark:border-slate-700 p-3 space-y-3">
+                    <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3 items-end">
+                        <Select
+                            label="Rules preview programme"
+                            value={rulesProgrammeId}
+                            onChange={(event) => setRulesProgrammeId(event.target.value)}
+                            placeholder="Select programme"
+                            options={(programmesQ.data ?? []).map((programme) => ({
+                                value: String(programme.id),
+                                label: programme.name,
+                            }))}
+                        />
+                        <Button
+                            variant="secondary"
+                            disabled
+                            icon="fa-solid fa-sliders"
+                            className="pointer-events-none"
+                        >
+                            Resolved Rules
+                        </Button>
+                    </div>
+                    {resolvedRulesQ.data && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2 text-xs">
+                            {resolvedRulesQ.data.rules.map((rule) => (
+                                <div key={rule.key} className="rounded-md bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 p-2">
+                                    <div className="font-semibold text-slate-700 dark:text-slate-200">
+                                        {RULE_LABELS[rule.key] ?? rule.key}
+                                    </div>
+                                    <div className="font-mono text-slate-900 dark:text-white">{String(rule.value)}</div>
+                                    <div className="text-slate-500">{sourceLabel(rule.source.scope)}</div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    {resolvedRulesQ.error && (
+                        <p className="text-sm text-red-600">{(resolvedRulesQ.error as Error).message}</p>
                     )}
                 </div>
             )}

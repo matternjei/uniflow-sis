@@ -122,12 +122,21 @@ export interface EligibilityResult {
     checks?: Array<{ label: string; passed: boolean; detail?: string }>;
 }
 
-export async function checkPromotionEligibility(studentId: string, _student?: Partial<Student>): Promise<EligibilityResult> {
-    return apiFetch<EligibilityResult>(`/students/${studentId}/promote/`, { method: 'POST', body: JSON.stringify({ check_only: true }) });
+export async function checkPromotionEligibility(studentId: string, _student?: Partial<Student>, academicSessionId?: string | number): Promise<EligibilityResult> {
+    return apiFetch<EligibilityResult>(`/students/${studentId}/promote/`, {
+        method: 'POST',
+        body: JSON.stringify({
+            check_only: true,
+            ...(academicSessionId ? { academic_session_id: academicSessionId } : {}),
+        }),
+    });
 }
 
-export async function promoteStudent(studentId: string): Promise<Student> {
-    return apiFetch<Student>(`/students/${studentId}/promote/`, { method: 'POST', body: JSON.stringify({}) });
+export async function promoteStudent(studentId: string, academicSessionId?: string | number): Promise<Student> {
+    return apiFetch<Student>(`/students/${studentId}/promote/`, {
+        method: 'POST',
+        body: JSON.stringify(academicSessionId ? { academic_session_id: academicSessionId } : {}),
+    });
 }
 
 export async function demoteStudent(studentId: string, newYear?: number): Promise<{ student_id: string; new_programme_year: number }> {

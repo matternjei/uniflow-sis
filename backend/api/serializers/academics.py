@@ -203,3 +203,60 @@ class AcademicConfigSerializer(serializers.ModelSerializer):
             'is_open': {'validators': []},
         }
         validators = []
+
+
+class PromotionRuleConfigSerializer(serializers.ModelSerializer):
+    programme_name = serializers.CharField(source='programme.name', read_only=True)
+    academic_session_label = serializers.CharField(source='academic_session.label', read_only=True)
+    updated_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PromotionRuleConfig
+        fields = [
+            'id', 'scope', 'programme', 'programme_name',
+            'academic_session', 'academic_session_label',
+            'cgpa_withdrawal', 'cgpa_repeat', 'cgpa_promotion', 'cgpa_graduation',
+            'failed_courses_repeat', 'failed_courses_withdrawal',
+            'carry_forward_limit', 'attendance_days_limit',
+            'created_at', 'updated_at', 'updated_by', 'updated_by_name',
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at', 'updated_by', 'updated_by_name']
+        validators = []
+
+    def get_updated_by_name(self, obj):
+        if not obj.updated_by:
+            return ''
+        return obj.updated_by.get_full_name() or obj.updated_by.username
+
+    def validate(self, attrs):
+        instance = self.instance or PromotionRuleConfig()
+        for field, value in attrs.items():
+            setattr(instance, field, value)
+        try:
+            instance.clean()
+        except Exception as exc:
+            if hasattr(exc, 'message_dict'):
+                raise serializers.ValidationError(exc.message_dict)
+            raise serializers.ValidationError(str(exc))
+
+        scope = attrs.get('scope', getattr(instance, 'scope', None))
+        programme = attrs.get('programme', getattr(instance, 'programme', None))
+        academic_session = attrs.get('academic_session', getattr(instance, 'academic_session', None))
+        qs = PromotionRuleConfig.objects.all()
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if scope == PromotionRuleConfig.SCOPE_SYSTEM:
+            duplicate = qs.filter(scope=scope).exists()
+        elif scope == PromotionRuleConfig.SCOPE_PROGRAMME:
+            duplicate = qs.filter(scope=scope, programme=programme).exists()
+        elif scope == PromotionRuleConfig.SCOPE_SESSION:
+            duplicate = qs.filter(
+                scope=scope,
+                programme=programme,
+                academic_session=academic_session,
+            ).exists()
+        else:
+            duplicate = False
+        if duplicate:
+            raise serializers.ValidationError('A promotion-rule config already exists for this scope.')
+        return attrs

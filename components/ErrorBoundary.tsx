@@ -56,7 +56,7 @@ class ErrorBoundary extends Component<Props, State> {
             <p className="text-sm font-medium text-red-700 dark:text-red-400">
               This section failed to load.
             </p>
-            {error && (
+            {import.meta.env.DEV && error && (
               <p className="text-xs mt-0.5 text-red-600 dark:text-red-500 opacity-75 truncate">
                 {error.message}
               </p>
@@ -99,7 +99,7 @@ class ErrorBoundary extends Component<Props, State> {
             to continue.
           </p>
 
-          {error && (
+          {import.meta.env.DEV && error && (
             <details className="mb-6 text-left rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
               <summary className="px-4 py-3 text-sm font-medium text-slate-600 dark:text-slate-400 cursor-pointer select-none hover:text-slate-800 dark:hover:text-slate-200 transition-colors">
                 Error details

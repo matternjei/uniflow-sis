@@ -40,10 +40,10 @@ import EarlyWarningWidget from '../components/dashboard/EarlyWarningWidget';
 import PassRateTrendWidget from '../components/dashboard/PassRateTrendWidget';
 import RevenueWidget from '../components/dashboard/RevenueWidget';
 import RegistrationStatsWidget from '../components/dashboard/RegistrationStatsWidget';
-import RecentActivityWidget from '../components/dashboard/RecentActivityWidget';
 import GenderDemographicsWidget from '../components/dashboard/GenderDemographicsWidget';
 import StudentLevelWidget from '../components/dashboard/StudentLevelWidget';
 import ExamResultsWidget from '../components/dashboard/ExamResultsWidget';
+import StudentAnalyticsSummary from '../components/dashboard/StudentAnalyticsSummary';
 
 type PortalTone = 'teal' | 'amber' | 'red' | 'green' | 'indigo';
 
@@ -761,10 +761,14 @@ const Dashboard: React.FC = () => {
 
         {(isAdmin || isHOD || isPrincipal) && (
           <div className="mt-4 space-y-4">
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-              <div className="lg:col-span-2"><StudentLevelWidget /></div>
-              <GenderDemographicsWidget />
-            </div>
+            {(isAdmin || isHOD) ? (
+              <StudentAnalyticsSummary />
+            ) : (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                <div className="lg:col-span-2"><StudentLevelWidget /></div>
+                <GenderDemographicsWidget />
+              </div>
+            )}
             <ExamResultsWidget />
             {(isAdmin || isHOD) && <EarlyWarningWidget />}
             {(isAdmin || isHOD) && (
@@ -773,7 +777,6 @@ const Dashboard: React.FC = () => {
                 <PassRateTrendWidget />
                 <RevenueWidget />
                 <RegistrationStatsWidget />
-                <RecentActivityWidget />
               </div>
             )}
           </div>

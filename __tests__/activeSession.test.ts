@@ -21,6 +21,18 @@ vi.mock('../services/dataService', async () => {
   };
 });
 
+vi.mock('../hooks/useActiveSession', () => ({
+  useActiveSession: () => ({
+    activeConfig: null,
+    activeSession: null,
+    activeSemester: null,
+    sessions: [],
+    semesters: [],
+    loading: false,
+    refetch: async () => {},
+  }),
+}));
+
 // Import after the mock is in place.
 import ActiveSessionBanner from '../components/ActiveSessionBanner';
 

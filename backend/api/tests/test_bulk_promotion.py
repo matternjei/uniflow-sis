@@ -32,6 +32,8 @@ class BulkPromoteAllEligibleServiceTests(TestCase):
         User.objects.exclude(is_superuser=True).delete()
 
         self.session = _make_session(2024)
+        self.session.bypass_attendance_check = True
+        self.session.save(update_fields=["bypass_attendance_check"])
         self.s1 = _make_student("BP001", programme_year=1, email="bp001@ntcbolga.edu")
         self.s2 = _make_student("BP002", programme_year=2, email="bp002@ntcbolga.edu")
         # Default Programme.duration_years=3 → year-3 student is at the level cap.
@@ -120,6 +122,8 @@ class BulkPromoteAllEligibleEndpointTests(TestCase):
         User.objects.exclude(is_superuser=True).delete()
 
         self.session = _make_session(2024)
+        self.session.bypass_attendance_check = True
+        self.session.save(update_fields=["bypass_attendance_check"])
         _make_student("EP001", programme_year=1, email="ep001@ntcbolga.edu")
         _make_student("EP002", programme_year=1, email="ep002@ntcbolga.edu")
 

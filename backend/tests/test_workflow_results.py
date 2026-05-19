@@ -117,6 +117,7 @@ class TestCourseRegistration:
             academic_year=f'{parts[0]}/{parts[1]}',
             semester=parts[2],
             is_open=True,
+            fee_gate_open=True,
         )
 
     def test_student_can_register(self, student_client, student_profile, offering):

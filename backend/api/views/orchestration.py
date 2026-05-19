@@ -25,9 +25,10 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from api.models import StudentProfile
 from api.services import MountingService, PromotionService
 
-from .permissions import IsAdminGroup, IsAdminOrHOD
+from .permissions import IsAdminGroup, IsAdminOrHOD, _in_group
 
 
 def _require_int(payload: dict, key: str) -> int:
@@ -145,3 +146,48 @@ def promotion_bulk_promote_all(request):
     except ValueError as exc:
         raise ValidationError(str(exc))
     return Response(result)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsAdminOrHOD])
+def promotion_card_status(request):
+    session_id = request.query_params.get("academic_session_id")
+    if not session_id:
+        raise ValidationError({"academic_session_id": "Required."})
+    try:
+        session_id_int = int(session_id)
+    except (TypeError, ValueError):
+        raise ValidationError({"academic_session_id": "Must be an integer."})
+
+    queryset = (
+        StudentProfile.objects
+        .select_related("user")
+        .prefetch_related(
+            "registrations__offering__course",
+            "results",
+            "holds",
+            "programme_year_history",
+        )
+        .exclude(status="Alumni")
+        .exclude(academic_standing="GRADUATED")
+        .order_by("student_id")
+    )
+    if _in_group(request.user, "HOD") and not _in_group(request.user, "Admin"):
+        staff_department = getattr(getattr(request.user, "staff_profile", None), "department", "")
+        if not staff_department:
+            queryset = queryset.none()
+        else:
+            queryset = queryset.filter(department__iexact=staff_department)
+
+    rows = PromotionService().card_statuses(
+        session_id_int,
+        queryset,
+        can_promote_execute=_in_group(request.user, "Admin"),
+        can_graduate_execute=True,
+        can_demote_year=_in_group(request.user, "Admin"),
+    )
+    return Response({
+        "academic_session_id": session_id_int,
+        "count": len(rows),
+        "students": rows,
+    })

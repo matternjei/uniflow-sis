@@ -51,6 +51,8 @@ const pathLabels: Record<string, string> = {
   '/admin/features': 'Feature Flags',
   '/admin/privileges': 'Privileges',
   '/admin/settings': 'System Settings',
+  '/settings': 'Settings',
+  '/settings/promotion-rules': 'Promotion Rules',
   '/admin/transcript': 'Transcripts',
   '/admin/transcript/generate': 'Generate Transcript',
   '/admin/audit': 'Audit Log',
@@ -77,7 +79,7 @@ const pathLabels: Record<string, string> = {
 };
 
 /** Intermediate paths that group child routes but have no page of their own. */
-const nonNavigable = new Set(['/admin', '/reports', '/finance', '/admin/transcript']);
+const nonNavigable = new Set(['/admin', '/reports', '/finance', '/admin/transcript', '/settings']);
 
 interface BreadcrumbsProps {
   className?: string;

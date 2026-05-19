@@ -38,7 +38,7 @@ test.describe('Results approval pipeline', () => {
 
   // ── Tutor: Exam fields are locked ────────────────────────────────────────
 
-  test('tutor exam score fields are disabled', async ({ page }) => {
+  test('tutor sees only continuous assessment fields', async ({ page }) => {
     await login(page, 'tutor');
     await navigateTo(page, '#/results-entry');
 
@@ -46,10 +46,10 @@ test.describe('Results approval pipeline', () => {
     await page.waitForSelector('input[placeholder*="Search course"]', { timeout: 15_000 });
     await selectCourse(page, 'HAP 111');
 
-    // Check that at least some inputs are disabled (exam column)
-    const inputs = await getTableInputs(page);
-    const disabledInputs = inputs.filter(i => i.disabled);
-    expect(disabledInputs.length).toBeGreaterThan(0);
+    await expect(page.locator('table')).toContainText('Total CA (40%)');
+    await expect(page.locator('table')).toContainText('Quiz');
+    await expect(page.locator('table')).toContainText('Mid-Semester');
+    await expect(page.locator('table')).not.toContainText('Exam Raw Score');
   });
 
   // ── Admin: Enter exam scores and submit ──────────────────────────────────

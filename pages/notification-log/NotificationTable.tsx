@@ -1,4 +1,5 @@
 import React from 'react';
+import DOMPurify from 'dompurify';
 import { MailQueueEntry } from '../../services/notificationService';
 import { Badge, Card, EmptyState } from '../../components/ui';
 import {
@@ -195,7 +196,7 @@ export const NotificationTable: React.FC<NotificationTableProps> = ({
                                                         )}
                                                     </div>
                                                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-4 text-xs text-slate-600 dark:text-slate-400 max-h-48 overflow-y-auto">
-                                                        <div dangerouslySetInnerHTML={{ __html: entry.message?.html || '<em>No content</em>' }} />
+                                                        <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(entry.message?.html || '<em>No content</em>') }} />
                                                     </div>
                                                 </div>
                                             </td>

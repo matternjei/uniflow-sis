@@ -115,6 +115,18 @@ class AcademicResult(models.Model):
             models.Index(fields=['student', 'course_code'], name='idx_result_student_course'),
             models.Index(fields=['status', 'semester_id'], name='idx_result_status_sem'),
         ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['student', 'mount_id', 'registration_type', 'attempt_number'],
+                condition=~models.Q(mount_id=''),
+                name='uniq_result_student_mount_attempt',
+            ),
+            models.UniqueConstraint(
+                fields=['student', 'course_code', 'semester_id', 'registration_type', 'attempt_number'],
+                condition=models.Q(mount_id='', semester_id__gt=''),
+                name='uniq_result_student_course_sem_attempt',
+            ),
+        ]
 
     def __str__(self):
         return f'{self.student.student_id} | {self.course_code} | {self.grade} ({self.status})'
@@ -130,6 +142,14 @@ class AcademicResult(models.Model):
     ]
 
     def save(self, *args, **kwargs):
+        if self._state.adding and self.status == 'PUBLISHED':
+            prior_count = AcademicResult.objects.filter(
+                student=self.student,
+                course_code=self.course_code,
+                status='PUBLISHED',
+            ).count()
+            self.attempt_number = prior_count + 1
+
         if self.registration_type in ('TRAIL', 'RESIT'):
             raw_score = self.exam_score if self.exam_score is not None else self.score
             if raw_score is None:

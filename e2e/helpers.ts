@@ -90,28 +90,17 @@ export async function navigateTo(page: Page, route: string) {
   // Strip leading '#' if present (legacy hash-route format)
   const pathname = route.startsWith('#') ? route.slice(1) : route;
 
-  // Capture current main content to detect when it changes
-  const prevContent = await page.evaluate(() =>
-    document.querySelector('main')?.textContent?.slice(0, 100) || ''
-  );
+  await page.goto(pathname);
 
-  await page.evaluate((p) => {
-    window.history.pushState({}, '', p);
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  }, pathname);
-
-  // Wait for content to change from previous page AND not be loading
   await page.waitForFunction(
-    (prev) => {
+    () => {
       const main = document.querySelector('main');
       if (!main) return false;
       const text = main.textContent || '';
-      const changed = text.slice(0, 100) !== prev;
       const hasContent = text.trim().length > 30;
       const notLoading = !text.includes('Loading...') && !text.includes('Synchronizing');
-      return (changed || !prev) && hasContent && notLoading;
+      return hasContent && notLoading;
     },
-    prevContent,
     { timeout: 25_000 },
   );
 }
@@ -166,16 +155,23 @@ export async function login(page: Page, account: AccountKey) {
   await setReactInput(page, 'input[placeholder*="Index"]', id);
   await setReactInput(page, 'input[type="password"]', password);
   await page.waitForTimeout(1_000);
-  await clickButton(page, 'Sign In');
-  // Wait for dashboard to load (Sidebar appears)
-  await page.waitForFunction(
-    () => {
-      const isLogin = window.location.pathname.includes('login') || window.location.hash.includes('login');
-      const hasSidebar = !!document.querySelector('nav');
-      return !isLogin && hasSidebar;
-    },
-    { timeout: 30_000 },
-  );
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await clickButton(page, 'Sign In');
+    const didLogin = await page.waitForFunction(
+      () => {
+        const isLogin = window.location.pathname.includes('login') || window.location.hash.includes('login');
+        const hasShell = !!document.querySelector('nav') || !!document.querySelector('main');
+        return !isLogin && hasShell;
+      },
+      { timeout: 30_000 },
+    ).then(() => true).catch(() => false);
+
+    if (didLogin) break;
+    if (attempt === 1) throw new Error(`Login did not complete for ${id}`);
+    await page.waitForTimeout(1_000);
+  }
+
   await page.waitForTimeout(2_000);
 }
 

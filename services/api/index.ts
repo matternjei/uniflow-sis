@@ -17,5 +17,7 @@ export * from './notificationService';
 export * from './permissionsService';
 export * from './systemService';
 export * from './orchestration';
+export * from './promotionRulesService';
+export * from './dashboardAnalyticsService';
 export * from './automationService';
 export * from './resitManagementService';

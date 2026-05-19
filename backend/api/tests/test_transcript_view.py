@@ -270,6 +270,41 @@ def test_transcript_view_as_staff(api_client, setup_transcript_data):
     assert response.data['student_id'] == student.student_id
 
 
+@pytest.mark.django_db
+def test_regular_transcript_rejects_tutor(api_client, setup_transcript_data):
+    student = setup_transcript_data
+    url = reverse('student-transcript', kwargs={'student_id': student.student_id})
+    tutor = _role_user("regular_tutor", "Tutor")
+
+    api_client.force_authenticate(user=tutor)
+    response = api_client.get(url)
+
+    assert response.status_code == 403
+
+
+@pytest.mark.django_db
+def test_regular_transcript_management_roles(api_client, setup_transcript_data):
+    student = setup_transcript_data
+    student.department = "Nursing"
+    student.save(update_fields=['department'])
+    url = reverse('student-transcript', kwargs={'student_id': student.student_id})
+
+    for role in ("Registrar", "Principal"):
+        api_client.force_authenticate(user=_role_user(f"regular_{role.lower()}", role))
+        response = api_client.get(url)
+        assert response.status_code == 200
+
+    own_hod = _role_user("regular_hod_nursing", "HOD", department="Nursing")
+    api_client.force_authenticate(user=own_hod)
+    response = api_client.get(url)
+    assert response.status_code == 200
+
+    other_hod = _role_user("regular_hod_midwifery", "HOD", department="Midwifery")
+    api_client.force_authenticate(user=other_hod)
+    response = api_client.get(url)
+    assert response.status_code == 403
+
+
 def _role_user(username, group_name, *, department='Nursing', is_staff=True):
     user = User.objects.create_user(username=username, password="password", email=f"{username}@test.com")
     user.is_staff = is_staff

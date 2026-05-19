@@ -19,6 +19,11 @@ const POLL_INTERVAL_MS = 30_000;
 
 type Unsubscribe = () => void;
 
+function isUnauthenticatedPoll(error: unknown): boolean {
+    return error instanceof Error
+        && error.message.includes('Not authenticated: no Firebase user is signed in');
+}
+
 /** Helper: immediate fetch + setInterval, returns cleanup function. */
 function createPoller<T>(
     fetcher: () => Promise<T>,
@@ -34,7 +39,9 @@ function createPoller<T>(
             const data = await fetcher();
             if (active) { callback(data); hasDelivered = true; }
         } catch (e) {
-            console.warn('[subscriptionPolling] poll error:', e);
+            if (!isUnauthenticatedPoll(e)) {
+                console.warn('[subscriptionPolling] poll error:', e);
+            }
             if (!hasDelivered && active && opts.fallback !== undefined) {
                 callback(opts.fallback);
                 hasDelivered = true;

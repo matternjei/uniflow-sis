@@ -7,6 +7,7 @@ Verifies that:
 4. is_ca_published is correctly set
 """
 import json
+from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.contrib.auth.models import User, Group
 from rest_framework.test import APIClient
@@ -156,6 +157,26 @@ class TestBulkUpload(TestCase):
         self.assertEqual(result.midsem_score, 45)
         self.assertEqual(result.status, 'SUBMITTED')
         self.assertTrue(result.is_ca_published)
+
+    def test_database_rejects_duplicate_result_identity(self):
+        AcademicResult.objects.create(
+            student=self.student_profile,
+            course_code='NUR101',
+            semester_id='2025_2026_1',
+            mount_id=str(self.offering.id),
+            registration_type='REGULAR',
+            status='DRAFT',
+        )
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                AcademicResult.objects.create(
+                    student=self.student_profile,
+                    course_code='NUR101',
+                    semester_id='2025_2026_1',
+                    mount_id=str(self.offering.id),
+                    registration_type='REGULAR',
+                    status='DRAFT',
+                )
 
     def test_student_can_see_submitted_quiz_midsem(self):
         """After tutor submits, student should see results with quiz/midsem scores."""

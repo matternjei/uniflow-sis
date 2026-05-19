@@ -16,6 +16,12 @@ from django.contrib.contenttypes.models import ContentType
 
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
+from api.services.promotion_rules import (
+    get_current_academic_session,
+    get_resolved_promotion_rules,
+    resolve_programme_for_student,
+)
+from api.services import PromotionService
 from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
 
 
@@ -43,6 +49,75 @@ def _programme_duration_for(student):
     if match is None:
         match = Programme.objects.filter(name__iexact=programme).first()
     return match.duration_years if match else 3
+
+
+def _graduation_rules_for(student):
+    programme = resolve_programme_for_student(student)
+    session = get_current_academic_session()
+    return get_resolved_promotion_rules(programme, session)
+
+
+def _is_passing_result(result):
+    if result is None:
+        return False
+    if result.score is None:
+        return False
+    if float(result.score) < 50:
+        return False
+    if result.grade in ('E', 'F') or result.grade_letter in ('E', 'F'):
+        return False
+    return True
+
+
+def _course_label(course):
+    if not course:
+        return 'Unknown course'
+    return f'{course.code} - {course.title}' if getattr(course, 'title', '') else course.code
+
+
+def _graduation_course_gaps(student):
+    registrations = (
+        CourseRegistration.objects
+        .filter(student=student)
+        .select_related('offering__course')
+        .order_by('offering__year', 'offering__semester', 'offering__course__code')
+    )
+    results_by_code = {}
+    for result in (
+        AcademicResult.objects
+        .filter(student=student, status='PUBLISHED', is_active_for_gpa=True)
+        .order_by('course_code', '-published_at', '-updated_at', '-id')
+    ):
+        code = (result.course_code or '').strip().casefold()
+        if code and code not in results_by_code:
+            results_by_code[code] = result
+
+    unresolved = []
+    seen = set()
+    for registration in registrations:
+        course = getattr(registration.offering, 'course', None)
+        code = (getattr(course, 'code', '') or '').strip()
+        key = code.casefold()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        result = results_by_code.get(key)
+        if not _is_passing_result(result):
+            unresolved.append(_course_label(course))
+    return unresolved
+
+
+def _carried_forward_course_labels(student):
+    labels = []
+    for result in AcademicResult.objects.filter(student=student, is_carried_forward=True).order_by('course_code'):
+        course = Course.objects.filter(code=result.course_code).first()
+        labels.append(_course_label(course) if course else result.course_code)
+    return labels
+
+
+def _format_decimal(value):
+    text = f'{float(value):.2f}'.rstrip('0').rstrip('.')
+    return text if '.' in text else f'{text}.0'
 
 
 
@@ -214,33 +289,31 @@ class GraduationRecordViewSet(viewsets.ModelViewSet):
             student = StudentProfile.objects.get(student_id=student_id)
         except StudentProfile.DoesNotExist:
             return Response({'detail': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
-        # Check clearance
-        try:
-            clearance = ClearanceRecord.objects.get(student=student)
-            is_cleared = clearance.is_fully_cleared
-        except ClearanceRecord.DoesNotExist:
-            is_cleared = False
-        # Check holds
+        clearance = ClearanceRecord.objects.filter(student=student).first()
+        is_cleared = bool(clearance and clearance.is_fully_cleared)
         has_holds = Hold.objects.filter(student=student, is_active=True).exists()
         programme_duration = _programme_duration_for(student)
-        programme_complete = student.current_programme_year >= programme_duration
-        # Check CGPA
-        min_cgpa = 1.5
-        eligible = (
-            programme_complete
-            and is_cleared
-            and not has_holds
-            and student.cgpa >= min_cgpa
+        session = get_current_academic_session()
+        if session is None:
+            return Response({'detail': 'Academic session not found.'}, status=status.HTTP_404_NOT_FOUND)
+        result = PromotionService().graduation_eligibility_result(
+            student,
+            session,
+            programme_duration,
         )
         return Response({
-            'eligible': eligible,
+            'eligible': result['eligible'],
             'student_id': student_id,
             'cgpa': student.cgpa,
-            'min_cgpa': min_cgpa,
+            'min_cgpa': float(_graduation_rules_for(student)['cgpa_graduation']),
             'is_cleared': is_cleared,
             'has_holds': has_holds,
             'programme_duration_years': programme_duration,
-            'programme_complete': programme_complete,
+            'programme_complete': student.current_programme_year >= programme_duration,
+            'unresolved_courses': result['unresolved_courses'],
+            'carry_forward_courses': result['carry_forward_courses'],
+            'checks': result['checks'],
+            'reasons': result['reasons'],
         })
 
     @action(detail=False, methods=['post'], url_path='graduate', permission_classes=[IsAdminOrHOD])
@@ -254,6 +327,10 @@ class GraduationRecordViewSet(viewsets.ModelViewSet):
             student = StudentProfile.objects.get(pk=student_pk)
         except StudentProfile.DoesNotExist:
             return Response({'detail': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if _in_group(request.user, 'HOD') and not _in_group(request.user, 'Admin'):
+            staff_department = getattr(getattr(request.user, 'staff_profile', None), 'department', '')
+            if not staff_department or student.department.lower() != staff_department.lower():
+                return Response({'detail': 'You may only graduate students in your department.'}, status=status.HTTP_403_FORBIDDEN)
         if GraduationRecord.objects.filter(student=student).exists():
             return Response({'detail': 'Student already graduated.'}, status=status.HTTP_400_BAD_REQUEST)
         # Eligibility checks
@@ -276,10 +353,29 @@ class GraduationRecordViewSet(viewsets.ModelViewSet):
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        min_cgpa = 1.5
-        if student.cgpa < min_cgpa:
+        unresolved_courses = _graduation_course_gaps(student)
+        if unresolved_courses:
             return Response(
-                {'detail': f'Student CGPA ({student.cgpa}) is below the minimum ({min_cgpa}).'},
+                {'detail': f'Student has unresolved registered courses: {", ".join(unresolved_courses)}.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        carry_forward_courses = _carried_forward_course_labels(student)
+        if carry_forward_courses:
+            return Response(
+                {'detail': f'Student has uncleared carry-forward courses: {", ".join(carry_forward_courses)}.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        rules = _graduation_rules_for(student)
+        min_cgpa = float(rules['cgpa_graduation'])
+        student_cgpa = float(student.cgpa or 0)
+        if student_cgpa < min_cgpa:
+            return Response(
+                {
+                    'detail': (
+                        f'Student CGPA ({_format_decimal(student_cgpa)}) is below the '
+                        f'programme minimum for graduation ({_format_decimal(min_cgpa)}).'
+                    ),
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
         # Classify award

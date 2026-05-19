@@ -76,8 +76,17 @@ class PaymentCrossStudentGuardTests(TestCase):
     def setUp(self):
         _, self.alice = _student('uid_alice', 'ALICE01')
         _, self.bob = _student('uid_bob', 'BOB01')
+        self.alice.department = 'Nursing'
+        self.alice.save(update_fields=['department'])
+        self.bob.department = 'Midwifery'
+        self.bob.save(update_fields=['department'])
         self.alice_bill = StudentBill.objects.create(
             student=self.alice, semester_id='2025_2026_1',
+            total_amount=Decimal('1000'), paid_amount=Decimal('0'),
+            outstanding_amount=Decimal('1000'), status='UNPAID',
+        )
+        self.bob_bill = StudentBill.objects.create(
+            student=self.bob, semester_id='2025_2026_1',
             total_amount=Decimal('1000'), paid_amount=Decimal('0'),
             outstanding_amount=Decimal('1000'), status='UNPAID',
         )
@@ -125,6 +134,30 @@ class PaymentCrossStudentGuardTests(TestCase):
         self.assertEqual(pay.student_id, self.alice.id)
         self.assertEqual(pay.description, 'Manual payment')
 
+    def test_hod_finance_reads_and_writes_are_department_scoped(self):
+        hod = _staff('uid_hod_pay', 'HOD')
+        StaffProfile.objects.create(user=hod, firebase_uid='uid_hod_pay', role='HOD', department='Nursing')
+        self.client.force_authenticate(user=hod)
+
+        list_resp = self.client.get('/api/v1/bills/')
+        self.assertEqual(list_resp.status_code, 200)
+        rows = list_resp.json().get('results', list_resp.json())
+        student_ids = {row['student'] for row in rows}
+        self.assertIn(self.alice.id, student_ids)
+        self.assertNotIn(self.bob.id, student_ids)
+
+        create_resp = self.client.post('/api/v1/payments/', data={
+            'student': self.bob.pk,
+            'student_bill': self.bob_bill.pk,
+            'amount': '50.00',
+            'reference': 'PAY_HOD_CROSS_DEPT',
+            'description': 'blocked',
+            'channel': 'CASH',
+            'semester_id': '2025_2026_1',
+        }, format='json')
+        self.assertEqual(create_resp.status_code, 400)
+        self.assertFalse(PaymentRecord.objects.filter(reference='PAY_HOD_CROSS_DEPT').exists())
+
     def test_fully_paid_bill_rejects_extra_payment(self):
         PaymentRecord.objects.create(
             student=self.alice,
@@ -147,18 +180,13 @@ class PaymentCrossStudentGuardTests(TestCase):
         self.assertIn('amount', resp.json())
 
     def test_bill_item_list_filters_by_bill(self):
-        bob_bill = StudentBill.objects.create(
-            student=self.bob, semester_id='2025_2026_1',
-            total_amount=Decimal('1000'), paid_amount=Decimal('0'),
-            outstanding_amount=Decimal('1000'), status='UNPAID',
-        )
         fee = FeeItem.objects.create(name='Tuition', amount=Decimal('1000'), semester_id='2025_2026_1')
         StudentBillItem.objects.create(
             bill=self.alice_bill, student=self.alice, semester_id='2025_2026_1',
             fee_item=fee, fee_name='Tuition', amount=Decimal('1000'),
         )
         StudentBillItem.objects.create(
-            bill=bob_bill, student=self.bob, semester_id='2025_2026_1',
+            bill=self.bob_bill, student=self.bob, semester_id='2025_2026_1',
             fee_item=fee, fee_name='Tuition', amount=Decimal('1000'),
         )
         resp = self.client.get('/api/v1/bill-items/', {'bill': self.alice_bill.pk})

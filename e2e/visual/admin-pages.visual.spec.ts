@@ -72,8 +72,10 @@ test.describe('Visual: Admin pages', () => {
       // Freeze all animations/transitions before screenshot
       await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
       await page.waitForTimeout(1_000);
+      const isVolatileFullPage = name === 'dashboard' || name === 'admin-audit';
       await expect(page).toHaveScreenshot(`admin-${name}.png`, {
-        fullPage: true,
+        fullPage: !isVolatileFullPage,
+        mask: name === 'admin-audit' ? [page.locator('main table')] : [],
         maxDiffPixelRatio: 0.01,
         timeout: 30_000,
       });

@@ -16,6 +16,7 @@ from django.contrib.contenttypes.models import ContentType
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
 from api.services import RegistrationCompletenessService
+from api.services.promotion_rules import get_resolved_promotion_rules_with_sources
 from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
 
 
@@ -45,6 +46,45 @@ def _hod_department_name(user) -> str:
     staff = StaffProfile.objects.filter(user=user).first()
     return (staff.department if staff else '').strip()
 
+
+def _programme_department_name(programme_id: str) -> str:
+    raw_programme_id = str(programme_id or '').strip()
+    if not raw_programme_id:
+        return ''
+    programme = None
+    if raw_programme_id.isdigit():
+        programme = Programme.objects.select_related('department').filter(pk=int(raw_programme_id)).first()
+    if programme is None:
+        programme = Programme.objects.select_related('department').filter(
+            legacy_firestore_id=raw_programme_id
+        ).first()
+    if programme is None:
+        programme = Programme.objects.select_related('department').filter(
+            name__iexact=raw_programme_id
+        ).first()
+    if programme is None or not programme.department_id:
+        return ''
+    return (programme.department.name or '').strip()
+
+
+def _enforce_hod_registration_scope(user, student, offerings):
+    if not _in_group(user, 'HOD') or _in_group(user, 'Admin', 'Registrar'):
+        return
+    hod_dept = _hod_department_name(user)
+    student_dept = (getattr(student, 'department', '') or '').strip()
+    if not hod_dept or not student_dept or hod_dept.casefold() != student_dept.casefold():
+        raise PermissionDenied('HODs may manage registrations only for students in their department.')
+
+    for offering in offerings:
+        course = getattr(offering, 'course', None)
+        course_dept = (getattr(course, 'department', '') or '').strip()
+        if not course_dept or hod_dept.casefold() != course_dept.casefold():
+            raise PermissionDenied('HODs may manage registrations only for offerings in their department.')
+        programme_id = getattr(offering, 'programme_id', '') or ''
+        if programme_id:
+            programme_dept = _programme_department_name(programme_id)
+            if not programme_dept or hod_dept.casefold() != programme_dept.casefold():
+                raise PermissionDenied('HODs may manage registrations only for programmes in their department.')
 
 
 class CourseViewSet(viewsets.ModelViewSet):
@@ -504,6 +544,7 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
         registration = self.get_object()
         user = request.user
         is_staff = _in_group(user, 'Admin', 'HOD', 'Registrar')
+        _enforce_hod_registration_scope(user, registration.student, [registration.offering])
         if not is_staff:
             if registration.student.firebase_uid != user.username:
                 return Response(
@@ -639,6 +680,7 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
         offerings = list(CourseOffering.objects.filter(id__in=offering_ids).select_related('course'))
         if len(offerings) != len(set(offering_ids)):
             return Response({'detail': 'One or more course offerings were not found.'}, status=status.HTTP_400_BAD_REQUEST)
+        _enforce_hod_registration_scope(request.user, profile, offerings)
         first = offerings[0]
         semester_id = first.standard_semester_id
         academic_year = f'{first.year}/{first.year + 1}'
@@ -726,6 +768,7 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
 
         student: StudentProfile = serializer.validated_data['student']
         offering: CourseOffering = serializer.validated_data['offering']
+        _enforce_hod_registration_scope(request.user, student, [offering])
 
         # Non-admin/HOD students may only register themselves
         if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
@@ -956,5 +999,66 @@ class AcademicConfigViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND,
             )
         return Response(AcademicConfigSerializer(cfg).data)
+
+
+class PromotionRuleConfigViewSet(viewsets.ModelViewSet):
+    queryset = PromotionRuleConfig.objects.select_related(
+        'programme',
+        'academic_session',
+        'updated_by',
+    ).all()
+    serializer_class = PromotionRuleConfigSerializer
+    permission_classes = [IsAdminGroup]
+    filter_backends = [filters.OrderingFilter]
+    ordering_fields = ['scope', 'programme__name', 'academic_session__start_year', 'updated_at']
+    ordering = ['scope', 'programme__name', 'academic_session__start_year']
+
+    def perform_create(self, serializer):
+        serializer.save(updated_by=self.request.user)
+
+    def perform_update(self, serializer):
+        serializer.save(updated_by=self.request.user)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.scope == PromotionRuleConfig.SCOPE_SYSTEM:
+            return Response(
+                {'detail': 'The system default promotion rules cannot be deleted.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return super().destroy(request, *args, **kwargs)
+
+    @action(detail=False, methods=['get'], url_path='resolved')
+    def resolved(self, request):
+        programme_id = request.query_params.get('programme_id')
+        session_id = request.query_params.get('session_id')
+        if not programme_id:
+            return Response({'detail': 'programme_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not session_id:
+            return Response({'detail': 'session_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            programme = Programme.objects.get(pk=int(programme_id))
+        except (TypeError, ValueError, Programme.DoesNotExist):
+            return Response({'detail': 'Programme not found.'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            session = AcademicSession.objects.get(pk=int(session_id))
+        except (TypeError, ValueError, AcademicSession.DoesNotExist):
+            return Response({'detail': 'Academic session not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        resolved = get_resolved_promotion_rules_with_sources(programme, session)
+        values = resolved['values']
+        sources = resolved['sources']
+        return Response({
+            'programme_id': programme.id,
+            'programme_name': programme.name,
+            'academic_session_id': session.id,
+            'academic_session_label': session.label,
+            'values': values,
+            'sources': sources,
+            'rules': [
+                {'key': field, 'value': values[field], 'source': sources[field]}
+                for field in values
+            ],
+        })
 
 

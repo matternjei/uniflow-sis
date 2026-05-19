@@ -1,11 +1,14 @@
-import React, { useState, useEffect } from 'react';
-import { Student, AcademicStanding, UserRole, getGraduatingLevel } from '../types';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Student, AcademicStanding, UserRole, AcademicSession, PromotionCardStatus } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { Navigate } from 'react-router-dom';
 import { PageHeader, Badge, Button, Card, Modal, EmptyState, ConfirmDialog } from '../components/ui';
 import BatchPromotionPanel from '../components/admin/BatchPromotionPanel';
 import {
+    demoteStudent,
+    fetchAcademicSessions,
     fetchStudents,
+    getPromotionCardStatus,
     updateStudentAcademicStanding,
     promoteStudent,
     graduateStudent,
@@ -32,7 +35,13 @@ const StudentPromotions: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [activeFilter, setActiveFilter] = useState<FilterCategory>('ALL');
   const [eligibilityModal, setEligibilityModal] = useState<{ studentId: string; studentName: string; type: 'promote' | 'graduate'; result: EligibilityResult } | null>(null);
+  const [eligibilityStudentPk, setEligibilityStudentPk] = useState<number | null>(null);
   const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [sessions, setSessions] = useState<AcademicSession[]>([]);
+  const [statusSessionId, setStatusSessionId] = useState('');
+  const [cardStatuses, setCardStatuses] = useState<PromotionCardStatus[]>([]);
+  const [statusLoading, setStatusLoading] = useState(false);
+  const [expandedChecks, setExpandedChecks] = useState<Record<string, boolean>>({});
 
   // ConfirmDialog state
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
@@ -71,7 +80,10 @@ const StudentPromotions: React.FC = () => {
     const loadStudents = async () => {
         setLoading(true);
         try {
-            const fetchedStudents = await fetchStudents();
+            const [fetchedStudents, fetchedSessions] = await Promise.all([
+                fetchStudents(),
+                fetchAcademicSessions(),
+            ]);
             let processedStudents: StudentWithSuggestion[];
             processedStudents = fetchedStudents.map((u: any) => {
                 const studentData = {
@@ -89,6 +101,10 @@ const StudentPromotions: React.FC = () => {
                 return { ...studentData, suggestedStanding: calculateSuggestedStanding(studentData) };
             });
             setStudents(processedStudents);
+            setSessions(fetchedSessions);
+            if (!statusSessionId && fetchedSessions[0]?.id) {
+                setStatusSessionId(String(fetchedSessions[0].id));
+            }
         } catch (error) {
             console.error('Failed to load students:', error);
         } finally {
@@ -97,6 +113,28 @@ const StudentPromotions: React.FC = () => {
     };
     loadStudents();
   }, []);
+
+  const refreshCardStatuses = async (sessionId = statusSessionId) => {
+      if (!sessionId) return;
+      setStatusLoading(true);
+      try {
+          const response = await getPromotionCardStatus(sessionId);
+          setCardStatuses(response.students);
+      } catch (error) {
+          console.error('Failed to load promotion card status:', error);
+          showToast(error instanceof Error ? error.message : 'Failed to load card status.', 'error');
+      } finally {
+          setStatusLoading(false);
+      }
+  };
+
+  useEffect(() => {
+      refreshCardStatuses(statusSessionId);
+  }, [statusSessionId]);
+
+  const cardStatusByStudentId = useMemo(() => {
+      return new Map(cardStatuses.map((status) => [status.studentId, status]));
+  }, [cardStatuses]);
 
   const handleAction = (studentId: string, newStatus: AcademicStanding, reason: string) => {
     setPendingAction(() => async () => {
@@ -108,6 +146,7 @@ const StudentPromotions: React.FC = () => {
             academicStanding: newStatus,
             isDeferred: newStatus === AcademicStanding.DEFERRED ? true : (newStatus === AcademicStanding.GOOD_STANDING ? false : s.isDeferred)
         } : s));
+        await refreshCardStatuses();
       } catch (err) {
         console.error('Failed to update standing:', err);
         showToast('Failed to save. Please try again.', 'error');
@@ -129,6 +168,7 @@ const StudentPromotions: React.FC = () => {
               isDeferred: false,
               status: 'Active' as const
           } : s));
+          await refreshCardStatuses();
       } catch (err) {
           console.error('Failed to restore standing:', err);
           showToast('Failed to save. Please try again.', 'error');
@@ -140,11 +180,13 @@ const StudentPromotions: React.FC = () => {
   };
 
   const handleCheckEligibility = async (student: StudentWithSuggestion, type: 'promote' | 'graduate') => {
+      const cardStatus = cardStatusByStudentId.get(student.studentId);
       setCheckingId(student.id);
       try {
           const result = type === 'promote'
-              ? await checkPromotionEligibility(student.id, student)
+              ? await checkPromotionEligibility(student.id, student, statusSessionId)
               : await checkGraduationEligibility(student.id, student);
+          setEligibilityStudentPk(cardStatus?.studentPk ?? null);
           setEligibilityModal({ studentId: student.id, studentName: student.name, type, result });
       } catch (err: unknown) {
           showToast(err instanceof Error ? err.message : 'Failed to check eligibility.', 'error');
@@ -159,7 +201,7 @@ const StudentPromotions: React.FC = () => {
       setSavingId(eligibilityModal.studentId);
       try {
           if (eligibilityModal.type === 'promote') {
-              await promoteStudent(eligibilityModal.studentId);
+              await promoteStudent(eligibilityModal.studentId, statusSessionId);
               setStudents(prev => prev.map(s => s.id === eligibilityModal.studentId
                   ? { ...s, level: (s.level ?? 100) + 100 }
                   : s));
@@ -180,17 +222,43 @@ const StudentPromotions: React.FC = () => {
                   setSavingId(null);
                   return;
               }
-              await graduateStudent(eligibilityModal.studentId);
+              await graduateStudent(String(eligibilityStudentPk ?? eligibilityModal.studentId));
               setStudents(prev => prev.map(s => s.id === eligibilityModal.studentId
                   ? { ...s, status: 'Alumni', academicStanding: AcademicStanding.GRADUATED }
                   : s));
           }
           setEligibilityModal(null);
+          setEligibilityStudentPk(null);
+          await refreshCardStatuses();
       } catch (err: unknown) {
           showToast(err instanceof Error ? err.message : 'Action failed. Please try again.', 'error');
       } finally {
           setSavingId(null);
       }
+  };
+
+  const handleDemoteYear = (student: StudentWithSuggestion) => {
+    const status = cardStatusByStudentId.get(student.studentId);
+    setPendingAction(() => async () => {
+      setSavingId(student.id);
+      try {
+        await demoteStudent(student.studentId);
+        setStudents(prev => prev.map(s => s.id === student.id ? {
+            ...s,
+            level: Math.max(100, (s.level ?? 100) - 100),
+        } : s));
+        await refreshCardStatuses();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Failed to demote student.', 'error');
+      } finally {
+        setSavingId(null);
+      }
+    });
+    setConfirmConfig({
+      title: 'Demote Programme Year',
+      message: status?.actions.demoteYearLabel || 'Demote this student to the previous programme year?',
+      variant: 'warning',
+    });
   };
 
   // --- FILTER LOGIC ---
@@ -313,7 +381,7 @@ const StudentPromotions: React.FC = () => {
           <>
             <p className="text-sm text-slate-500 mb-4">{eligibilityModal.studentName}</p>
             <div className="space-y-2">
-              {eligibilityModal.result.checks.map((check, i) => (
+              {(eligibilityModal.result.checks ?? []).map((check, i) => (
                 <div key={i} className={`flex items-start gap-3 p-2.5 rounded-lg text-sm ${check.passed ? 'bg-emerald-50 dark:bg-emerald-900/20' : 'bg-red-50 dark:bg-red-900/20'}`}>
                   <i className={`fa-solid mt-0.5 shrink-0 ${check.passed ? 'fa-circle-check text-emerald-600' : 'fa-circle-xmark text-red-500'}`}></i>
                   <div>
@@ -337,7 +405,13 @@ const StudentPromotions: React.FC = () => {
         }
       />
 
-      <BatchPromotionPanel />
+      <BatchPromotionPanel sessionId={statusSessionId} onSessionChange={setStatusSessionId} />
+
+      {statusLoading && (
+        <Card padding="sm">
+          <p className="text-sm text-slate-500">Refreshing individual promotion status...</p>
+        </Card>
+      )}
 
       {/* SMART FILTER DASHBOARD */}
       <div className="space-y-2">
@@ -395,6 +469,9 @@ const StudentPromotions: React.FC = () => {
                 const suggested = student.suggestedStanding;
                 const isMatch = suggested === student.academicStanding;
                 const degreeClass = getDegreeClassification(student.cgpa);
+                const cardStatus = cardStatusByStudentId.get(student.studentId);
+                const statusChecks = cardStatus?.checks ?? [];
+                const topBlockers = cardStatus?.blockers?.slice(0, 3) ?? [];
                 
                 return (
                     <Card key={student.id} padding="none" className="overflow-hidden flex flex-col md:flex-row">
@@ -419,7 +496,7 @@ const StudentPromotions: React.FC = () => {
                             </div>
                             
                             {/* Metrics */}
-                            <div className="grid grid-cols-3 gap-4 mt-6">
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
                                 <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
                                     <p className="text-xs text-slate-500 uppercase font-bold">CGPA</p>
                                     <p className={`text-xl font-bold ${student.cgpa < 1.5 ? 'text-red-500' : 'text-slate-900 dark:text-white'}`}>
@@ -438,6 +515,71 @@ const StudentPromotions: React.FC = () => {
                                         {student.failedCoursesCount}
                                     </p>
                                 </div>
+                                <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg">
+                                    <p className="text-xs text-slate-500 uppercase font-bold">Programme Year</p>
+                                    <p className="text-xl font-bold text-slate-900 dark:text-white">
+                                        {cardStatus?.currentYear ?? Math.max(1, Math.round((student.level ?? 100) / 100))}
+                                        <span className="text-xs font-normal text-slate-400">
+                                            /{cardStatus?.programmeDurationYears ?? '-'}
+                                        </span>
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="mt-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 p-3">
+                                <div className="flex items-start justify-between gap-3">
+                                    <div>
+                                        <p className="text-xs text-slate-500 uppercase font-bold">Current Status</p>
+                                        <p className="font-semibold text-slate-900 dark:text-white">
+                                            {cardStatus?.statusLabel ?? 'Status unavailable'}
+                                        </p>
+                                    </div>
+                                    {cardStatus && (
+                                        <Badge variant={cardStatus.actions.canPromote || cardStatus.actions.canGraduate ? 'success' : 'warning'}>
+                                            {cardStatus.primaryAction.replace(/_/g, ' ')}
+                                        </Badge>
+                                    )}
+                                </div>
+                                <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                                    {cardStatus?.reason ?? 'Select an evaluation session to load current eligibility.'}
+                                </p>
+                                {topBlockers.length > 0 && (
+                                    <ul className="mt-2 space-y-1 text-xs text-red-600 dark:text-red-300">
+                                        {topBlockers.map((blocker) => (
+                                            <li key={blocker} className="flex gap-2">
+                                                <i className="fa-solid fa-circle-exclamation mt-0.5"></i>
+                                                <span>{blocker}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                                {cardStatus?.carryForwardCourseCodes?.length ? (
+                                    <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                                        Carry-forward: {cardStatus.carryForwardCourseCodes.join(', ')}
+                                    </p>
+                                ) : null}
+                                {statusChecks.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setExpandedChecks((prev) => ({ ...prev, [student.studentId]: !prev[student.studentId] }))}
+                                        className="mt-3 text-xs font-semibold text-brand-700 dark:text-brand-300"
+                                    >
+                                        {expandedChecks[student.studentId] ? 'Hide details' : 'View details'}
+                                    </button>
+                                )}
+                                {expandedChecks[student.studentId] && (
+                                    <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2">
+                                        {statusChecks.map((check) => (
+                                            <div key={`${check.code}-${check.label}`} className={`rounded-md p-2 text-xs border ${check.passed ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/20' : 'border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/20'}`}>
+                                                <div className={`font-semibold ${check.passed ? 'text-emerald-800 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'}`}>
+                                                    <i className={`fa-solid ${check.passed ? 'fa-circle-check' : 'fa-circle-xmark'} mr-1`}></i>
+                                                    {check.label}
+                                                </div>
+                                                <p className="mt-1 text-slate-600 dark:text-slate-300">{check.detail}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         </div>
 
@@ -466,40 +608,60 @@ const StudentPromotions: React.FC = () => {
                                 </div>
                             )}
 
-                            {/* Promote / Graduate */}
-                            {(() => {
-                                const finalLevel = getGraduatingLevel(student.program);
-                                const isAtFinalLevel = (student.level ?? 100) >= finalLevel;
-                                const isAlreadyGraduated = student.academicStanding === AcademicStanding.GRADUATED || student.status === 'Alumni';
-                                return !isAlreadyGraduated && (
-                                    <Button
-                                        variant="primary"
-                                        fullWidth
-                                        onClick={() => handleCheckEligibility(student, isAtFinalLevel ? 'graduate' : 'promote')}
-                                        disabled={savingId === student.id || checkingId === student.id}
-                                        loading={checkingId === student.id}
-                                        icon={isAtFinalLevel ? 'fa-solid fa-graduation-cap' : 'fa-solid fa-arrow-up'}
-                                        className={isAtFinalLevel ? 'bg-emerald-600 hover:bg-emerald-700' : ''}
-                                    >
-                                        {checkingId === student.id
-                                            ? 'Checking...'
-                                            : isAtFinalLevel
-                                                ? 'Graduate Student'
-                                                : `Promote to Level ${(student.level ?? 100) + 100}`
-                                        }
-                                    </Button>
-                                );
-                            })()}
+                            {cardStatus && !cardStatus.actions.canPromote && !cardStatus.actions.canGraduate && (
+                                <div className="rounded-md border border-amber-200 bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/20 p-3 text-xs text-amber-800 dark:text-amber-200">
+                                    {cardStatus.primaryAction === 'GRADUATE' && cardStatus.actions.graduateReason
+                                        ? cardStatus.actions.graduateReason
+                                        : cardStatus.primaryAction === 'PROMOTE' && cardStatus.actions.promoteReason
+                                          ? cardStatus.actions.promoteReason
+                                          : cardStatus.reason}
+                                </div>
+                            )}
+
+                            {cardStatus?.actions.canGraduate ? (
+                                <Button
+                                    variant="primary"
+                                    fullWidth
+                                    onClick={() => handleCheckEligibility(student, 'graduate')}
+                                    disabled={savingId === student.id || checkingId === student.id}
+                                    loading={checkingId === student.id}
+                                    icon="fa-solid fa-graduation-cap"
+                                    className="bg-emerald-600 hover:bg-emerald-700"
+                                >
+                                    {checkingId === student.id ? 'Checking...' : cardStatus.actions.graduateLabel}
+                                </Button>
+                            ) : cardStatus?.actions.canPromote ? (
+                                <Button
+                                    variant="primary"
+                                    fullWidth
+                                    onClick={() => handleCheckEligibility(student, 'promote')}
+                                    disabled={savingId === student.id || checkingId === student.id}
+                                    loading={checkingId === student.id}
+                                    icon="fa-solid fa-arrow-up"
+                                >
+                                    {checkingId === student.id ? 'Checking...' : cardStatus.actions.promoteLabel}
+                                </Button>
+                            ) : (
+                                <Button
+                                    variant="secondary"
+                                    fullWidth
+                                    disabled
+                                    icon="fa-solid fa-lock"
+                                    title={cardStatus?.actions.promoteReason || cardStatus?.actions.graduateReason || cardStatus?.reason}
+                                >
+                                    {cardStatus?.primaryAction === 'BLOCKED' ? 'Promotion Unavailable' : cardStatus?.statusLabel ?? 'Status Unavailable'}
+                                </Button>
+                            )}
 
                             <div className="grid grid-cols-2 gap-2">
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => handleAction(student.id, AcademicStanding.REPEAT, 'Manual Demotion')}
-                                    disabled={savingId === student.id}
+                                    onClick={() => handleAction(student.id, AcademicStanding.REPEAT, 'Set Repeat')}
+                                    disabled={savingId === student.id || cardStatus?.actions.canSetRepeat === false}
                                     loading={savingId === student.id}
                                 >
-                                    Force Repeat
+                                    Set Repeat
                                 </Button>
                                 <Button
                                     variant="outline"
@@ -529,6 +691,21 @@ const StudentPromotions: React.FC = () => {
                                     Rejoin
                                 </Button>
                             </div>
+                            {user?.role === UserRole.ADMIN && (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    fullWidth
+                                    onClick={() => handleDemoteYear(student)}
+                                    disabled={savingId === student.id || cardStatus?.actions.canDemoteYear === false}
+                                    title={cardStatus?.actions.demoteYearReason}
+                                >
+                                    {cardStatus?.actions.demoteYearLabel ?? 'Demote Year'}
+                                </Button>
+                            )}
+                            {cardStatus?.actions.canDemoteYear === false && user?.role === UserRole.ADMIN && (
+                                <p className="text-xs text-slate-500">{cardStatus.actions.demoteYearReason}</p>
+                            )}
                         </div>
                     </Card>
                 );

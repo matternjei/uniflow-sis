@@ -194,6 +194,102 @@ class RegistrationCompletenessTests(TestCase):
         seen = [row['student_id'] for row in body['complete'] + body['incomplete']]
         self.assertEqual(seen, ['REG001'])
 
+    def test_hod_registration_writes_are_department_scoped(self):
+        hod = User.objects.create_user('hod_reg_nursing', password='x', is_staff=True)
+        hod.groups.add(group('HOD'))
+        StaffProfile.objects.create(user=hod, firebase_uid='hod_reg_nursing', role='HOD', department='Nursing')
+        client = APIClient()
+        client.force_authenticate(hod)
+
+        create_resp = client.post(
+            '/api/v1/registrations/',
+            data={
+                'student': self.student.pk,
+                'offering': self.offering_a.pk,
+                'registration_type': 'REGULAR',
+            },
+            format='json',
+        )
+        self.assertEqual(create_resp.status_code, 201, create_resp.content)
+
+        reg = CourseRegistration.objects.get(student=self.student, offering=self.offering_a)
+        delete_resp = client.delete(f'/api/v1/registrations/{reg.pk}/')
+        self.assertEqual(delete_resp.status_code, 204, delete_resp.content)
+
+        finalize_resp = client.post(
+            '/api/v1/registrations/finalize/',
+            data={'student': self.student.pk, 'offerings': [self.offering_a.pk, self.offering_b.pk]},
+            format='json',
+        )
+        self.assertEqual(finalize_resp.status_code, 200, finalize_resp.content)
+        self.assertEqual(CourseRegistration.objects.filter(student=self.student).count(), 2)
+
+    def test_hod_cross_department_registration_write_fails_before_mutation(self):
+        other_dept = Department.objects.create(name='Midwifery', code='MID')
+        other_programme = Programme.objects.create(
+            name='BSc Midwifery',
+            award_type='BSC',
+            department=other_dept,
+            duration_years=4,
+        )
+        other_course = Course.objects.create(code='MID101', title='Midwifery One', credits=3, department='Midwifery')
+        other_offering = CourseOffering.objects.create(
+            course=other_course,
+            semester='1',
+            year=2025,
+            level=100,
+            programme_id=str(other_programme.id),
+            is_registration_open=True,
+        )
+        other_course_2 = Course.objects.create(code='MID102', title='Midwifery Two', credits=3, department='Midwifery')
+        other_offering_2 = CourseOffering.objects.create(
+            course=other_course_2,
+            semester='1',
+            year=2025,
+            level=100,
+            programme_id=str(other_programme.id),
+            is_registration_open=True,
+        )
+        other_user = User.objects.create_user('mid_student_reg', password='x')
+        other_student = StudentProfile.objects.create(
+            user=other_user,
+            firebase_uid='mid_student_reg',
+            student_id='MIDREG001',
+            level=100,
+            status='Active',
+            department='Midwifery',
+            program=str(other_programme.id),
+        )
+        existing = CourseRegistration.objects.create(student=other_student, offering=other_offering)
+
+        hod = User.objects.create_user('hod_cross_nursing', password='x', is_staff=True)
+        hod.groups.add(group('HOD'))
+        StaffProfile.objects.create(user=hod, firebase_uid='hod_cross_nursing', role='HOD', department='Nursing')
+        client = APIClient()
+        client.force_authenticate(hod)
+
+        create_resp = client.post(
+            '/api/v1/registrations/',
+            data={
+                'student': other_student.pk,
+                'offering': other_offering_2.pk,
+                'registration_type': 'REGULAR',
+            },
+            format='json',
+        )
+        self.assertEqual(create_resp.status_code, 403)
+
+        delete_resp = client.delete(f'/api/v1/registrations/{existing.pk}/')
+        self.assertEqual(delete_resp.status_code, 403)
+
+        finalize_resp = client.post(
+            '/api/v1/registrations/finalize/',
+            data={'student': other_student.pk, 'offerings': [other_offering.pk]},
+            format='json',
+        )
+        self.assertEqual(finalize_resp.status_code, 403)
+        self.assertTrue(CourseRegistration.objects.filter(pk=existing.pk).exists())
+
     def test_completeness_department_filter_accepts_programme_unit_name(self):
         bsc_user = User.objects.create_user('bsc_student', password='x')
         bsc_programme = Programme.objects.create(

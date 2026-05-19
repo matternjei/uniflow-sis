@@ -55,6 +55,53 @@ test.describe('UI features', () => {
 
   // ── Mobile responsive sidebar ────────────────────────────────────────────
 
+  test('desktop sidebar hides completely, persists, and restores', async ({ page }) => {
+    await login(page, 'admin');
+    await page.evaluate(() => localStorage.removeItem('uniflow_sidebar_collapsed'));
+    await page.reload();
+    await page.waitForSelector('aside[aria-label="Main navigation"]', { timeout: 10_000 });
+
+    const sidebar = page.locator('aside[aria-label="Main navigation"]');
+    const hideButton = page.getByRole('button', { name: 'Hide sidebar', exact: true });
+    await expect(sidebar).toBeVisible();
+    await expect(hideButton).toBeVisible();
+
+    const expandedWidth = await sidebar.boundingBox();
+    expect(expandedWidth?.width).toBeGreaterThan(200);
+
+    await hideButton.click();
+    await expect(page.getByRole('button', { name: 'Show sidebar', exact: true })).toBeVisible();
+    await page.waitForFunction(() => {
+      const sidebar = document.querySelector('aside[aria-label="Main navigation"]');
+      const shell = document.querySelector('main')?.parentElement;
+      return !!shell
+        && sidebar?.getBoundingClientRect().width === 0
+        && getComputedStyle(shell).marginLeft === '0px'
+        && localStorage.getItem('uniflow_sidebar_collapsed') === 'true';
+    });
+
+    await navigateTo(page, '/approvals');
+    expect(await page.evaluate(() => localStorage.getItem('uniflow_sidebar_collapsed'))).toBe('true');
+
+    await page.reload();
+    await page.waitForFunction(() => {
+      const sidebar = document.querySelector('aside[aria-label="Main navigation"]');
+      const shell = document.querySelector('main')?.parentElement;
+      return !!shell
+        && sidebar?.getBoundingClientRect().width === 0
+        && getComputedStyle(shell).marginLeft === '0px'
+        && localStorage.getItem('uniflow_sidebar_collapsed') === 'true';
+    });
+
+    await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
+    await page.waitForFunction(() => {
+      const sidebar = document.querySelector('aside[aria-label="Main navigation"]');
+      return (sidebar?.getBoundingClientRect().width ?? 0) > 200
+        && localStorage.getItem('uniflow_sidebar_collapsed') === 'false';
+    });
+    await expect(page.getByRole('button', { name: 'Hide sidebar', exact: true })).toBeVisible();
+  });
+
   test('sidebar collapses on mobile viewport', async ({ page }) => {
     await login(page, 'admin');
 
@@ -77,6 +124,28 @@ test.describe('UI features', () => {
     expect(mainVisible).toBe(true);
 
     // Reset viewport
+    await page.setViewportSize({ width: 1280, height: 800 });
+  });
+
+  test('mobile sidebar drawer remains independent from desktop collapsed state', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await login(page, 'admin');
+    await page.evaluate(() => localStorage.setItem('uniflow_sidebar_collapsed', 'true'));
+    await page.reload();
+    await page.waitForSelector('main', { timeout: 10_000 });
+
+    await expect(page.getByRole('button', { name: 'Show sidebar', exact: true })).toBeHidden();
+
+    const openButton = page.getByRole('button', { name: 'Open navigation menu', exact: true });
+    await expect(openButton).toBeVisible();
+    await openButton.click();
+
+    await page.waitForFunction(() => {
+      const sidebar = document.querySelector('aside[aria-label="Main navigation"]');
+      const rect = sidebar?.getBoundingClientRect();
+      return !!rect && rect.width > 200 && rect.left >= -1;
+    });
+
     await page.setViewportSize({ width: 1280, height: 800 });
   });
 

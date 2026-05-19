@@ -117,7 +117,7 @@ test.describe('Tutor flows', () => {
 
   test('tutor analytics page loads', async ({ page }) => {
     await navigateTo(page, '#/tutor-analytics');
-    await expectMainContent(page, 'Tutor');
+    await expectMainContent(page, 'My Performance Review');
     await expectNoVisibleErrors(page);
   });
 

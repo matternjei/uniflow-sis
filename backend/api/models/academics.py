@@ -2,6 +2,7 @@
 UniFlow SIS — Academics domain models.
 """
 
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db import transaction
 from django.contrib.auth.models import User
@@ -301,6 +302,136 @@ class AcademicConfig(models.Model):
 
     def __str__(self):
         return f'{self.academic_year} Sem {self.semester} ({"Open" if self.is_open else "Closed"})'
+
+
+class PromotionRuleConfig(models.Model):
+    """Promotion and graduation thresholds with scoped inheritance."""
+
+    SCOPE_SYSTEM = 'SYSTEM'
+    SCOPE_PROGRAMME = 'PROGRAMME'
+    SCOPE_SESSION = 'SESSION'
+    SCOPE_CHOICES = [
+        (SCOPE_SYSTEM, 'System Default'),
+        (SCOPE_PROGRAMME, 'Programme Override'),
+        (SCOPE_SESSION, 'Session Override'),
+    ]
+
+    scope = models.CharField(max_length=20, choices=SCOPE_CHOICES)
+    programme = models.ForeignKey(
+        Programme,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name='promotion_rule_configs',
+    )
+    academic_session = models.ForeignKey(
+        AcademicSession,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name='promotion_rule_configs',
+    )
+    cgpa_withdrawal = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    cgpa_repeat = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    cgpa_promotion = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    cgpa_graduation = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    failed_courses_repeat = models.IntegerField(null=True, blank=True)
+    failed_courses_withdrawal = models.IntegerField(null=True, blank=True)
+    carry_forward_limit = models.IntegerField(null=True, blank=True)
+    attendance_days_limit = models.IntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='updated_promotion_rule_configs',
+    )
+
+    class Meta:
+        ordering = ['scope', 'programme__name', 'academic_session__start_year']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['scope'],
+                condition=models.Q(scope='SYSTEM'),
+                name='unique_system_promotion_rule_config',
+            ),
+            models.UniqueConstraint(
+                fields=['scope', 'programme'],
+                condition=models.Q(scope='PROGRAMME'),
+                name='unique_programme_promotion_rule_config',
+            ),
+            models.UniqueConstraint(
+                fields=['scope', 'programme', 'academic_session'],
+                condition=models.Q(scope='SESSION'),
+                name='unique_session_promotion_rule_config',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(scope='SYSTEM', programme__isnull=True, academic_session__isnull=True)
+                    | models.Q(scope='PROGRAMME', programme__isnull=False, academic_session__isnull=True)
+                    | models.Q(scope='SESSION', programme__isnull=False, academic_session__isnull=False)
+                ),
+                name='valid_promotion_rule_config_scope',
+            ),
+        ]
+
+    def clean(self):
+        errors = {}
+        if self.scope == self.SCOPE_SYSTEM:
+            if self.programme_id is not None or self.academic_session_id is not None:
+                errors['scope'] = 'System defaults cannot be tied to a programme or session.'
+        elif self.scope == self.SCOPE_PROGRAMME:
+            if self.programme_id is None:
+                errors['programme'] = 'Programme is required for programme overrides.'
+            if self.academic_session_id is not None:
+                errors['academic_session'] = 'Programme overrides cannot be tied to a session.'
+        elif self.scope == self.SCOPE_SESSION:
+            if self.programme_id is None:
+                errors['programme'] = 'Programme is required for session overrides.'
+            if self.academic_session_id is None:
+                errors['academic_session'] = 'Academic session is required for session overrides.'
+
+        numeric_fields = [
+            'cgpa_withdrawal', 'cgpa_repeat', 'cgpa_promotion', 'cgpa_graduation',
+            'failed_courses_repeat', 'failed_courses_withdrawal',
+            'carry_forward_limit', 'attendance_days_limit',
+        ]
+        for field in numeric_fields:
+            value = getattr(self, field)
+            if value is not None and value <= 0:
+                errors[field] = 'Value must be positive.'
+
+        if self.cgpa_withdrawal is not None and self.cgpa_repeat is not None:
+            if self.cgpa_withdrawal >= self.cgpa_repeat:
+                errors['cgpa_withdrawal'] = 'Withdrawal CGPA must be less than repeat CGPA.'
+        if self.cgpa_repeat is not None and self.cgpa_promotion is not None:
+            if self.cgpa_repeat > self.cgpa_promotion:
+                errors['cgpa_repeat'] = 'Repeat CGPA must be less than or equal to promotion CGPA.'
+        if self.cgpa_graduation is not None and self.cgpa_withdrawal is not None:
+            if self.cgpa_graduation < self.cgpa_withdrawal:
+                errors['cgpa_graduation'] = 'Graduation CGPA must be greater than or equal to withdrawal CGPA.'
+        if self.failed_courses_withdrawal is not None and self.failed_courses_repeat is not None:
+            if self.failed_courses_withdrawal < self.failed_courses_repeat:
+                errors['failed_courses_withdrawal'] = 'Withdrawal failed-course threshold must be greater than or equal to repeat threshold.'
+        if self.carry_forward_limit is not None and self.failed_courses_repeat is not None:
+            if self.carry_forward_limit >= self.failed_courses_repeat:
+                errors['carry_forward_limit'] = 'Carry-forward limit must be less than failed-course repeat threshold.'
+
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        if self.scope == self.SCOPE_SYSTEM:
+            return 'System promotion rules'
+        if self.scope == self.SCOPE_PROGRAMME:
+            return f'Promotion rules for {self.programme}'
+        return f'Promotion rules for {self.programme} / {self.academic_session}'
 
 
 # ─── Feature Flags ──────────────────────────────────────────────────────────

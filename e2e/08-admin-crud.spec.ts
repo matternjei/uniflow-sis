@@ -235,6 +235,19 @@ test.describe('Admin CRUD operations', () => {
 
     const mainText = await page.locator('main').textContent();
     expect(mainText!.length).toBeGreaterThan(50);
+    expect(mainText).toMatch(/current status/i);
+    expect(mainText).toContain('View details');
+    expect(mainText).toContain('Set Repeat');
+    expect(mainText).not.toContain('Force Repeat');
+
+    const unavailableButtons = page
+      .locator('main button:disabled')
+      .filter({ hasText: /Promotion Unavailable|Graduation Unavailable|Ready for Promotion|Ready for Graduation/ });
+    const unavailableCount = await unavailableButtons.count();
+    if (unavailableCount > 0) {
+      const reason = await unavailableButtons.first().getAttribute('title');
+      expect(reason?.trim().length).toBeGreaterThan(0);
+    }
     await expectNoVisibleErrors(page);
   });
 

@@ -3,17 +3,10 @@ import * as admin from "firebase-admin";
 import { checkRateLimit } from "./rateLimiter";
 
 /**
- * bootstrapAuthMap — callable Cloud Function that ensures user_auth_map exists
- * for the currently authenticated user.
+ * Ensures user_auth_map exists for an already-provisioned Firebase user.
  *
- * This solves the chicken-and-egg problem where Firestore security rules depend
- * on user_auth_map to resolve roles, but user_auth_map can only be written by
- * an admin (who also needs user_auth_map to be recognized as admin).
- *
- * The function uses the Admin SDK (bypasses security rules) to:
- * 1. Check if user_auth_map/{uid} already exists
- * 2. If not, look up the user's profile in the 'users' collection by authUid or email
- * 3. Create the user_auth_map entry with the correct userId and role
+ * Initial admin provisioning is deliberately out-of-band. This function must
+ * never mint an ADMIN profile based only on a client-authenticated email.
  */
 export const bootstrapAuthMap = onCall({ enforceAppCheck: true }, async (request) => {
     if (!request.auth) {
@@ -25,16 +18,13 @@ export const bootstrapAuthMap = onCall({ enforceAppCheck: true }, async (request
 
     const db = admin.firestore();
 
-    // 1. Check if user_auth_map already exists
     const mapDoc = await db.collection("user_auth_map").doc(uid).get();
     if (mapDoc.exists) {
         return { status: "exists", userId: mapDoc.data()!.userId };
     }
 
-    // 2. Look up user profile by authUid
     let userSnap = await db.collection("users").where("authUid", "==", uid).limit(1).get();
 
-    // 3. Fallback: look up by email from Firebase Auth
     if (userSnap.empty) {
         const authUser = await admin.auth().getUser(uid);
         if (authUser.email) {
@@ -42,31 +32,11 @@ export const bootstrapAuthMap = onCall({ enforceAppCheck: true }, async (request
         }
     }
 
-    // 4. If no user doc found, bootstrap admin for first-time setup.
-    //    This handles production bootstrap: Firebase Auth account exists (created
-    //    by the client-side seed), but no Firestore doc exists yet.
     if (userSnap.empty) {
-        const authUser = await admin.auth().getUser(uid);
-        const email = authUser.email || "";
-
-        // Known admin email — create admin user doc via Admin SDK
-        if (email === "admin@ntcbolga.edu") {
-            const adminId = "admin1";
-            const adminData = {
-                id: adminId,
-                name: "System Administrator",
-                email: email,
-                role: "ADMIN",
-                department: "IT Services",
-                authUid: uid,
-                mustChangePassword: true,
-            };
-            await db.collection("users").doc(adminId).set(adminData, { merge: true });
-            await db.collection("user_auth_map").doc(uid).set({ userId: adminId, role: "ADMIN" });
-            return { status: "bootstrapped", userId: adminId };
-        }
-
-        throw new HttpsError("not-found", "No user profile found in Firestore for this account.");
+        throw new HttpsError(
+            "not-found",
+            "No provisioned user profile found for this account. Ask an administrator to create the account mapping.",
+        );
     }
 
     const userDoc = userSnap.docs[0];
@@ -74,10 +44,8 @@ export const bootstrapAuthMap = onCall({ enforceAppCheck: true }, async (request
     const userId = userDoc.id;
     const role = userData.role || "STUDENT";
 
-    // 5. Create user_auth_map entry
     await db.collection("user_auth_map").doc(uid).set({ userId, role });
 
-    // 6. Ensure authUid is set on the user document
     if (!userData.authUid) {
         await db.collection("users").doc(userId).update({ authUid: uid });
     }

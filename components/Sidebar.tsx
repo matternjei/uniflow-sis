@@ -10,7 +10,9 @@ import { useActiveSession } from '../hooks/useActiveSession';
 
 interface SidebarProps {
   isOpen: boolean;
+  isDesktopCollapsed: boolean;
   onClose: () => void;
+  onDesktopCollapse: () => void;
 }
 
 interface NavItemProps {
@@ -87,8 +89,7 @@ const NavGroup: React.FC<NavGroupProps> = ({ title, icon, isExpanded, onToggle, 
   );
 };
 
-// Fixed type definition to correctly include props for Sidebar to fix IntrinsicAttributes error in Layout.tsx
-const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
+const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, onDesktopCollapse }) => {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -128,10 +129,10 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     const getRouteGroup = (): string | null => {
       if (['/courses', '/results-entry', '/resit-management', '/attendance', '/academic-setup', '/tutor-analytics', '/approvals', '/published-results', '/returned-results', '/timetable', '/exam-timetable', '/calendar'].some(p => path.startsWith(p))) return 'academics';
       if (['/results', '/admin/requests', '/past-records', '/admin/transcript/generate'].some(p => path.startsWith(p))) return 'records';
-      if (['/student-directory', '/promotions', '/clearance', '/graduation', '/nmc-management'].some(p => path.startsWith(p))) return 'students';
+      if (['/student-directory', '/student-analytics', '/promotions', '/clearance', '/graduation', '/nmc-management'].some(p => path.startsWith(p))) return 'students';
       if (['/clinical'].some(p => path.startsWith(p))) return 'clinical';
       if (['/admin/fees', '/admin/holds', '/admin/payments', '/finance/report'].some(p => path.startsWith(p))) return 'finance';
-      if (['/staff-analytics', '/admin/users', '/admin/departments', '/admin/features', '/admin/privileges', '/admin/settings', '/admin/audit', '/curriculum-map', '/admin/course-catalog', '/admin/notifications', '/early-warning', '/exports', '/reports/', '/cohort-analytics'].some(p => path.startsWith(p))) return 'admin';
+      if (['/staff-analytics', '/admin/users', '/admin/departments', '/admin/features', '/admin/privileges', '/admin/settings', '/settings/promotion-rules', '/admin/audit', '/curriculum-map', '/admin/course-catalog', '/admin/notifications', '/early-warning', '/exports', '/reports/', '/cohort-analytics'].some(p => path.startsWith(p))) return 'admin';
       
       return null;
     };
@@ -167,8 +168,12 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       <aside
         role="navigation"
         aria-label="Main navigation"
-        className={`fixed top-0 left-0 z-50 h-screen w-64 bg-[#f4fbfa]/95 dark:bg-slate-900 border-r border-[#bec9c5]/50 dark:border-slate-800 shadow-[12px_0_35px_-28px_rgba(0,77,64,0.45)] transform transition-transform duration-300 ease-in-out lg:translate-x-0 print:hidden ${
+        className={`fixed top-0 left-0 z-50 h-screen w-64 bg-[#f4fbfa]/95 dark:bg-slate-900 border-r border-[#bec9c5]/50 dark:border-slate-800 shadow-[12px_0_35px_-28px_rgba(0,77,64,0.45)] transform transition-[transform,width,box-shadow,border-color] duration-300 ease-in-out print:hidden ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
+        } ${
+          isDesktopCollapsed
+            ? 'lg:w-0 lg:-translate-x-full lg:overflow-hidden lg:border-r-0 lg:shadow-none'
+            : 'lg:w-64 lg:translate-x-0'
         }`}
       >
         <div className="flex flex-col h-full">
@@ -183,6 +188,15 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             <span className="text-2xl font-black leading-none tracking-tight text-brand-900 dark:text-white">
               {SCHOOL_ASSETS.name}
             </span>
+            <button
+              type="button"
+              onClick={onDesktopCollapse}
+              aria-label="Hide sidebar"
+              title="Hide sidebar"
+              className="ml-auto hidden h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-brand-800 transition-colors hover:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:text-slate-300 dark:hover:bg-slate-800 lg:flex"
+            >
+              <i className="fa-solid fa-angles-left" aria-hidden="true"></i>
+            </button>
           </div>
 
           {/* P3 — Active-session pill, visible to every role. Mirrors the
@@ -346,6 +360,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
                 <NavGroup title="Student Affairs" icon="fa-solid fa-user-graduate" isExpanded={openGroup === 'students'} onToggle={() => toggleGroup('students')}>
                     <NavItem to="/student-directory" icon="fa-solid fa-address-book" label="Student Directory" isActive={isActive('/student-directory')} onClose={onClose} />
+                    <NavItem to="/student-analytics" icon="fa-solid fa-chart-column" label="Student Analytics" isActive={isActive('/student-analytics')} onClose={onClose} />
                     <NavItem to="/promotions" icon="fa-solid fa-arrow-up-right-dots" label="Promotions" isActive={isActive('/promotions')} onClose={onClose} />
                     <NavItem to="/clearance" icon="fa-solid fa-clipboard-check" label="Clearance" isActive={isActive('/clearance')} onClose={onClose} />
                     <NavItem to="/graduation" icon="fa-solid fa-graduation-cap" label="Graduation List" isActive={isActive('/graduation')} onClose={onClose} />
@@ -390,6 +405,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                         <NavItem to="/admin/course-catalog" icon="fa-solid fa-book" label="Course Catalog" isActive={isActive('/admin/course-catalog')} onClose={onClose} />
                         <NavItem to="/admin/privileges" icon="fa-solid fa-shield-halved" label="Privileges" isActive={isActive('/admin/privileges')} onClose={onClose} />
                         <NavItem to="/admin/features" icon="fa-solid fa-toggle-on" label="Feature Flags" isActive={isActive('/admin/features')} onClose={onClose} />
+                        <NavItem to="/settings/promotion-rules" icon="fa-solid fa-sliders" label="Promotion Rules" isActive={isActive('/settings/promotion-rules')} onClose={onClose} />
                         <NavItem to="/admin/audit" icon="fa-solid fa-scroll" label="Audit Log" isActive={isActive('/admin/audit')} onClose={onClose} />
                         <NavItem to="/admin/notifications" icon="fa-solid fa-envelope-open-text" label="Notification Log" isActive={isActive('/admin/notifications')} onClose={onClose} />
                         <NavItem to="/exports" icon="fa-solid fa-file-export" label="Export Center" isActive={isActive('/exports')} onClose={onClose} />

@@ -125,10 +125,6 @@ export async function loginUserDjango(identifier: string, password: string): Pro
     // Step 1: Resolve email from identifier
     let email = cleanId.includes('@') ? cleanId : '';
 
-    if (!email && cleanId === 'admin') {
-        email = 'admin@ntcbolga.edu';
-    }
-
     // Try Django identifier resolution first (no Firebase dependency)
     if (!email) {
         try {
@@ -213,26 +209,10 @@ export async function loginUserDjango(identifier: string, password: string): Pro
         console.warn('bootstrapAuthMap failed (non-critical):', e);
     }
 
-    // Step 4: Get user profile from Django REST API (with Firestore fallback)
-    try {
-        const profile = await getMe();
-        const uid = fbAuth.currentUser?.uid;
-        return uid ? ({ ...profile, authUid: uid } as User) : profile;
-    } catch (djangoErr) {
-        console.warn('[loginUserDjango] getMe() failed, falling back to Firestore:', djangoErr);
-        // Fallback: resolve profile from Firestore via user_auth_map
-        const { doc, getDoc } = await import('firebase/firestore');
-        const { db } = await import('../../firebaseConfig');
-        const uid = fbAuth.currentUser?.uid;
-        if (!uid) throw djangoErr;
-        const mapSnap = await getDoc(doc(db, 'user_auth_map', uid));
-        if (!mapSnap.exists()) throw djangoErr;
-        const mapData = mapSnap.data();
-        const userSnap = await getDoc(doc(db, 'users', mapData.userId));
-        if (!userSnap.exists()) throw djangoErr;
-        const userData = userSnap.data() as User;
-        return { ...userData, id: mapData.userId, authUid: uid } as User;
-    }
+    // Step 4: Get user profile from Django REST API.
+    const profile = await getMe();
+    const uid = fbAuth.currentUser?.uid;
+    return uid ? ({ ...profile, authUid: uid } as User) : profile;
 }
 
 export async function updateUserPasswordDjango(_userId: string, newPassword: string): Promise<void> {

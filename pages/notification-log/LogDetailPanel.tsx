@@ -1,4 +1,5 @@
 import React from 'react';
+import DOMPurify from 'dompurify';
 import { MailQueueEntry } from '../../services/notificationService';
 import { Badge, Button, Modal } from '../../components/ui';
 import {
@@ -102,7 +103,7 @@ export const LogDetailPanel: React.FC<LogDetailPanelProps> = ({
                     <div>
                         <label className="text-xs font-semibold text-slate-500 uppercase mb-1 block">Message Body</label>
                         <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-4 text-sm text-slate-600 dark:text-slate-400 max-h-64 overflow-y-auto">
-                            <div dangerouslySetInnerHTML={{ __html: detailEntry.message?.html || '<em>No content</em>' }} />
+                            <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(detailEntry.message?.html || '<em>No content</em>') }} />
                         </div>
                     </div>
                 </div>

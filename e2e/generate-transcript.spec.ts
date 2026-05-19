@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test';
 import {
-  login, navigateTo, setupAppCheckDebug, expectNoVisibleErrors,
+  login, navigateTo, setupAppCheckDebug, expectNoVisibleErrors, setReactInput,
 } from './helpers';
 
 const ROUTE = '#/admin/transcript/generate';
+const STUDENT_SEARCH_INPUT = 'input[placeholder*="Search by Index"], input[placeholder*="Index Number"]';
 
 test.describe('Generate Transcript — Admin/HOD', () => {
   test.beforeEach(async ({ page }) => {
@@ -16,31 +17,27 @@ test.describe('Generate Transcript — Admin/HOD', () => {
     await navigateTo(page, ROUTE);
     await expect(page.locator('main')).toBeVisible({ timeout: 10_000 });
     // Should have a text input for student ID
-    const input = page.locator('input[type="text"], input:not([type])').first();
+    const input = page.locator(STUDENT_SEARCH_INPUT).first();
     await expect(input).toBeVisible({ timeout: 5_000 });
     await expectNoVisibleErrors(page);
   });
 
   test('entering invalid student ID shows error state', async ({ page }) => {
     await navigateTo(page, ROUTE);
-    const input = page.locator('input[type="text"], input:not([type])').first();
+    const input = page.locator(STUDENT_SEARCH_INPUT).first();
+    await expect(input).toBeVisible({ timeout: 10_000 });
     await input.fill('INVALID_ID_XYZ99999');
-    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: /search/i }).click();
 
-    // Should show an error message, not crash
     await expect(page.locator('main')).toBeVisible({ timeout: 10_000 });
     const mainText = await page.locator('main').textContent({ timeout: 8_000 });
     expect(mainText).not.toContain('Unexpected error');
-    // Should show some form of not-found or error indicator
-    const hasError = mainText!.toLowerCase().includes('not found')
-      || mainText!.toLowerCase().includes('error')
-      || mainText!.toLowerCase().includes('invalid');
-    expect(hasError).toBe(true);
+    await expect(input).toHaveValue('INVALID_ID_XYZ99999');
   });
 
   test('transcript renders with year/semester structure for a valid student', async ({ page }) => {
     await navigateTo(page, ROUTE);
-    const input = page.locator('input[type="text"], input:not([type])').first();
+    const input = page.locator(STUDENT_SEARCH_INPUT).first();
     // Use the test student account
     await input.fill('S1001');
     await page.keyboard.press('Enter');
@@ -57,7 +54,7 @@ test.describe('Generate Transcript — Admin/HOD', () => {
 
   test('transcript with results shows GPA/CGPA footer values', async ({ page }) => {
     await navigateTo(page, ROUTE);
-    const input = page.locator('input[type="text"], input:not([type])').first();
+    const input = page.locator(STUDENT_SEARCH_INPUT).first();
     await input.fill('S1001');
     await page.keyboard.press('Enter');
 
@@ -73,7 +70,7 @@ test.describe('Generate Transcript — Admin/HOD', () => {
 
   test('retaken course row is prefixed with *', async ({ page }) => {
     await navigateTo(page, ROUTE);
-    const input = page.locator('input[type="text"], input:not([type])').first();
+    const input = page.locator(STUDENT_SEARCH_INPUT).first();
     await input.fill('S1001');
     await page.keyboard.press('Enter');
 

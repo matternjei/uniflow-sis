@@ -11,6 +11,7 @@
  */
 
 import { apiFetch } from './_shared';
+import type { PromotionCardStatusResponse } from '../../types';
 
 export interface MountPreviewEntry {
     courseCode: string;
@@ -179,4 +180,12 @@ export async function bulkPromoteAllEligible(
         method: 'POST',
         body: JSON.stringify(body),
     });
+}
+
+export async function getPromotionCardStatus(
+    academicSessionId: string | number,
+): Promise<PromotionCardStatusResponse> {
+    return apiFetch<PromotionCardStatusResponse>(
+        `/promotion/card-status/?academic_session_id=${encodeURIComponent(String(academicSessionId))}`,
+    );
 }

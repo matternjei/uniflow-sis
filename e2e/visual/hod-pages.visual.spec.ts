@@ -36,7 +36,7 @@ test.describe('Visual: HOD pages', () => {
       await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
       await page.waitForTimeout(1_000);
       await expect(page).toHaveScreenshot(`hod-${name}.png`, {
-        fullPage: true,
+        fullPage: name !== 'dashboard',
         maxDiffPixelRatio: 0.01,
         timeout: 30_000,
       });

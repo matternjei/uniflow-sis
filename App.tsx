@@ -43,6 +43,7 @@ const Profile             = lazy(() => import('./pages/Profile'));
 const UserManagement      = lazy(() => import('./pages/user-management'));
 const StudentPromotions   = lazy(() => import('./pages/StudentPromotions'));
 const StudentDirectory    = lazy(() => import('./pages/StudentDirectory'));
+const StudentAnalytics    = lazy(() => import('./pages/StudentAnalytics'));
 const Announcements       = lazy(() => import('./pages/Announcements'));
 const AcademicSetup       = lazy(() => import('./pages/AcademicSetup'));
 const RegistrationStatus  = lazy(() => import('./pages/RegistrationStatus'));
@@ -51,6 +52,7 @@ const TutorAnalytics      = lazy(() => import('./pages/TutorAnalytics'));
 const AdminFeatureControl = lazy(() => import('./pages/AdminFeatureControl'));
 const AdminPrivileges    = lazy(() => import('./pages/AdminPrivileges'));
 const AdminSettings       = lazy(() => import('./pages/AdminSettings'));
+const PromotionRulesSettings = lazy(() => import('./pages/PromotionRulesSettings'));
 const ReturnedResults     = lazy(() => import('./pages/ReturnedResults'));
 const ClinicalPostings    = lazy(() => import('./pages/ClinicalPostings'));
 const ClinicalFacilities  = lazy(() => import('./pages/ClinicalFacilities'));
@@ -161,16 +163,16 @@ const AppRoutes = () => {
         }>
           <Route index element={<DashboardOrAlumni />} />
           <Route path="results" element={<CurrentStudentRoute><StudentResults /></CurrentStudentRoute>} />
-          <Route path="view-result" element={<CurrentStudentRoute><ViewResult /></CurrentStudentRoute>} />
+          <Route path="view-result" element={<RoleRoute allowed={[UserRole.STUDENT]}><CurrentStudentRoute><ViewResult /></CurrentStudentRoute></RoleRoute>} />
           <Route path="courses" element={<CurrentStudentRoute><CourseRegistration /></CurrentStudentRoute>} />
           <Route path="results-entry" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR]}><ResultsEntry /></RoleRoute>} />
           <Route path="resit-management" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><ResitManagement /></RoleRoute>} />
-          <Route path="attendance" element={<Attendance />} />
-          <Route path="requests" element={<TranscriptRequests />} />
+          <Route path="attendance" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR]}><Attendance /></RoleRoute>} />
+          <Route path="requests" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><TranscriptRequests /></RoleRoute>} />
           <Route path="approvals" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]}><Approvals /></RoleRoute>} />
           <Route path="promotions" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><StudentPromotions /></RoleRoute>} />
-          <Route path="staff-analytics" element={<StaffAnalytics />} />
-          <Route path="tutor-analytics" element={<TutorAnalytics />} />
+          <Route path="staff-analytics" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]}><StaffAnalytics /></RoleRoute>} />
+          <Route path="tutor-analytics" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR]}><TutorAnalytics /></RoleRoute>} />
           <Route path="payments" element={<CurrentStudentRoute><Payments /></CurrentStudentRoute>} />
           <Route path="admin/departments" element={<RoleRoute allowed={[UserRole.ADMIN]}><AdminDepartments /></RoleRoute>} />
           <Route path="admin/requests" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><RequestManagement /></RoleRoute>} />
@@ -178,21 +180,23 @@ const AppRoutes = () => {
           <Route path="admin/features" element={<RoleRoute allowed={[UserRole.ADMIN]}><AdminFeatureControl /></RoleRoute>} />
           <Route path="admin/privileges" element={<RoleRoute allowed={[UserRole.ADMIN]}><AdminPrivileges /></RoleRoute>} />
           <Route path="admin/settings" element={<RoleRoute allowed={[UserRole.ADMIN]}><AdminSettings /></RoleRoute>} />
+          <Route path="settings/promotion-rules" element={<RoleRoute allowed={[UserRole.ADMIN]}><PromotionRulesSettings /></RoleRoute>} />
           <Route path="admin/transcript/generate" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><GenerateTranscript /></RoleRoute>} />
           <Route path="academic-setup" element={<RoleRoute allowed={[UserRole.ADMIN]}><AcademicSetup /></RoleRoute>} />
           <Route path="registration-status" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><RegistrationStatus /></RoleRoute>} />
           <Route path="exam-register" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><ExamRegister /></RoleRoute>} />
           <Route path="student-directory" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><StudentDirectory /></RoleRoute>} />
+          <Route path="student-analytics" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><StudentAnalytics /></RoleRoute>} />
           <Route path="student-directory/:studentId" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><StudentProfile /></RoleRoute>} />
           <Route path="profile" element={<Profile />} />
           <Route path="announcements" element={<Announcements />} />
-          <Route path="returned-results" element={<ReturnedResults />} />
-          <Route path="clinical" element={<ClinicalPostings />} />
-          <Route path="clinical/facilities" element={<ClinicalFacilities />} />
+          <Route path="returned-results" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR]}><ReturnedResults /></RoleRoute>} />
+          <Route path="clinical" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR]}><ClinicalPostings /></RoleRoute>} />
+          <Route path="clinical/facilities" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><ClinicalFacilities /></RoleRoute>} />
           <Route path="clinical/portal" element={<CurrentStudentRoute><ClinicalPortal /></CurrentStudentRoute>} />
-          <Route path="clinical/attendance" element={<ClinicalAttendance />} />
+          <Route path="clinical/attendance" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR]}><ClinicalAttendance /></RoleRoute>} />
           <Route path="clinical/skills" element={<ClinicalSkillsRoute><SkillsLogbook /></ClinicalSkillsRoute>} />
-          <Route path="clinical/osce" element={<OsceEntry />} />
+          <Route path="clinical/osce" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><OsceEntry /></RoleRoute>} />
           <Route path="evaluation" element={<CurrentStudentRoute><TutorEvaluation /></CurrentStudentRoute>} />
           <Route path="timetable" element={<CurrentStudentRoute><Timetable /></CurrentStudentRoute>} />
           <Route path="admin/audit" element={<RoleRoute allowed={[UserRole.ADMIN]}><AdminAuditLog /></RoleRoute>} />
@@ -203,29 +207,29 @@ const AppRoutes = () => {
           <Route path="admin/fees" element={<RoleRoute allowed={[UserRole.ADMIN]}><FeeManagement /></RoleRoute>} />
           <Route path="admin/holds" element={<RoleRoute allowed={[UserRole.ADMIN]}><HoldsManagement /></RoleRoute>} />
           <Route path="admin/payments" element={<RoleRoute allowed={[UserRole.ADMIN]}><PaymentManagement /></RoleRoute>} />
-          <Route path="clearance" element={<ClearanceManagement />} />
-          <Route path="graduation" element={<GraduationList />} />
-          <Route path="nmc-management" element={<NmcManagement />} />
+          <Route path="clearance" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><ClearanceManagement /></RoleRoute>} />
+          <Route path="graduation" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]}><GraduationList /></RoleRoute>} />
+          <Route path="nmc-management" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><NmcManagement /></RoleRoute>} />
           <Route path="alumni" element={<AlumniRoute><AlumniPortal /></AlumniRoute>} />
           {/* Phase 7 — Reports and Analytics */}
           <Route path="admin/notifications" element={<RoleRoute allowed={[UserRole.ADMIN]}><NotificationLog /></RoleRoute>} />
-          <Route path="reports/results" element={<ResultReports />} />
+          <Route path="reports/results" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]}><ResultReports /></RoleRoute>} />
           <Route path="published-results" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]}><PublishedResults /></RoleRoute>} />
-          <Route path="reports/academic-board" element={<AcademicBoardReport />} />
-          <Route path="cohort-analytics" element={<CohortAnalytics />} />
+          <Route path="reports/academic-board" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]}><AcademicBoardReport /></RoleRoute>} />
+          <Route path="cohort-analytics" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]}><CohortAnalytics /></RoleRoute>} />
           <Route path="finance/report" element={<RoleRoute allowed={[UserRole.ADMIN]}><FinanceReport /></RoleRoute>} />
-          <Route path="early-warning" element={<EarlyWarning />} />
+          <Route path="early-warning" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR]}><EarlyWarning /></RoleRoute>} />
           <Route path="gpa-predictor" element={<CurrentStudentRoute><GpaPredictor /></CurrentStudentRoute>} />
           <Route path="degree-audit" element={<CurrentStudentRoute><DegreeAudit /></CurrentStudentRoute>} />
           <Route path="clinical/dashboard" element={<ClinicalSkillsRoute><ClinicalDashboard /></ClinicalSkillsRoute>} />
           {/* Phase 11-12 — Academic Calendar + Export Center */}
-          <Route path="calendar" element={<AcademicCalendar />} />
+          <Route path="calendar" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR]}><AcademicCalendar /></RoleRoute>} />
           <Route path="exports" element={<RoleRoute allowed={[UserRole.ADMIN]}><ExportCenter /></RoleRoute>} />
           <Route path="past-records" element={<RoleRoute allowed={[UserRole.ADMIN]}><PastRecordsImport /></RoleRoute>} />
           {/* Phase 4 — Onboarding, Guardian, Hostel */}
-          <Route path="onboarding" element={<StudentOnboarding />} />
-          <Route path="guardian" element={<GuardianDashboard />} />
-          <Route path="hostels" element={<HostelManagement />} />
+          <Route path="onboarding" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><StudentOnboarding /></RoleRoute>} />
+          <Route path="guardian" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><GuardianDashboard /></RoleRoute>} />
+          <Route path="hostels" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><HostelManagement /></RoleRoute>} />
           {/* Phase 5 — GDPR Privacy */}
           <Route path="privacy" element={<PrivacySettings />} />
           <Route path="*" element={<Navigate to="/" replace />} />

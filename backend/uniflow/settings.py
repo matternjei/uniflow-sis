@@ -17,12 +17,12 @@ HUBTEL_SENDER_ID = os.environ.get('HUBTEL_SENDER_ID', 'NTC Bolga')
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'INSECURE-DEV-KEY-CHANGE-IN-PRODUCTION')
 DEBUG = os.environ.get('DJANGO_DEBUG', 'False').lower() == 'true'
 ENVIRONMENT = os.environ.get('ENVIRONMENT', 'local')
+_ENVIRONMENT_LOWER = ENVIRONMENT.lower()
 LOCAL_PASSWORD_AUTH_ENABLED = (
     os.environ.get('LOCAL_PASSWORD_AUTH_ENABLED', '').lower() == 'true'
-    or DEBUG
-    or SECRET_KEY.startswith('INSECURE-DEV-KEY')
-) and ENVIRONMENT.lower() != 'production'
-LOCAL_DEV_PASSWORD = os.environ.get('LOCAL_DEV_PASSWORD', '123456')
+    and DEBUG
+    and _ENVIRONMENT_LOWER in {'local', 'development', 'test'}
+)
 # Host-header validation: explicit allowlist. Production sets DJANGO_ALLOWED_HOSTS
 # (comma-separated). Default covers local dev + Cloud Run internal healthchecks.
 ALLOWED_HOSTS = [
@@ -30,6 +30,31 @@ ALLOWED_HOSTS = [
         'DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,0.0.0.0,testserver'
     ).split(',') if h.strip()
 ]
+
+if _ENVIRONMENT_LOWER == 'production':
+    _required_env = [
+        'DJANGO_SECRET_KEY',
+        'DJANGO_ALLOWED_HOSTS',
+        'CORS_ALLOWED_ORIGINS',
+        'CSRF_TRUSTED_ORIGINS',
+        'DB_NAME',
+        'DB_USER',
+        'DB_PASS',
+        'DB_HOST',
+        'DB_PORT',
+        'CELERY_BROKER_URL',
+        'GOOGLE_APPLICATION_CREDENTIALS',
+        'FIREBASE_PROJECT_ID',
+    ]
+    _missing = [name for name in _required_env if not os.environ.get(name)]
+    if _missing:
+        raise RuntimeError(f'Missing required production environment variable(s): {", ".join(_missing)}')
+    if DEBUG:
+        raise RuntimeError('DJANGO_DEBUG must be false when ENVIRONMENT=production.')
+    if SECRET_KEY.startswith('INSECURE-DEV-KEY') or 'CHANGE-IN-PRODUCTION' in SECRET_KEY:
+        raise RuntimeError('DJANGO_SECRET_KEY must be a real production secret.')
+    if LOCAL_PASSWORD_AUTH_ENABLED or os.environ.get('LOCAL_PASSWORD_AUTH_ENABLED', '').lower() == 'true':
+        raise RuntimeError('LOCAL_PASSWORD_AUTH_ENABLED cannot be true in production.')
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -147,6 +172,9 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
 ] + [o.strip() for o in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',') if o.strip()]
 CORS_ALLOW_CREDENTIALS = True
+CSRF_TRUSTED_ORIGINS = [
+    o.strip() for o in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()
+]
 
 # --- DRF CONFIGURATION ---
 REST_FRAMEWORK = {
@@ -170,6 +198,7 @@ REST_FRAMEWORK = {
         # enumerating the student_id namespace is impractical, generous
         # enough for a human typing their index number.
         'resolve-email': '5/minute',
+        'local-login': '5/minute',
     },
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }

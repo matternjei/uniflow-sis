@@ -32,17 +32,8 @@ export default defineConfig(() => {
                   expiration: { maxEntries: 200, maxAgeSeconds: 30 * 24 * 60 * 60 },
                 },
               },
-              {
-                // Network first for API calls (Firebase REST, Django backend)
-                urlPattern: /^https:\/\/(firestore\.googleapis\.com|.*\/api\/v1\/)/i,
-                handler: 'NetworkFirst',
-                options: {
-                  cacheName: 'api-cache',
-                  networkTimeoutSeconds: 10,
-                  expiration: { maxEntries: 100, maxAgeSeconds: 24 * 60 * 60 },
-                },
-              },
             ],
+            navigateFallbackDenylist: [/^\/api\//],
           },
           manifest: false, // Use public/manifest.json directly
         }),

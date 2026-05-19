@@ -1,43 +1,36 @@
-
 rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // -------------------------------------------------------------------------
-    // HELPERS
-    // -------------------------------------------------------------------------
-
     function isAuth() {
       return request.auth != null;
     }
 
-    // Reads the calling user's role from user_auth_map (keyed by Firebase UID).
-    // This decouples role lookups from Firestore document IDs (e.g. "S1001")
-    // so that rules work correctly even when the user doc ID ≠ Firebase UID.
+    function authMap() {
+      return get(/databases/$(database)/documents/user_auth_map/$(request.auth.uid)).data;
+    }
+
     function getUserRole() {
-      return get(/databases/$(database)/documents/user_auth_map/$(request.auth.uid)).data.role;
+      return authMap().role;
     }
 
-    // Reads the logical user ID (e.g. "S1001") from user_auth_map.
     function getUserId() {
-      return get(/databases/$(database)/documents/user_auth_map/$(request.auth.uid)).data.userId;
-    }
-
-    // Reads the HOD's department from the users collection (used for results scoping).
-    // Only evaluated in the HOD branch of result rules, so getUserId() is already resolved.
-    function getUserDepartment() {
-      return get(/databases/$(database)/documents/users/$(getUserId())).data.department;
+      return authMap().userId;
     }
 
     function isAdmin() {
       return isAuth() && getUserRole() == 'ADMIN';
     }
 
-    // Data integrity lock: returns true when locked fields (dateOfBirth, sex,
-    // admissionNumber, nmcIndexNumber) have not been changed.  If the existing
-    // document already has a value for a locked field, the incoming write must
-    // either omit the field or keep the same value.
+    function isHODOrAbove() {
+      return isAuth() && getUserRole() in ['ADMIN', 'HOD'];
+    }
+
+    function isRegistrarOrAbove() {
+      return isAuth() && getUserRole() in ['ADMIN', 'HOD', 'REGISTRAR'];
+    }
+
     function lockedFieldsUnchanged() {
       let after = request.resource.data;
       let before = resource.data;
@@ -47,385 +40,89 @@ service cloud.firestore {
           && (!('nmcIndexNumber' in before) || !('nmcIndexNumber' in after) || after.nmcIndexNumber == before.nmcIndexNumber);
     }
 
-    function isAdminOrRegistrar() {
-      return isAuth() && getUserRole() in ['ADMIN'];
-    }
-
-    // HOD, Admin
-    function isHODOrAbove() {
-      return isAuth() && getUserRole() in ['ADMIN', 'HOD'];
-    }
-
-    // Any staff member (Tutor and above)
-    function isStaff() {
-      return isAuth() && getUserRole() in ['ADMIN', 'HOD', 'TUTOR'];
-    }
-
-    // -------------------------------------------------------------------------
-    // BOOTSTRAP NOTE
-    // The initial admin user must be provisioned via the Firebase Console:
-    //   Authentication > Add user, then Firestore:
-    //     users/admin { name, email, role:'ADMIN', ... }
-    //     user_auth_map/{firebaseUID} { userId:'admin', role:'ADMIN' }
-    // After that, the demo auto-seed (password "123456") works automatically.
-    // -------------------------------------------------------------------------
-
-    // 0. user_auth_map — role-lookup collection keyed by Firebase UID
-    //    Each document maps: { userId: "S1001", role: "STUDENT" }
-    //    Users may only read their own entry; only Admin writes.
+    // Auth/support metadata only. SIS records are authoritative in Django/Postgres.
     match /user_auth_map/{uid} {
-      allow read:  if isAuth() && request.auth.uid == uid;
+      allow read: if isAuth() && request.auth.uid == uid;
       allow write: if isAdmin();
     }
 
-    // 1. Internal connectivity test (health check writes a probe document)
+    match /users/{userId} {
+      allow read: if isAuth() && (getUserId() == userId || isAdmin());
+      allow create, delete: if isAdmin();
+      allow update: if isAuth()
+                    && (getUserId() == userId || isAdmin())
+                    && (isAdmin() || lockedFieldsUnchanged());
+
+      match /webauthn_credentials/{credId} {
+        allow read, write: if isAuth() && getUserId() == userId;
+      }
+    }
+
     match /_connection_test/{document=**} {
       allow read, write: if isAuth();
     }
 
-    // 2. Academic settings (semester, year, registration windows)
-    //    All authenticated users read; Admin/HOD write
-    match /academic_settings/{document=**} {
-      allow read: if isAuth();
-      allow write: if isAuth() && getUserRole() in ['ADMIN', 'HOD'];
-    }
-
-    // 3. Mounted courses (active course instances for a semester)
-    //    All authenticated users read; HOD/Admin write
-    match /mounted_courses/{courseId} {
-      allow read: if isAuth();
-      allow write: if isAuth() && getUserRole() in ['ADMIN', 'HOD'];
-    }
-
-    // 4. Course catalog (reference data — mostly read-only)
-    match /courses/{courseId} {
-      allow read: if isAuth();
-      allow write: if isAdmin();
-    }
-
-    // 5. User profiles
-    //    Own profile readable/updatable by self (matched by logical userId, not Firebase UID).
-    //    All staff can read any profile. Only Admin creates or deletes accounts.
-    //    Data integrity locks: dateOfBirth, sex, admissionNumber, nmcIndexNumber are
-    //    immutable once set — only Admin can override locked fields.
-    match /users/{userId} {
-      allow read:   if isAuth() && (getUserId() == userId || isStaff());
-      allow create: if isAdmin();
-      allow update: if isAuth() && (getUserId() == userId || isAdmin())
-                    && (isAdmin() || lockedFieldsUnchanged());
-      allow delete: if isAdmin();
-
-      // 5a. WebAuthn passkey credentials (subcollection under each user).
-      //     Users read/write their own passkeys only.
-      //     Cloud Functions (Admin SDK) bypass rules for auth-time lookups.
-      match /webauthn_credentials/{credId} {
-        allow read, write: if isAuth() && request.auth.uid == userId;
-      }
-    }
-
-    // 6. Course registrations
-    //    Students read/write their own registrations; Admin/Registrar manage all.
-    //    Staff (Tutors, HOD, Admin) can read all registrations for result entry & oversight.
-    match /registrations/{docId} {
-      allow read:          if isAuth() && (resource.data.studentId == getUserId() || isStaff());
-      allow create:        if isAuth() && (request.resource.data.studentId == getUserId() || isAdminOrRegistrar());
-      allow update, delete: if isAuth() && (resource.data.studentId == getUserId() || isAdminOrRegistrar());
-    }
-
-    // 7. Academic results
-    //    Staff (Admin, HOD, Tutor) can read all results — needed for list queries on Result Entry.
-    //    Students can only read their own results when the row is released —
-    //    either PUBLISHED (full result + grade) or explicitly marked
-    //    isCAPublished=true (CA preview). Pre-publication statuses (DRAFT,
-    //    SUBMITTED, DEPT_RETURNED, DEPT_APPROVED, PRINCIPAL_APPROVED) are not
-    //    readable by the student directly — the frontend's visibility rules
-    //    are defense-in-depth; this is the authorization boundary.
-    //    (Codex adversarial finding: high — previous rule leaked pre-publication rows.)
-    match /results/{resultId} {
-      allow read: if isAuth() && (
-                    isStaff() ||
-                    (getUserRole() == 'STUDENT'
-                      && resource.data.studentId == getUserId()
-                      && (resource.data.status == 'PUBLISHED'
-                          || resource.data.isCAPublished == true))
-                  );
-      allow create, update, delete: if false;  // Django API is authoritative for all result writes
-    }
-
-    // 8. Class schedules
-    //    All authenticated users read; Admin/HOD write
-    match /schedules/{scheduleId} {
-      allow read:  if isAuth();
-      allow write: if isAuth() && getUserRole() in ['ADMIN', 'HOD'];
-    }
-
-    // 9. Service requests (transcripts, recommendations, etc.)
-    //    Students read/create their own requests; Admin/Registrar manage all.
-    match /service_requests/{requestId} {
-      allow read:   if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
-      allow create: if isAuth() && getUserRole() == 'STUDENT';
-      allow update: if isHODOrAbove();
-      allow delete: if isAdmin();
-    }
-
-    // 9b. Request type definitions — all authenticated users read; Admin writes
-    match /request_types/{docId} {
-      allow read:  if isAuth();
-      allow write: if isAdmin();
-    }
-
-    // 10. Tutor assessments (submitted by students, reviewed by management)
-    //     Reads retained for legacy data; all writes go through Django API.
-    match /tutor_assessments/{evalId} {
-      allow read:   if isAuth() && (
-                      isHODOrAbove() ||
-                      (getUserRole() == 'TUTOR' && resource.data.tutorId == getUserId()) ||
-                      (getUserRole() == 'STUDENT' && resource.data.studentId == getUserId())
-                    );
-      allow create: if false;  // Django API is authoritative for all assessment writes
-      allow update, delete: if isAdmin();
-    }
-
-    // 11. Announcements
-    //     All authenticated users read; HOD and above write
-    match /announcements/{announcementId} {
-      allow read:  if isAuth();
-      allow write: if isHODOrAbove();
-    }
-
-    // 12. System settings (feature flags, academic config, assessment config)
-    match /system_settings/{document=**} {
-      allow read:  if isAuth();
-      allow write: if isAdmin();
-    }
-
-    // 13. Session configurations (per-semester session setup)
-    match /session_configs/{document=**} {
-      allow read:  if isAuth();
-      allow write: if isAuth() && getUserRole() in ['ADMIN', 'HOD'];
-    }
-
-    // 14. Course-specific configurations (max scores, assessment weights, etc.)
-    match /course_configs/{document=**} {
-      allow read:  if isAuth();
-      allow write: if isAuth() && getUserRole() in ['ADMIN', 'HOD', 'TUTOR'];
-    }
-
-    // 15. Audit logs — immutable write-once; staff reads (dashboard widgets)
-    match /audit_logs/{logId} {
-      allow create: if isAuth();
-      allow read:   if isStaff();
-    }
-
-    // 16. Departments — all staff read; only Admin writes
-    match /departments/{deptId} {
-      allow read:  if isAuth();
-      allow write: if isAdmin();
-    }
-
-    // 17. Programmes — all authenticated users read; only Admin writes
-    match /programmes/{progId} {
-      allow read:  if isAuth();
-      allow write: if isAdmin();
-    }
-
-    // 18. Programme courses (curriculum map) — all authenticated read; Admin writes
-    match /programme_courses/{pcId} {
-      allow read:  if isAuth();
-      allow write: if isAdmin();
-    }
-
-    // 19. Payments — read-only in Firestore; Django API is authoritative for all payment writes
-    match /payments/{docId} {
-      allow read:   if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
-      allow create, update, delete: if false;
-    }
-
-    // 20. Attendance — tutors write daily records; HOD/Admin/Registrar read all
-    match /attendance/{docId} {
-      allow read:  if isAuth() && isStaff();
-      allow write: if isAuth() && getUserRole() in ['ADMIN', 'HOD', 'TUTOR'];
-    }
-
-    // 20. Clinical postings — students read postings they are assigned to;
-    //     staff read all; HOD/Admin write
-    match /clinical_postings/{postingId} {
-      allow read: if isAuth() && (
-                    (getUserRole() == 'STUDENT' && resource.data.studentIds.hasAny([getUserId()])) ||
-                    isStaff()
-                  );
-      allow write: if isHODOrAbove();
-    }
-
-    // 21. GPA history snapshots — students read their own; Admin reads all; staff writes on publish
-    match /gpa_history/{docId} {
-      allow read:  if isAuth() && (resource.data.studentId == getUserId() || isAdmin());
-      allow write: if isStaff();
-    }
-
-    // 22. Notifications — users read/update their own; any authenticated user can create;
-    //     Admin can delete
-    match /notifications/{notifId} {
-      allow read:   if isAuth() && resource.data.userId == getUserId();
-      allow create: if isAuth();
-      allow update: if isAuth() && resource.data.userId == getUserId();
-      allow delete: if isAdmin();
-    }
-
-    // 23. Graduation records
-    //     Admin/HOD/Registrar read all; student reads their own (alumni use case)
-    match /graduation_records/{docId} {
-      allow read:  if isAuth() && (getUserId() == docId || isHODOrAbove());
-      allow write: if isHODOrAbove();
-    }
-
-    // 24. Clearance records — HOD/Admin/Registrar manage; student reads their own
-    match /clearance_records/{docId} {
-      allow read:  if isAuth() && (getUserId() == docId || isHODOrAbove());
-      allow write: if isHODOrAbove();
-    }
-
-    // 25. Fee items catalogue — all authenticated read; Admin/HOD write
-    match /fee_items/{docId} {
-      allow read:  if isAuth();
-      allow write: if isAuth() && getUserRole() in ['ADMIN', 'HOD'];
-    }
-
-    // 26. Student bills — students read their own; HOD/Admin manage all.
-    //     Payment confirmation is handled server-side (Paystack webhook / Admin SDK).
-    match /student_bills/{docId} {
-      allow read:   if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
-      allow create: if isHODOrAbove();
-      allow update: if isHODOrAbove();
-      allow delete: if isAdmin();
-    }
-
-    // 27. Student bill items — students read their own; HOD/Admin write
-    match /student_bill_items/{docId} {
-      allow read:   if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
-      allow write:  if isHODOrAbove();
-    }
-
-    // 28. Holds — students read their own active holds; Admin/HOD/Registrar manage.
-    //     Hold lifecycle is staff-only; payment confirmation lifts holds server-side.
-    match /holds/{docId} {
-      allow read:   if isAuth() && (resource.data.studentId == getUserId() || isHODOrAbove());
-      allow create: if isHODOrAbove();
-      allow update: if isHODOrAbove();
-      allow delete: if isHODOrAbove();
-    }
-
-    // 29. Assessment components per mount — all authenticated read; HOD/Admin write
-    match /assessment_components/{docId} {
-      allow read:  if isAuth();
-      allow write: if isAuth() && getUserRole() in ['ADMIN', 'HOD'];
-    }
-
-    // 30. Exam timetable slots — all authenticated read; HOD/Admin write
-    //     Collection name is exam_timetable (matches firebaseService.ts usage)
-    match /exam_timetable/{docId} {
-      allow read:  if isAuth();
-      allow write: if isHODOrAbove();
-    }
-
-    // 31. Clinical allocations — student reads their own; staff reads all; HOD/Admin write
-    match /clinical_allocations/{docId} {
-      allow read:  if isAuth() && (
-                     (getUserRole() == 'STUDENT' && resource.data.studentId == getUserId()) ||
-                     isStaff()
-                   );
-      allow write: if isHODOrAbove();
-    }
-
-    // 32. Clinical attendance — student reads their own; staff reads/writes all
-    match /clinical_attendance/{docId} {
-      allow read:  if isAuth() && (
-                     (getUserRole() == 'STUDENT' && resource.data.studentId == getUserId()) ||
-                     isStaff()
-                   );
-      allow write: if isStaff();
-    }
-
-    // 33. Clinical skill definitions — all authenticated read; HOD/Admin write
-    match /clinical_skill_definitions/{docId} {
-      allow read:  if isAuth();
-      allow write: if isHODOrAbove();
-    }
-
-    // 34. Clinical skill logs — student reads their own; staff reads all; staff write
-    match /clinical_skill_logs/{docId} {
-      allow read:  if isAuth() && (
-                     (getUserRole() == 'STUDENT' && resource.data.studentId == getUserId()) ||
-                     isStaff()
-                   );
-      allow write: if isStaff();
-    }
-
-    // 35. OSCE stations — all authenticated read; HOD/Admin write
-    match /osce_stations/{docId} {
-      allow read:  if isAuth();
-      allow write: if isHODOrAbove();
-    }
-
-    // 36. OSCE scores — student reads their own; staff reads all; staff write
-    match /osce_scores/{docId} {
-      allow read:  if isAuth() && (
-                     (getUserRole() == 'STUDENT' && resource.data.studentId == getUserId()) ||
-                     isStaff()
-                   );
-      allow write: if isStaff();
-    }
-
-    // 37. Semester GPA records (gpa_history alias) — already covered by rule 21;
-    //     semester_gpa_records uses same pattern
-    match /semester_gpa_records/{docId} {
-      allow read:  if isAuth() && (resource.data.studentId == getUserId() || isAdmin());
-      allow write: if isStaff();
-    }
-
-    // 38. Course prerequisites — all authenticated read; Admin write
-    match /course_prerequisites/{docId} {
-      allow read:  if isAuth();
-      allow write: if isAdmin();
-    }
-
-    // 39. Programme courses map — already covered by rule 18 (programme_courses)
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // PHASE 6 — NMC RECORDS
-    // ─────────────────────────────────────────────────────────────────────────
-
-    // 40. NMC records — students (including alumni) read their own;
-    //     HOD/Admin/Registrar read all; HOD/Admin/Registrar write
-    match /nmc_records/{docId} {
-      allow read:  if isAuth() && (getUserId() == docId || isHODOrAbove());
-      allow write: if isHODOrAbove();
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // PHASE 7 — MAIL QUEUE
-    // ─────────────────────────────────────────────────────────────────────────
-
-    // 41. mail_queue — Firebase Trigger Email Extension format.
-    //     Write is restricted to HOD/Admin/Registrar (the roles that trigger notifications).
-    //     HOD needs create access for hold placement/lift notifications.
-    //     Only Admin reads (for the NotificationLog page).
-    //     Documents are immutable once queued.
     match /mail_queue/{docId} {
-      allow create: if isHODOrAbove();
-      allow read:   if isAdmin();
-      allow update, delete: if false; // Immutable once queued
+      allow create: if isRegistrarOrAbove();
+      allow read: if isAdmin();
+      allow update, delete: if false;
     }
 
-    // 42. Rate limits — Admin SDK only, no client access
+    match /webauthn_challenges/{docId} {
+      allow read, write: if false;
+    }
+
+    match /webauthn_auth_challenges/{docId} {
+      allow read, write: if false;
+    }
+
     match /rate_limits/{docId} {
       allow read, write: if false;
     }
 
-    // Deny everything else by default
+    // SIS collections denied to browser clients. Use Django API endpoints.
+    match /academic_settings/{document=**} { allow read, write: if false; }
+    match /mounted_courses/{document=**} { allow read, write: if false; }
+    match /courses/{document=**} { allow read, write: if false; }
+    match /registrations/{document=**} { allow read, write: if false; }
+    match /results/{document=**} { allow read, write: if false; }
+    match /schedules/{document=**} { allow read, write: if false; }
+    match /service_requests/{document=**} { allow read, write: if false; }
+    match /request_types/{document=**} { allow read, write: if false; }
+    match /tutor_assessments/{document=**} { allow read, write: if false; }
+    match /announcements/{document=**} { allow read, write: if false; }
+    match /system_settings/{document=**} { allow read, write: if false; }
+    match /session_configs/{document=**} { allow read, write: if false; }
+    match /course_configs/{document=**} { allow read, write: if false; }
+    match /audit_logs/{document=**} { allow read, write: if false; }
+    match /departments/{document=**} { allow read, write: if false; }
+    match /programmes/{document=**} { allow read, write: if false; }
+    match /programme_courses/{document=**} { allow read, write: if false; }
+    match /payments/{document=**} { allow read, write: if false; }
+    match /attendance/{document=**} { allow read, write: if false; }
+    match /clinical_postings/{document=**} { allow read, write: if false; }
+    match /clinical_allocations/{document=**} { allow read, write: if false; }
+    match /clinical_attendance/{document=**} { allow read, write: if false; }
+    match /clinical_skill_definitions/{document=**} { allow read, write: if false; }
+    match /clinical_skill_logs/{document=**} { allow read, write: if false; }
+    match /osce_stations/{document=**} { allow read, write: if false; }
+    match /osce_scores/{document=**} { allow read, write: if false; }
+    match /gpa_history/{document=**} { allow read, write: if false; }
+    match /semester_gpa_records/{document=**} { allow read, write: if false; }
+    match /notifications/{document=**} { allow read, write: if false; }
+    match /graduation_records/{document=**} { allow read, write: if false; }
+    match /clearance_records/{document=**} { allow read, write: if false; }
+    match /fee_items/{document=**} { allow read, write: if false; }
+    match /student_bills/{document=**} { allow read, write: if false; }
+    match /student_bill_items/{document=**} { allow read, write: if false; }
+    match /holds/{document=**} { allow read, write: if false; }
+    match /assessment_components/{document=**} { allow read, write: if false; }
+    match /exam_timetable/{document=**} { allow read, write: if false; }
+    match /course_prerequisites/{document=**} { allow read, write: if false; }
+    match /nmc_records/{document=**} { allow read, write: if false; }
+
     match /{document=**} {
       allow read, write: if false;
     }
-
   }
 }
