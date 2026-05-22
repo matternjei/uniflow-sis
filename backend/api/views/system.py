@@ -53,7 +53,7 @@ class LocalLoginThrottle(SimpleRateThrottle):
 
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
-from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsAdminOrReadOnly, IsOwnerOrStaff, _in_group, _student_profile_for_user
+from .permissions import HasUniFlowPermission, IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrTutor, IsAdminOrHODOrRegistrar, IsAdminOrReadOnly, IsOwnerOrStaff, effective_uniflow_permission_codenames, require_uniflow_permission, user_has_uniflow_permission, _in_group, _student_profile_for_user
 
 
 def _system_integrity_report():
@@ -163,7 +163,7 @@ def system_integrity_purge(request):
 class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = AuditLog.objects.all().order_by('-timestamp')
     serializer_class = AuditLogSerializer
-    permission_classes = [IsStaffRole]
+    permission_classes = [require_uniflow_permission('reports.audit_log'), IsAdminGroup]
 
 
 
@@ -174,7 +174,7 @@ class ExamSlotViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('scheduling.manage_exam_slots'), IsAdminOrHOD()]
 
 
 
@@ -185,7 +185,7 @@ class ClassScheduleViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('scheduling.manage_class_schedules'), IsAdminOrHOD()]
 
 
 
@@ -197,7 +197,7 @@ class SystemFeatureFlagViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminGroup()]
+        return [HasUniFlowPermission('system.settings'), IsAdminGroup()]
 
 
 class InstitutionSettingsViewSet(viewsets.ModelViewSet):
@@ -213,7 +213,7 @@ class InstitutionSettingsViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminGroup()]
+        return [HasUniFlowPermission('system.settings'), IsAdminGroup()]
 
     def create(self, request, *args, **kwargs):
         instance, _ = InstitutionSettings.objects.get_or_create(pk=1)
@@ -232,7 +232,7 @@ class RequestTypeConfigViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminGroup()]
+        return [HasUniFlowPermission('system.manage_request_types'), IsAdminGroup()]
 
 
 
@@ -306,6 +306,12 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
         # IsAuthenticated.
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
+        if self.action == 'aggregate':
+            return [HasUniFlowPermission('attendance.record'), IsAdminOrHODOrTutor()]
+        if self.action == 'summary':
+            return [HasUniFlowPermission('attendance.view_summary'), IsAdminOrHODOrTutor()]
+        if self.action == 'debarment_check':
+            return [HasUniFlowPermission('attendance.debarment_check'), IsAdminOrHODOrTutor()]
         return [IsStaffRole()]
 
     def create(self, request, *args, **kwargs):
@@ -336,7 +342,7 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
     def today(self, request):
         return Response({'date': str(timezone.localdate())})
 
-    @action(detail=False, methods=['post'], url_path='aggregate', permission_classes=[IsStaffRole])
+    @action(detail=False, methods=['post'], url_path='aggregate', permission_classes=[require_uniflow_permission('attendance.record'), IsAdminOrHODOrTutor])
     def aggregate(self, request):
         """POST /api/attendance/aggregate/ — bulk-save attendance records."""
         course_id = request.data.get('course_id')
@@ -407,7 +413,7 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
             ])
         return Response({'created': len(records), 'date': str(attendance_date)})
 
-    @action(detail=False, methods=['get'], url_path='summary', permission_classes=[IsStaffRole])
+    @action(detail=False, methods=['get'], url_path='summary', permission_classes=[require_uniflow_permission('attendance.view_summary'), IsAdminOrHODOrTutor])
     def summary(self, request):
         """GET /api/attendance/summary/?course=<id> — per-student totals.
 
@@ -435,7 +441,7 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
                 row['late'] += 1
         return Response(result)
 
-    @action(detail=False, methods=['post'], url_path='debarment-check', permission_classes=[IsStaffRole])
+    @action(detail=False, methods=['post'], url_path='debarment-check', permission_classes=[require_uniflow_permission('attendance.debarment_check'), IsAdminOrHODOrTutor])
     def debarment_check(self, request):
         """POST /api/attendance/debarment-check/ — check and apply debarments.
 
@@ -515,8 +521,8 @@ class AttendanceCorrectionViewSet(viewsets.ModelViewSet):
 
     def get_permissions(self):
         if self.action in ('approve', 'reject'):
-            return [IsAdminGroup()]
-        return [IsStaffRole()]
+            return [HasUniFlowPermission('attendance.approve_corrections'), IsAdminGroup()]
+        return [HasUniFlowPermission('attendance.manage_corrections'), IsAdminOrHODOrTutor()]
 
     def create(self, request, *args, **kwargs):
         original_id = request.data.get('original_attendance') or request.data.get('originalAttendance')
@@ -552,7 +558,7 @@ class AttendanceCorrectionViewSet(viewsets.ModelViewSet):
         )
         return Response(self.get_serializer(correction).data, status=status.HTTP_201_CREATED)
 
-    @action(detail=True, methods=['post'], permission_classes=[IsAdminGroup])
+    @action(detail=True, methods=['post'], permission_classes=[require_uniflow_permission('attendance.approve_corrections'), IsAdminGroup])
     def approve(self, request, pk=None):
         correction = self.get_object()
         if correction.status != 'PENDING':
@@ -563,7 +569,7 @@ class AttendanceCorrectionViewSet(viewsets.ModelViewSet):
         correction.save(update_fields=['status', 'approved_by', 'approved_at'])
         return Response(self.get_serializer(correction).data)
 
-    @action(detail=True, methods=['post'], permission_classes=[IsAdminGroup])
+    @action(detail=True, methods=['post'], permission_classes=[require_uniflow_permission('attendance.approve_corrections'), IsAdminGroup])
     def reject(self, request, pk=None):
         correction = self.get_object()
         if correction.status != 'PENDING':
@@ -658,6 +664,19 @@ class StaffProfileViewSet(viewsets.ModelViewSet):
             if StaffProfile.objects.filter(firebase_uid=firebase_uid).exists():
                 skipped.append({'row': i + 1, 'id': staff_id, 'reason': 'already exists'})
                 continue
+            department_name = (rec.get('department', '') or '').strip()
+            department = None
+            if role == 'HOD':
+                if not department_name:
+                    skipped.append({'row': i + 1, 'id': staff_id, 'reason': 'HOD department is required'})
+                    continue
+                department = Department.objects.filter(name__iexact=department_name).first()
+                if department is None:
+                    skipped.append({'row': i + 1, 'id': staff_id, 'reason': 'HOD department must be an existing department'})
+                    continue
+                if department.hod_id:
+                    skipped.append({'row': i + 1, 'id': staff_id, 'reason': f'{department.name} already has an HOD'})
+                    continue
             email = rec.get('email', f'{staff_id}@ntcbolga.edu')
             name = rec.get('name', staff_id)
             parts = name.split(' ', 1)
@@ -675,10 +694,13 @@ class StaffProfileViewSet(viewsets.ModelViewSet):
             dj_user.groups.add(group)
             StaffProfile.objects.create(
                 user=dj_user, firebase_uid=firebase_uid, role=role,
-                department=rec.get('department', ''),
+                department=department_name,
                 program=rec.get('program', ''),
                 sex=sex,
             )
+            if role == 'HOD' and department is not None:
+                department.hod = dj_user
+                department.save(update_fields=['hod'])
             # Seed the auth cache so the first real login hits cache with the
             # correct role, skipping the STUDENT-fallback chain entirely.
             UserAuthMap.objects.update_or_create(
@@ -708,22 +730,32 @@ def _get_uniflow_ct():
 def _get_effective_permissions(user):
     """
     Return flat list of permission codenames for a user.
-    Combines group permissions + user-level permission overrides.
+    Combines group permissions + user-level grants - deny overrides.
     """
-    ct = _get_uniflow_ct()
-    # Group permissions
-    group_perms = set(
-        Permission.objects.filter(
-            group__user=user, content_type=ct
-        ).values_list('codename', flat=True)
+    return effective_uniflow_permission_codenames(user)
+
+
+def _permission_breakdown(user, ct):
+    group_perms = sorted(
+        set(
+            Permission.objects.filter(group__user=user, content_type=ct)
+            .values_list('codename', flat=True)
+        )
     )
-    # User-level overrides (added individually)
-    user_perms = set(
-        user.user_permissions.filter(
-            content_type=ct
-        ).values_list('codename', flat=True)
+    user_overrides = sorted(
+        set(
+            user.user_permissions.filter(content_type=ct)
+            .values_list('codename', flat=True)
+        )
     )
-    return sorted(group_perms | user_perms)
+    denied_permissions = sorted(
+        set(
+            UserPermissionDeny.objects.filter(user=user, permission__content_type=ct)
+            .values_list('permission__codename', flat=True)
+        )
+    )
+    effective = sorted((set(group_perms) | set(user_overrides)) - set(denied_permissions))
+    return group_perms, user_overrides, denied_permissions, effective
 
 
 @api_view(['GET'])
@@ -797,6 +829,8 @@ def user_permissions(request, user_id):
         "remove_permissions": ["results.enter_ca"]      // optional: revoke from base
     }
     """
+    if not user_has_uniflow_permission(request.user, 'users.assign_roles'):
+        return Response({'detail': 'Permission "users.assign_roles" required.'}, status=status.HTTP_403_FORBIDDEN)
     if not _in_group(request.user, 'Admin'):
         return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
 
@@ -834,21 +868,14 @@ def user_permissions(request, user_id):
     if request.method == 'GET':
         # Return effective permissions + base role
         groups = list(target_user.groups.values_list('name', flat=True))
-        group_perms = sorted(
-            Permission.objects.filter(group__user=target_user, content_type=ct)
-            .values_list('codename', flat=True)
-        )
-        user_overrides = sorted(
-            target_user.user_permissions.filter(content_type=ct)
-            .values_list('codename', flat=True)
-        )
-        effective = sorted(set(group_perms) | set(user_overrides))
+        group_perms, user_overrides, denied_permissions, effective = _permission_breakdown(target_user, ct)
 
         return Response({
             'user_id': user_id,
             'base_roles': groups,
             'group_permissions': group_perms,
             'user_overrides': user_overrides,
+            'denied_permissions': denied_permissions,
             'effective_permissions': effective,
         })
 
@@ -863,6 +890,10 @@ def user_permissions(request, user_id):
     prev_overrides = sorted(
         target_user.user_permissions.filter(content_type=ct)
         .values_list('codename', flat=True)
+    )
+    prev_denies = sorted(
+        UserPermissionDeny.objects.filter(user=target_user, permission__content_type=ct)
+        .values_list('permission__codename', flat=True)
     )
 
     with transaction.atomic():
@@ -884,15 +915,34 @@ def user_permissions(request, user_id):
                 role=base_role.upper()
             )
 
-        # Add user-level permission overrides
+        group_permission_codenames = set(
+            Permission.objects.filter(group__user=target_user, content_type=ct)
+            .values_list('codename', flat=True)
+        )
+
         if add_perms:
             perms_to_add = Permission.objects.filter(codename__in=add_perms, content_type=ct)
-            target_user.user_permissions.add(*perms_to_add)
+            UserPermissionDeny.objects.filter(
+                user=target_user,
+                permission__in=perms_to_add,
+            ).delete()
+            explicit_grants = [
+                perm for perm in perms_to_add
+                if perm.codename not in group_permission_codenames
+            ]
+            if explicit_grants:
+                target_user.user_permissions.add(*explicit_grants)
 
-        # Remove user-level permission overrides
         if remove_perms:
             perms_to_remove = Permission.objects.filter(codename__in=remove_perms, content_type=ct)
             target_user.user_permissions.remove(*perms_to_remove)
+            inherited_denies = [
+                UserPermissionDeny(user=target_user, permission=perm)
+                for perm in perms_to_remove
+                if perm.codename in group_permission_codenames
+            ]
+            if inherited_denies:
+                UserPermissionDeny.objects.bulk_create(inherited_denies, ignore_conflicts=True)
 
         # Codex round-5 F19: immutable trail for every role / permission
         # change. Best-effort — a logging failure must not roll back the
@@ -906,6 +956,7 @@ def user_permissions(request, user_id):
                 old_value={
                     'groups': prev_group_names,
                     'overrides': prev_overrides,
+                    'denied_permissions': prev_denies,
                 },
                 new_value={
                     'base_role': base_role or prev_group_names[:1],
@@ -922,21 +973,14 @@ def user_permissions(request, user_id):
 
     # Return updated state (same shape as GET so frontend can update in-place)
     groups = list(target_user.groups.values_list('name', flat=True))
-    group_perms = sorted(
-        Permission.objects.filter(group__user=target_user, content_type=ct)
-        .values_list('codename', flat=True)
-    )
-    user_overrides = sorted(
-        target_user.user_permissions.filter(content_type=ct)
-        .values_list('codename', flat=True)
-    )
-    effective = sorted(set(group_perms) | set(user_overrides))
+    group_perms, user_overrides, denied_permissions, effective = _permission_breakdown(target_user, ct)
 
     return Response({
         'user_id': user_id,
         'base_roles': groups,
         'group_permissions': group_perms,
         'user_overrides': user_overrides,
+        'denied_permissions': denied_permissions,
         'effective_permissions': effective,
     })
 
@@ -946,6 +990,11 @@ def user_permissions(request, user_id):
 def _inject_permissions(data: dict, user) -> dict:
     """Inject effective permissions into a /me/ response."""
     data['permissions'] = _get_effective_permissions(user)
+    ct = _get_uniflow_ct()
+    data['denied_permissions'] = sorted(
+        UserPermissionDeny.objects.filter(user=user, permission__content_type=ct)
+        .values_list('permission__codename', flat=True)
+    )
     return data
 
 
@@ -957,7 +1006,7 @@ def _inject_permissions(data: dict, user) -> dict:
 class EarlyWarningConfigViewSet(viewsets.ModelViewSet):
     """Singleton early-warning threshold config."""
     serializer_class = EarlyWarningConfigSerializer
-    permission_classes = [IsAdminGroup]
+    permission_classes = [require_uniflow_permission('early_warning.manage_config'), IsAdminGroup]
 
     def get_queryset(self):
         return EarlyWarningConfig.objects.all()
@@ -980,7 +1029,7 @@ class EarlyWarningConfigViewSet(viewsets.ModelViewSet):
 class EarlyWarningInterventionViewSet(viewsets.ModelViewSet):
     """CRUD for student interventions."""
     serializer_class = EarlyWarningInterventionSerializer
-    permission_classes = [IsStaffRole]
+    permission_classes = [require_uniflow_permission('early_warning.manage_interventions'), IsAdminOrHODOrTutor]
 
     def get_queryset(self):
         qs = EarlyWarningIntervention.objects.select_related('student').all()
@@ -1009,7 +1058,7 @@ class HostelViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsStaffRole()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('accommodation.manage_hostels'), IsAdminGroup()]
 
 
 
@@ -1024,7 +1073,7 @@ class RoomViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsStaffRole()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('accommodation.manage_rooms'), IsAdminGroup()]
 
     def get_queryset(self):
         qs = Room.objects.select_related('hostel').all()
@@ -1051,7 +1100,7 @@ class RoomAllocationViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve', 'checkout', 'transfer'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('accommodation.manage_allocations'), IsAdminGroup()]
 
     def get_queryset(self):
         user = self.request.user
@@ -1118,7 +1167,7 @@ class JobRunLogViewSet(viewsets.ReadOnlyModelViewSet):
     """Read-only log of background job runs."""
     serializer_class = JobRunLogSerializer
     queryset = JobRunLog.objects.all()
-    permission_classes = [IsAdminGroup]
+    permission_classes = [require_uniflow_permission('system.view_job_logs'), IsAdminGroup]
 
 
 # ─── Admin System Reset ──────────────────────────────────────────────────────

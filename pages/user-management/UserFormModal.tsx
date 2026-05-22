@@ -39,6 +39,9 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
   allPrograms,
   onSubmit,
 }) => {
+  const editingUserDjangoId = String((editingOriginalUser as any)?.userId || '');
+  const isHodForm = formData.role === UserRole.HOD;
+
   return (
     <Modal
       isOpen={isOpen}
@@ -128,17 +131,35 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Departments</label>
             <div className="border border-slate-200 dark:border-slate-600 rounded-lg p-2 max-h-32 overflow-y-auto bg-white dark:bg-slate-700">
-              {departments.map(dept => (
-                <label key={dept.id} className="flex items-center space-x-2 p-1 hover:bg-slate-100 dark:hover:bg-slate-600 rounded cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={selectedDepartments.includes(dept.name)}
-                    onChange={() => onToggleDepartment(dept.name)}
-                    className="rounded text-brand-600 focus:ring-brand-500"
-                  />
-                  <span className="text-sm text-slate-700 dark:text-slate-300">{dept.name}</span>
-                </label>
-              ))}
+              {departments.length === 0 ? (
+                <p className="p-2 text-sm text-slate-500 dark:text-slate-400">No departments available.</p>
+              ) : departments.map(dept => {
+                const hodAssignedElsewhere = isHodForm && !!dept.hodId && String(dept.hodId) !== editingUserDjangoId;
+                return (
+                  <label
+                    key={dept.id}
+                    className={`flex items-center justify-between gap-2 p-1 rounded ${
+                      hodAssignedElsewhere
+                        ? 'opacity-60 cursor-not-allowed'
+                        : 'hover:bg-slate-100 dark:hover:bg-slate-600 cursor-pointer'
+                    }`}
+                  >
+                    <span className="flex items-center space-x-2">
+                      <input
+                        type="checkbox"
+                        disabled={hodAssignedElsewhere}
+                        checked={selectedDepartments.includes(dept.name)}
+                        onChange={() => onToggleDepartment(dept.name)}
+                        className="rounded text-brand-600 focus:ring-brand-500"
+                      />
+                      <span className="text-sm text-slate-700 dark:text-slate-300">{dept.name}</span>
+                    </span>
+                    {hodAssignedElsewhere && (
+                      <span className="text-xs text-slate-500 dark:text-slate-400">HOD assigned</span>
+                    )}
+                  </label>
+                );
+              })}
             </div>
           </div>
         </div>

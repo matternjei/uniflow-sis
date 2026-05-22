@@ -70,6 +70,7 @@ export async function getCourseOfferings(params?: {
     semesterId?: string;
     semesterType?: 'REGULAR' | 'RESIT' | string;
     forResultsEntry?: boolean;
+    assignedToMe?: boolean;
     department?: string;
     programmeId?: string;
 }): Promise<CourseOffering[]> {
@@ -80,6 +81,7 @@ export async function getCourseOfferings(params?: {
     if (params?.semesterId) qs.set('semester_id', params.semesterId);
     if (params?.semesterType) qs.set('semester_type', params.semesterType);
     if (params?.forResultsEntry) qs.set('for_results_entry', '1');
+    if (params?.assignedToMe) qs.set('assigned_to_me', '1');
     if (params?.department) qs.set('department', params.department);
     if (params?.programmeId) qs.set('programme_id', params.programmeId);
     const query = qs.toString() ? `?${qs.toString()}` : '';
@@ -367,8 +369,8 @@ export async function fetchCourseRegistrationsMap(
     );
     return rows.map(row => ({
         ...row,
-        studentId: row.studentId ?? row.student_id_number ?? row.student,
-        studentIdNumber: row.studentIdNumber ?? row.student_id_number ?? row.student,
+        studentId: row.studentId ?? row.studentIdNumber ?? row.student_id_number ?? row.student,
+        studentIdNumber: row.studentIdNumber ?? row.student_id_number ?? row.studentId ?? row.student,
         studentName: row.studentName ?? row.student_name ?? '',
         offeringId: row.offeringId ?? row.offering,
         registrationType: row.registrationType ?? row.registration_type,

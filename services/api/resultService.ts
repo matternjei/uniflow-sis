@@ -175,8 +175,17 @@ export async function publishResults(resultIds: string[]): Promise<{ updated: nu
     return apiFetch('/results/publish/', { method: 'POST', body: JSON.stringify({ ids: resultIds }) });
 }
 
-export async function bulkUploadResults(results: Partial<AcademicResult>[]): Promise<{ created: number; updated?: number; errors?: string[] }> {
-    return apiFetch('/results/bulk-upload/', { method: 'POST', body: JSON.stringify({ records: results }) });
+export async function bulkUploadResults(
+    results: Partial<AcademicResult>[],
+    options?: { entryContext?: 'ASSIGNED_TUTOR' },
+): Promise<{ created: number; updated?: number; errors?: string[] }> {
+    return apiFetch('/results/bulk-upload/', {
+        method: 'POST',
+        body: JSON.stringify({
+            records: results,
+            entryContext: options?.entryContext,
+        }),
+    });
 }
 
 export async function markResultsAsViewed(studentId: string): Promise<void> {

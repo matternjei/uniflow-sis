@@ -149,6 +149,35 @@ class StaffProfileSerializer(serializers.ModelSerializer):
     def get_name(self, obj) -> str:
         return obj.user.get_full_name() or obj.user.username
 
+    def validate(self, attrs):
+        role = (attrs.get('role', getattr(self.instance, 'role', '')) or '').upper()
+        department_name = (attrs.get('department', getattr(self.instance, 'department', '')) or '').strip()
+        if role == 'HOD':
+            if not department_name:
+                raise serializers.ValidationError({'department': 'A HOD must be assigned to a department.'})
+            department = Department.objects.filter(name__iexact=department_name).first()
+            if department is None:
+                raise serializers.ValidationError({'department': 'Select an existing department for the HOD.'})
+            current_user_id = getattr(getattr(self.instance, 'user', None), 'id', None)
+            if department.hod_id and department.hod_id != current_user_id:
+                raise serializers.ValidationError({'department': f'{department.name} already has an HOD.'})
+        return attrs
+
+    def update(self, instance, validated_data):
+        previous_user = instance.user
+        profile = super().update(instance, validated_data)
+        role = (profile.role or '').upper()
+        department_name = (profile.department or '').strip()
+        Department.objects.filter(hod=previous_user).exclude(name__iexact=department_name).update(hod=None)
+        if role == 'HOD' and department_name:
+            department = Department.objects.filter(name__iexact=department_name).first()
+            if department is not None and department.hod_id in (None, profile.user_id):
+                department.hod = profile.user
+                department.save(update_fields=['hod'])
+        elif role != 'HOD':
+            Department.objects.filter(hod=profile.user).update(hod=None)
+        return profile
+
 
 # ─── Early Warning ───────────────────────────────────────────────────────────
 

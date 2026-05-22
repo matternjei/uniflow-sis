@@ -117,7 +117,7 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
 class CourseRegistrationSerializer(serializers.ModelSerializer):
     offering_detail = CourseOfferingSerializer(source='offering', read_only=True)
     registration_status = serializers.SerializerMethodField()
-    student_name = serializers.CharField(source='student.name', read_only=True)
+    student_name = serializers.SerializerMethodField()
     student_id_number = serializers.CharField(source='student.student_id', read_only=True)
     # semester_id accepted on write so the view can run the fee-cleared check.
     # It is NOT stored on this model; it's popped before save.
@@ -159,6 +159,15 @@ class CourseRegistrationSerializer(serializers.ModelSerializer):
                 return 'PAID'
             return 'REGISTERED' # Fallback for edge cases where record exists but bill status changed
         return 'REGISTERED'
+
+    def get_student_name(self, obj):
+        student = getattr(obj, 'student', None)
+        if not student:
+            return ''
+        user = getattr(student, 'user', None)
+        if user:
+            return user.get_full_name() or user.username or student.student_id
+        return student.student_id
 
 
 # ─── Fees & Billing ───────────────────────────────────────────────────────────

@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { UserRole, Student } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { SCHOOL_ASSETS } from '../services/mockData';
-import { formatActiveSession, subscribeToUnreadResultsCount } from '../services/dataService';
+import { fetchActiveCoursesForEntry, formatActiveSession, subscribeToUnreadResultsCount } from '../services/dataService';
 import { Badge, HelpHint } from './ui';
 import FeatureGuard from './FeatureGuard';
 import { useActiveSession } from '../hooks/useActiveSession';
@@ -99,6 +99,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
 
   // Badge States
   const [unreadResults, setUnreadResults] = useState(0);
+  const [hodHasAssignedCourses, setHodHasAssignedCourses] = useState(false);
   const { activeConfig: currentConfig } = useActiveSession();
 
   const isAdmin = user?.role === UserRole.ADMIN;
@@ -149,10 +150,34 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
       if (path === '/' || path === '/dashboard') return location.pathname === path;
       return location.pathname.startsWith(path);
   };
+  const resultEntryMode = new URLSearchParams(location.search).get('mode');
+  const isAssignedCoursesRoute = location.pathname.startsWith('/results-entry') && resultEntryMode === 'assigned';
+  const isResultEntryRoute = location.pathname.startsWith('/results-entry') && resultEntryMode !== 'assigned';
   
   const studentUser = isStudent ? (user as Student) : null;
   const isAlumni = isStudent && studentUser?.status === 'Alumni';
   const isGraduating = isAlumni; // kept for backward compat with existing code
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadAssignedCourses = async () => {
+      if (!isHOD || !user) {
+        setHodHasAssignedCourses(false);
+        return;
+      }
+      try {
+        const assignedCourses = await fetchActiveCoursesForEntry(user.role, user.id, {
+          resultEntry: true,
+          assignedToMe: true,
+        });
+        if (!cancelled) setHodHasAssignedCourses(assignedCourses.length > 0);
+      } catch {
+        if (!cancelled) setHodHasAssignedCourses(false);
+      }
+    };
+    loadAssignedCourses();
+    return () => { cancelled = true; };
+  }, [isHOD, user?.id, user?.role, currentConfig?.academicYear, currentConfig?.semester]);
 
   return (
     <>
@@ -346,8 +371,13 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
                     <NavItem to="/exam-timetable" icon="fa-solid fa-calendar-check" label="Exam Timetable" isActive={isActive('/exam-timetable')} onClose={onClose} />
                     <NavItem to="/calendar" icon="fa-solid fa-calendar-days" label="Calendar" isActive={isActive('/calendar')} onClose={onClose} />
                     <FeatureGuard feature="staff_result_entry">
-                      <NavItem to="/results-entry" icon="fa-solid fa-pen-to-square" label="Result Entry" isActive={isActive('/results-entry')} onClose={onClose} />
+                      <NavItem to="/results-entry" icon="fa-solid fa-pen-to-square" label="Result Entry" isActive={isResultEntryRoute} onClose={onClose} />
                     </FeatureGuard>
+                    {isHOD && hodHasAssignedCourses && (
+                      <FeatureGuard feature="staff_result_entry">
+                        <NavItem to="/results-entry?mode=assigned" icon="fa-solid fa-chalkboard-user" label="Assigned Courses" isActive={isAssignedCoursesRoute} onClose={onClose} />
+                      </FeatureGuard>
+                    )}
                     <NavItem to="/resit-management" icon="fa-solid fa-rotate" label="Resit Management" isActive={isActive('/resit-management')} onClose={onClose} />
                     <NavItem to="/attendance" icon="fa-solid fa-clipboard-user" label="Attendance" isActive={isActive('/attendance')} onClose={onClose} />
                     <NavItem to="/approvals" icon="fa-solid fa-check-double" label="Approvals" isActive={isActive('/approvals')} onClose={onClose} />

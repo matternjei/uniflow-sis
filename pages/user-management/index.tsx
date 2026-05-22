@@ -129,14 +129,22 @@ const UserManagement: React.FC = () => {
           setUsers(user ? [user] : []);
         }
 
-        const [regIds, depts, progs] = await Promise.all([
+        const [regIdsResult, deptsResult, progsResult] = await Promise.allSettled([
             fetchRegisteredStudentIds(),
             fetchDepartments(),
             fetchProgrammes(),
         ]);
-        setRegisteredIds(regIds);
-        setDepartments(depts);
-        setAllPrograms(progs.map(p => p.name).sort());
+        if (regIdsResult.status === 'fulfilled') {
+            setRegisteredIds(regIdsResult.value);
+        }
+        if (deptsResult.status === 'fulfilled') {
+            setDepartments(deptsResult.value);
+        } else {
+            showToast('Departments could not be loaded. Create or reload departments before adding staff.', 'error');
+        }
+        if (progsResult.status === 'fulfilled') {
+            setAllPrograms(progsResult.value.map(p => p.name).sort());
+        }
     };
 
     initData();
@@ -152,21 +160,40 @@ const UserManagement: React.FC = () => {
 
   // ─── Handlers ──────────────────────────────────────────────────────────────
 
-  const resetForm = () => {
+  const loadDepartmentsForForm = async (): Promise<Department[]> => {
+    try {
+      const latestDepartments = await fetchDepartments();
+      setDepartments(latestDepartments);
+      if (latestDepartments.length === 0) {
+        showToast('Create a department before adding staff.', 'warning');
+      }
+      return latestDepartments;
+    } catch (err) {
+      showToast('Departments could not be loaded. Create or reload departments before adding staff.', 'error');
+      return departments;
+    }
+  };
+
+  const resetForm = (departmentOptions: Department[] = departments) => {
     setFormData({
        id: '', name: '', email: '',
        role: activeTab === 'STUDENTS' ? UserRole.STUDENT : UserRole.TUTOR,
        program: '', sex: '', dateOfBirth: ''
     });
-    setSelectedDepartments(departments.length > 0 ? [departments[0].name] : []);
+    setSelectedDepartments(departmentOptions.length > 0 ? [departmentOptions[0].name] : []);
     setIsEditing(false);
     setEditingUserId(null);
     setEditingOriginalUser(null);
   };
 
-  const openCreateModal = () => { resetForm(); setShowModal(true); };
+  const openCreateModal = async () => {
+    const latestDepartments = await loadDepartmentsForForm();
+    resetForm(latestDepartments);
+    setShowModal(true);
+  };
 
-  const openEditModal = (userToEdit: User) => {
+  const openEditModal = async (userToEdit: User) => {
+    const latestDepartments = await loadDepartmentsForForm();
     setFormData({
         id: userToEdit.id, name: userToEdit.name, email: userToEdit.email,
         role: userToEdit.role, program: userToEdit.program || '',
@@ -174,7 +201,7 @@ const UserManagement: React.FC = () => {
         dateOfBirth: (userToEdit as Student).dateOfBirth || ''
     });
     const depts = userToEdit.department ? userToEdit.department.split(',').map(d => d.trim()) : [];
-    setSelectedDepartments(depts.length > 0 ? depts : (departments.length > 0 ? [departments[0].name] : []));
+    setSelectedDepartments(depts.length > 0 ? depts : (latestDepartments.length > 0 ? [latestDepartments[0].name] : []));
     setEditingUserId(userToEdit.id);
     setEditingOriginalUser(userToEdit);
     setIsEditing(true);
@@ -187,6 +214,18 @@ const UserManagement: React.FC = () => {
     if (!v.success) { showToast((v as { success: false; error: string }).error, 'error'); return; }
 
     const departmentString = selectedDepartments.join(', ');
+    if (formData.role === UserRole.HOD && !departmentString) {
+        showToast('Select a department for the HOD.', 'warning');
+        return;
+    }
+    if (formData.role === UserRole.HOD) {
+        const selectedDept = departments.find(dept => dept.name === selectedDepartments[0]);
+        const editingUserDjangoId = String((editingOriginalUser as any)?.userId || '');
+        if (selectedDept?.hodId && String(selectedDept.hodId) !== editingUserDjangoId) {
+            showToast(`${selectedDept.name} already has an HOD. Choose a vacant department or create a new department first.`, 'warning');
+            return;
+        }
+    }
 
     if (isEditing && editingUserId) {
         const origStudent = editingOriginalUser as Student | null;
@@ -248,6 +287,10 @@ const UserManagement: React.FC = () => {
   };
 
   const toggleDepartment = (deptName: string) => {
+      if (formData.role === UserRole.HOD) {
+          setSelectedDepartments(prev => prev.includes(deptName) ? [] : [deptName]);
+          return;
+      }
       setSelectedDepartments(prev =>
           prev.includes(deptName) ? prev.filter(d => d !== deptName) : [...prev, deptName]
       );
@@ -451,7 +494,7 @@ const UserManagement: React.FC = () => {
 
             const newUser: any = {
                 id, name: rawName, email: rawEmail, role,
-                department: (idxDept !== -1 && parts[idxDept]) ? parts[idxDept] : 'General',
+                department: (idxDept !== -1 && parts[idxDept]) ? parts[idxDept] : '',
                 program: (idxProgram !== -1 && parts[idxProgram]) ? parts[idxProgram] : '',
                 ...((idxDob !== -1 && parts[idxDob]) && { dateOfBirth: parts[idxDob] }),
                 ...((idxAdmissionNumber !== -1 && parts[idxAdmissionNumber]) && { admissionNumber: parts[idxAdmissionNumber] }),

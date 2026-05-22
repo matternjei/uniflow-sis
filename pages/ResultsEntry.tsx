@@ -22,7 +22,7 @@ import {
     DEFAULT_ASSESSMENT_COMPONENTS,
 } from '../services/dataService';
 import { generateSignedTemplate, parseSecureCSV } from '../services/csvService';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Card, Modal, EmptyState, ConfirmDialog } from '../components/ui';
 import { canEditAssessmentMaxScores, releaseDialogCopy } from '../utils/workflowGuards';
@@ -36,9 +36,12 @@ interface EnrolledStudentMetadata {
     registrationStatus: RegistrationStatus;
 }
 
+type ResultEntryMode = 'assigned' | 'oversight';
+
 const ResultsEntry: React.FC = () => {
   const { user } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const { showToast } = useToast();
   const csvInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -47,6 +50,8 @@ const ResultsEntry: React.FC = () => {
   // Data State
   const [courseList, setCourseList] = useState<CourseOffering[]>([]);
   const [completedTutorCourseIds, setCompletedTutorCourseIds] = useState<Set<string>>(new Set());
+  const [entryMode, setEntryMode] = useState<ResultEntryMode>('oversight');
+  const [hasAssignedCourses, setHasAssignedCourses] = useState(false);
   const [allStudents, setAllStudents] = useState<Student[]>([]);
   const [enrolledStudentData, setEnrolledStudentData] = useState<EnrolledStudentMetadata[]>([]);
   const [results, setResults] = useState<AcademicResult[]>([]);
@@ -103,7 +108,11 @@ const ResultsEntry: React.FC = () => {
   const WEIGHT_EXAM = 60;
 
   const isTutor = user?.role === UserRole.TUTOR;
+  const isHOD = user?.role === UserRole.HOD;
   const isHODOrAdmin = user?.role === UserRole.HOD || user?.role === UserRole.ADMIN;
+  const isAssignedTutorMode = isHOD && hasAssignedCourses && entryMode === 'assigned';
+  const isCaOnlyEntryMode = isTutor || isAssignedTutorMode;
+  const showHODModeSwitch = isHOD && hasAssignedCourses;
   const canEditMaxScores = canEditAssessmentMaxScores(user?.role);
 
   // Resit and practical courses use one 100% score, entered only by HOD/Admin.
@@ -116,7 +125,7 @@ const ResultsEntry: React.FC = () => {
   const isSelectedResitCourse = selectedCourseObj?.semesterType === 'RESIT';
   const usesSingleScore = isVacationPracticum || isSelectedResitCourse;
   const singleScoreLabel = isSelectedResitCourse ? 'Resit Score / 100' : 'Practical Score / 100';
-  const tutorCannotEnterSelectedCourse = isTutor && usesSingleScore;
+  const tutorCannotEnterSelectedCourse = isCaOnlyEntryMode && usesSingleScore;
   const isResitAttempt = (registrationType?: RegistrationType) =>
       registrationType === RegistrationType.TRAIL || registrationType === RegistrationType.RESIT;
   const courseUsesSingleScore = (course: CourseOffering) =>
@@ -134,10 +143,10 @@ const ResultsEntry: React.FC = () => {
       [assessmentComponents],
   );
   const visibleAssessmentComponents = useMemo(
-      () => isTutor
+      () => isCaOnlyEntryMode
           ? orderedAssessmentComponents.filter(comp => !comp.isExamOnly && comp.id !== 'exam')
           : orderedAssessmentComponents,
-      [isTutor, orderedAssessmentComponents],
+      [isCaOnlyEntryMode, orderedAssessmentComponents],
   );
   const caMaxScoresLocked = useMemo(() => {
       if (!selectedCourseObj || usesSingleScore) return false;
@@ -208,6 +217,27 @@ const ResultsEntry: React.FC = () => {
       return message.toLowerCase().includes('max scores are locked after ca release');
   };
 
+  const resetCourseSelection = () => {
+      selectedCourseObjRef.current = null;
+      setSelectedBulkCourseId('');
+      setCourseSearchTerm('');
+      setIsDropdownOpen(false);
+      setSelectedFile(null);
+      setResults([]);
+      setEnrolledStudentData([]);
+      originalResultsRef.current = '';
+  };
+
+  const loadCoursesForEntryMode = async (mode: ResultEntryMode) => {
+      if (!user) return [];
+      const activeCourses = await fetchActiveCoursesForEntry(user.role, user.id, {
+          resultEntry: true,
+          assignedToMe: isHOD && mode === 'assigned',
+      });
+      setCourseList(activeCourses);
+      return activeCourses;
+  };
+
   // --- 1. INITIAL DATA LOADING ---
   useEffect(() => {
      const initData = async () => {
@@ -217,7 +247,23 @@ const ResultsEntry: React.FC = () => {
                  // Load courses FIRST — critical for the dropdown UI.
                  // Students and reg counts load afterwards (with timeouts)
                  // so hanging Firestore queries (e.g. App Check throttle) don't block the UI.
-                 const activeCourses = await fetchActiveCoursesForEntry(user.role, user.id, { resultEntry: true });
+                 const requestedMode = new URLSearchParams(location.search).get('mode');
+                 let activeCourses: CourseOffering[];
+                 let resolvedMode: ResultEntryMode = 'oversight';
+                 if (isHOD) {
+                     const [assignedCourses, oversightCourses] = await Promise.all([
+                         fetchActiveCoursesForEntry(user.role, user.id, { resultEntry: true, assignedToMe: true }),
+                         fetchActiveCoursesForEntry(user.role, user.id, { resultEntry: true }),
+                     ]);
+                     const hodHasAssignedCourses = assignedCourses.length > 0;
+                     setHasAssignedCourses(hodHasAssignedCourses);
+                     resolvedMode = hodHasAssignedCourses && requestedMode !== 'oversight' ? 'assigned' : 'oversight';
+                     activeCourses = resolvedMode === 'assigned' ? assignedCourses : oversightCourses;
+                 } else {
+                     setHasAssignedCourses(false);
+                     activeCourses = await fetchActiveCoursesForEntry(user.role, user.id, { resultEntry: true });
+                 }
+                 setEntryMode(resolvedMode);
                  setCourseList(activeCourses);
                  setLoading(false); // Unlock UI as soon as courses are available
 
@@ -247,12 +293,12 @@ const ResultsEntry: React.FC = () => {
      };
 
      if (user) initData();
-  }, [user, location.state]);
+  }, [user, location.state, location.search, isHOD]);
 
   useEffect(() => {
       let cancelled = false;
       const loadCompletedTutorCourses = async () => {
-          if (!isTutor || courseList.length === 0) {
+          if (!isCaOnlyEntryMode || courseList.length === 0) {
               setCompletedTutorCourseIds(new Set());
               return;
           }
@@ -292,7 +338,7 @@ const ResultsEntry: React.FC = () => {
 
       loadCompletedTutorCourses();
       return () => { cancelled = true; };
-  }, [courseList, isTutor]);
+  }, [courseList, isCaOnlyEntryMode]);
 
   // Click Outside to close dropdown
   useEffect(() => {
@@ -375,6 +421,38 @@ const ResultsEntry: React.FC = () => {
   const { isBlocked, confirmLeave, cancelLeave } = useUnsavedChanges(isDirty);
 
   // --- COMBOBOX HELPERS ---
+  const applyModeSwitch = async (nextMode: ResultEntryMode) => {
+      if (!user || nextMode === entryMode) return;
+      setLoading(true);
+      try {
+          resetCourseSelection();
+          setIsDirty(false);
+          setEntryMode(nextMode);
+          navigate(`/results-entry?mode=${nextMode}`, { replace: true });
+          await loadCoursesForEntryMode(nextMode);
+      } catch (error) {
+          showToast(getErrorMessage(error, 'course-load'), 'error');
+      } finally {
+          setLoading(false);
+      }
+  };
+
+  const handleModeSwitch = (nextMode: ResultEntryMode) => {
+      if (nextMode === entryMode) return;
+      if (isDirty) {
+          setPendingAction(() => async () => {
+              await applyModeSwitch(nextMode);
+          });
+          setConfirmConfig({
+              title: 'Unsaved changes',
+              message: 'Switching result-entry mode will discard unsaved scores and reload the course list.',
+              variant: 'warning',
+          });
+          return;
+      }
+      applyModeSwitch(nextMode);
+  };
+
   const handleCourseSelect = (course: CourseOffering) => {
       selectedCourseObjRef.current = course;
       setSelectedBulkCourseId(course.id);
@@ -384,7 +462,7 @@ const ResultsEntry: React.FC = () => {
   };
 
   const shouldShowCourseInPicker = (course: CourseOffering): boolean => {
-      if (isTutor && completedTutorCourseIds.has(course.id)) return false;
+      if (isCaOnlyEntryMode && completedTutorCourseIds.has(course.id)) return false;
       if (course.semesterType !== 'RESIT') return true;
       return (course.trailCount ?? 0) > 0;
   };
@@ -413,10 +491,16 @@ const ResultsEntry: React.FC = () => {
                   s.studentId === reg.studentIdNumber ||
                   s.studentId === reg.studentId // fallback for legacy compatibility
               );
-              return student ? { ...student, registrationType: reg.registrationType, registrationStatus: reg.registrationStatus } : {
+              const registeredName = reg.studentName?.trim();
+              return student ? {
+                  ...student,
+                  name: registeredName || student.name,
+                  registrationType: reg.registrationType,
+                  registrationStatus: reg.registrationStatus,
+              } : {
                   id: String(reg.student || reg.studentId || ''),
                   studentId: reg.studentIdNumber || reg.studentId || String(reg.student || ''),
-                  name: reg.studentName || `Student ${reg.studentIdNumber || reg.studentId || reg.student} (Profile Missing)`,
+                  name: registeredName || (reg.studentIdNumber || reg.studentId || String(reg.student || '')),
                   email: 'N/A',
                   registrationType: reg.registrationType,
                   registrationStatus: reg.registrationStatus,
@@ -529,7 +613,7 @@ const ResultsEntry: React.FC = () => {
     const isExamOnly = comp?.isExamOnly ?? (componentId === 'exam');
     const isSingleScoreEntry = usesSingleScore && componentId === 'exam';
     if (!selectedBulkCourseId) return;
-    if (isTutor && (usesSingleScore || isExamOnly || componentId === 'exam')) return;
+    if (isCaOnlyEntryMode && (usesSingleScore || isExamOnly || componentId === 'exam')) return;
     if (isSingleScoreEntry && !isHODOrAdmin) return;
       const course = courseList.find(c => c.id === selectedBulkCourseId);
       if (!course) return;
@@ -581,7 +665,7 @@ const ResultsEntry: React.FC = () => {
       const selectedCourse = courseList.find(c => c.id === selectedBulkCourseId);
       if (!selectedCourse) return;
       if (tutorCannotEnterSelectedCourse) {
-          showToast('Tutors cannot enter resit or practical results. These scores are reserved for HOD/Admin.', 'error');
+          showToast('Resit and practical scores are reserved for HOD/Admin oversight mode.', 'error');
           return;
       }
 
@@ -656,7 +740,7 @@ const ResultsEntry: React.FC = () => {
       const toastMsg = targetStatus === ResultStatus.DRAFT
           ? "Saving draft..."
           : targetStatus === ResultStatus.SUBMITTED
-          ? "Releasing results..."
+          ? isCaOnlyEntryMode && !usesSingleScore ? "Releasing CA..." : "Releasing results..."
           : "Approving results...";
       
       console.log(`proceedWithSave: targetStatus=${targetStatus}, msg=${toastMsg}`);
@@ -712,7 +796,7 @@ const ResultsEntry: React.FC = () => {
                       midsemScore: isTrail ? undefined : (cleanBase as AcademicResult).midsemScore,
                       examScore: isTrail
                           ? ((cleanBase as AcademicResult).examScore ?? (cleanBase as AcademicResult).score ?? null)
-                          : isTutor
+                          : isCaOnlyEntryMode
                           ? undefined
                           : ((cleanBase as AcademicResult).examScore ?? null),
                       quizMax: isTrail ? 100 : courseConfig.quizMax,
@@ -722,7 +806,10 @@ const ResultsEntry: React.FC = () => {
                   return updated;
               });
 
-          const uploadResult = await bulkUploadResults(batchResults);
+          const uploadResult = await bulkUploadResults(
+              batchResults,
+              isAssignedTutorMode ? { entryContext: 'ASSIGNED_TUTOR' } : undefined,
+          );
           if (uploadResult.errors && uploadResult.errors.length > 0) {
               setUploadErrors(uploadResult.errors);
               setShowErrorModal(true);
@@ -738,7 +825,7 @@ const ResultsEntry: React.FC = () => {
               try {
                   await saveCourseConfig(
                       selectedBulkCourseId,
-                      isTutor
+                      isCaOnlyEntryMode
                           ? { quizMax: courseConfig.quizMax, midsemMax: courseConfig.midsemMax }
                           : { quizMax: courseConfig.quizMax, midsemMax: courseConfig.midsemMax, examMax: courseConfig.examMax },
                   );
@@ -795,11 +882,13 @@ const ResultsEntry: React.FC = () => {
           const successMsg = targetStatus === ResultStatus.DRAFT
               ? `Draft saved for ${batchResults.length} student(s).`
               : targetStatus === ResultStatus.SUBMITTED
-              ? `${batchResults.length} result(s) released successfully.`
+              ? isCaOnlyEntryMode && !usesSingleScore
+                  ? `CA released for ${batchResults.length} student(s).`
+                  : `${batchResults.length} result(s) released successfully.`
               : `${batchResults.length} result(s) approved. HOD can now publish.`;
           showToast(successMsg, 'success');
 
-          if (isTutor && targetStatus === ResultStatus.SUBMITTED && !usesSingleScore) {
+          if (isCaOnlyEntryMode && targetStatus === ResultStatus.SUBMITTED && !usesSingleScore) {
               const allEnrolledReleased = enrolledStudents.every(student =>
                   eligibleStudentIds.has(student.studentId || student.id) ||
                   isReleasedForTutor(results.find(r =>
@@ -821,7 +910,7 @@ const ResultsEntry: React.FC = () => {
       };
 
       if (targetStatus === ResultStatus.SUBMITTED) {
-          const hasExamScores = Array.from(eligibleStudentIds).some(sId => {
+          const hasExamScores = !isCaOnlyEntryMode && Array.from(eligibleStudentIds).some(sId => {
               const existing = results.find(r => r.studentId === sId && resultMatchesCourseMount(r, selectedCourse));
               return Number(existing?.examScore || 0) > 0;
           });
@@ -925,7 +1014,7 @@ const ResultsEntry: React.FC = () => {
     const selectedCourse = courseList.find(c => c.id === selectedBulkCourseId);
     if (!selectedCourse) return;
     if (tutorCannotEnterSelectedCourse) {
-      showToast('Tutors cannot generate resit or practical result templates.', 'error');
+      showToast('Resit and practical templates are reserved for HOD/Admin oversight mode.', 'error');
       return;
     }
 
@@ -938,7 +1027,7 @@ const ResultsEntry: React.FC = () => {
       getAcademicYearLabel(selectedCourse),
       { ...courseConfig, examMax: 100 },
       enrolledStudents,
-      isTutor,
+      isCaOnlyEntryMode,
       usesSingleScore,
       singleScoreLabel
     );
@@ -951,8 +1040,8 @@ const ResultsEntry: React.FC = () => {
    */
   const handleImportOsceScore = async () => {
     if (!selectedBulkCourseId || enrolledStudents.length === 0) return;
-    if (isTutor) {
-      showToast('OSCE/practical score import is reserved for HOD/Admin.', 'error');
+    if (isCaOnlyEntryMode) {
+      showToast('OSCE/practical score import is reserved for HOD/Admin oversight mode.', 'error');
       return;
     }
     setOsceImporting(true);
@@ -1034,7 +1123,7 @@ const ResultsEntry: React.FC = () => {
   const handleConfirmUpload = () => {
     if (!selectedFile || !selectedBulkCourseId) return;
     if (tutorCannotEnterSelectedCourse) {
-      showToast('Tutors cannot import resit or practical results.', 'error');
+      showToast('Resit and practical imports are reserved for HOD/Admin oversight mode.', 'error');
       return;
     }
     const reader = new FileReader();
@@ -1050,7 +1139,7 @@ const ResultsEntry: React.FC = () => {
                 courseId: selectedCourse.id, courseCode: selectedCourse.course.code, 
                 academicYear: getAcademicYearLabel(selectedCourse), config: courseConfig, 
                 validStudentIds: new Set(enrolledStudents.map(s => s.studentId || s.id)), 
-                existingResults: results, isTutor, isSingleScore: usesSingleScore, singleScoreLabel
+                existingResults: results, isTutor: isCaOnlyEntryMode, isSingleScore: usesSingleScore, singleScoreLabel
             });
 
             if (parseResult.errors.length > 0) {
@@ -1060,7 +1149,10 @@ const ResultsEntry: React.FC = () => {
                 return;
             }
 
-            const uploadResult = await bulkUploadResults(parseResult.data);
+            const uploadResult = await bulkUploadResults(
+                parseResult.data,
+                isAssignedTutorMode ? { entryContext: 'ASSIGNED_TUTOR' } : undefined,
+            );
             if (uploadResult.errors && uploadResult.errors.length > 0) {
                 setUploadErrors(uploadResult.errors);
                 setShowErrorModal(true);
@@ -1095,7 +1187,7 @@ const ResultsEntry: React.FC = () => {
               .filter(r => resultMatchesCourseMount(r, selectedCourse) && r.status === ResultStatus.DEPT_RETURNED)
               .map(r => r.studentId)
       );
-      const visibleStudents = isTutor && returnedIds.size > 0
+      const visibleStudents = isCaOnlyEntryMode && returnedIds.size > 0
           ? enrolledStudents.filter(student => returnedIds.has(student.studentId || student.id))
           : enrolledStudents;
       return visibleStudents.map(student => {
@@ -1113,7 +1205,7 @@ const ResultsEntry: React.FC = () => {
           }, 0).toFixed(1);
           return { student, registrationType: regType, isTrail, isDebarred, result: resultOrEmpty, caTotal };
       });
-  }, [selectedBulkCourseId, courseList, enrolledStudents, results, courseConfig, assessmentComponents, isTutor, isSelectedResitCourse]);
+  }, [selectedBulkCourseId, courseList, enrolledStudents, results, courseConfig, assessmentComponents, isCaOnlyEntryMode, isSelectedResitCourse]);
 
   if (loading && allStudents.length === 0) return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] animate-fade-in">
@@ -1258,6 +1350,33 @@ const ResultsEntry: React.FC = () => {
             subtitle="Enter, import, and submit course results."
             icon="fa-solid fa-clipboard-list"
           />
+
+          {showHODModeSwitch && (
+            <div className="inline-flex rounded-2xl border border-[#bec9c5]/70 bg-white p-1 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => handleModeSwitch('assigned')}
+                className={`px-4 py-2 text-sm font-bold transition rounded-xl ${
+                  entryMode === 'assigned'
+                    ? 'bg-brand-700 text-white shadow-sm dark:bg-brand-500'
+                    : 'text-slate-600 hover:bg-[#f1f8f7] dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                Assigned Tutor Mode
+              </button>
+              <button
+                type="button"
+                onClick={() => handleModeSwitch('oversight')}
+                className={`px-4 py-2 text-sm font-bold transition rounded-xl ${
+                  entryMode === 'oversight'
+                    ? 'bg-brand-700 text-white shadow-sm dark:bg-brand-500'
+                    : 'text-slate-600 hover:bg-[#f1f8f7] dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                HOD Oversight Mode
+              </button>
+            </div>
+          )}
           
           <Card padding="sm" variant="panel" className="relative z-20">
             <div className="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-center">
@@ -1310,7 +1429,7 @@ const ResultsEntry: React.FC = () => {
                 <Button variant="outline" onClick={() => selectedBulkCourseId && handleDownloadTemplate()} disabled={!selectedBulkCourseId || tutorCannotEnterSelectedCourse} icon="fa-solid fa-download">Template</Button>
                 {!selectedFile ? <Button variant="secondary" onClick={() => selectedBulkCourseId && csvInputRef.current?.click()} disabled={!selectedBulkCourseId || tutorCannotEnterSelectedCourse} icon="fa-solid fa-upload">Import CSV</Button> :
                 <Button variant="primary" onClick={handleConfirmUpload} loading={isSaving} icon="fa-solid fa-check" className="bg-emerald-600 hover:bg-emerald-700">Confirm {selectedFile.name}</Button>}
-                {!isTutor && <Button
+                {!isCaOnlyEntryMode && <Button
                   variant="outline"
                   onClick={handleImportOsceScore}
                   disabled={!selectedBulkCourseId || osceImporting}
@@ -1321,7 +1440,7 @@ const ResultsEntry: React.FC = () => {
                 >
                   Import OSCE Score
                 </Button>}
-                {isHODOrAdmin && selectedBulkCourseId && !caMaxScoresLocked && (
+                {isHODOrAdmin && !isAssignedTutorMode && selectedBulkCourseId && !caMaxScoresLocked && (
                   <Button
                     variant="outline"
                     onClick={() => { setEditingComponents(assessmentComponents); setCompWeightError(null); setShowScoringConfig(true); }}
@@ -1340,8 +1459,8 @@ const ResultsEntry: React.FC = () => {
                {tutorCannotEnterSelectedCourse ? (
                    <EmptyState
                        icon="fa-solid fa-lock"
-                       title="Resit and practical result entry is reserved for HOD/Admin."
-                       description="Tutors enter regular continuous assessment only."
+                       title="Resit and practical result entry is reserved for HOD/Admin oversight mode."
+                       description="Assigned tutor mode is for regular continuous assessment only."
                    />
                ) : tableData.length === 0 ? (
                    <EmptyState
@@ -1397,8 +1516,8 @@ const ResultsEntry: React.FC = () => {
                                            </th>
                                        ))
                                    )}
-                                   <th className="px-4 py-4 w-24 text-center">{isTutor && !usesSingleScore ? 'Total CA (40%)' : 'Total'}</th>
-                                   {(!isTutor || usesSingleScore) && <th className="px-4 py-4 w-16 text-center">Grade</th>}
+                                   <th className="px-4 py-4 w-24 text-center">{isCaOnlyEntryMode && !usesSingleScore ? 'Total CA (40%)' : 'Total'}</th>
+                                   {(!isCaOnlyEntryMode || usesSingleScore) && <th className="px-4 py-4 w-16 text-center">Grade</th>}
                                    <th className="px-4 py-4">Status</th>
                                </tr>
                            </thead>
@@ -1407,7 +1526,7 @@ const ResultsEntry: React.FC = () => {
                                    // Tutors: locked once SUBMITTED (cannot edit after submission)
                                    // HOD/Admin: locked only once PUBLISHED (can still edit SUBMITTED/APPROVED rows)
                                    // Debarred students: always locked
-                                   const isLocked = isDebarred || (isTutor
+                                   const isLocked = isDebarred || (isCaOnlyEntryMode
                                        ? [ResultStatus.SUBMITTED, ResultStatus.APPROVED, ResultStatus.DEPT_APPROVED, ResultStatus.PRINCIPAL_APPROVED, ResultStatus.PUBLISHED].includes(result.status)
                                        : result.status === ResultStatus.PUBLISHED);
                                    return (
@@ -1441,7 +1560,7 @@ const ResultsEntry: React.FC = () => {
                                                visibleAssessmentComponents.map(comp => (
                                                    <td key={comp.id} className={`px-4 py-4 text-center ${comp.isExamOnly ? 'bg-purple-50/20' : 'bg-blue-50/20'}`}>
                                                        <input
-                                                           disabled={isLocked || (isTutor && !!comp.isExamOnly)}
+                                                           disabled={isLocked || (isCaOnlyEntryMode && !!comp.isExamOnly)}
                                                            className={`w-16 p-1.5 text-center border rounded bg-white dark:bg-slate-900 transition-colors ${
                                                                (getScoreForComponent(result, comp.id) ?? 0) > (comp.maxScore || 100)
                                                                    ? 'border-red-500 bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400'
@@ -1459,7 +1578,7 @@ const ResultsEntry: React.FC = () => {
                                                ))
                                            )}
                                            <td className="px-4 py-4 text-center font-bold text-slate-900 dark:text-white">
-                                               {result.id.startsWith('temp_') ? '-' : isTutor && !usesSingleScore ? (caTotal === '0.0' ? '-' : caTotal) : (
+                                               {result.id.startsWith('temp_') ? '-' : isCaOnlyEntryMode && !usesSingleScore ? (caTotal === '0.0' ? '-' : caTotal) : (
                                                    <span className="flex flex-col items-center gap-0.5">
                                                        <span>{result.score ?? '-'}</span>
                                                        {isTrail && typeof result.score === 'number' && result.score <= 50 && !result.id.startsWith('temp_') && (
@@ -1468,9 +1587,14 @@ const ResultsEntry: React.FC = () => {
                                                    </span>
                                                )}
                                            </td>
-                                           {(!isTutor || usesSingleScore) && <td className={`px-4 py-4 text-center font-bold ${result.grade === 'F' && !result.id.startsWith('temp_') ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>{result.id.startsWith('temp_') ? '-' : (result.grade || '-')}</td>}
+                                           {(!isCaOnlyEntryMode || usesSingleScore) && <td className={`px-4 py-4 text-center font-bold ${result.grade === 'F' && !result.id.startsWith('temp_') ? 'text-red-600' : 'text-slate-700 dark:text-slate-300'}`}>{result.id.startsWith('temp_') ? '-' : (result.grade || '-')}</td>}
                                            <td className="px-4 py-4">
                                                <Badge variant={[ResultStatus.PUBLISHED, ResultStatus.APPROVED, ResultStatus.DEPT_APPROVED, ResultStatus.PRINCIPAL_APPROVED].includes(result.status) ? 'success' : result.status === ResultStatus.SUBMITTED ? 'info' : 'neutral'} size="sm">{result.status}</Badge>
+                                               {!isCaOnlyEntryMode && !usesSingleScore && (result.isCAPublished || result.status === ResultStatus.SUBMITTED) && result.examScore == null && (
+                                                 <div className="mt-1 text-[11px] font-semibold leading-tight text-amber-700 dark:text-amber-400">
+                                                   CA released, exam pending
+                                                 </div>
+                                               )}
                                                {result.returnReason && [ResultStatus.DRAFT, ResultStatus.DEPT_RETURNED].includes(result.status) && (
                                                  <div className="flex items-start gap-1 mt-1 text-amber-700 dark:text-amber-400">
                                                    <i className="fa-solid fa-triangle-exclamation text-[10px] mt-0.5 shrink-0"></i>
@@ -1498,9 +1622,9 @@ const ResultsEntry: React.FC = () => {
                        <Button variant="outline" onClick={() => handleBatchSave(ResultStatus.DRAFT)} loading={isSaving} icon="fa-solid fa-floppy-disk" size="lg">
                            {isSaving ? 'Processing...' : 'Save as Draft'}
                        </Button>
-                       {isTutor ? (
+                       {isCaOnlyEntryMode && !usesSingleScore ? (
                             <Button variant="primary" onClick={() => handleBatchSave(ResultStatus.SUBMITTED)} loading={isSaving} icon="fa-solid fa-paper-plane" size="lg" className="font-black uppercase tracking-wider shadow-lg shadow-brand-500/20">
-                                {isSaving ? 'Releasing...' : 'Release Results'}
+                                {isSaving ? 'Releasing...' : 'Release CA'}
                             </Button>
                         ) : (
                             <Button variant="primary" onClick={() => handleBatchSave(ResultStatus.SUBMITTED)} loading={isSaving} icon="fa-solid fa-paper-plane" size="lg" className="font-black uppercase tracking-wider shadow-lg shadow-brand-500/20">

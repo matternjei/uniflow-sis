@@ -17,7 +17,17 @@ from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
 from api.services import RegistrationCompletenessService
 from api.services.promotion_rules import get_resolved_promotion_rules_with_sources
-from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
+from .permissions import (
+    HasUniFlowPermission,
+    IsAdminGroup,
+    IsStaffRole,
+    IsAdminOrHOD,
+    IsAdminOrHODOrRegistrar,
+    IsOwnerOrStaff,
+    require_uniflow_permission,
+    _in_group,
+    _student_profile_for_user,
+)
 
 
 def _tutor_user_filter(user, field_prefix='tutor'):
@@ -45,6 +55,37 @@ def _tutor_user_filter(user, field_prefix='tutor'):
 def _hod_department_name(user) -> str:
     staff = StaffProfile.objects.filter(user=user).first()
     return (staff.department if staff else '').strip()
+
+
+def _hod_can_manage_department(user, department_name: str) -> bool:
+    if _in_group(user, 'Admin'):
+        return True
+    if not _in_group(user, 'HOD'):
+        return True
+    hod_dept = _hod_department_name(user)
+    target_dept = (department_name or '').strip()
+    return bool(hod_dept and target_dept and hod_dept.casefold() == target_dept.casefold())
+
+
+def _enforce_hod_department_name(user, department_name: str, label='department'):
+    if not _hod_can_manage_department(user, department_name):
+        raise PermissionDenied(f'HODs may only manage {label} in their department.')
+
+
+def _enforce_hod_department(user, department, label='department'):
+    if _in_group(user, 'Admin') or not _in_group(user, 'HOD'):
+        return
+    if department is not None and getattr(department, 'hod_id', None) == user.id:
+        return
+    _enforce_hod_department_name(user, getattr(department, 'name', '') or '', label)
+
+
+def _enforce_hod_course_scope(user, course, label='courses'):
+    _enforce_hod_department_name(user, getattr(course, 'department', '') or '', label)
+
+
+def _enforce_hod_programme_scope(user, programme, label='programmes'):
+    _enforce_hod_department(user, getattr(programme, 'department', None), label)
 
 
 def _programme_department_name(programme_id: str) -> str:
@@ -102,7 +143,24 @@ class CourseViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('academics.manage_courses'), IsAdminOrHOD()]
+
+    def perform_create(self, serializer):
+        _enforce_hod_department_name(
+            self.request.user,
+            serializer.validated_data.get('department', ''),
+            'courses',
+        )
+        serializer.save()
+
+    def perform_update(self, serializer):
+        department = serializer.validated_data.get('department', serializer.instance.department)
+        _enforce_hod_department_name(self.request.user, department, 'courses')
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        _enforce_hod_department_name(self.request.user, instance.department, 'courses')
+        instance.delete()
 
 
 
@@ -177,7 +235,12 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         qs = CourseOffering.objects.select_related('course', 'tutor').all()
+        assigned_to_me = self.request.query_params.get('assigned_to_me') in ('1', 'true', 'yes')
+        if assigned_to_me:
+            qs = qs.filter(_tutor_user_filter(user))
         if (
+            not assigned_to_me
+            and
             getattr(self, 'action', None) == 'list'
             and _in_group(user, 'HOD')
             and not _in_group(user, 'Admin')
@@ -222,8 +285,10 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
             qs = qs.filter(programme_id=str(programme_id))
         if (
             self.request.query_params.get('for_results_entry') in ('1', 'true', 'yes')
-            and _in_group(user, 'Tutor')
-            and not _in_group(user, 'Admin', 'HOD')
+            and (
+                (_in_group(user, 'Tutor') and not _in_group(user, 'Admin', 'HOD'))
+                or assigned_to_me
+            )
         ):
             qs = self._filter_result_entry_targets(qs)
         return qs
@@ -231,7 +296,7 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('academics.manage_mounting'), IsAdminOrHOD()]
 
     def _enforce_hod_department_scope(self, request, course):
         """Admins unrestricted. HODs may only touch offerings whose course
@@ -377,9 +442,14 @@ class AcademicSessionViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminGroup()]
+        return [HasUniFlowPermission('academics.manage_sessions'), IsAdminGroup()]
 
-    @action(detail=True, methods=['post'], url_path='resit-window', permission_classes=[IsAdminGroup])
+    @action(
+        detail=True,
+        methods=['post'],
+        url_path='resit-window',
+        permission_classes=[require_uniflow_permission('academics.manage_sessions'), IsAdminGroup],
+    )
     def resit_window(self, request, pk=None):
         session = self.get_object()
         raw_closed = request.data.get('closed', request.data.get('resit_window_closed'))
@@ -396,7 +466,12 @@ class AcademicSessionViewSet(viewsets.ModelViewSet):
         session.save(update_fields=['resit_window_closed'])
         return Response(AcademicSessionSerializer(session).data)
 
-    @action(detail=True, methods=['post'], url_path='bypass-attendance-check', permission_classes=[IsAdminGroup])
+    @action(
+        detail=True,
+        methods=['post'],
+        url_path='bypass-attendance-check',
+        permission_classes=[require_uniflow_permission('academics.manage_sessions'), IsAdminGroup],
+    )
     def bypass_attendance_check(self, request, pk=None):
         session = self.get_object()
         raw_enabled = request.data.get('enabled', request.data.get('bypass_attendance_check'))
@@ -428,7 +503,7 @@ class SemesterViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('academics.manage_semesters'), IsAdminOrHOD()]
 
 
 class CourseRegistrationViewSet(viewsets.ModelViewSet):
@@ -488,7 +563,7 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         qs = CourseRegistration.objects.select_related(
-            'student', 'offering__course'
+            'student__user', 'offering__course'
         )
         if _in_group(user, 'Admin', 'HOD', 'Registrar', 'Tutor'):
             # Staff can filter by student query param (student_id string)
@@ -878,6 +953,20 @@ class DepartmentViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         return [IsAdminGroup()]
 
+    def _sync_hod_staff_department(self, department):
+        if department.hod_id:
+            StaffProfile.objects.filter(user=department.hod).update(
+                department=department.name
+            )
+
+    def perform_create(self, serializer):
+        department = serializer.save()
+        self._sync_hod_staff_department(department)
+
+    def perform_update(self, serializer):
+        department = serializer.save()
+        self._sync_hod_staff_department(department)
+
 
 
 class ProgrammeViewSet(viewsets.ModelViewSet):
@@ -886,7 +975,7 @@ class ProgrammeViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('academics.manage_programmes'), IsAdminOrHOD()]
 
     def get_queryset(self):
         qs = Programme.objects.select_related('department').all()
@@ -900,6 +989,23 @@ class ProgrammeViewSet(viewsets.ModelViewSet):
                 scoped = scoped | qs.filter(department__name=hod_dept)
             return scoped.distinct()
         return qs
+
+    def perform_create(self, serializer):
+        _enforce_hod_department(
+            self.request.user,
+            serializer.validated_data.get('department'),
+            'programmes',
+        )
+        serializer.save()
+
+    def perform_update(self, serializer):
+        department = serializer.validated_data.get('department', serializer.instance.department)
+        _enforce_hod_department(self.request.user, department, 'programmes')
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        _enforce_hod_programme_scope(self.request.user, instance, 'programmes')
+        instance.delete()
 
 
 
@@ -920,7 +1026,26 @@ class ProgrammeCourseViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('academics.manage_programmes'), IsAdminOrHOD()]
+
+    def perform_create(self, serializer):
+        programme = serializer.validated_data.get('programme')
+        course = serializer.validated_data.get('course')
+        _enforce_hod_programme_scope(self.request.user, programme, 'programme courses')
+        _enforce_hod_course_scope(self.request.user, course, 'programme courses')
+        serializer.save()
+
+    def perform_update(self, serializer):
+        programme = serializer.validated_data.get('programme', serializer.instance.programme)
+        course = serializer.validated_data.get('course', serializer.instance.course)
+        _enforce_hod_programme_scope(self.request.user, programme, 'programme courses')
+        _enforce_hod_course_scope(self.request.user, course, 'programme courses')
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        _enforce_hod_programme_scope(self.request.user, instance.programme, 'programme courses')
+        _enforce_hod_course_scope(self.request.user, instance.course, 'programme courses')
+        instance.delete()
 
 
 
@@ -931,7 +1056,29 @@ class CoursePrerequisiteViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('academics.manage_programmes'), IsAdminOrHOD()]
+
+    def perform_create(self, serializer):
+        course = serializer.validated_data.get('course')
+        prerequisite = serializer.validated_data.get('prerequisite_course')
+        _enforce_hod_course_scope(self.request.user, course, 'course prerequisites')
+        _enforce_hod_course_scope(self.request.user, prerequisite, 'course prerequisites')
+        serializer.save()
+
+    def perform_update(self, serializer):
+        course = serializer.validated_data.get('course', serializer.instance.course)
+        prerequisite = serializer.validated_data.get(
+            'prerequisite_course',
+            serializer.instance.prerequisite_course,
+        )
+        _enforce_hod_course_scope(self.request.user, course, 'course prerequisites')
+        _enforce_hod_course_scope(self.request.user, prerequisite, 'course prerequisites')
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        _enforce_hod_course_scope(self.request.user, instance.course, 'course prerequisites')
+        _enforce_hod_course_scope(self.request.user, instance.prerequisite_course, 'course prerequisites')
+        instance.delete()
 
 
 
@@ -943,7 +1090,7 @@ class AcademicConfigViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve', 'current', 'latest'):
             return [IsAuthenticated()]
-        return [IsAdminGroup()]
+        return [HasUniFlowPermission('academics.manage_config'), IsAdminGroup()]
 
     def update(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -1008,7 +1155,7 @@ class PromotionRuleConfigViewSet(viewsets.ModelViewSet):
         'updated_by',
     ).all()
     serializer_class = PromotionRuleConfigSerializer
-    permission_classes = [IsAdminGroup]
+    permission_classes = [require_uniflow_permission('academics.promotion_rules'), IsAdminGroup]
     filter_backends = [filters.OrderingFilter]
     ordering_fields = ['scope', 'programme__name', 'academic_session__start_year', 'updated_at']
     ordering = ['scope', 'programme__name', 'academic_session__start_year']

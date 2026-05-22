@@ -19,7 +19,7 @@ from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
 from api.serializers.transcript import TranscriptResponseSerializer
 from api.grade_service import compute_grade, compute_semester_gpa, compute_cgpa_at_semester
-from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrPrincipal, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
+from .permissions import HasUniFlowPermission, IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrPrincipal, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, require_uniflow_permission, _in_group, _student_profile_for_user
 
 
 # ── Nursing-standard assessment weights ──────────────────────────────────────
@@ -480,10 +480,16 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         if self.action in ('bulk_upload',):
             return [IsStaffRole()]
+        if self.action in ('dept_approve',):
+            return [HasUniFlowPermission('results.approve_dept'), IsAdminOrHOD()]
         if self.action in ('principal_approve',):
-            return [IsAdminOrPrincipal()]
-        if self.action in ('publish', 'historical_import'):
-            return [IsAdminGroup()]
+            return [HasUniFlowPermission('results.approve_principal'), IsAdminOrPrincipal()]
+        if self.action in ('publish',):
+            return [HasUniFlowPermission('results.publish'), IsAdminGroup()]
+        if self.action in ('correct',):
+            return [HasUniFlowPermission('results.correct'), IsAdminOrHOD()]
+        if self.action in ('historical_import',):
+            return [HasUniFlowPermission('results.historical_import'), IsAdminGroup()]
         return [IsAdminOrHOD()]  # destroy, create, update, partial_update
 
     def create(self, request, *args, **kwargs):
@@ -506,7 +512,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
 
     # ── Custom business-logic actions ────────────────────────────────────────
 
-    @action(detail=False, methods=['post'], url_path='correct', permission_classes=[IsAdminOrHOD])
+    @action(detail=False, methods=['post'], url_path='correct', permission_classes=[require_uniflow_permission('results.correct'), IsAdminOrHOD])
     @transaction.atomic
     def correct(self, request):
         """Admin/HOD student-directory correction flow.
@@ -698,7 +704,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             'result': AcademicResultSerializer(result, context={'request': request}).data,
         })
 
-    @action(detail=False, methods=['post'], url_path='dept-approve', permission_classes=[IsAdminOrHOD])
+    @action(detail=False, methods=['post'], url_path='dept-approve', permission_classes=[require_uniflow_permission('results.approve_dept'), IsAdminOrHOD])
     @transaction.atomic
     def dept_approve(self, request):
         """HOD approves results at department level.
@@ -825,7 +831,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         _notify_dept_return(returned_result_ids, reason, request.user)
         return Response({'returned': count})
 
-    @action(detail=False, methods=['post'], url_path='principal-approve', permission_classes=[IsAdminOrPrincipal])
+    @action(detail=False, methods=['post'], url_path='principal-approve', permission_classes=[require_uniflow_permission('results.approve_principal'), IsAdminOrPrincipal])
     @transaction.atomic
     def principal_approve(self, request):
         """Principal/Admin final approval.
@@ -882,7 +888,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             'auto_published_ids': auto_published_ids,
         })
 
-    @action(detail=False, methods=['post'], url_path='publish', permission_classes=[IsAdminGroup])
+    @action(detail=False, methods=['post'], url_path='publish', permission_classes=[require_uniflow_permission('results.publish'), IsAdminGroup])
     @transaction.atomic
     def publish(self, request):
         """Publish approved results — makes them visible to students.
@@ -923,6 +929,27 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
 
         if len(records) > 500:
             return Response({'detail': 'Maximum 500 records allowed per upload batch to prevent resource exhaustion.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        entry_context = str(request.data.get('entry_context') or '').strip().upper()
+        assigned_tutor_context = False
+        if entry_context == 'ASSIGNED_TUTOR':
+            if _in_group(request.user, 'Admin'):
+                return Response(
+                    {'detail': 'Admins do not use assigned-tutor result entry context.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if _in_group(request.user, 'HOD'):
+                assigned_tutor_context = True
+            elif not _in_group(request.user, 'Tutor'):
+                return Response(
+                    {'detail': 'Assigned-tutor result entry context is available only to HOD users.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        elif entry_context:
+            return Response(
+                {'detail': f'Invalid entry_context: {entry_context}.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         # Department scoping for HODs on bulk_upload. Fail-closed when the
         # HOD has no StaffProfile.department. Admin bypasses.
@@ -1027,6 +1054,17 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     f'Row {i+1}: {profile.student_id} / {course_code} has no mounted course offering.'
                 )
                 continue
+            if assigned_tutor_context:
+                if offering.tutor_id != request.user.id:
+                    errors.append(
+                        f'Row {i+1}: {course_code} is not assigned to you for tutor-mode result entry.'
+                    )
+                    continue
+                if rec.get('exam_score') not in (None, ''):
+                    errors.append(
+                        f'{_score_context(i+1, profile, course_code)}: end-of-semester exam scores are not accepted in Assigned Tutor Mode.'
+                    )
+                    continue
 
             registration = (
                 CourseRegistration.objects
@@ -1313,7 +1351,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             'errors': errors,
         })
 
-    @action(detail=False, methods=['post'], url_path='historical-import', permission_classes=[IsAdminGroup])
+    @action(detail=False, methods=['post'], url_path='historical-import', permission_classes=[require_uniflow_permission('results.historical_import'), IsAdminGroup])
     @transaction.atomic
     def historical_import(self, request):
         """
@@ -1717,6 +1755,12 @@ class ResitMountViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        from api.services import RegistrationService
+        RegistrationService().validate_registration_eligibility(
+            profile,
+            resit_mount.semester_id,
+        )
+
         def is_failing_result(result: AcademicResult) -> bool:
             if result.score is not None:
                 return result.score < 50
@@ -1822,9 +1866,9 @@ class GpaSnapshotViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('results.manage_gpa_snapshots'), IsAdminOrHOD()]
 
-    @action(detail=False, methods=['post'], url_path='save-snapshot', permission_classes=[IsAdminOrHOD])
+    @action(detail=False, methods=['post'], url_path='save-snapshot', permission_classes=[require_uniflow_permission('results.manage_gpa_snapshots'), IsAdminOrHOD])
     @transaction.atomic
     def save_snapshot(self, request):
         """
@@ -1911,7 +1955,7 @@ class AssessmentConfigViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('results.manage_assessment_config'), IsAdminOrHOD()]
 
 
 
@@ -2136,7 +2180,7 @@ class StudentDemoteView(APIView):
     Administratively demote a student to a previous programme year.
     Updates current_programme_year and registers the history entry for the active session.
     """
-    permission_classes = [IsAuthenticated, IsAdminGroup]
+    permission_classes = [IsAuthenticated, require_uniflow_permission('students.demote'), IsAdminGroup]
 
     def post(self, request, student_id):
         from django.shortcuts import get_object_or_404

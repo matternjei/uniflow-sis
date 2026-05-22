@@ -229,16 +229,39 @@ export async function getAssessmentsForTutor(tutorId: string): Promise<TutorAsse
 // ─── Departments ─────────────────────────────────────────────────────────────
 
 export async function getDepartments(): Promise<Department[]> {
-    return fetchList<Department>('/departments/');
+    const rows = await fetchList<Record<string, unknown>>('/departments/');
+    return rows.map(row => ({
+        ...row,
+        id: String(row.id ?? ''),
+        name: String(row.name ?? ''),
+        code: String(row.code ?? ''),
+        hodId: row.hod != null ? String(row.hod) : null,
+    })) as Department[];
 }
 
 export async function saveDepartment(data: Partial<Department>): Promise<Department> {
-    if ((data as Department & { id?: number }).id) {
-        return apiFetch<Department>(`/departments/${(data as Department & { id: number }).id}/`, {
-            method: 'PATCH', body: JSON.stringify(data),
-        });
+    const payload: Record<string, unknown> = { ...data };
+    if ('hodId' in payload) {
+        payload.hod = payload.hodId || null;
+        delete payload.hodId;
     }
-    return apiFetch<Department>('/departments/', { method: 'POST', body: JSON.stringify(data) });
+    const id = (data as Department & { id?: string | number }).id;
+    const isExistingId = id != null && /^\d+$/.test(String(id));
+    if (!isExistingId) {
+        delete payload.id;
+    }
+    const saved = isExistingId
+        ? await apiFetch<Record<string, unknown>>(`/departments/${id}/`, {
+            method: 'PATCH', body: JSON.stringify(payload),
+        })
+        : await apiFetch<Record<string, unknown>>('/departments/', { method: 'POST', body: JSON.stringify(payload) });
+    return {
+        ...saved,
+        id: String(saved.id ?? ''),
+        name: String(saved.name ?? ''),
+        code: String(saved.code ?? ''),
+        hodId: saved.hod != null ? String(saved.hod) : null,
+    } as Department;
 }
 
 export async function deleteDepartment(id: string): Promise<void> {
@@ -864,13 +887,14 @@ async function attachTrailCounts(offerings: CourseOffering[]): Promise<CourseOff
 export async function fetchActiveCoursesForEntry(
     role: string,
     userId: string,
-    options?: { resultEntry?: boolean },
+    options?: { resultEntry?: boolean; assignedToMe?: boolean },
 ): Promise<CourseOffering[]> {
     let offerings: CourseOffering[];
     const activeScope = await getActiveCourseOfferingScope().catch(() => ({}));
     if (options?.resultEntry) {
         offerings = await getCourseOfferings({
             forResultsEntry: true,
+            assignedToMe: options?.assignedToMe,
             semester: activeScope.semester,
             year: activeScope.year,
         });

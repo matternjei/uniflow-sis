@@ -134,7 +134,7 @@ export const UserDataTable: React.FC<UserDataTableProps> = ({
                           </Badge>
                         </td>
                         <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{u.sex ? (u.sex === 'MALE' ? 'Male' : 'Female') : '-'}</td>
-                        <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-sm">{u.department || 'General'}</td>
+                        <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-sm">{u.department || 'Unassigned'}</td>
                       </>
                     )}
                     <td className="px-6 py-4 text-right flex justify-end gap-2">

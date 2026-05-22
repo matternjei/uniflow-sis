@@ -95,12 +95,20 @@ const AdminDepartments: React.FC = () => {
   }, [curriculumProgId]);
 
   const handleAssignHod = async (deptId: string, staffId: string) => {
+    const selectedDept = departments.find(d => d.id === deptId);
     const updated = departments.map(d =>
       d.id === deptId ? { ...d, hodId: staffId === "none" ? null : staffId } : d
     );
     setDepartments(updated);
     const dept = updated.find(d => d.id === deptId)!;
     await saveDepartment(dept);
+    if (selectedDept && staffId !== "none") {
+      setStaffUsers(prev => prev.map(s =>
+        String((s as any).userId || s.id) === String(staffId)
+          ? { ...s, department: selectedDept.name }
+          : s
+      ));
+    }
     setEditingDeptId(null);
   };
 
@@ -131,7 +139,7 @@ const AdminDepartments: React.FC = () => {
 
   const getStaffName = (id: string | null) => {
     if (!id) return "Unassigned";
-    const s = staffUsers.find(u => u.id === id);
+    const s = staffUsers.find(u => String((u as any).userId || u.id) === String(id));
     return s ? s.name : "Unknown Staff";
   };
 
@@ -271,7 +279,7 @@ const AdminDepartments: React.FC = () => {
                           >
                             <option value="none">-- Select HOD --</option>
                             {staffUsers.map(s => (
-                              <option key={s.id} value={s.id}>{s.name} ({s.role})</option>
+                              <option key={s.id} value={String((s as any).userId || s.id)}>{s.name} ({s.role})</option>
                             ))}
                           </select>
                         ) : (
