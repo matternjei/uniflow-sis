@@ -28,7 +28,7 @@ from rest_framework.response import Response
 from api.models import StudentProfile
 from api.services import MountingService, PromotionService
 
-from .permissions import IsAdminGroup, IsAdminOrHOD, _in_group
+from .permissions import IsAdminGroup, IsAdminOrHOD, require_uniflow_permission, user_has_uniflow_permission, _in_group
 
 
 def _require_int(payload: dict, key: str) -> int:
@@ -40,10 +40,26 @@ def _require_int(payload: dict, key: str) -> int:
         raise ValidationError({key: "Must be an integer."})
 
 
+def _hod_department_name(user) -> str:
+    staff = getattr(user, "staff_profile", None)
+    return (getattr(staff, "department", "") or "").strip()
+
+
+def _promotion_scope_queryset(user):
+    if _in_group(user, "Admin"):
+        return None
+    if _in_group(user, "HOD"):
+        department = _hod_department_name(user)
+        if not department:
+            return StudentProfile.objects.none()
+        return StudentProfile.objects.filter(department__iexact=department)
+    return StudentProfile.objects.none()
+
+
 # ─── Mounting ────────────────────────────────────────────────────────────────
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, IsAdminOrHOD])
+@permission_classes([IsAuthenticated, require_uniflow_permission('academics.manage_mounting'), IsAdminOrHOD])
 def mounting_preview(request):
     data = request.data or {}
     programme_id = _require_int(data, "programme_id")
@@ -57,7 +73,7 @@ def mounting_preview(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, IsAdminOrHOD])
+@permission_classes([IsAuthenticated, require_uniflow_permission('academics.manage_mounting'), IsAdminOrHOD])
 def mounting_bulk_mount(request):
     data = request.data or {}
     programme_id = _require_int(data, "programme_id")
@@ -71,7 +87,7 @@ def mounting_bulk_mount(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, IsAdminOrHOD])
+@permission_classes([IsAuthenticated, require_uniflow_permission('academics.manage_mounting'), IsAdminOrHOD])
 def mounting_clone_resit(request):
     data = request.data or {}
     regular_id = _require_int(data, "regular_semester_id")
@@ -84,7 +100,7 @@ def mounting_clone_resit(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, IsAdminOrHOD])
+@permission_classes([IsAuthenticated, require_uniflow_permission('academics.manage_mounting'), IsAdminOrHOD])
 def mounting_clone_semester(request):
     """POST /api/v1/mounting/clone-semester/
 
@@ -122,26 +138,31 @@ def promotion_preview(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, IsAdminGroup])
+@permission_classes([IsAuthenticated, require_uniflow_permission('students.promote'), IsAdminOrHOD])
 def promotion_promote(request):
     data = request.data or {}
     session_id = _require_int(data, "academic_session_id")
     try:
-        result = PromotionService().promote_students(session_id)
+        result = PromotionService().promote_students(
+            session_id,
+            students=_promotion_scope_queryset(request.user),
+        )
     except ValueError as exc:
         raise ValidationError(str(exc))
     return Response(result)
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, IsAdminGroup])
+@permission_classes([IsAuthenticated, require_uniflow_permission('students.promote'), IsAdminOrHOD])
 def promotion_bulk_promote_all(request):
     data = request.data or {}
     session_id = _require_int(data, "academic_session_id")
     dry_run = bool(data.get("dry_run", False))
     try:
         result = PromotionService().bulk_promote_all_eligible(
-            session_id, dry_run=dry_run
+            session_id,
+            dry_run=dry_run,
+            students=_promotion_scope_queryset(request.user),
         )
     except ValueError as exc:
         raise ValidationError(str(exc))
@@ -182,7 +203,10 @@ def promotion_card_status(request):
     rows = PromotionService().card_statuses(
         session_id_int,
         queryset,
-        can_promote_execute=_in_group(request.user, "Admin"),
+        can_promote_execute=(
+            _in_group(request.user, "Admin")
+            or user_has_uniflow_permission(request.user, "students.promote")
+        ),
         can_graduate_execute=True,
         can_demote_year=_in_group(request.user, "Admin"),
     )

@@ -103,6 +103,24 @@ test.describe('Tutor flows', () => {
     await expectNoVisibleErrors(page);
   });
 
+  test('sidebar uses one flat tutor menu without management duplicates', async ({ page }) => {
+    const sidebar = page.locator('aside[aria-label="Main navigation"]');
+    await expect(sidebar).toBeVisible({ timeout: 10_000 });
+
+    await expect(sidebar.getByRole('button', { name: /Academics/i })).toHaveCount(0);
+    await expect(sidebar.getByRole('button', { name: /Clinical/i })).toHaveCount(0);
+    await expect(sidebar.getByRole('button', { name: /Administration/i })).toHaveCount(0);
+
+    const links = await getSidebarLinks(page);
+    const countMatching = (label: string) => links.filter(link => link === label).length;
+
+    expect(countMatching('Result Entry')).toBeLessThanOrEqual(1);
+    expect(countMatching('Attendance')).toBeLessThanOrEqual(1);
+    expect(countMatching('Clinical Attendance')).toBeLessThanOrEqual(1);
+    expect(countMatching('OSCE Entry')).toBeLessThanOrEqual(1);
+    expect(countMatching('Early Warning')).toBe(0);
+  });
+
   test('results entry page loads', async ({ page }) => {
     await navigateTo(page, '#/results-entry');
     await expectMainContent(page, 'Result');

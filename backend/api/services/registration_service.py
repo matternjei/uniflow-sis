@@ -27,9 +27,11 @@ from .base import BaseService
 
 def _parse_semester_id(semester_id: str) -> tuple[str, str]:
     parts = (semester_id or "").split("_")
+    if len(parts) == 4 and parts[3].upper() == "RESIT":
+        parts = parts[:3]
     if len(parts) != 3:
         raise ValueError(
-            f"Invalid semester_id format: '{semester_id}'. Expected '2024_2025_1'."
+            f"Invalid semester_id format: '{semester_id}'. Expected '2024_2025_1' or '2024_2025_1_RESIT'."
         )
     return f"{parts[0]}/{parts[1]}", parts[2]
 

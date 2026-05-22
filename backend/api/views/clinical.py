@@ -13,7 +13,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
-from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
+from .permissions import HasUniFlowPermission, IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrTutor, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
 
 
 
@@ -47,7 +47,7 @@ class ClinicalPostingViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('clinical.manage_postings'), IsAdminOrHOD()]
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
@@ -79,7 +79,7 @@ class ClinicalAttendanceViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsStaffRole()]
+        return [HasUniFlowPermission('clinical.record_attendance'), IsAdminOrHODOrTutor()]
 
     def perform_create(self, serializer):
         """
@@ -112,7 +112,7 @@ class ClinicalFacilityViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('clinical.manage_facilities'), IsAdminOrHOD()]
 
 
 
@@ -131,7 +131,7 @@ class ClinicalAllocationViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('clinical.manage_allocations'), IsAdminOrHOD()]
 
 
 
@@ -142,7 +142,7 @@ class ClinicalSkillDefinitionViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('clinical.manage_skills'), IsAdminOrHOD()]
 
 
 
@@ -161,7 +161,7 @@ class ClinicalSkillLogViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsStaffRole()]
+        return [HasUniFlowPermission('clinical.log_skills'), IsAdminOrHODOrTutor()]
 
     def perform_create(self, serializer):
         user = self.request.user
@@ -196,7 +196,7 @@ class OsceStationViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('clinical.manage_osce_stations'), IsAdminOrHOD()]
 
 
 
@@ -215,6 +215,6 @@ class OsceScoreViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHOD()]
+        return [HasUniFlowPermission('clinical.score_osce'), IsAdminOrHODOrTutor()]
 
 

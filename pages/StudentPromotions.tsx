@@ -18,6 +18,7 @@ import {
     EligibilityResult
 } from '../services/dataService';
 import { useToast } from '../components/Toast';
+import { canAccessRoleOrPermission } from '../utils/accessControl';
 
 // Extended interface for UI logic
 interface StudentWithSuggestion extends Student {
@@ -48,9 +49,13 @@ const StudentPromotions: React.FC = () => {
   const [confirmConfig, setConfirmConfig] = useState<{title: string; message: string; variant: 'danger' | 'warning' | 'info'} | null>(null);
   
   // Security Check
-  if (user?.role !== UserRole.HOD && user?.role !== UserRole.ADMIN) {
+  if (!canAccessRoleOrPermission(user, [UserRole.ADMIN, UserRole.HOD], ['students.promote', 'students.graduate', 'students.demote', 'students.update_standing'])) {
     return <Navigate to="/" replace />;
   }
+  const canPromoteStudents = canAccessRoleOrPermission(user, [UserRole.ADMIN, UserRole.HOD], ['students.promote']);
+  const canGraduateStudents = canAccessRoleOrPermission(user, [UserRole.ADMIN, UserRole.HOD], ['students.graduate']);
+  const canDemoteStudents = canAccessRoleOrPermission(user, [UserRole.ADMIN], ['students.demote']);
+  const canUpdateStanding = canAccessRoleOrPermission(user, [UserRole.ADMIN, UserRole.HOD], ['students.update_standing']);
 
   const isAlumniRecord = (student: Student) =>
     student.status === 'Alumni' || student.academicStanding === AcademicStanding.GRADUATED;
@@ -405,7 +410,9 @@ const StudentPromotions: React.FC = () => {
         }
       />
 
-      <BatchPromotionPanel sessionId={statusSessionId} onSessionChange={setStatusSessionId} />
+      {canPromoteStudents && (
+        <BatchPromotionPanel sessionId={statusSessionId} onSessionChange={setStatusSessionId} />
+      )}
 
       {statusLoading && (
         <Card padding="sm">
@@ -595,7 +602,7 @@ const StudentPromotions: React.FC = () => {
                                     {suggested === AcademicStanding.REPEAT && "CGPA < 1.5 or 3 fails. Repeat/Demote."}
                                     {suggested === AcademicStanding.WITHDRAWN && "CGPA <= 1.0 or >3 fails. Withdraw."}
                                     
-                                    <Button
+                                    {canUpdateStanding && <Button
                                         variant="outline"
                                         size="sm"
                                         fullWidth
@@ -604,7 +611,7 @@ const StudentPromotions: React.FC = () => {
                                         className="mt-2 bg-amber-100 text-amber-700 hover:bg-amber-200 border-amber-200"
                                     >
                                         Apply {suggested.replace('_', ' ')}
-                                    </Button>
+                                    </Button>}
                                 </div>
                             )}
 
@@ -618,7 +625,7 @@ const StudentPromotions: React.FC = () => {
                                 </div>
                             )}
 
-                            {cardStatus?.actions.canGraduate ? (
+                            {canGraduateStudents && cardStatus?.actions.canGraduate ? (
                                 <Button
                                     variant="primary"
                                     fullWidth
@@ -631,7 +638,7 @@ const StudentPromotions: React.FC = () => {
                                     {checkingId === student.id ? 'Checking...' : cardStatus.actions.graduateLabel}
                                 </Button>
                             ) : cardStatus?.actions.canPromote ? (
-                                <Button
+                                canPromoteStudents ? <Button
                                     variant="primary"
                                     fullWidth
                                     onClick={() => handleCheckEligibility(student, 'promote')}
@@ -640,7 +647,16 @@ const StudentPromotions: React.FC = () => {
                                     icon="fa-solid fa-arrow-up"
                                 >
                                     {checkingId === student.id ? 'Checking...' : cardStatus.actions.promoteLabel}
-                                </Button>
+                                </Button> : (
+                                    <Button
+                                        variant="secondary"
+                                        fullWidth
+                                        disabled
+                                        icon="fa-solid fa-lock"
+                                    >
+                                        Promotion unavailable
+                                    </Button>
+                                )
                             ) : (
                                 <Button
                                     variant="secondary"
@@ -653,7 +669,7 @@ const StudentPromotions: React.FC = () => {
                                 </Button>
                             )}
 
-                            <div className="grid grid-cols-2 gap-2">
+                            {canUpdateStanding && <div className="grid grid-cols-2 gap-2">
                                 <Button
                                     variant="outline"
                                     size="sm"
@@ -690,8 +706,8 @@ const StudentPromotions: React.FC = () => {
                                 >
                                     Rejoin
                                 </Button>
-                            </div>
-                            {user?.role === UserRole.ADMIN && (
+                            </div>}
+                            {canDemoteStudents && (
                                 <Button
                                     variant="outline"
                                     size="sm"
@@ -703,7 +719,7 @@ const StudentPromotions: React.FC = () => {
                                     {cardStatus?.actions.demoteYearLabel ?? 'Demote Year'}
                                 </Button>
                             )}
-                            {cardStatus?.actions.canDemoteYear === false && user?.role === UserRole.ADMIN && (
+                            {cardStatus?.actions.canDemoteYear === false && canDemoteStudents && (
                                 <p className="text-xs text-slate-500">{cardStatus.actions.demoteYearReason}</p>
                             )}
                         </div>

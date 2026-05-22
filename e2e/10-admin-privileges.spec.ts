@@ -103,6 +103,19 @@ test.describe('Admin Privileges Page', () => {
     await page.waitForTimeout(500);
   }
 
+  async function expandAllModules(page: import('@playwright/test').Page) {
+    await page.evaluate(() => {
+      const headers = Array.from(document.querySelectorAll('.lg\\:col-span-2 .cursor-pointer'));
+      for (const header of headers) {
+        const text = header.textContent || '';
+        if (text.includes('/')) {
+          (header as HTMLElement).click();
+        }
+      }
+    });
+    await page.waitForTimeout(500);
+  }
+
   async function toggleFirstEditablePermission(page: import('@playwright/test').Page) {
     await page.evaluate(() => {
       const checkbox = document.querySelector(
@@ -340,6 +353,35 @@ test.describe('Admin Privileges Page', () => {
       expect(p.hasCheckbox).toBe(true);
       expect(p.hasCodename).toBe(true);
     }
+  });
+
+  test('phase 3 badges show enforced and not-yet-enforced permissions only', async ({ page }) => {
+    await login(page, 'admin');
+    await gotoPrivileges(page);
+    await selectFirstStaffUser(page);
+    await expandAllModules(page);
+
+    const enforcedCount = await page.evaluate(() => {
+      return Array.from(document.querySelectorAll('span'))
+        .filter((el) => el.textContent?.trim() === 'Enforced').length;
+    });
+    expect(enforcedCount).toBe(56);
+
+    const notYetCount = await page.evaluate(() => {
+      return Array.from(document.querySelectorAll('span'))
+        .filter((el) => el.textContent?.trim() === 'Not yet enforced').length;
+    });
+    expect(notYetCount).toBeGreaterThan(0);
+
+    const mainText = await page.locator('main').textContent();
+    expect(mainText).not.toContain('UI only');
+    expect(mainText).not.toMatch(/students\.view|courses\.create|registrations\.create|users\.impersonate/);
+
+    const roleOptions = await page.evaluate(() => {
+      return Array.from(document.querySelectorAll('select option'))
+        .map((option) => option.textContent?.trim() || '');
+    });
+    expect(roleOptions).not.toContain('Registrar');
   });
 
   test('toggling a permission creates unsaved state', async ({ page }) => {

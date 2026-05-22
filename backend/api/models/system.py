@@ -269,6 +269,32 @@ class UserAuthMap(models.Model):
         return f'{self.firebase_uid} → {self.user_doc_id} ({self.role})'
 
 
+class UserPermissionDeny(models.Model):
+    """Per-user deny override for inherited UniFlow role-template permissions."""
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='permission_denies',
+    )
+    permission = models.ForeignKey(
+        'auth.Permission',
+        on_delete=models.CASCADE,
+        related_name='user_denies',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [['user', 'permission']]
+        indexes = [
+            models.Index(fields=['user', 'permission'], name='idx_user_perm_deny'),
+        ]
+
+    def __str__(self):
+        return f'{self.user_id} denies {self.permission.codename}'
+
+
 # ─── Staff Profile ──────────────────────────────────────────────────────────
 
 

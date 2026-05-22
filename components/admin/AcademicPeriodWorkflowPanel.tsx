@@ -3,6 +3,7 @@ import type { AcademicConfig, AcademicSession, CreateSemesterPayload, Semester }
 import { fetchSemesters, createSemester } from '../../services/api';
 import { fetchAcademicConfig, saveSessionConfig } from '../../services/dataService';
 import { Badge, Button, Card, EmptyState, HelpHint, Input } from '../ui';
+import { useToast } from '../Toast';
 import SessionSelect from './SessionSelect';
 import {
   SEMESTER_TILES,
@@ -61,6 +62,7 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
   canOpenStudentGate = true,
   studentGateLockReason = 'Complete department mounting, tutor assignment and course registration before opening the student gate.',
 }) => {
+  const { showToast } = useToast();
   const [config, setConfig] = useState<ConfigState>(null);
   const [semRows, setSemRows] = useState<Semester[]>(semesters);
   const [selectedTile, setSelectedTile] = useState<TileKey | null>(null);
@@ -206,6 +208,7 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
   const handleSaveSchedule = async () => {
     if (!selectedYear || !selectedSemesterNumber) {
       setError('Select a semester before saving its schedule.');
+      showToast('Select a semester before saving its schedule.', 'error');
       return;
     }
     const fallback = defaultScheduleWindow();
@@ -215,6 +218,7 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
     const closeDate = new Date(closeAt);
     if (Number.isNaN(openDate.getTime()) || Number.isNaN(closeDate.getTime()) || closeDate <= openDate) {
       setError('Enter a valid registration schedule with a close time after the open time.');
+      showToast('Enter a valid registration schedule with a close time after the open time.', 'error');
       setGateOpenAt(openAt);
       setGateCloseAt(closeAt);
       return;
@@ -230,10 +234,14 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
         registrationCloseAt: closeDate.toISOString(),
         autoGateEnabled: gateEnabled,
       });
-      setMessage('Schedule saved. Department setup is ready when the schedule exists.');
+      const successMessage = 'Schedule saved. Department setup is ready when the schedule exists.';
+      setMessage(successMessage);
+      showToast(successMessage, 'success');
       await refreshAll();
     } catch (err: any) {
-      setError(err?.message || 'Failed to save schedule.');
+      const errorMessage = err?.message || 'Failed to save schedule.';
+      setError(errorMessage);
+      showToast(errorMessage, 'error');
     } finally {
       setBusy(false);
     }
@@ -242,6 +250,7 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
   const handleSaveRegistration = async () => {
     if (!selectedYear || !selectedSemesterNumber) {
       setError('Select a semester before opening registration.');
+      showToast('Select a semester before opening registration.', 'error');
       return;
     }
     setBusy(true);
@@ -252,10 +261,14 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
         isOpen: registrationOpen,
         feeGateOpen,
       });
-      setMessage('Student registration gate saved.');
+      const successMessage = 'Student registration gate saved.';
+      setMessage(successMessage);
+      showToast(successMessage, 'success');
       await refreshAll();
     } catch (err: any) {
-      setError(err?.message || 'Failed to save registration gate.');
+      const errorMessage = err?.message || 'Failed to save registration gate.';
+      setError(errorMessage);
+      showToast(errorMessage, 'error');
     } finally {
       setBusy(false);
     }

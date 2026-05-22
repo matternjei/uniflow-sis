@@ -12,7 +12,7 @@ from .clinical import ClinicalPosting, ClinicalAttendance, ClinicalFacility, Cli
 from .finance import FeeItem, StudentBill, PaymentRecord, StudentBillItem  # noqa: F401
 from .governance import Hold, ClearanceRecord, ClearanceItem, GraduationRecord, NmcRecord, PrivacyConsent, DataExportRequest  # noqa: F401
 from .notifications import ServiceRequest, Announcement, AppNotification, SmsLog, CalendarEvent  # noqa: F401
-from .system import AuditLog, ExamSlot, ClassSchedule, SystemFeatureFlag, InstitutionSettings, RequestTypeConfig, AttendanceRecord, AttendanceCorrection, UserAuthMap, StaffProfile, EarlyWarningConfig, EarlyWarningIntervention, Hostel, Room, RoomAllocation, JobRunLog  # noqa: F401
+from .system import AuditLog, ExamSlot, ClassSchedule, SystemFeatureFlag, InstitutionSettings, RequestTypeConfig, AttendanceRecord, AttendanceCorrection, UserAuthMap, UserPermissionDeny, StaffProfile, EarlyWarningConfig, EarlyWarningIntervention, Hostel, Room, RoomAllocation, JobRunLog  # noqa: F401
 
 __all__ = [
     "StudentProfile",
@@ -67,6 +67,7 @@ __all__ = [
     "AttendanceRecord",
     "AttendanceCorrection",
     "UserAuthMap",
+    "UserPermissionDeny",
     "StaffProfile",
     "EarlyWarningConfig",
     "EarlyWarningIntervention",

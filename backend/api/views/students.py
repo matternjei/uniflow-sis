@@ -15,7 +15,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
-from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
+from .permissions import HasUniFlowPermission, IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, require_uniflow_permission, _in_group, _student_profile_for_user
 
 
 
@@ -88,6 +88,12 @@ class StudentViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated(), IsOwnerOrStaff()]
         if self.action == 'partial_update':
             return [IsAuthenticated()]
+        if self.action == 'promote':
+            return [HasUniFlowPermission('students.promote'), IsAdminOrHOD()]
+        if self.action == 'bulk_promote':
+            return [HasUniFlowPermission('students.promote'), IsAdminOrHOD()]
+        if self.action == 'update_standing':
+            return [HasUniFlowPermission('students.update_standing'), IsAdminOrHOD()]
         # create / update / destroy
         return [IsAdminGroup()]
 
@@ -129,11 +135,26 @@ class StudentViewSet(viewsets.ModelViewSet):
 
     # ── Custom business-logic actions ────────────────────────────────────────
 
-    @action(detail=True, methods=['post'], permission_classes=[IsAdminGroup])
+    def _get_student_for_staff_action(self, lookup):
+        lookup_filter = Q(student_id=lookup)
+        if lookup is not None and str(lookup).isdigit():
+            lookup_filter |= Q(pk=lookup)
+        return get_object_or_404(StudentProfile.objects.select_related('user'), lookup_filter)
+
+    def _assert_hod_student_scope(self, student):
+        if not _in_group(self.request.user, 'HOD') or _in_group(self.request.user, 'Admin'):
+            return
+        hod_dept = getattr(getattr(self.request.user, 'staff_profile', None), 'department', '') or ''
+        student_dept = getattr(student, 'department', '') or ''
+        if not hod_dept or hod_dept.casefold() != student_dept.casefold():
+            raise PermissionDenied('HODs may only manage students in their department.')
+
+    @action(detail=True, methods=['post'], permission_classes=[require_uniflow_permission('students.promote'), IsAdminOrHOD])
     @transaction.atomic
     def promote(self, request, pk=None):
         """Promote student to the next level."""
-        student = self.get_object()
+        student = self._get_student_for_staff_action(pk)
+        self._assert_hod_student_scope(student)
         session = self._promotion_session(request)
         if session is None:
             return Response({'detail': 'academic_session_id required.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -159,11 +180,12 @@ class StudentViewSet(viewsets.ModelViewSet):
         )
         return Response(StudentProfileSerializer(student).data)
 
-    @action(detail=True, methods=['patch'], url_path='standing', permission_classes=[IsAdminOrHOD])
+    @action(detail=True, methods=['patch'], url_path='standing', permission_classes=[require_uniflow_permission('students.update_standing'), IsAdminOrHOD])
     @transaction.atomic
     def update_standing(self, request, pk=None):
         """Update a student's academic standing."""
-        student = self.get_object()
+        student = self._get_student_for_staff_action(pk)
+        self._assert_hod_student_scope(student)
         new_standing = request.data.get('academic_standing')
         if not new_standing:
             return Response({'detail': 'academic_standing required.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -263,7 +285,7 @@ class StudentViewSet(viewsets.ModelViewSet):
             created += 1
         return Response({'created': created, 'skipped': skipped})
 
-    @action(detail=False, methods=['post'], url_path='bulk-promote', permission_classes=[IsAdminGroup])
+    @action(detail=False, methods=['post'], url_path='bulk-promote', permission_classes=[require_uniflow_permission('students.promote'), IsAdminOrHOD])
     @transaction.atomic
     def bulk_promote(self, request):
         """Promote active students from one level to the next."""
@@ -281,6 +303,13 @@ class StudentViewSet(viewsets.ModelViewSet):
             to_level_int = int(to_level)
         except (TypeError, ValueError):
             return Response({'detail': 'from_level and to_level must be numeric.'}, status=status.HTTP_400_BAD_REQUEST)
+        if _in_group(request.user, 'HOD') and not _in_group(request.user, 'Admin'):
+            hod_dept = getattr(getattr(request.user, 'staff_profile', None), 'department', '') or ''
+            if not hod_dept:
+                return Response({'detail': 'HOD department is required for bulk promotion.'}, status=status.HTTP_403_FORBIDDEN)
+            if department and department.casefold() != hod_dept.casefold():
+                return Response({'detail': 'HODs may only promote students in their department.'}, status=status.HTTP_403_FORBIDDEN)
+            department = hod_dept
         from api.services import PromotionService
         return Response(PromotionService().bulk_promote_filtered(
             session.id,
@@ -411,7 +440,7 @@ class GuardianViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve', 'dashboard'):
             return [IsAuthenticated()]
-        return [IsAdminGroup()]
+        return [HasUniFlowPermission('users.manage_guardians'), IsAdminGroup()]
 
     @action(detail=False, methods=['get'], url_path='dashboard')
     def dashboard(self, request):

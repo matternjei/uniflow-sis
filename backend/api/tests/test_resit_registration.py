@@ -11,6 +11,7 @@ Cases:
 import datetime
 import json
 import pytest
+from decimal import Decimal
 from django.urls import reverse
 from rest_framework.test import APIClient
 from django.contrib.auth.models import Group, User
@@ -25,6 +26,8 @@ from api.models import (
     ResitRegistration,
     SystemFeatureFlag,
     FeeItem,
+    StudentBill,
+    PaymentRecord,
     AcademicConfig,
     GpaSnapshot,
 )
@@ -243,6 +246,81 @@ def test_fee_gate_blocks_resit_registration_when_unpaid(student_client, offering
 
     assert response.status_code == 400
     assert 'No fee record' in str(response.data[0])
+
+
+@pytest.mark.django_db
+def test_student_resit_mount_registration_enforces_resit_fee_gate(student_client, offering, resit_mount):
+    """The student-facing resit endpoint blocks unpaid students and admits paid students."""
+    unpaid_client, unpaid_student = student_client
+    paid_user = User.objects.create_user(username='resit_student_paid', password='pw')
+    paid_student = StudentProfile.objects.create(
+        user=paid_user,
+        student_id='STU_RESIT02',
+        firebase_uid='resit_student_paid',
+    )
+    paid_client = APIClient()
+    paid_client.force_authenticate(user=paid_user)
+
+    resit_semester_id = f'{offering.standard_semester_id}_RESIT'
+    resit_mount.semester_id = resit_semester_id
+    resit_mount.save(update_fields=['semester_id'])
+    SystemFeatureFlag.objects.update_or_create(
+        key='fee_gate_enabled',
+        defaults={'enabled': True},
+    )
+    FeeItem.objects.create(
+        name='Resit Exam Fee',
+        amount='50.00',
+        semester_id=resit_semester_id,
+        is_active=True,
+    )
+
+    for student in (unpaid_student, paid_student):
+        AcademicResult.objects.create(
+            student=student,
+            course_code=offering.course.code,
+            exam_score=46,
+            score=46,
+            status='PUBLISHED',
+            semester_id=offering.standard_semester_id,
+        )
+
+    StudentBill.objects.create(
+        student=unpaid_student,
+        semester_id=resit_semester_id,
+        total_amount=Decimal('50.00'),
+        paid_amount=Decimal('0.00'),
+        outstanding_amount=Decimal('50.00'),
+        status='UNPAID',
+    )
+    paid_bill = StudentBill.objects.create(
+        student=paid_student,
+        semester_id=resit_semester_id,
+        total_amount=Decimal('50.00'),
+        paid_amount=Decimal('0.00'),
+        outstanding_amount=Decimal('50.00'),
+        status='UNPAID',
+    )
+    PaymentRecord.objects.create(
+        student=paid_student,
+        student_bill=paid_bill,
+        amount=Decimal('50.00'),
+        reference='RESIT-FEE-PAID-02',
+        description='Manual payment',
+        channel='CASH',
+        semester_id=resit_semester_id,
+    )
+
+    unpaid_response = _post_resit_mount_registration(unpaid_client, resit_mount)
+    paid_response = _post_resit_mount_registration(paid_client, resit_mount)
+
+    assert unpaid_response.status_code == 400
+    assert 'UNPAID' in str(unpaid_response.data)
+    assert paid_response.status_code == 201
+    assert ResitRegistration.objects.filter(
+        student=paid_student,
+        resit_mount=resit_mount,
+    ).exists()
 
 
 @pytest.mark.django_db

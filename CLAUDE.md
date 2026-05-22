@@ -1,314 +1,364 @@
-# UniFlow SIS — Claude Code Instructions
+# UniFlow SIS - Agent Instructions
 
-## Golden Rules
-- **Never delete existing working code** — only extend or wrap it.
-- Run `npm test` after every change. Run `npm run build` before deploying.
-- **Production only** — no demo/mock data. All data comes from real PostgreSQL via Django.
+## Operating Rules
 
----
+- Preserve working code and user data. Extend or wrap existing behavior; do not remove features or reset data unless explicitly asked.
+- Use the real Django/PostgreSQL backend. Do not add demo data, mock-only workflow paths, or frontend shortcuts for production behavior.
+- For academic progression, registration, result approval, promotion, and graduation workflows, verify through the live frontend whenever possible. Backend shell assertions are for auditing and invariants, not for bypassing normal user workflows.
+- Fix bugs generically across programmes, levels, semesters, and academic years. Avoid one-off data patches unless the user explicitly authorizes a repair.
+- Do not commit unless the user explicitly asks.
 
 ## Local Development
 
-```bash
-# Backend (always python3 — WSL has no python alias)
-cd /home/mattern/nursing-sms-new/backend
-source venv/bin/activate
-python3 manage.py runserver        # http://localhost:8000
+Repository:
 
-# Frontend
-cd /home/mattern/nursing-sms-new
-npm run dev                        # http://localhost:3000
-
-# Useful commands
-python3 manage.py migrate
-python3 manage.py shell
-python3 manage.py backfill_transcript_data
-python3 manage.py backfill_programme_year_history
-fuser -k 8000/tcp                  # kill port if already in use
-
-# Celery (separate terminals; tasks run eagerly in tests, no broker needed there)
-celery -A uniflow worker -l info   # processes queued tasks
-celery -A uniflow beat   -l info   # fires periodic tasks (django_celery_beat schedule)
+```powershell
+C:\Users\matte\Desktop\uniflow-sis
 ```
 
-**Database:** PostgreSQL local — `uniflow_db`, user `uniflow`, `localhost:5432`
+Frontend server:
 
-**Env file:** `backend/.env` — `DB_NAME`, `DB_USER`, `DB_PASS`, `DB_HOST`, `DB_PORT`, `FIREBASE_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `SMS_ENABLED`, `HUBTEL_CLIENT_ID`, `HUBTEL_CLIENT_SECRET`
-
----
-
-## Admin Credentials
-- **Email:** `admin@ntcbolga.edu` | **Password:** `123456` | **Firebase Auth UID:** `qNrS8cpllFeNVcFa8TL5l3vY3LB2`
-- All new users: password `123456`, `mustChangePassword: true`.
-- Lost password: see password reset command in Auth section below.
-
----
-
-## Project Structure
-```
-/home/mattern/nursing-sms-new/
-├── App.tsx                        # React Router — all page routes
-├── Layout.tsx                     # Shell: Sidebar + TopBar + ErrorBoundary + FAB
-├── types.ts                       # ALL TypeScript interfaces (single source of truth)
-├── pages/                         # One file per page/feature
-├── components/
-│   ├── Sidebar.tsx                # Navigation (NavGroup/NavItem)
-│   ├── TopBar.tsx                 # Theme toggle + user menu
-│   ├── MobileBottomNav.tsx        # Mobile tab bar (lg:hidden)
-│   ├── FloatingActionButton.tsx   # Role-aware FAB (mobile only)
-│   ├── CommandPalette.tsx
-│   ├── ForcePasswordChange.tsx    # mustChangePassword wall
-│   ├── Confetti.tsx
-│   ├── Toast.tsx                  # Toast context + hook
-│   └── ui/                        # Design system (Button, Card, Modal, Badge, Tabs, etc.)
-│       └── index.ts               # Re-exports all ui components
-├── context/
-│   └── AuthContext.tsx            # Firebase auth state + user profile (role, id, name)
-├── services/
-│   └── apiClient.ts               # ALL backend calls (~2500 lines). Only file that hits Django.
-├── hooks/
-│   └── usePrivileges.ts           # RBAC from Django /api/v1/permissions/tree/
-├── backend/
-│   ├── manage.py
-│   ├── authentication.py          # FirebaseAuthentication — token verify + Django user provisioning
-│   ├── requirements.txt
-│   ├── .env                       # DB creds, FIREBASE_PROJECT_ID, SMS keys
-│   ├── uniflow/
-│   │   ├── settings.py
-│   │   └── urls.py                # Mounts /api/v1/
-│   └── api/
-│       ├── urls.py                # 60+ ViewSet router registrations
-│       ├── grade_service.py       # Grade computation (queries GradeScale table)
-│       ├── sms_service.py         # Hubtel SMS gateway
-│       ├── signals.py             # AcademicResult post_save → attempt tracking
-│       ├── models/
-│       │   ├── academics.py       # AcademicSession, Semester, Course, CourseOffering, AcademicConfig
-│       │   ├── students.py        # StudentProfile, StudentProgrammeYearHistory, OnboardingChecklist
-│       │   ├── results.py         # AcademicResult, GpaSnapshot, ResitMount, GradeScale
-│       │   ├── finance.py         # FeeItem, StudentBill, StudentBillItem, PaymentRecord
-│       │   ├── clinical.py        # ClinicalPosting, ClinicalAttendance, OsceStation, OsceScore
-│       │   ├── governance.py      # Hold, ClearanceRecord, GraduationRecord, AuditLog, ServiceRequest
-│       │   ├── notifications.py   # AppNotification, Announcement, SmsLog
-│       │   └── system.py          # SystemFeatureFlag, StaffProfile, UserAuthMap, PrivacyConsent
-│       ├── views/
-│       │   ├── academics.py       # StudentViewSet, CourseViewSet, CourseOfferingViewSet, SemesterViewSet
-│       │   ├── results.py         # AcademicResultViewSet, GpaSnapshotViewSet, StudentTranscriptView
-│       │   ├── finance.py         # FeeItemViewSet, StudentBillViewSet, PaymentViewSet
-│       │   ├── clinical.py        # ClinicalPosting/Attendance/Skill/OSCE ViewSets
-│       │   ├── governance.py      # Hold, Clearance, Graduation, NMC, AuditLog ViewSets
-│       │   ├── notifications.py   # AppNotification, Announcement, SmsLog ViewSets
-│       │   ├── permissions.py     # RBAC: permission_tree, role_templates, user_permissions
-│       │   ├── students.py        # get_staff_profile, get_current_user, resolve_user_email
-│       │   └── system.py          # health_check, FeatureFlag, StaffProfile, EarlyWarning ViewSets
-│       ├── management/commands/
-│       │   ├── backfill_transcript_data.py
-│       │   └── backfill_programme_year_history.py
-│       └── serializers/           # One file per domain, mirrors models/
+```powershell
+npm run dev
+# http://localhost:3000
 ```
 
-## Stack
-React 19.2 + TypeScript + Vite + Tailwind CSS + React Router 7.9 + Firebase Auth + Django REST + PostgreSQL + Gemini AI + Paystack + Recharts + vite-plugin-pwa + idb + @react-pdf/renderer
+Backend server:
 
----
-
-## Auth & Login Flow
-
-```
-Browser → Firebase signInWithEmailAndPassword
-        → ID token (JWT, 1hr) stored in AuthContext
-        → Every apiClient.ts call: Authorization: Bearer <token>
-        → Django authentication.py FirebaseAuthentication:
-            ├── firebase_admin.auth.verify_id_token(token)
-            ├── Auto-create Django User on first login (set_unusable_password)
-            ├── Sync role from Firebase custom claim → Django Group
-            └── Returns (django_user, decoded_token)
+```powershell
+backend\.venv\Scripts\python.exe backend\manage.py runserver 127.0.0.1:8000
+# http://localhost:8000/api/v1
 ```
 
-**Role resolution order (Django):** (1) Firebase custom claim `role` → (2) Django Group → (3) `_resolve_role_from_db()` via `UserAuthMap`
+Common commands:
 
-**Login identifier resolution (`loginUserDjango()`):**
-1. Contains `@` → use directly as email
-2. `admin` → hardcoded `admin@ntcbolga.edu`
-3. `POST /api/v1/auth/resolve-email/` with `{identifier}`
-4. Firebase Cloud Function `resolveUserEmail` as fallback
-5. Throw "User not found" if all fail
-
-**Password reset (Django shell):**
-```bash
-cd /home/mattern/nursing-sms-new/backend
-python3 manage.py shell -c "
-import firebase_admin.auth
-firebase_admin.auth.update_user('<FIREBASE_UID>', password='123456')
-print('Done')
-"
+```powershell
+backend\.venv\Scripts\python.exe backend\manage.py migrate
+backend\.venv\Scripts\python.exe backend\manage.py shell
+backend\.venv\Scripts\python.exe backend\manage.py check
+backend\.venv\Scripts\python.exe backend\manage.py backfill_transcript_data
+backend\.venv\Scripts\python.exe backend\manage.py backfill_programme_year_history
+npm run types:generate
 ```
 
----
+Environment:
 
-## Coding Conventions
-- All service functions wrapped in try/catch.
-- Role guard: `canWrite = user?.role === UserRole.ADMIN || user?.role === UserRole.HOD`
-- Tutor write: `canEnter = canManage || user?.role === UserRole.TUTOR`
-- All Django calls go through `apiClient.ts` — never call endpoints directly from components.
-- **`fetchList()` for list endpoints, `apiFetch()` for single objects.** DRF returns `{count, results:[]}` — calling `apiFetch()` on a list endpoint then `.map()` will crash.
-- Always use `python3`, not `python` — WSL has no `python` alias.
+- Frontend config lives in `.env.local`.
+- Backend config lives in `backend/.env`.
+- Local database is PostgreSQL, normally `uniflow_db` on `localhost:5432`.
+- Local password auth is disabled unless `LOCAL_PASSWORD_AUTH_ENABLED=true`, `DJANGO_DEBUG=true`, and `ENVIRONMENT` is local/development/test. Do not enable it in production.
 
----
+Admin login:
 
-## Result Workflow
-**Lifecycle:** Mount → Register (+ fee gate) → Enter CA → Submit → HOD Approve → Principal Approve → Publish → Student views
+- Identifier/email: `admin` or `admin@ntcbolga.edu`
+- Password: `123456`
 
-**Approval states:**
+## Project Map
+
+Frontend layout:
+
+```text
+App.tsx                         Route table and role guards
+Layout.tsx                      App shell, Sidebar, TopBar, ErrorBoundary, FAB
+types.ts                        Shared TypeScript domain types
+context/AuthContext.tsx         Auth state, local token restore, current user cache
+services/dataService.ts         Compatibility exports over services/api
+services/api/_shared.ts         API base config, auth headers, apiFetch, fetchPage, fetchList
+services/api/*.ts               Domain API modules
+hooks/useActiveSession.ts       React Query active AcademicConfig/session/semester source
+hooks/queries/*                 React Query keys and domain query hooks
+components/ui/*                 Shared UI primitives
+components/admin/*              Academic setup, mounting, promotion panels
+pages/*                         Feature pages
+pages/results-entry/*           Results entry workflow
+pages/course-registration/*     Student course registration workflow
+pages/early-warning/*           Early warning workflow
+pages/notification-log/*        Notification log workflow
 ```
-DRAFT (tutor saves)
-  → SUBMITTED + is_ca_published=True (tutor releases)  ← student sees CA
-    → DEPT_APPROVED (HOD)
-    → DEPT_RETURNED (HOD returns for correction) → tutor resubmits to SUBMITTED
-      → PRINCIPAL_APPROVED (Admin)
-        → PUBLISHED  ← student sees full result + grade
+
+Backend layout:
+
+```text
+backend/authentication.py        Firebase and local-dev DRF authentication
+backend/uniflow/settings.py      Django settings, DRF, CORS, Celery, auth config
+backend/uniflow/urls.py          Mounts /api/v1/
+backend/api/urls.py              DRF routers and orchestration endpoints
+backend/api/models/              Domain models
+backend/api/serializers/         Domain serializers
+backend/api/views/               Domain ViewSets and function endpoints
+backend/api/services/            Workflow/business logic services
+backend/api/management/commands/ Backfills and operational commands
+backend/api/tests/               Backend regression tests
+backend/tests/                   Pytest workflow tests
 ```
 
-**Score weights:** Quiz 15% / Midsem 25% / Exam 60%. Backend is authoritative — `bulk_upload` recalculates server-side when all three components are present. Frontend totals are display-only.
+Important backend services:
 
-**Result entry locking:**
-- Tutors can only edit results in `DRAFT` or `DEPT_RETURNED` status. Once `SUBMITTED`, the UI locks and the backend rejects tutor overwrites with a 400.
-- HOD/Admin can edit at any status.
-- Backend guard in `bulk_upload`: non-Admin/HOD requests targeting status outside `{DRAFT, DEPT_RETURNED}` → 400 error.
+- `registration_service.py` - registration gate, fee gate, bill checks.
+- `registration_completeness_service.py` - expected registrations and pollution checks.
+- `result_service.py` - publication, score correction, GPA activation rules.
+- `gpa_service.py` - GPA snapshots and student GPA/CGPA updates.
+- `mounting_service.py` - bulk mounting, resit cloning, semester cloning.
+- `promotion_service.py` - preview, promotion, graduation, attendance gates.
+- `promotion_rules.py` - resolved promotion/graduation thresholds.
+- `academic_completion_service.py` - semester completion checks.
+- `dashboard_analytics_service.py` - progression and student analytics.
+- `automation_service.py` - controlled admin automations.
 
-**Result fetch:** Staff result-entry page queries `/api/v1/results/?course_code=<code>&semester_id=<id>`. Both params required — omitting either returns no results.
+## Data And API Layer
 
-**GPA & student visibility:**
-- GPA calculated only from `PUBLISHED` results.
-- Student must complete Tutor Evaluation before viewing published results (evaluation gate).
+- Components should call domain functions from `services/api/*` or `services/dataService.ts`; do not call `fetch` directly from pages/components.
+- Use `apiFetch()` for single-object endpoints.
+- Use `fetchPage()` for server-side paginated tables.
+- Use `fetchList()` only when the caller intentionally needs every page unwrapped.
+- DRF list endpoints return `{ count, next, previous, results }`; never call `.map()` on an `apiFetch()` list response.
+- Keep generated API types in `types/api-generated.ts` current with `npm run types:generate` after backend schema changes.
 
-**Fee gate (presence-of-policy):** Armed only when an active `FeeItem` exists for the semester — then `AcademicConfig.fee_gate_open` must be True AND `StudentBill.status=='PAID'`. No `FeeItem` → unrestricted (school billing externally). Kill-switch: `SystemFeatureFlag('fee_gate_enabled')`. Logic: `backend/api/services/registration_service.py`.
+Core API modules:
 
-**Known API field:** Approval endpoint uses `ids`, not `result_ids` — always verify in `apiClient.ts`.
+```text
+academicService.ts              sessions, semesters, configs, courses, mounting helpers
+authService.ts                  login, /me, password update
+studentService.ts               students, onboarding, guardian flows
+resultService.ts                results, approvals, transcripts, tutor assessments
+financeService.ts               fees, bills, payments, reports
+governanceService.ts            holds, clearance, graduation, NMC, privacy
+clinicalService.ts              clinical postings, attendance, skills, OSCE
+systemService.ts                users, staff, settings, audit, notifications, hostels
+orchestration.ts                mounting, promotion, automation endpoints
+promotionRulesService.ts        promotion rule settings
+dashboardAnalyticsService.ts    student/progression analytics
+```
 
-**Traffic lights:** Green = REGISTERED/PAID, Red = Unregistered/Pending.
+## Authentication And Roles
 
----
+Login flow:
 
-## Key API Endpoints
+1. `loginUserDjango()` first attempts `/auth/local-login/` when local password auth is enabled.
+2. It resolves non-email identifiers through `GET /auth/resolve-email/?identifier=...`.
+3. It signs in through Firebase Auth when local login is unavailable.
+4. It calls `/me/` to load the Django-backed user profile and permissions.
+5. `AuthContext` stores the active user in `sessionStorage` and restores local tokens when present.
 
-Base URL (local): `http://localhost:8000/api/v1/`
+Backend authentication:
 
-All endpoints require `Authorization: Bearer <firebase_id_token>` except:
-- `GET /health/` — no auth
-- `POST /auth/resolve-email/` — no auth (pre-login)
+- `LocalDevTokenAuthentication` accepts `Bearer local:<token>` only when local password auth is enabled.
+- `FirebaseAuthentication` verifies Firebase ID tokens, auto-provisions Django users, and resolves role through `UserAuthMap`, staff profile, or claims.
+- Role and permission enforcement must be server-side. Frontend guards are usability only.
 
-| Method | Endpoint | Notes |
-|--------|----------|-------|
-| GET | `/me/` | Current user profile |
-| POST | `/auth/resolve-email/` | `{identifier}` → `{email}` |
-| GET/POST | `/students/` | `?search=`, `?student_id=` |
-| GET/PATCH | `/students/{id}/` | |
-| GET | `/students/{id}/transcript/` | Full transcript + GPA breakdown |
-| POST | `/students/{id}/demote/` | Demote to previous year |
-| GET/POST | `/courses/` | Course catalog |
-| GET/POST | `/course-offerings/` | Mounted courses. `?semester=&year=` |
-| GET/POST | `/semesters/` | `?semester_type=REGULAR/RESIT` |
-| GET/POST | `/registrations/` | POST validates fee gate |
-| GET/POST | `/results/` | `?course_code=X&semester_id=Y` (both required) |
-| GET/PATCH | `/results/{id}/` | Update scores/status |
-| POST | `/results/bulk-upload/` | Upsert scores; status guard enforced |
-| POST | `/results/dept-approve/` | HOD approval — body: `{ ids: [...] }` |
-| POST | `/results/principal-approve/` | Admin approval — body: `{ ids: [...] }` |
-| POST | `/results/publish/` | Publish — body: `{ ids: [...] }` |
-| GET/POST | `/holds/` | Student holds (academic/finance) |
-| GET/POST | `/clearance-records/` | |
-| GET/POST | `/gpa-snapshots/` | `?student=&semester_id=` |
-| GET/POST | `/announcements/` | |
-| GET | `/notifications/` | For current user |
-| GET | `/audit-logs/` | |
-| GET/POST | `/academic-config/` | Semester open/close toggle |
-| GET | `/feature-flags/` | |
-| GET | `/permissions/tree/` | RBAC tree for current user role |
+Roles used by routes and permissions:
 
-**List endpoint pattern:** DRF returns `{count, next, previous, results:[]}`. Always use `fetchList()` in `apiClient.ts`, not `apiFetch()`.
+```text
+ADMIN, HOD, PRINCIPAL, REGISTRAR, TUTOR, STUDENT, PARENT
+```
 
----
+## Academic Setup And Mounting
 
-## Security
-- **Rate limiting:** Django middleware on all API endpoints.
-- **Role enforcement:** Django permission classes (`IsAdminGroup`, `IsStaffRole`, `IsTutorRole`) on every view — role sourced from PostgreSQL, not Firebase claims.
+- `AcademicConfig` is the active academic period source. Only one config may have `is_open=True`.
+- `useActiveSession()` fetches active config, sessions, and semesters with React Query. Invalidate/refetch it after changing academic period state.
+- `AcademicSetup` owns academic year/session creation and setup workflow.
+- `CourseManager` owns academic period selection/status, mounting, assigned tutors, and resit workflow entry points.
+- Course Catalog displays programme curriculum mappings, not only base course departments.
+- Bulk mounting lives in Course Manager -> Mount Courses.
+- Resit Management handles clone resit offerings, trail registration generation, and next-step links.
+- `CourseOffering` is scoped by `course`, `semester`, `year`, `level`, `semester_type`, and `programme_id`; do not assume course code alone is unique.
 
----
+## Registration And Fees
+
+- Registration requires a valid academic config, correct mounted courses, no blocking holds, and registration gates open.
+- When the finance gate is enabled and fees exist for the semester, students must have issued/paid bills before registration is allowed.
+- `AcademicConfig.fee_gate_open` is a semester readiness gate. It does not replace per-student payment status.
+- Registration completeness must be checked before result entry, publication, promotion, and transcript verification.
+- Level 100/200/300/400 rows must not pollute each other when auditing a progression phase.
+
+## Results Workflow
+
+Lifecycle:
+
+```text
+Mount courses
+Register students
+Enter CA and final exam
+Submit
+HOD approve or return
+Principal/admin approve or return
+Publish
+Student completes tutor evaluation when required
+Student views result/transcript
+```
+
+Result states:
+
+```text
+DRAFT
+SUBMITTED
+DEPT_APPROVED
+DEPT_RETURNED
+PRINCIPAL_APPROVED
+EXAMS_APPROVED
+EXAMS_RETURNED
+BOARD_APPROVED
+PUBLISHED
+ARCHIVED
+```
+
+Rules:
+
+- Scores are backend-authoritative.
+- Standard weights are quiz 15%, midsem 25%, exam 60%.
+- Final exam entry is explicit; `exam_entered` and max-score gates must stay coherent.
+- Publishing sets `is_ca_published=True`.
+- Published attempts drive GPA only when `is_active_for_gpa=True`.
+- Result correction must preserve mount-specific max scores. Max fields are locked; only score fields should be editable.
+- Result APIs support `mount_id` filtering. Prefer mount identity over course-code-only matching.
+- Tutor assessments must stamp `course_id == CourseOffering.id`, `year == CourseOffering.year`, and `semester == CourseOffering.semester`.
+- Students can be blocked from results/transcripts by pending tutor evaluations.
+- Tutors should only see assigned courses.
+
+## Promotion, Graduation, And Alumni
+
+- Promotion uses backend services and frontend workflows; do not promote by direct DB edits.
+- Attendance completeness is required before promotion unless an admin explicitly enables the session bypass.
+- Promotion rules are configurable in `PromotionRulesSettings` and resolved through `promotion_rules.py`.
+- Diploma completion proceeds through clearance, graduation, NMC, and alumni state.
+- BSc students continue through Level 400 before final graduation workflows.
+- GPA snapshots, transcript payloads, failed-course counts, carried-forward flags, and programme-year history must be consistent before promotion.
+
+## Current Feature Areas
+
+Academic operations:
+
+- Academic setup and active-session banner.
+- Course catalog, curriculum map, course manager, bulk mounting, individual mounting.
+- Resit cloning, trail registrations, resit registration.
+- Course registration, registration status, exam register.
+- Results entry, returned results, approvals, published results, result reports, academic board report.
+- Student directory, result correction, transcripts, degree audit, GPA predictor.
+- Student promotions, promotion rules, progression analytics, student analytics, cohort analytics.
+
+Administration and governance:
+
+- User management, privileges, feature flags, audit log, admin settings.
+- Fees, bills, payments, finance reports.
+- Holds, clearance, graduation, NMC, alumni.
+- Requests, announcements, notifications, SMS logs.
+- Past records import, exports, privacy settings.
+
+Clinical and student support:
+
+- Clinical postings, facilities, attendance, skills logbook, OSCE.
+- Early warning, attendance corrections, timetable/calendar.
+- Onboarding, guardians, hostels.
+
+## Key Endpoints
+
+Base URL: `http://localhost:8000/api/v1`
+
+Open endpoints:
+
+```text
+GET  /health/
+GET  /auth/resolve-email/?identifier=...
+POST /auth/local-login/          local/dev only when enabled
+```
+
+Frequently used authenticated endpoints:
+
+```text
+GET  /me/
+GET  /academic-config/current/
+GET  /academic-config/latest/
+GET  /academic-sessions/
+GET  /semesters/
+GET  /course-offerings/
+POST /mounting/preview/
+POST /mounting/bulk-mount/
+POST /mounting/clone-resit/
+POST /mounting/clone-semester/
+GET  /registrations/
+POST /registrations/
+GET  /registrations/completeness/
+POST /registrations/finalize/
+GET  /results/
+POST /results/bulk-upload/
+POST /results/dept-approve/
+POST /results/principal-approve/
+POST /results/publish/
+GET  /students/{student_id}/transcript/
+GET  /students/{student_id}/official-transcript/
+POST /promotion/preview/
+POST /promotion/promote/
+POST /promotion/bulk-promote-all/
+GET  /promotion/card-status/
+GET  /dashboard/student-analytics/
+GET  /dashboard/student-analytics/export/
+GET  /permissions/tree/
+```
+
+## Debugging Discipline
+
+For workflow bugs, audit upstream state before editing:
+
+```text
+Auth and role
+AcademicConfig, AcademicSession, Semester
+Programme curriculum mappings and CourseOfferings
+Fees, holds, registration gates
+Registrations and result rows
+Approval status and publication flags
+Tutor evaluations and student visibility gates
+GPA snapshots, transcripts, promotion state
+```
+
+When the UI disagrees with the backend:
+
+- Identify the canonical backend row first.
+- Check whether React Query or session storage is stale.
+- Check domain service mapping in `services/api/*`.
+- Then inspect the page/component.
+
+Use direct backend scripts only for audits or explicitly approved repairs. Normal workflow proof must come from the frontend.
 
 ## Testing
-```bash
-# Frontend unit tests (vitest)
+
+Live workflow verification:
+
+- For frontend workflow changes, test the affected path in the live browser at `http://localhost:3000`.
+- Pair live-browser checks with backend assertions against the same records, mounts, results, fees, or workflow state.
+- If the browser shows a failure or the backend assertion disagrees with the UI, fix the underlying issue and rerun both checks.
+- Do not treat passing unit tests or backend-only scripts as proof that a user-facing workflow works.
+- When a workflow advances academic state, verify the visible UI state, the relevant API response, and the persisted database state before moving on.
+
+Frontend tests:
+
+```powershell
 npm test
-npm run test:watch
-
-# Django backend tests
-cd backend && python3 manage.py test api.tests
-
-# E2E (Playwright)
+npm run build
 npm run test:e2e
 npm run test:e2e:headed
-npm run test:e2e:mobile          # Pixel 5
-
-# Visual regression
+npm run test:e2e:mobile
 npm run test:visual
-npm run test:visual:update       # Regenerate after intentional UI changes
-
-# Full pipeline: unit → build → deploy → E2E → visual
-npm run test:all
-```
-Key backend test: `backend/api/tests/test_backfill.py` — covers CGPA integrity.
-
----
-
-# Dependency-First Debugging
-
-**Mandatory rule:** Never write a single line of fix code until the full dependency chain is audited. Every broken feature is a symptom — the root cause always lives upstream.
-
-**System hierarchy:** Admin configures → HOD governs → Tutors act → Students experience.
-
-The student-facing UI is always the last place to look, never the first.
-
-## Layer Index
-
-| # | Layer | Gate condition | Key files |
-|---|-------|---------------|-----------|
-| 1 | Auth & Role | Firebase Auth token valid + Django resolves role from PostgreSQL + `AuthContext` exposes correct `user.role` | `AuthContext.tsx`, `firebaseConfig.ts`, `backend/api/views/permissions.py` |
-| 2 | Academic Setup | `AcademicConfig.is_open=True` + Semester + CourseOfferings exist (no `is_active` flag on models — current inferred from AcademicConfig) | `backend/api/models/academics.py`, `backend/api/views/academics.py`, `apiClient.ts` |
-| 3 | Course Registration | Layer 2 clean + `AcademicConfig.is_open=True` + fee gate passed + no holds | `backend/api/views/academics.py` (POST `/api/v1/registrations/`), `pages/course-registration/` |
-| 4 | Result Entry | Layer 3 clean + tutor assigned to CourseOffering + status `DRAFT`→`SUBMITTED` | `pages/results-entry/`, `apiClient.ts`, `backend/api/views/results.py` |
-| 5 | Result Approval | Layer 4 clean + `ids` field (not `result_ids`) + full chain: DEPT_APPROVED → PRINCIPAL_APPROVED → PUBLISHED | `pages/Approvals.tsx`, `apiClient.ts`, `backend/api/views/results.py` |
-| 6 | Tutor Evaluation | Layers 2–3 clean + eval gate active + not already submitted | `pages/TutorEvaluation.tsx`, `apiClient.ts` |
-| 7 | Student Portal | Layers 1–6 clean + `isCAPublished` set + cache not stale | `pages/StudentResults.tsx`, `apiClient.ts`, `AuthContext.tsx` |
-| 8 | Admin/HOD Portal | Layer 1 clean + `IsAdminGroup`/`IsStaffRole` + toggle states correct | `pages/admin/`, `hooks/usePrivileges.ts`, `permissions.py` |
-| 9 | Notifications | Layers 1–2 clean + correct role targeting + Hubtel SMS reachable | `backend/api/views/notifications.py`, `backend/api/sms_service.py` |
-| 10 | Clinical | Layers 1–2 clean + student has posting + correct `posting_id` | `pages/clinical/`, `apiClient.ts`, `backend/api/views/clinical.py` |
-
----
-
-## Mandatory Audit Block
-
-Output this block in full before writing any fix code:
-
-```
-DEPENDENCY AUDIT
-Issue reported: [restate exactly]
-Module identified: [layer name and number]
-
-Layer audit:
-- Layer 1 — Auth & Role:         CLEAN | ISSUE: [description]  ← Firebase token valid? Django role resolved?
-- Layer 2 — Academic Setup:       CLEAN | ISSUE: [description]
-- Layer 3 — Course Registration:  CLEAN | ISSUE: [description]   ← skip if not relevant
-- Layer 4 — Result Entry:         CLEAN | ISSUE: [description]   ← skip if not relevant
-- Layer 5 — Result Approval:      CLEAN | ISSUE: [description]   ← skip if not relevant
-- Layer 6 — Tutor Evaluation:     CLEAN | ISSUE: [description]   ← skip if not relevant
-- Layer 7 — Student Portal:       CLEAN | ISSUE: [description]   ← only after layers above
-- Layer 8 — Admin/HOD Portal:     CLEAN | ISSUE: [description]   ← if relevant
-- Layer 9 — Notifications:        CLEAN | ISSUE: [description]   ← if relevant
-- Layer 10 — Clinical:            CLEAN | ISSUE: [description]   ← if relevant
-
-Root cause confirmed at: Layer [N] — [name]
-Scope of fix: [exact files, functions, Django endpoints, or PostgreSQL models]
-Downstream verification plan: [layers to re-check after fix]
+npm run test:visual:update
 ```
 
-After fixing: re-check every downstream layer. If a secondary issue surfaces, audit it separately — do not chain fixes silently. Report what was fixed, at which layer, and what was verified downstream.
+Workflow suites:
+
+```powershell
+npm run test:workflow:pytest
+npm run test:workflow:e2e
+npm run test:workflow:visual
+npm run test:workflow:all
+```
+
+Backend tests:
+
+```powershell
+backend\.venv\Scripts\python.exe backend\manage.py test api.tests
+backend\.venv\Scripts\python.exe backend\manage.py test api.tests.test_tutor_eval_gate
+backend\.venv\Scripts\python.exe backend\manage.py test api.tests.test_final_exam_gate_and_max_scores
+backend\.venv\Scripts\python.exe backend\manage.py test api.tests.test_registration_completeness
+backend\.venv\Scripts\python.exe backend\manage.py test api.tests.test_promotion_rules_and_graduation
+backend\.venv\Scripts\python.exe backend\manage.py test api.tests.test_student_directory_result_correction
+```
+
+Before moving an academic workflow forward, run targeted backend assertions, targeted frontend tests for touched areas, the live-browser workflow check, and `npm run build`.

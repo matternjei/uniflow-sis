@@ -7,6 +7,7 @@ import { fetchActiveCoursesForEntry, formatActiveSession, subscribeToUnreadResul
 import { Badge, HelpHint } from './ui';
 import FeatureGuard from './FeatureGuard';
 import { useActiveSession } from '../hooks/useActiveSession';
+import { canAccessRoleOrPermission } from '../utils/accessControl';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -108,6 +109,39 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
   const isTutor = user?.role === UserRole.TUTOR;
   const isStudent = user?.role === UserRole.STUDENT;
   const isGuardian = user?.role === UserRole.GUARDIAN;
+  const canRoute = (roles: UserRole[], permissions: string[]) => canAccessRoleOrPermission(user, roles, permissions);
+  const canResultEntry = canRoute([UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR], ['results.enter_ca', 'results.enter_exam']);
+  const canAttendance = canRoute([UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR], ['attendance.record', 'attendance.view_summary', 'attendance.debarment_check', 'attendance.manage_corrections']);
+  const canApprovals = canRoute([UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL], ['results.approve_dept', 'results.approve_principal', 'results.publish']);
+  const canPromotions = canRoute([UserRole.ADMIN, UserRole.HOD], ['students.promote', 'students.graduate', 'students.demote', 'students.update_standing']);
+  const canClearance = canRoute([UserRole.ADMIN, UserRole.HOD], ['students.manage_clearance']);
+  const canGraduation = canRoute([UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL], ['students.graduate']);
+  const canNmcManagement = canRoute([UserRole.ADMIN, UserRole.HOD], ['students.manage_nmc']);
+  const canCourseManager = canRoute([UserRole.ADMIN, UserRole.HOD], ['academics.manage_courses', 'academics.manage_programmes', 'academics.manage_mounting', 'academics.manage_semesters']);
+  const canClinicalPostings = canRoute([UserRole.ADMIN, UserRole.HOD], ['clinical.manage_postings']);
+  const canClinicalFacilities = canRoute([UserRole.ADMIN, UserRole.HOD], ['clinical.manage_facilities']);
+  const canClinicalAttendance = canRoute([UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR], ['clinical.record_attendance']);
+  const canClinicalSkills = canRoute([UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR], ['clinical.log_skills', 'clinical.manage_skills']);
+  const canClinicalOsce = canRoute([UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR], ['clinical.score_osce', 'clinical.manage_osce_stations']);
+  const canFinance = canRoute([UserRole.ADMIN, UserRole.HOD], ['fees.manage_catalog', 'fees.manage_bills', 'fees.manage_bill_items', 'fees.record_payment', 'students.manage_holds']);
+  const canFeeManagement = canRoute([UserRole.ADMIN, UserRole.HOD], ['fees.manage_catalog', 'fees.manage_bills', 'fees.manage_bill_items']);
+  const canHoldsManagement = canRoute([UserRole.ADMIN, UserRole.HOD], ['students.manage_holds']);
+  const canPaymentManagement = canRoute([UserRole.ADMIN, UserRole.HOD], ['fees.record_payment']);
+  const canStudentGovernance = canRoute([UserRole.ADMIN, UserRole.HOD], ['students.manage_holds', 'students.manage_clearance', 'students.manage_nmc']);
+  const canEarlyWarning = canRoute([UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR], ['early_warning.manage_config', 'early_warning.manage_interventions']);
+  const canAcademicSetup = canRoute([UserRole.ADMIN], ['academics.manage_sessions', 'academics.manage_config']);
+  const canPromotionRules = canRoute([UserRole.ADMIN], ['academics.promotion_rules']);
+  const canAuditLog = canRoute([UserRole.ADMIN], ['reports.audit_log']);
+  const canNotifications = canRoute([UserRole.ADMIN, UserRole.HOD], ['communications.view_sms_logs']);
+  const canSystemSettings = canRoute([UserRole.ADMIN], ['system.settings']);
+  const canAccommodation = canRoute([UserRole.ADMIN], ['accommodation.manage_hostels', 'accommodation.manage_rooms', 'accommodation.manage_allocations']);
+  const showManagementMenu = !isTutor && (
+    isAdmin || isHOD || canApprovals || canPromotions || canCourseManager
+    || canAttendance || canClinicalPostings || canClinicalFacilities || canClinicalAttendance
+    || canClinicalSkills || canClinicalOsce || canFinance || canStudentGovernance
+    || canEarlyWarning || canAcademicSetup || canPromotionRules || canAuditLog
+    || canNotifications || canSystemSettings
+  );
 
   // Subscribe to Notification Badges
   useEffect(() => {
@@ -339,12 +373,14 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
                   Tutor Portal
                 </div>
                 <NavItem to="/courses" icon="fa-solid fa-chalkboard-user" label="My Courses" isActive={isActive('/courses')} onClose={onClose} />
-                <FeatureGuard feature="staff_result_entry">
+                {canResultEntry && <FeatureGuard feature="staff_result_entry">
                   <NavItem to="/results-entry" icon="fa-solid fa-pen-to-square" label="Result Entry" isActive={isActive('/results-entry')} onClose={onClose} />
-                </FeatureGuard>
-                <NavItem to="/attendance" icon="fa-solid fa-clipboard-user" label="Attendance" isActive={isActive('/attendance')} onClose={onClose} />
-                <NavItem to="/clinical/attendance" icon="fa-solid fa-hospital-user" label="Clinical Attendance" isActive={isActive('/clinical/attendance')} onClose={onClose} />
-                <NavItem to="/clinical/osce" icon="fa-solid fa-notes-medical" label="OSCE Entry" isActive={isActive('/clinical/osce')} onClose={onClose} />
+                </FeatureGuard>}
+                {canAttendance && <NavItem to="/attendance" icon="fa-solid fa-clipboard-user" label="Attendance" isActive={isActive('/attendance')} onClose={onClose} />}
+                {canClinicalAttendance && <NavItem to="/clinical/attendance" icon="fa-solid fa-hospital-user" label="Clinical Attendance" isActive={isActive('/clinical/attendance')} onClose={onClose} />}
+                {canClinicalSkills && <NavItem to="/clinical/skills" icon="fa-solid fa-stethoscope" label="Skills Logbook" isActive={isActive('/clinical/skills')} onClose={onClose} />}
+                {canClinicalSkills && <NavItem to="/clinical/dashboard" icon="fa-solid fa-chart-area" label="Skills Dashboard" isActive={isActive('/clinical/dashboard')} onClose={onClose} />}
+                {canClinicalOsce && <NavItem to="/clinical/osce" icon="fa-solid fa-notes-medical" label="OSCE Entry" isActive={isActive('/clinical/osce')} onClose={onClose} />}
                 <NavItem to="/timetable" icon="fa-solid fa-calendar-week" label="Timetable" isActive={isActive('/timetable')} onClose={onClose} />
                 <NavItem to="/exam-timetable" icon="fa-solid fa-calendar-check" label="Exam Schedule" isActive={isActive('/exam-timetable')} onClose={onClose} />
                 <NavItem to="/calendar" icon="fa-solid fa-calendar-days" label="Calendar" isActive={isActive('/calendar')} onClose={onClose} />
@@ -354,79 +390,86 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
             )}
 
             {/* MANAGEMENT MENU */}
-            {(isHOD || isAdmin) && (
+            {showManagementMenu && (
               <>
                 <div className="my-4 border-t border-[#bec9c5]/60 dark:border-slate-800 mx-4"></div>
                 
-                <NavGroup title="Academics" icon="fa-solid fa-school" isExpanded={openGroup === 'academics'} onToggle={() => toggleGroup('academics')}>
-                    {isAdmin && (
+                {(isAdmin || isHOD || canAcademicSetup || canCourseManager || canResultEntry || canAttendance || canApprovals) && (
+                  <NavGroup title="Academics" icon="fa-solid fa-school" isExpanded={openGroup === 'academics'} onToggle={() => toggleGroup('academics')}>
+                    {canAcademicSetup && (
                       <NavItem to="/academic-setup" icon="fa-solid fa-screwdriver-wrench" label="Academic Setup" isActive={isActive('/academic-setup')} onClose={onClose} />
                     )}
-                    <FeatureGuard feature="staff_course_mounting">
+                    {canCourseManager && <FeatureGuard feature="staff_course_mounting">
                       <NavItem to="/course-manager" icon="fa-solid fa-chalkboard-user" label="Course Manager" isActive={isActive('/course-manager')} onClose={onClose} />
-                    </FeatureGuard>
-                    <NavItem to="/registration-status" icon="fa-solid fa-list-check" label="Registration Status" isActive={isActive('/registration-status')} onClose={onClose} />
-                    <NavItem to="/exam-register" icon="fa-solid fa-file-signature" label="Exam Register" isActive={isActive('/exam-register')} onClose={onClose} />
+                    </FeatureGuard>}
+                    {(isAdmin || isHOD) && <NavItem to="/registration-status" icon="fa-solid fa-list-check" label="Registration Status" isActive={isActive('/registration-status')} onClose={onClose} />}
+                    {(isAdmin || isHOD) && <NavItem to="/exam-register" icon="fa-solid fa-file-signature" label="Exam Register" isActive={isActive('/exam-register')} onClose={onClose} />}
                     <NavItem to="/timetable" icon="fa-solid fa-calendar-week" label="Timetable" isActive={isActive('/timetable')} onClose={onClose} />
                     <NavItem to="/exam-timetable" icon="fa-solid fa-calendar-check" label="Exam Timetable" isActive={isActive('/exam-timetable')} onClose={onClose} />
                     <NavItem to="/calendar" icon="fa-solid fa-calendar-days" label="Calendar" isActive={isActive('/calendar')} onClose={onClose} />
-                    <FeatureGuard feature="staff_result_entry">
+                    {canResultEntry && <FeatureGuard feature="staff_result_entry">
                       <NavItem to="/results-entry" icon="fa-solid fa-pen-to-square" label="Result Entry" isActive={isResultEntryRoute} onClose={onClose} />
-                    </FeatureGuard>
+                    </FeatureGuard>}
                     {isHOD && hodHasAssignedCourses && (
                       <FeatureGuard feature="staff_result_entry">
                         <NavItem to="/results-entry?mode=assigned" icon="fa-solid fa-chalkboard-user" label="Assigned Courses" isActive={isAssignedCoursesRoute} onClose={onClose} />
                       </FeatureGuard>
                     )}
-                    <NavItem to="/resit-management" icon="fa-solid fa-rotate" label="Resit Management" isActive={isActive('/resit-management')} onClose={onClose} />
-                    <NavItem to="/attendance" icon="fa-solid fa-clipboard-user" label="Attendance" isActive={isActive('/attendance')} onClose={onClose} />
-                    <NavItem to="/approvals" icon="fa-solid fa-check-double" label="Approvals" isActive={isActive('/approvals')} onClose={onClose} />
-                    <NavItem to="/published-results" icon="fa-solid fa-file-circle-check" label="Published Results" isActive={isActive('/published-results')} onClose={onClose} />
-                    <NavItem to="/tutor-analytics" icon="fa-solid fa-chart-pie" label="Assessment Reports" isActive={isActive('/tutor-analytics')} onClose={onClose} />
-                    <NavItem to="/reports/results" icon="fa-solid fa-file-contract" label="Result Reports" isActive={isActive('/reports/results')} onClose={onClose} />
-                    <NavItem to="/cohort-analytics" icon="fa-solid fa-chart-column" label="Cohort Analytics" isActive={isActive('/cohort-analytics')} onClose={onClose} />
-                    <NavItem to="/reports/academic-board" icon="fa-solid fa-landmark" label="Board Report" isActive={isActive('/reports/academic-board')} onClose={onClose} />
-                </NavGroup>
+                    {canAcademicSetup && <NavItem to="/resit-management" icon="fa-solid fa-rotate" label="Resit Management" isActive={isActive('/resit-management')} onClose={onClose} />}
+                    {canAttendance && <NavItem to="/attendance" icon="fa-solid fa-clipboard-user" label="Attendance" isActive={isActive('/attendance')} onClose={onClose} />}
+                    {canApprovals && <NavItem to="/approvals" icon="fa-solid fa-check-double" label="Approvals" isActive={isActive('/approvals')} onClose={onClose} />}
+                    {(isAdmin || isHOD || isPrincipal) && <NavItem to="/published-results" icon="fa-solid fa-file-circle-check" label="Published Results" isActive={isActive('/published-results')} onClose={onClose} />}
+                    {(isAdmin || isHOD || isTutor) && <NavItem to="/tutor-analytics" icon="fa-solid fa-chart-pie" label="Assessment Reports" isActive={isActive('/tutor-analytics')} onClose={onClose} />}
+                    {(isAdmin || isHOD || isPrincipal) && <NavItem to="/reports/results" icon="fa-solid fa-file-contract" label="Result Reports" isActive={isActive('/reports/results')} onClose={onClose} />}
+                    {(isAdmin || isHOD || isPrincipal) && <NavItem to="/cohort-analytics" icon="fa-solid fa-chart-column" label="Cohort Analytics" isActive={isActive('/cohort-analytics')} onClose={onClose} />}
+                    {(isAdmin || isHOD || isPrincipal) && <NavItem to="/reports/academic-board" icon="fa-solid fa-landmark" label="Board Report" isActive={isActive('/reports/academic-board')} onClose={onClose} />}
+                  </NavGroup>
+                )}
 
-                <NavGroup title="Student Affairs" icon="fa-solid fa-user-graduate" isExpanded={openGroup === 'students'} onToggle={() => toggleGroup('students')}>
-                    <NavItem to="/student-directory" icon="fa-solid fa-address-book" label="Student Directory" isActive={isActive('/student-directory')} onClose={onClose} />
-                    <NavItem to="/student-analytics" icon="fa-solid fa-chart-column" label="Student Analytics" isActive={isActive('/student-analytics')} onClose={onClose} />
-                    <NavItem to="/promotions" icon="fa-solid fa-arrow-up-right-dots" label="Promotions" isActive={isActive('/promotions')} onClose={onClose} />
-                    <NavItem to="/clearance" icon="fa-solid fa-clipboard-check" label="Clearance" isActive={isActive('/clearance')} onClose={onClose} />
-                    <NavItem to="/graduation" icon="fa-solid fa-graduation-cap" label="Graduation List" isActive={isActive('/graduation')} onClose={onClose} />
-                    <NavItem to="/nmc-management" icon="fa-solid fa-id-badge" label="NMC Records" isActive={isActive('/nmc-management')} onClose={onClose} />
-                    <NavItem to="/hostels" icon="fa-solid fa-building" label="Hostels" isActive={isActive('/hostels')} onClose={onClose} />
-                </NavGroup>
+                {(isAdmin || isHOD || canPromotions || canStudentGovernance || canAccommodation) && (
+                  <NavGroup title="Student Affairs" icon="fa-solid fa-user-graduate" isExpanded={openGroup === 'students'} onToggle={() => toggleGroup('students')}>
+                    {(isAdmin || isHOD) && <NavItem to="/student-directory" icon="fa-solid fa-address-book" label="Student Directory" isActive={isActive('/student-directory')} onClose={onClose} />}
+                    {(isAdmin || isHOD) && <NavItem to="/student-analytics" icon="fa-solid fa-chart-column" label="Student Analytics" isActive={isActive('/student-analytics')} onClose={onClose} />}
+                    {canPromotions && <NavItem to="/promotions" icon="fa-solid fa-arrow-up-right-dots" label="Promotions" isActive={isActive('/promotions')} onClose={onClose} />}
+                    {canClearance && <NavItem to="/clearance" icon="fa-solid fa-clipboard-check" label="Clearance" isActive={isActive('/clearance')} onClose={onClose} />}
+                    {canGraduation && <NavItem to="/graduation" icon="fa-solid fa-graduation-cap" label="Graduation List" isActive={isActive('/graduation')} onClose={onClose} />}
+                    {canNmcManagement && <NavItem to="/nmc-management" icon="fa-solid fa-id-badge" label="NMC Records" isActive={isActive('/nmc-management')} onClose={onClose} />}
+                    {canAccommodation && <NavItem to="/hostels" icon="fa-solid fa-building" label="Hostels" isActive={isActive('/hostels')} onClose={onClose} />}
+                  </NavGroup>
+                )}
 
-                <NavGroup title="Records & Documents" icon="fa-solid fa-folder-open" isExpanded={openGroup === 'records'} onToggle={() => toggleGroup('records')}>
+                {(isAdmin || isHOD) && <NavGroup title="Records & Documents" icon="fa-solid fa-folder-open" isExpanded={openGroup === 'records'} onToggle={() => toggleGroup('records')}>
                     <NavItem to="/admin/transcript/generate" icon="fa-solid fa-file-invoice" label="Transcript Lookup" isActive={isActive('/admin/transcript/generate')} onClose={onClose} />
                     <NavItem to="/admin/requests" icon="fa-solid fa-inbox" label="Service Requests" isActive={isActive('/admin/requests')} onClose={onClose} />
                     {isAdmin && (
                       <NavItem to="/past-records" icon="fa-solid fa-clock-rotate-left" label="Past Records Import" isActive={isActive('/past-records')} onClose={onClose} />
                     )}
-                </NavGroup>
+                </NavGroup>}
 
-                <NavGroup title="Clinical" icon="fa-solid fa-hospital-user" isExpanded={openGroup === 'clinical'} onToggle={() => toggleGroup('clinical')}>
-                    <NavItem to="/clinical/dashboard" icon="fa-solid fa-chart-area" label="Skills Dashboard" isActive={isActive('/clinical/dashboard')} onClose={onClose} />
-                    <NavItem to="/clinical" icon="fa-solid fa-clipboard-list" label="Postings" isActive={location.pathname === '/clinical'} onClose={onClose} />
-                    <NavItem to="/clinical/facilities" icon="fa-solid fa-building-columns" label="Facilities" isActive={isActive('/clinical/facilities')} onClose={onClose} />
-                    <NavItem to="/clinical/attendance" icon="fa-solid fa-clipboard-user" label="Clin. Attendance" isActive={isActive('/clinical/attendance')} onClose={onClose} />
-                    <NavItem to="/clinical/skills" icon="fa-solid fa-stethoscope" label="Skills Logbook" isActive={isActive('/clinical/skills')} onClose={onClose} />
-                    <NavItem to="/clinical/osce" icon="fa-solid fa-notes-medical" label="OSCE Scores" isActive={isActive('/clinical/osce')} onClose={onClose} />
-                </NavGroup>
-
-                {isAdmin && (
-                  <NavGroup title="Finance" icon="fa-solid fa-sack-dollar" isExpanded={openGroup === 'finance'} onToggle={() => toggleGroup('finance')}>
-                      <NavItem to="/admin/fees" icon="fa-solid fa-tags" label="Fee Management" isActive={isActive('/admin/fees')} onClose={onClose} />
-                      <NavItem to="/admin/holds" icon="fa-solid fa-lock" label="Holds Management" isActive={isActive('/admin/holds')} onClose={onClose} />
-                      <NavItem to="/admin/payments" icon="fa-solid fa-money-bill-wave" label="Payment Records" isActive={isActive('/admin/payments')} onClose={onClose} />
-                      <NavItem to="/finance/report" icon="fa-solid fa-chart-pie" label="Finance Report" isActive={isActive('/finance/report')} onClose={onClose} />
+                {(canClinicalPostings || canClinicalFacilities || canClinicalAttendance || canClinicalSkills || canClinicalOsce) && (
+                  <NavGroup title="Clinical" icon="fa-solid fa-hospital-user" isExpanded={openGroup === 'clinical'} onToggle={() => toggleGroup('clinical')}>
+                    {canClinicalSkills && <NavItem to="/clinical/dashboard" icon="fa-solid fa-chart-area" label="Skills Dashboard" isActive={isActive('/clinical/dashboard')} onClose={onClose} />}
+                    {canClinicalPostings && <NavItem to="/clinical" icon="fa-solid fa-clipboard-list" label="Postings" isActive={location.pathname === '/clinical'} onClose={onClose} />}
+                    {canClinicalFacilities && <NavItem to="/clinical/facilities" icon="fa-solid fa-building-columns" label="Facilities" isActive={isActive('/clinical/facilities')} onClose={onClose} />}
+                    {canClinicalAttendance && <NavItem to="/clinical/attendance" icon="fa-solid fa-clipboard-user" label="Clin. Attendance" isActive={isActive('/clinical/attendance')} onClose={onClose} />}
+                    {canClinicalSkills && <NavItem to="/clinical/skills" icon="fa-solid fa-stethoscope" label="Skills Logbook" isActive={isActive('/clinical/skills')} onClose={onClose} />}
+                    {canClinicalOsce && <NavItem to="/clinical/osce" icon="fa-solid fa-notes-medical" label="OSCE Scores" isActive={isActive('/clinical/osce')} onClose={onClose} />}
                   </NavGroup>
                 )}
 
-                <NavGroup title="Administration" icon="fa-solid fa-shield-halved" isExpanded={openGroup === 'admin'} onToggle={() => toggleGroup('admin')}>
-                    <NavItem to="/early-warning" icon="fa-solid fa-triangle-exclamation" label="Early Warning" isActive={isActive('/early-warning')} onClose={onClose} />
-                    <NavItem to="/staff-analytics" icon="fa-solid fa-chart-line" label="Staff Analytics" isActive={isActive('/staff-analytics')} onClose={onClose} />
+                {canFinance && (
+                  <NavGroup title="Finance" icon="fa-solid fa-sack-dollar" isExpanded={openGroup === 'finance'} onToggle={() => toggleGroup('finance')}>
+                      {canFeeManagement && <NavItem to="/admin/fees" icon="fa-solid fa-tags" label="Fee Management" isActive={isActive('/admin/fees')} onClose={onClose} />}
+                      {canHoldsManagement && <NavItem to="/admin/holds" icon="fa-solid fa-lock" label="Holds Management" isActive={isActive('/admin/holds')} onClose={onClose} />}
+                      {canPaymentManagement && <NavItem to="/admin/payments" icon="fa-solid fa-money-bill-wave" label="Payment Records" isActive={isActive('/admin/payments')} onClose={onClose} />}
+                      {isAdmin && <NavItem to="/finance/report" icon="fa-solid fa-chart-pie" label="Finance Report" isActive={isActive('/finance/report')} onClose={onClose} />}
+                  </NavGroup>
+                )}
+
+                {(isAdmin || isHOD || isPrincipal || canEarlyWarning || canAuditLog || canNotifications || canSystemSettings || canPromotionRules) && (
+                  <NavGroup title="Administration" icon="fa-solid fa-shield-halved" isExpanded={openGroup === 'admin'} onToggle={() => toggleGroup('admin')}>
+                    {canEarlyWarning && <NavItem to="/early-warning" icon="fa-solid fa-triangle-exclamation" label="Early Warning" isActive={isActive('/early-warning')} onClose={onClose} />}
+                    {(isAdmin || isHOD || isPrincipal) && <NavItem to="/staff-analytics" icon="fa-solid fa-chart-line" label="Staff Analytics" isActive={isActive('/staff-analytics')} onClose={onClose} />}
                     {isAdmin && (
                       <>
                         <NavItem to="/admin/users" icon="fa-solid fa-users-gear" label="User Management" isActive={isActive('/admin/users')} onClose={onClose} />
@@ -435,14 +478,15 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
                         <NavItem to="/admin/course-catalog" icon="fa-solid fa-book" label="Course Catalog" isActive={isActive('/admin/course-catalog')} onClose={onClose} />
                         <NavItem to="/admin/privileges" icon="fa-solid fa-shield-halved" label="Privileges" isActive={isActive('/admin/privileges')} onClose={onClose} />
                         <NavItem to="/admin/features" icon="fa-solid fa-toggle-on" label="Feature Flags" isActive={isActive('/admin/features')} onClose={onClose} />
-                        <NavItem to="/settings/promotion-rules" icon="fa-solid fa-sliders" label="Promotion Rules" isActive={isActive('/settings/promotion-rules')} onClose={onClose} />
-                        <NavItem to="/admin/audit" icon="fa-solid fa-scroll" label="Audit Log" isActive={isActive('/admin/audit')} onClose={onClose} />
-                        <NavItem to="/admin/notifications" icon="fa-solid fa-envelope-open-text" label="Notification Log" isActive={isActive('/admin/notifications')} onClose={onClose} />
                         <NavItem to="/exports" icon="fa-solid fa-file-export" label="Export Center" isActive={isActive('/exports')} onClose={onClose} />
-                        <NavItem to="/admin/settings" icon="fa-solid fa-gears" label="System Settings" isActive={isActive('/admin/settings')} onClose={onClose} />
                       </>
                     )}
-                </NavGroup>
+                    {canPromotionRules && <NavItem to="/settings/promotion-rules" icon="fa-solid fa-sliders" label="Promotion Rules" isActive={isActive('/settings/promotion-rules')} onClose={onClose} />}
+                    {canAuditLog && <NavItem to="/admin/audit" icon="fa-solid fa-scroll" label="Audit Log" isActive={isActive('/admin/audit')} onClose={onClose} />}
+                    {canNotifications && <NavItem to="/admin/notifications" icon="fa-solid fa-envelope-open-text" label="Notification Log" isActive={isActive('/admin/notifications')} onClose={onClose} />}
+                    {canSystemSettings && <NavItem to="/admin/settings" icon="fa-solid fa-gears" label="System Settings" isActive={isActive('/admin/settings')} onClose={onClose} />}
+                  </NavGroup>
+                )}
               </>
             )}
 

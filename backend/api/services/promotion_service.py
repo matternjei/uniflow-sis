@@ -53,9 +53,9 @@ class PromotionService(BaseService):
     def __init__(self):
         self.completion_service = AcademicCompletionService()
 
-    def preview_promotion(self, academic_session_id: int) -> dict:
+    def preview_promotion(self, academic_session_id: int, students=None) -> dict:
         session = AcademicSession.objects.get(id=academic_session_id)
-        plan = self._promotion_plan(session)
+        plan = self._promotion_plan(session, students=students)
         promotable = [row for row in plan if row["action"] == "promote"]
         return {
             "academic_session": session.label,
@@ -80,9 +80,9 @@ class PromotionService(BaseService):
             "skipped": [self._public_skip(row) for row in plan if row["action"] == "skip"],
         }
 
-    def promote_students(self, academic_session_id: int) -> dict:
+    def promote_students(self, academic_session_id: int, students=None) -> dict:
         session = AcademicSession.objects.get(id=academic_session_id)
-        plan = self._promotion_plan(session)
+        plan = self._promotion_plan(session, students=students)
         # Idempotence (Rule 8): a student already promoted in this session must
         # not be bumped again. The history table is the source of truth.
         promoted, skipped = [], []
@@ -557,7 +557,7 @@ class PromotionService(BaseService):
         }
 
     def bulk_promote_all_eligible(
-        self, academic_session_id: int, dry_run: bool = False
+        self, academic_session_id: int, dry_run: bool = False, students=None
     ) -> dict:
         """Audit-logged bulk-promotion wrapper used by the AutomationSettings UI.
 
@@ -567,7 +567,10 @@ class PromotionService(BaseService):
         Existing endpoints stay unchanged — this is purely additive.
         """
         session = AcademicSession.objects.get(id=academic_session_id)
-        plan = [self._public_plan_row(row) for row in self._promotion_plan(session)]
+        plan = [
+            self._public_plan_row(row)
+            for row in self._promotion_plan(session, students=students)
+        ]
 
         summary: dict = {
             "academic_session": session.label,
@@ -581,7 +584,7 @@ class PromotionService(BaseService):
         if dry_run:
             return summary
 
-        result = self.promote_students(academic_session_id)
+        result = self.promote_students(academic_session_id, students=students)
         summary["promoted"] = result["promoted"]
         summary["skipped"] = result["skipped"]
 
@@ -603,10 +606,11 @@ class PromotionService(BaseService):
 
     # ── helpers ─────────────────────────────────────────────────────────────
 
-    def _get_eligible_students(self) -> list[StudentProfile]:
+    def _get_eligible_students(self, students=None) -> list[StudentProfile]:
         duration_cache = self._programme_duration_cache()
+        base_qs = students if students is not None else StudentProfile.objects.all()
         candidates = (
-            StudentProfile.objects.filter(status="Active")
+            base_qs.filter(status="Active")
             .exclude(academic_standing__in=BLOCKED_STANDINGS)
             .select_related("user")
         )
@@ -654,10 +658,10 @@ class PromotionService(BaseService):
                 return duration_cache[key]
         return 3
 
-    def _promotion_plan(self, session: AcademicSession) -> list[dict]:
+    def _promotion_plan(self, session: AcademicSession, students=None) -> list[dict]:
         duration_cache = self._programme_duration_cache()
         plan: list[dict] = []
-        for student in self._get_eligible_students():
+        for student in self._get_eligible_students(students=students):
             plan.append(self._student_plan_row(student, session, duration_cache))
         return plan
 

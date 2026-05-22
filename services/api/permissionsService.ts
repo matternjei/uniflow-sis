@@ -79,6 +79,7 @@ export interface UserPermissions {
     baseRoles: string[];
     groupPermissions: string[];
     userOverrides: string[];
+    deniedPermissions: string[];
     effectivePermissions: string[];
 }
 

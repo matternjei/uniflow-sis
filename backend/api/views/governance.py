@@ -22,7 +22,7 @@ from api.services.promotion_rules import (
     resolve_programme_for_student,
 )
 from api.services import PromotionService
-from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
+from .permissions import HasUniFlowPermission, IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, require_uniflow_permission, _in_group, _student_profile_for_user
 
 
 def _filter_holds_for_blocked_action(holds, blocked_action):
@@ -147,9 +147,9 @@ class HoldViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve', 'check_actions'):
             return [IsAuthenticated()]
-        return [IsAdminOrHODOrRegistrar()]
+        return [HasUniFlowPermission('students.manage_holds'), IsAdminOrHOD()]
 
-    @action(detail=True, methods=['post'], permission_classes=[IsAdminOrHODOrRegistrar])
+    @action(detail=True, methods=['post'], permission_classes=[require_uniflow_permission('students.manage_holds'), IsAdminOrHOD])
     @transaction.atomic
     def lift(self, request, pk=None):
         """Lift (deactivate) a hold."""
@@ -212,9 +212,9 @@ class ClearanceRecordViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHODOrRegistrar()]
+        return [HasUniFlowPermission('students.manage_clearance'), IsAdminOrHOD()]
 
-    @action(detail=False, methods=['post'], url_path='initiate', permission_classes=[IsAdminOrHODOrRegistrar])
+    @action(detail=False, methods=['post'], url_path='initiate', permission_classes=[require_uniflow_permission('students.manage_clearance'), IsAdminOrHOD])
     @transaction.atomic
     def initiate(self, request):
         """Initiate clearance for a student — creates record + items for all offices."""
@@ -254,7 +254,7 @@ class ClearanceItemViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHODOrRegistrar()]
+        return [HasUniFlowPermission('students.manage_clearance'), IsAdminOrHOD()]
 
     def perform_update(self, serializer):
         item = serializer.save()
@@ -279,6 +279,8 @@ class GraduationRecordViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
+        if self.action == 'graduate':
+            return [HasUniFlowPermission('students.graduate'), IsAdminOrHOD()]
         return [IsAdminOrHOD()]
 
     @action(detail=False, methods=['get'], url_path='check-eligibility')
@@ -316,7 +318,7 @@ class GraduationRecordViewSet(viewsets.ModelViewSet):
             'reasons': result['reasons'],
         })
 
-    @action(detail=False, methods=['post'], url_path='graduate', permission_classes=[IsAdminOrHOD])
+    @action(detail=False, methods=['post'], url_path='graduate', permission_classes=[require_uniflow_permission('students.graduate'), IsAdminOrHOD])
     @transaction.atomic
     def graduate(self, request):
         """Graduate a student — creates GraduationRecord + updates student status."""
@@ -425,7 +427,7 @@ class NmcRecordViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHODOrRegistrar()]
+        return [HasUniFlowPermission('students.manage_nmc'), IsAdminOrHOD()]
 
 
 # ─── GDPR / Privacy ─────────────────────────────────────────────────────────

@@ -16,7 +16,17 @@ from django.contrib.contenttypes.models import ContentType
 
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
-from .permissions import IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, _in_group, _student_profile_for_user
+from .permissions import (
+    HasUniFlowPermission,
+    IsAdminGroup,
+    IsStaffRole,
+    IsAdminOrHOD,
+    IsAdminOrHODOrRegistrar,
+    IsOwnerOrStaff,
+    require_uniflow_permission,
+    _in_group,
+    _student_profile_for_user,
+)
 
 
 def _hod_department_name(user) -> str:
@@ -61,12 +71,19 @@ class FeeItemViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAdminOrHODOrRegistrar()]
-        return [IsAdminOrHOD()]
+        if self.action == 'bulk_adjust':
+            return [HasUniFlowPermission('fees.bulk_adjust'), IsAdminGroup()]
+        return [HasUniFlowPermission('fees.manage_catalog'), IsAdminOrHOD()]
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
-    @action(detail=False, methods=['post'], url_path='bulk-adjust', permission_classes=[IsAdminGroup])
+    @action(
+        detail=False,
+        methods=['post'],
+        url_path='bulk-adjust',
+        permission_classes=[require_uniflow_permission('fees.bulk_adjust'), IsAdminGroup],
+    )
     @transaction.atomic
     def bulk_adjust(self, request):
         """Adjust amounts for multiple fee items at once.
@@ -143,7 +160,9 @@ class StudentBillViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHODOrRegistrar()]
+        if self.action == 'bulk_generate':
+            return [HasUniFlowPermission('fees.bulk_generate'), IsAdminGroup()]
+        return [HasUniFlowPermission('fees.manage_bills'), IsAdminOrHODOrRegistrar()]
 
     def perform_create(self, serializer):
         student = serializer.validated_data.get('student')
@@ -159,7 +178,12 @@ class StudentBillViewSet(viewsets.ModelViewSet):
         _assert_hod_student_scope(self.request.user, instance.student)
         instance.delete()
 
-    @action(detail=False, methods=['post'], url_path='bulk-generate', permission_classes=[IsAdminGroup])
+    @action(
+        detail=False,
+        methods=['post'],
+        url_path='bulk-generate',
+        permission_classes=[require_uniflow_permission('fees.bulk_generate'), IsAdminGroup],
+    )
     @transaction.atomic
     def bulk_generate(self, request):
         """Generate bills for all active students in a semester."""
@@ -290,7 +314,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHODOrRegistrar()]
+        return [HasUniFlowPermission('fees.record_payment'), IsAdminOrHODOrRegistrar()]
 
     def perform_create(self, serializer):
         """
@@ -428,7 +452,7 @@ class StudentBillItemViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        return [IsAdminOrHODOrRegistrar()]
+        return [HasUniFlowPermission('fees.manage_bill_items'), IsAdminOrHODOrRegistrar()]
 
     def perform_create(self, serializer):
         student = serializer.validated_data.get('student')

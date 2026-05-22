@@ -33,6 +33,123 @@ const MODULE_META: Record<string, { label: string; icon: string }> = {
   requests:      { label: 'Service Requests',      icon: 'fa-solid fa-ticket' },
 };
 
+const ENFORCED_PERMISSIONS = new Set([
+  'users.assign_roles',
+  'results.publish',
+  'results.approve_principal',
+  'results.approve_dept',
+  'fees.record_payment',
+  'system.settings',
+  'reports.audit_log',
+  'students.promote',
+  'students.graduate',
+  'students.demote',
+  'students.update_standing',
+  'academics.manage_sessions',
+  'academics.manage_config',
+  'academics.manage_courses',
+  'academics.manage_programmes',
+  'academics.manage_mounting',
+  'academics.manage_semesters',
+  'academics.promotion_rules',
+  'fees.manage_catalog',
+  'fees.bulk_adjust',
+  'fees.manage_bills',
+  'fees.bulk_generate',
+  'fees.manage_bill_items',
+  'clinical.manage_postings',
+  'clinical.record_attendance',
+  'clinical.manage_facilities',
+  'clinical.manage_allocations',
+  'clinical.manage_skills',
+  'clinical.log_skills',
+  'clinical.manage_osce_stations',
+  'clinical.score_osce',
+  'attendance.record',
+  'attendance.view_summary',
+  'attendance.debarment_check',
+  'attendance.manage_corrections',
+  'attendance.approve_corrections',
+  'students.manage_holds',
+  'students.manage_clearance',
+  'students.manage_nmc',
+  'communications.create_announcements',
+  'communications.manage_calendar',
+  'communications.view_sms_logs',
+  'scheduling.manage_exam_slots',
+  'scheduling.manage_class_schedules',
+  'accommodation.manage_hostels',
+  'accommodation.manage_rooms',
+  'accommodation.manage_allocations',
+  'early_warning.manage_config',
+  'early_warning.manage_interventions',
+  'results.correct',
+  'results.historical_import',
+  'results.manage_gpa_snapshots',
+  'results.manage_assessment_config',
+  'system.manage_request_types',
+  'system.view_job_logs',
+  'users.manage_guardians',
+]);
+
+const NOT_YET_ENFORCED_PERMISSIONS = new Set([
+  'students.edit',
+  'students.create',
+  'students.delete',
+  'students.bulk_import',
+  'registrations.manage',
+  'users.create',
+  'users.edit',
+  'users.delete',
+  'users.reset_password',
+  'departments.manage',
+  'reports.export',
+  'requests.create',
+  'requests.manage',
+  'results.enter_ca',
+  'results.enter_exam',
+  'results.submit',
+  'results.return',
+]);
+
+const HIDDEN_PERMISSIONS = new Set([
+  'students.view',
+  'students.view_directory',
+  'results.view',
+  'courses.view',
+  'registrations.view',
+  'registrations.create',
+  'fees.view',
+  'clinical.view',
+  'attendance.view',
+  'holds.view',
+  'clearance.view',
+  'users.view',
+  'departments.view',
+  'announcements.view',
+  'reports.view_analytics',
+  'requests.view_own',
+  'courses.create',
+  'courses.edit',
+  'courses.delete',
+  'courses.mount',
+  'fees.create',
+  'fees.edit',
+  'clinical.create',
+  'clinical.manage',
+  'attendance.manage',
+  'holds.create',
+  'holds.release',
+  'clearance.manage',
+  'clearance.graduate',
+  'clearance.nmc',
+  'announcements.create',
+  'announcements.manage',
+  'system.feature_flags',
+  'system.academic_config',
+  'users.impersonate',
+]);
+
 const AdminPrivileges: React.FC = () => {
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -119,10 +236,8 @@ const AdminPrivileges: React.FC = () => {
     }
   };
 
-  // Toggle individual permission — inherited role permissions cannot be toggled.
+  // Toggle individual permission.
   const togglePermission = (codename: string) => {
-    const roleTemplate = roles.find(r => r.name === selectedRole);
-    if (roleTemplate?.permissions.includes(codename)) return;
     setCheckedPerms(prev => {
       const next = new Set(prev);
       if (next.has(codename)) {
@@ -136,17 +251,14 @@ const AdminPrivileges: React.FC = () => {
 
   // Toggle entire module — only toggleable (non-inherited) permissions are affected.
   const toggleModule = (module: PermissionModule) => {
-    const roleTemplate = roles.find(r => r.name === selectedRole);
-    const rolePerms = new Set(roleTemplate?.permissions ?? []);
-    const togglableCodes = module.permissions.map(p => p.codename).filter(c => !rolePerms.has(c));
-    if (togglableCodes.length === 0) return;
-    const allChecked = togglableCodes.every(c => checkedPerms.has(c));
+    const moduleCodes = module.permissions.map(p => p.codename);
+    const allChecked = moduleCodes.every(c => checkedPerms.has(c));
     setCheckedPerms(prev => {
       const next = new Set(prev);
       if (allChecked) {
-        togglableCodes.forEach(c => next.delete(c));
+        moduleCodes.forEach(c => next.delete(c));
       } else {
-        togglableCodes.forEach(c => next.add(c));
+        moduleCodes.forEach(c => next.add(c));
       }
       return next;
     });
@@ -157,14 +269,13 @@ const AdminPrivileges: React.FC = () => {
     if (!selectedUserId || !userPerms) return;
     setSaving(true);
     try {
-      // Inherited role permissions are read-only (disabled in the UI), so checkedPerms
-      // only ever contains role perms (always present) plus user overrides.
-      // addPerms = overrides to grant; removePerms = overrides to revoke.
       const roleTemplate = roles.find(r => r.name === selectedRole);
       const rolePerms = new Set(roleTemplate?.permissions ?? []);
+      const deniedPerms = new Set(userPerms.deniedPermissions ?? []);
+      const grantablePerms = new Set([...rolePerms, ...userPerms.userOverrides]);
 
-      const addPerms = [...checkedPerms].filter(p => !rolePerms.has(p));
-      const removePerms = userPerms.userOverrides.filter(p => !checkedPerms.has(p));
+      const addPerms = [...checkedPerms].filter(p => !rolePerms.has(p) || deniedPerms.has(p));
+      const removePerms = [...grantablePerms].filter(p => !checkedPerms.has(p));
 
       const result = await updateUserPermissions(selectedUserId, {
         baseRole: selectedRole !== userPerms.baseRoles[0] ? selectedRole : undefined,
@@ -177,6 +288,7 @@ const AdminPrivileges: React.FC = () => {
         ...result,
         groupPermissions: result.groupPermissions ?? userPerms.groupPermissions ?? [],
         userOverrides: result.userOverrides ?? userPerms.userOverrides ?? [],
+        deniedPermissions: result.deniedPermissions ?? [],
         effectivePermissions: result.effectivePermissions ?? [],
       };
       setUserPerms(normalised);
@@ -202,6 +314,18 @@ const AdminPrivileges: React.FC = () => {
   }, [allUsers, searchTerm]);
 
   const selectedUser = allUsers.find(u => u.id === selectedUserId);
+  const visibleRoles = useMemo(() => roles.filter(r => r.name !== 'Registrar'), [roles]);
+  const visiblePermTree = useMemo(() => (
+    permTree
+      .map(module => ({
+        ...module,
+        permissions: module.permissions.filter(perm => (
+          !HIDDEN_PERMISSIONS.has(perm.codename) &&
+          (ENFORCED_PERMISSIONS.has(perm.codename) || NOT_YET_ENFORCED_PERMISSIONS.has(perm.codename))
+        )),
+      }))
+      .filter(module => module.permissions.length > 0)
+  ), [permTree]);
 
   // Check if changes exist
   const hasChanges = useMemo(() => {
@@ -225,7 +349,11 @@ const AdminPrivileges: React.FC = () => {
   };
 
   // All permissions flat list for stats
-  const allPermCodes = useMemo(() => permTree.flatMap(m => m.permissions.map(p => p.codename)), [permTree]);
+  const allPermCodes = useMemo(() => visiblePermTree.flatMap(m => m.permissions.map(p => p.codename)), [visiblePermTree]);
+  const visibleCheckedCount = useMemo(
+    () => allPermCodes.filter(code => checkedPerms.has(code)).length,
+    [allPermCodes, checkedPerms],
+  );
 
   if (loading) {
     return (
@@ -304,11 +432,11 @@ const AdminPrivileges: React.FC = () => {
               <i className="fa-solid fa-layer-group mr-2 text-brand-500"></i>Role Templates
             </h3>
             <div className="space-y-2">
-              {roles.map(r => (
+              {visibleRoles.map(r => (
                 <div key={r.id} className="flex items-center justify-between text-sm">
                   <span className="text-slate-600 dark:text-slate-400">{r.name}</span>
                   <span className="text-xs text-slate-400">
-                    {r.permissions.length}/{allPermCodes.length} perms &middot; {r.userCount} users
+                    {r.permissions.filter(code => !HIDDEN_PERMISSIONS.has(code)).length}/{allPermCodes.length} perms &middot; {r.userCount} users
                   </span>
                 </div>
               ))}
@@ -359,7 +487,7 @@ const AdminPrivileges: React.FC = () => {
                       onChange={e => handleRoleChange(e.target.value)}
                       className="min-w-[160px]"
                       placeholder="-- Select Base Role --"
-                      options={roles.map(r => ({ value: r.name, label: r.name }))}
+                      options={visibleRoles.map(r => ({ value: r.name, label: r.name }))}
                     />
                     <Button
                       variant="primary"
@@ -376,12 +504,18 @@ const AdminPrivileges: React.FC = () => {
                 <div className="flex items-center gap-4 mt-4 pt-4 border-t border-[#bec9c5]/60 dark:border-slate-700 text-xs text-slate-500">
                   <span>
                     <i className="fa-solid fa-check-double text-emerald-500 mr-1"></i>
-                    {checkedPerms.size}/{allPermCodes.length} permissions active
+                    {visibleCheckedCount}/{allPermCodes.length} permissions active
                   </span>
                   {userPerms && userPerms.userOverrides.length > 0 && (
                     <span>
                       <i className="fa-solid fa-plus text-amber-500 mr-1"></i>
                       {userPerms.userOverrides.length} custom overrides
+                    </span>
+                  )}
+                  {userPerms && (userPerms.deniedPermissions ?? []).length > 0 && (
+                    <span>
+                      <i className="fa-solid fa-ban text-rose-500 mr-1"></i>
+                      {(userPerms.deniedPermissions ?? []).length} deny overrides
                     </span>
                   )}
                   {hasChanges && (
@@ -394,7 +528,7 @@ const AdminPrivileges: React.FC = () => {
 
               {/* Permission Tree */}
               <div className="space-y-3">
-                {permTree.map(module => {
+                {visiblePermTree.map(module => {
                   const meta = MODULE_META[module.module] || { label: module.module, icon: 'fa-solid fa-puzzle-piece' };
                   const moduleCodes = module.permissions.map(p => p.codename);
                   const checkedCount = moduleCodes.filter(c => checkedPerms.has(c)).length;
@@ -440,36 +574,45 @@ const AdminPrivileges: React.FC = () => {
                               const isChecked = checkedPerms.has(perm.codename);
                               const isFromRole = roles.find(r => r.name === selectedRole)?.permissions.includes(perm.codename);
                               const isOverride = userPerms?.userOverrides.includes(perm.codename);
+                              const isDenied = userPerms?.deniedPermissions?.includes(perm.codename);
+                              const isEnforced = ENFORCED_PERMISSIONS.has(perm.codename);
 
                               return (
                                 <label
                                   key={perm.codename}
-                                  title={isFromRole && !isOverride ? 'Granted by base role — change the base role to remove' : undefined}
-                                  className={`flex items-center gap-3 p-2.5 rounded-lg transition-all ${
-                                    isFromRole && !isOverride
-                                      ? 'cursor-not-allowed opacity-70'
-                                      : 'cursor-pointer hover:bg-[#f1f8f7] dark:hover:bg-slate-800/50'
-                                  } ${isChecked ? 'bg-brand-50/50 dark:bg-brand-900/10' : ''}`}
+                                  title={isFromRole && !isChecked ? 'Denied for this user despite the base role grant' : undefined}
+                                  className={`flex items-center gap-3 p-2.5 rounded-lg transition-all cursor-pointer hover:bg-[#f1f8f7] dark:hover:bg-slate-800/50 ${isChecked ? 'bg-brand-50/50 dark:bg-brand-900/10' : ''}`}
                                 >
                                   <input
                                     type="checkbox"
                                     checked={isChecked}
-                                    disabled={!!(isFromRole && !isOverride)}
                                     onChange={() => togglePermission(perm.codename)}
-                                    className="w-4 h-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700 disabled:cursor-not-allowed"
+                                    className="w-4 h-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700"
                                   />
                                   <div className="flex-1 min-w-0">
                                     <p className="text-sm text-slate-800 dark:text-slate-200 leading-tight">{perm.name}</p>
                                     <p className="text-[11px] text-slate-400 font-mono">{perm.codename}</p>
                                   </div>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
+                                    isEnforced
+                                      ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
+                                      : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                  }`}>
+                                    {isEnforced ? 'Enforced' : 'Not yet enforced'}
+                                  </span>
                                   {isOverride && (
                                     <span className="text-[10px] bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 px-1.5 py-0.5 rounded font-medium">
                                       override
                                     </span>
                                   )}
-                                  {isFromRole && !isOverride && (
+                                  {isDenied && !isChecked && (
+                                    <span className="text-[10px] bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-400 px-1.5 py-0.5 rounded font-medium">
+                                      denied
+                                    </span>
+                                  )}
+                                  {isFromRole && !isOverride && !isDenied && (
                                     <span className="text-[10px] bg-slate-100 dark:bg-slate-700 text-slate-500 px-1.5 py-0.5 rounded flex items-center gap-1">
-                                      <i className="fa-solid fa-lock text-[9px]"></i> role
+                                      role
                                     </span>
                                   )}
                                 </label>
