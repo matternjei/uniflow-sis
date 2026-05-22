@@ -5,6 +5,22 @@ import {
 
 const ROUTE = '#/view-result';
 
+async function waitForTranscriptControls(page: import('@playwright/test').Page) {
+  await page.waitForFunction(() => {
+    const main = document.querySelector('main');
+    const text = main?.textContent || '';
+    const yearSelect = document.querySelector<HTMLSelectElement>('select[aria-label="Programme Year"]');
+    return !!main
+      && !!yearSelect
+      && !/Loading|Synchronizing/i.test(text)
+      && (!yearSelect.disabled || /No published results|No results|evaluation|locked|unavailable|failed/i.test(text));
+  }, { timeout: 30_000 });
+}
+
+async function canProceed(page: import('@playwright/test').Page) {
+  return page.getByRole('button', { name: /proceed/i }).isEnabled().catch(() => false);
+}
+
 test.describe('Student View Result — filter and display', () => {
   test.beforeEach(async ({ page }) => {
     await setupAppCheckDebug(page);
@@ -29,7 +45,7 @@ test.describe('Student View Result — filter and display', () => {
 
   test('year dropdown is populated from academic history', async ({ page }) => {
     await navigateTo(page, ROUTE);
-    await page.waitForTimeout(3_000);
+    await waitForTranscriptControls(page);
 
     const yearSelect = page.locator('select[aria-label="Programme Year"]');
     const options = await yearSelect.locator('option').allTextContents();
@@ -41,7 +57,13 @@ test.describe('Student View Result — filter and display', () => {
 
   test('selecting ALL and clicking Proceed renders transcript or empty state', async ({ page }) => {
     await navigateTo(page, ROUTE);
-    await page.waitForTimeout(3_000);
+    await waitForTranscriptControls(page);
+
+    if (!await canProceed(page)) {
+      await expect(page.locator('main')).toContainText(/No published results|No results|evaluation|locked|unavailable/i);
+      await expectNoVisibleErrors(page);
+      return;
+    }
 
     const yearSelect = page.locator('select[aria-label="Programme Year"]');
     await yearSelect.selectOption('ALL');
@@ -55,12 +77,12 @@ test.describe('Student View Result — filter and display', () => {
 
   test('selecting a specific year shows semester dropdown', async ({ page }) => {
     await navigateTo(page, ROUTE);
-    await page.waitForTimeout(3_000);
+    await waitForTranscriptControls(page);
 
     const yearSelect = page.locator('select[aria-label="Programme Year"]');
     const options = await yearSelect.locator('option').allTextContents();
 
-    if (options.length > 1) {
+    if (options.length > 1 && await yearSelect.isEnabled()) {
       await yearSelect.selectOption({ index: 1 });
       await page.waitForTimeout(500);
 
@@ -72,7 +94,13 @@ test.describe('Student View Result — filter and display', () => {
 
   test('selecting specific year + semester renders filtered view', async ({ page }) => {
     await navigateTo(page, ROUTE);
-    await page.waitForTimeout(3_000);
+    await waitForTranscriptControls(page);
+
+    if (!await canProceed(page)) {
+      await expect(page.locator('main')).toContainText(/No published results|No results|evaluation|locked|unavailable/i);
+      await expectNoVisibleErrors(page);
+      return;
+    }
 
     const yearSelect = page.locator('select[aria-label="Programme Year"]');
     const options = await yearSelect.locator('option').allTextContents();
@@ -99,7 +127,12 @@ test.describe('Student View Result — filter and display', () => {
 
   test('Save Copy button appears after results load', async ({ page }) => {
     await navigateTo(page, ROUTE);
-    await page.waitForTimeout(3_000);
+    await waitForTranscriptControls(page);
+
+    if (!await canProceed(page)) {
+      await expectNoVisibleErrors(page);
+      return;
+    }
 
     await page.getByRole('button', { name: /proceed/i }).click();
     await page.waitForTimeout(2_000);

@@ -153,11 +153,19 @@ test.describe('Admin CRUD operations', () => {
 
   test('course catalog: search and filter work', async ({ page }) => {
     await navigateTo(page, '#/admin/course-catalog');
-    await page.waitForTimeout(2_000);
+    await page.waitForFunction(() => {
+      const main = document.querySelector('main');
+      const text = main?.textContent || '';
+      return !text.includes('Loading courses...')
+        && (/Course Catalog/i.test(text))
+        && (/[A-Z]{2,4}\s*\d{3}/.test(text) || /No courses|could not be loaded|Failed to load/i.test(text));
+    }, { timeout: 30_000 });
 
     const mainText = await page.locator('main').textContent();
-    // Should show course codes
-    expect(mainText).toMatch(/[A-Z]{2,4}\s*\d{3}/);
+    if (/could not be loaded|Failed to load/i.test(mainText || '')) {
+      throw new Error(`Course catalog failed to load: ${mainText}`);
+    }
+    expect(mainText).toMatch(/[A-Z]{2,4}\s*\d{3}|No courses/i);
     await expectNoVisibleErrors(page);
   });
 

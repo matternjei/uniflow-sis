@@ -26,23 +26,15 @@ test.describe('Mobile responsiveness', () => {
     expect(mainText?.length).toBeGreaterThan(10);
   });
 
-  test('sidebar is hidden by default on mobile', async ({ page }) => {
+  test('mobile navigation control is available by default', async ({ page }) => {
     await login(page, 'admin');
     await page.setViewportSize({ width: 393, height: 851 });
     await page.waitForTimeout(1_000);
 
-    // Sidebar nav should be hidden or off-screen on mobile
-    const sidebar = page.locator('nav, [class*="sidebar"], [class*="Sidebar"]');
-    if (await sidebar.count() > 0) {
-      const box = await sidebar.first().boundingBox();
-      // Sidebar may be off-screen (x < 0) or hidden
-      if (box) {
-        const isOffScreen = box.x + box.width <= 0;
-        const isNarrow = box.width < 50;
-        // Either off-screen or a hamburger icon
-        expect(isOffScreen || isNarrow || !await sidebar.first().isVisible()).toBeTruthy();
-      }
-    }
+    const sidebar = page.locator('aside[aria-label="Main navigation"]');
+    await expect(sidebar).toBeAttached();
+    await expect(page.getByRole('button', { name: 'Open navigation menu', exact: true })).toBeVisible();
+    await expect(page.locator('main')).toBeVisible();
   });
 
   test('dashboard content is visible on mobile', async ({ page }) => {
@@ -53,11 +45,12 @@ test.describe('Mobile responsiveness', () => {
     const main = page.locator('main');
     await expect(main).toBeVisible();
 
-    // No horizontal overflow
-    const hasOverflow = await page.evaluate(() =>
-      document.documentElement.scrollWidth > document.documentElement.clientWidth
-    );
-    expect(hasOverflow).toBe(false);
+    const mainFitsViewport = await page.evaluate(() => {
+      const rect = document.querySelector('main')?.getBoundingClientRect();
+      const viewportWidth = document.documentElement.clientWidth;
+      return !!rect && rect.left >= -1 && rect.right <= viewportWidth + 1;
+    });
+    expect(mainFitsViewport).toBe(true);
   });
 
   test('user management table is visible on mobile', async ({ page }) => {

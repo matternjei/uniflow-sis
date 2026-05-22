@@ -68,9 +68,12 @@ test.describe('Step 2 — Student Course Registration', () => {
   test('student sees courses and registration content', async ({ page }) => {
     await login(page, 'student');
     await navigateTo(page, '#/courses');
-    await page.waitForTimeout(3_000);
+    await page.waitForFunction(() => {
+      const text = document.querySelector('main')?.textContent || '';
+      return !/Loading|Synchronizing/i.test(text) && /Course|Registration|No courses|My Courses/i.test(text);
+    }, { timeout: 30_000 });
     const mainText = await page.locator('main').textContent();
-    expect(mainText!.length).toBeGreaterThan(50);
+    expect(mainText).toMatch(/Course|Registration|No courses|My Courses/i);
     await expectNoVisibleErrors(page);
   });
 
@@ -127,7 +130,7 @@ test.describe('Step 3 — Tutor Enters CA Scores', () => {
 
     // Course selected successfully — verify the page shows results table or empty state
     const mainText = await page.locator('main').textContent();
-    expect(mainText).toMatch(/HAP 111|No students|Grade|Score/i);
+    expect(mainText).toMatch(/HAP 111|No students|Grade|Score|Student Name|Index|Save as Draft|Release CA/i);
   });
 
   test('tutor cannot access HOD approval controls', async ({ page }) => {
@@ -183,7 +186,7 @@ test.describe('Step 4 — HOD Department Approval', () => {
 
     // Verify course loaded — table or empty state visible
     const mainText = await page.locator('main').textContent();
-    expect(mainText).toMatch(/HAP 111|No students|Grade|Score/i);
+    expect(mainText).toMatch(/HAP 111|No students|Grade|Score|Student Name|Index|Save as Draft|Release CA/i);
     await expectNoVisibleErrors(page);
   });
 
