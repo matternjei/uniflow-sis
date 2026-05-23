@@ -371,8 +371,26 @@ export type HistoricalImportMode = 'CURRENT_STUDENT' | 'ALUMNI_WITH_SCORES' | 'A
 export async function bulkImportPastResults(
     records: Array<Record<string, unknown>>,
     mode: HistoricalImportMode = 'CURRENT_STUDENT',
-): Promise<{ mode: HistoricalImportMode; created: number; profiles_created: number; students_created: number; errors: string[] }> {
-    return apiFetch('/results/historical-import/', { method: 'POST', body: JSON.stringify({ mode, records }) });
+    options: { createCompletionRegistrations?: boolean } = {},
+): Promise<{
+    mode: HistoricalImportMode;
+    created: number;
+    skipped: number;
+    offerings_created: number;
+    registrations_created: number;
+    registrations_skipped: number;
+    profiles_created: number;
+    students_created: number;
+    errors: string[];
+}> {
+    return apiFetch('/results/historical-import/', {
+        method: 'POST',
+        body: JSON.stringify({
+            mode,
+            records,
+            createCompletionRegistrations: options.createCompletionRegistrations,
+        }),
+    });
 }
 
 export async function updateStudentGPA(studentId: string): Promise<void> {

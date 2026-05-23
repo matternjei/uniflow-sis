@@ -1389,9 +1389,17 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             )
 
         results_created = 0
+        results_skipped = 0
         profiles_created = 0
+        offerings_created = 0
+        registrations_created = 0
+        registrations_skipped = 0
         errors = []
         student_cache = {}
+        create_completion_registrations = bool(
+            request.data.get('createCompletionRegistrations')
+            or request.data.get('create_completion_registrations')
+        )
 
         def _val(rec, *keys, default=''):
             for key in keys:
@@ -1471,6 +1479,91 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             student_cache[student_id] = profile
             return profile
 
+        def _start_year(value):
+            try:
+                return int(str(value or '').replace('-', '/').split('/')[0])
+            except (TypeError, ValueError):
+                raise ValueError(f'Invalid academic year {value!r}')
+
+        def _programme_cache():
+            cache = {}
+            for programme in Programme.objects.select_related('department').all():
+                for key in (
+                    str(programme.id),
+                    (programme.name or '').strip(),
+                    (programme.name or '').strip().casefold(),
+                    (programme.legacy_firestore_id or '').strip(),
+                ):
+                    if key:
+                        cache[key] = programme
+            return cache
+
+        programme_cache = None
+
+        def _resolve_programme(profile, rec):
+            nonlocal programme_cache
+            if programme_cache is None:
+                programme_cache = _programme_cache()
+            candidates = [
+                _clean_str(rec, 'programmeId', 'programme_id'),
+                _clean_str(rec, 'programme', 'program'),
+                getattr(profile, 'program', ''),
+            ]
+            for raw in candidates:
+                raw = (raw or '').strip()
+                for key in (raw, raw.casefold()):
+                    if key and key in programme_cache:
+                        return programme_cache[key]
+            return None
+
+        def _completion_offering(rec, profile, course_code, academic_year, semester):
+            nonlocal offerings_created, registrations_created, registrations_skipped
+            programme = _resolve_programme(profile, rec)
+            if programme is None:
+                raise ValueError(f"Could not resolve programme for {profile.student_id}")
+            programme_course = (
+                ProgrammeCourse.objects
+                .filter(
+                    programme=programme,
+                    course__code=course_code,
+                    semester_number=int(semester),
+                )
+                .select_related('course')
+                .order_by('-level_id')
+                .first()
+            )
+            if programme_course is None:
+                raise ValueError(
+                    f"{course_code} is not mapped to {programme.name} semester {semester}"
+                )
+            year = _start_year(academic_year)
+            offering, was_created = CourseOffering.objects.get_or_create(
+                course=programme_course.course,
+                semester=str(programme_course.semester_number),
+                year=year,
+                level=programme_course.level_id,
+                semester_type='REGULAR',
+                programme_id=str(programme.id),
+                defaults={
+                    'capacity': 0,
+                    'enrolled': 0,
+                    'type': 'CORE',
+                    'is_registration_open': False,
+                },
+            )
+            if was_created:
+                offerings_created += 1
+            registration, was_registered = CourseRegistration.objects.get_or_create(
+                student=profile,
+                offering=offering,
+                defaults={'registration_type': 'REGULAR'},
+            )
+            if was_registered:
+                registrations_created += 1
+            else:
+                registrations_skipped += 1
+            return offering
+
         for i, rec in enumerate(records):
             student_id = _clean_str(rec, 'studentId', 'student_id', upper=True)
             student_name = _clean_str(rec, 'studentName', 'student_name', default=student_id) or student_id
@@ -1512,12 +1605,18 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             sem_id = academic_year.replace('/', '_') + '_' + semester
             profile = _get_or_create_profile(rec, student_id, student_name)
 
+            offering = None
+            if create_completion_registrations:
+                try:
+                    offering = _completion_offering(rec, profile, course_code, academic_year, semester)
+                except ValueError as exc:
+                    errors.append(f'Row {i + 1}: {exc}')
+                    continue
+
             if AcademicResult.objects.filter(
                 student=profile, course_code=course_code, semester_id=sem_id
             ).exists():
-                errors.append(
-                    f'Row {i + 1}: Result already exists for {student_id} / {course_code} / {sem_id}'
-                )
+                results_skipped += 1
                 continue
 
             if provided_total is not None:
@@ -1543,6 +1642,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 grade=grade,
                 status='PUBLISHED',
                 semester_id=sem_id,
+                mount_id=str(offering.id) if offering else '',
                 is_viewed=False,
             )
             results_created += 1
@@ -1554,6 +1654,10 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             entity_id='batch',
             details=(
                 f'Historical import ({mode}): {results_created} results created, '
+                f'{results_skipped} results skipped, '
+                f'{registrations_created} registrations created, '
+                f'{registrations_skipped} registrations skipped, '
+                f'{offerings_created} offerings created, '
                 f'{profiles_created} profiles auto-created, '
                 f'{len(errors)} errors'
             ),
@@ -1562,6 +1666,10 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         return Response({
             'mode': mode,
             'created': results_created,
+            'skipped': results_skipped,
+            'offerings_created': offerings_created,
+            'registrations_created': registrations_created,
+            'registrations_skipped': registrations_skipped,
             'profiles_created': profiles_created,
             'students_created': profiles_created,
             'errors': errors,
