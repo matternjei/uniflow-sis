@@ -279,9 +279,83 @@ class GraduationRecordViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
-        if self.action == 'graduate':
+        if self.action in ('graduate', 'bulk_graduate'):
             return [HasUniFlowPermission('students.graduate'), IsAdminOrHOD()]
         return [IsAdminOrHOD()]
+
+    def _scope_students_for_graduation(self, user):
+        queryset = StudentProfile.objects.select_related('user').all()
+        if _in_group(user, 'HOD') and not _in_group(user, 'Admin'):
+            staff_department = getattr(getattr(user, 'staff_profile', None), 'department', '')
+            if not staff_department:
+                return queryset.none()
+            queryset = queryset.filter(department__iexact=staff_department)
+        return queryset
+
+    def _student_summary(self, student, reason=None):
+        row = {
+            'studentPk': student.pk,
+            'studentId': student.student_id,
+            'name': student.user.get_full_name() or student.student_id,
+            'programme': student.program,
+        }
+        if reason:
+            row['reason'] = reason
+        return row
+
+    def _eligibility_reason(self, result):
+        reasons = result.get('reasons') or []
+        if reasons:
+            return reasons[0]
+        for check in result.get('checks') or []:
+            if not check.get('passed'):
+                return check.get('detail') or check.get('label') or 'Graduation requirements are not complete.'
+        return 'Graduation requirements are not complete.'
+
+    def _graduation_award(self, cgpa):
+        if cgpa >= 3.6:
+            return 'Distinction'
+        if cgpa >= 3.0:
+            return 'Merit'
+        if cgpa >= 2.5:
+            return 'Credit'
+        return 'Pass'
+
+    def _create_graduation_record(self, student, user):
+        import datetime
+
+        cgpa = student.cgpa
+        award = self._graduation_award(cgpa)
+        record = GraduationRecord.objects.create(
+            student=student,
+            student_name=student.user.get_full_name() or student.student_id,
+            cgpa=cgpa, award=award,
+            program_name=student.program,
+            graduation_year=datetime.date.today().year,
+            graduated_by=user.username,
+            credits_earned=student.credits_earned,
+        )
+        student.status = 'Alumni'
+        student.academic_standing = 'GRADUATED'
+        student.save(update_fields=['status', 'academic_standing'])
+        AuditLog.objects.create(
+            user_id=user.username, action='STUDENT_GRADUATED',
+            entity_name='users', entity_id=student.student_id,
+            details=f'Graduated with {award} (CGPA: {cgpa})',
+        )
+        return record
+
+    def _bulk_graduation_response(self, *, dry_run, preview_count, eligible, graduated, skipped):
+        return {
+            'dryRun': dry_run,
+            'previewEligibleCount': preview_count,
+            'eligibleCount': len(eligible),
+            'graduatedCount': len(graduated),
+            'skippedCount': len(skipped),
+            'graduated': graduated,
+            'eligible': eligible,
+            'skipped': skipped,
+        }
 
     @action(detail=False, methods=['get'], url_path='check-eligibility')
     def check_eligibility(self, request):
@@ -380,35 +454,85 @@ class GraduationRecordViewSet(viewsets.ModelViewSet):
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        # Classify award
-        cgpa = student.cgpa
-        if cgpa >= 3.6:
-            award = 'Distinction'
-        elif cgpa >= 3.0:
-            award = 'Merit'
-        elif cgpa >= 2.5:
-            award = 'Credit'
-        else:
-            award = 'Pass'
-        import datetime
-        record = GraduationRecord.objects.create(
-            student=student,
-            student_name=student.user.get_full_name() or student.student_id,
-            cgpa=cgpa, award=award,
-            program_name=student.program,
-            graduation_year=datetime.date.today().year,
-            graduated_by=request.user.username,
-            credits_earned=student.credits_earned,
-        )
-        student.status = 'Alumni'
-        student.academic_standing = 'GRADUATED'
-        student.save(update_fields=['status', 'academic_standing'])
-        AuditLog.objects.create(
-            user_id=request.user.username, action='STUDENT_GRADUATED',
-            entity_name='users', entity_id=student.student_id,
-            details=f'Graduated with {award} (CGPA: {cgpa})',
-        )
+        record = self._create_graduation_record(student, request.user)
         return Response(GraduationRecordSerializer(record).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['post'], url_path='bulk-graduate', permission_classes=[require_uniflow_permission('students.graduate'), IsAdminOrHOD])
+    @transaction.atomic
+    def bulk_graduate(self, request):
+        session_id = request.data.get('academic_session_id')
+        if not session_id:
+            return Response({'detail': 'academic_session_id required.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            session = AcademicSession.objects.get(pk=session_id)
+        except (AcademicSession.DoesNotExist, ValueError, TypeError):
+            return Response({'detail': 'Academic session not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        dry_run = bool(request.data.get('dry_run', False))
+        service = PromotionService()
+        scoped = self._scope_students_for_graduation(request.user).order_by('student_id')
+        eligible = []
+        skipped = []
+        graduated = []
+
+        if dry_run:
+            candidates = scoped.exclude(status='Alumni').exclude(academic_standing='GRADUATED')
+            for student in candidates:
+                programme_duration = _programme_duration_for(student)
+                result = service.graduation_eligibility_result(student, session, programme_duration)
+                if result['eligible']:
+                    eligible.append(self._student_summary(student))
+                else:
+                    skipped.append(self._student_summary(student, self._eligibility_reason(result)))
+            return Response(self._bulk_graduation_response(
+                dry_run=True,
+                preview_count=len(eligible),
+                eligible=eligible,
+                graduated=[],
+                skipped=skipped,
+            ))
+
+        preview_ids = request.data.get('preview_student_ids') or []
+        if not isinstance(preview_ids, list):
+            return Response({'detail': 'preview_student_ids must be a list.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            preview_ids = [int(student_id) for student_id in preview_ids]
+        except (TypeError, ValueError):
+            return Response({'detail': 'preview_student_ids must contain numeric student ids.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        students_by_pk = {student.pk: student for student in scoped.filter(pk__in=preview_ids)}
+        for student_pk in preview_ids:
+            student = students_by_pk.get(student_pk)
+            if student is None:
+                continue
+            if GraduationRecord.objects.filter(student=student).exists() or student.status == 'Alumni' or student.academic_standing == 'GRADUATED':
+                skipped.append(self._student_summary(student, 'Student already graduated.'))
+                continue
+            programme_duration = _programme_duration_for(student)
+            result = service.graduation_eligibility_result(student, session, programme_duration)
+            if not result['eligible']:
+                skipped.append(self._student_summary(
+                    student,
+                    f'No longer eligible since preview: {self._eligibility_reason(result)}',
+                ))
+                continue
+            record = self._create_graduation_record(student, request.user)
+            graduated.append(self._student_summary(record.student))
+
+        AuditLog.objects.create(
+            user_id=request.user.username,
+            action='BULK_STUDENT_GRADUATED',
+            entity_name='graduation_records',
+            entity_id=str(session.pk),
+            details=f'Bulk graduated {len(graduated)} students for session {session.label}',
+        )
+        return Response(self._bulk_graduation_response(
+            dry_run=False,
+            preview_count=len(preview_ids),
+            eligible=[],
+            graduated=graduated,
+            skipped=skipped,
+        ))
 
 
 

@@ -12,6 +12,8 @@ from api.models import (
     CourseOffering,
     CourseRegistration,
     Department,
+    GraduationRecord,
+    Hold,
     Programme,
     PromotionRuleConfig,
     StudentProfile,
@@ -134,6 +136,26 @@ class GraduationRuleTests(TestCase):
             programme_id=str(self.programme.id),
         )
 
+    def _make_graduation_ready_student(self, student_id, cgpa=2.5):
+        student = _student(student_id, self.programme, cgpa=cgpa)
+        ClearanceRecord.objects.create(
+            student=student,
+            student_name=student.user.get_full_name() or student.student_id,
+            is_fully_cleared=True,
+        )
+        CourseRegistration.objects.create(student=student, offering=self.offering)
+        AcademicResult.objects.create(
+            student=student,
+            course_code=self.course.code,
+            score=70,
+            exam_score=70,
+            grade='B',
+            status='PUBLISHED',
+            semester_id='2026_2027_1',
+            mount_id=str(self.offering.id),
+        )
+        return student
+
     def test_graduation_blocks_registered_course_without_published_pass(self):
         student = _student('GR001', self.programme, cgpa=2.5)
         ClearanceRecord.objects.create(student=student, student_name='Graduate One', is_fully_cleared=True)
@@ -204,3 +226,107 @@ class GraduationRuleTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('uncleared carry-forward courses', response.json()['detail'])
         self.assertIn('MID301', response.json()['detail'])
+
+    def test_bulk_graduation_dry_run_creates_no_records(self):
+        eligible = self._make_graduation_ready_student('GRB001')
+        blocked = _student('GRB002', self.programme, cgpa=2.5)
+
+        response = self.client.post(
+            '/api/v1/graduation-records/bulk-graduate/',
+            {'academic_session_id': self.session.id, 'dry_run': True},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertTrue(payload['dryRun'])
+        self.assertEqual(payload['eligibleCount'], 1)
+        self.assertEqual(payload['previewEligibleCount'], 1)
+        self.assertEqual(payload['graduatedCount'], 0)
+        self.assertEqual(payload['eligible'][0]['studentPk'], eligible.pk)
+        self.assertEqual(payload['skipped'][0]['studentId'], blocked.student_id)
+        self.assertFalse(GraduationRecord.objects.exists())
+
+    def test_bulk_graduation_confirm_graduates_preview_students(self):
+        first = self._make_graduation_ready_student('GRB003', cgpa=2.7)
+        second = self._make_graduation_ready_student('GRB004', cgpa=3.1)
+
+        response = self.client.post(
+            '/api/v1/graduation-records/bulk-graduate/',
+            {
+                'academic_session_id': self.session.id,
+                'dry_run': False,
+                'preview_student_ids': [first.pk, second.pk],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertFalse(payload['dryRun'])
+        self.assertEqual(payload['previewEligibleCount'], 2)
+        self.assertEqual(payload['graduatedCount'], 2)
+        self.assertEqual(payload['skippedCount'], 0)
+        self.assertEqual(GraduationRecord.objects.count(), 2)
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual(first.status, 'Alumni')
+        self.assertEqual(second.academic_standing, 'GRADUATED')
+
+    def test_bulk_graduation_confirm_skips_already_graduated_without_duplicate(self):
+        student = self._make_graduation_ready_student('GRB005')
+        GraduationRecord.objects.create(
+            student=student,
+            student_name='Existing Graduate',
+            cgpa=student.cgpa,
+            award='Credit',
+            program_name=student.program,
+            graduation_year=2026,
+            graduated_by='admin',
+        )
+
+        response = self.client.post(
+            '/api/v1/graduation-records/bulk-graduate/',
+            {
+                'academic_session_id': self.session.id,
+                'dry_run': False,
+                'preview_student_ids': [student.pk],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload['graduatedCount'], 0)
+        self.assertEqual(payload['skippedCount'], 1)
+        self.assertEqual(payload['skipped'][0]['reason'], 'Student already graduated.')
+        self.assertEqual(GraduationRecord.objects.filter(student=student).count(), 1)
+
+    def test_bulk_graduation_confirm_rechecks_stale_preview(self):
+        student = self._make_graduation_ready_student('GRB006')
+        Hold.objects.create(
+            student=student,
+            student_name='Graduate Blocked',
+            type='ACADEMIC',
+            reason='Late academic hold',
+            blocked_actions=['GRADUATION'],
+            placed_by=self.admin,
+            placed_by_name='Admin',
+        )
+
+        response = self.client.post(
+            '/api/v1/graduation-records/bulk-graduate/',
+            {
+                'academic_session_id': self.session.id,
+                'dry_run': False,
+                'preview_student_ids': [student.pk],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload['graduatedCount'], 0)
+        self.assertEqual(payload['skippedCount'], 1)
+        self.assertIn('No longer eligible since preview', payload['skipped'][0]['reason'])
+        self.assertFalse(GraduationRecord.objects.filter(student=student).exists())

@@ -115,6 +115,34 @@ export async function graduateStudent(studentId: string, data?: Partial<Graduati
     });
 }
 
+export interface BulkGraduationStudent {
+    studentPk: number;
+    studentId: string;
+    name: string;
+    programme: string;
+    reason?: string;
+}
+
+export interface BulkGraduationResponse {
+    dryRun: boolean;
+    previewEligibleCount: number;
+    eligibleCount: number;
+    graduatedCount: number;
+    skippedCount: number;
+    graduated: BulkGraduationStudent[];
+    eligible: BulkGraduationStudent[];
+    skipped: BulkGraduationStudent[];
+}
+
+export async function bulkGraduateEligibleStudents(
+    body: { academicSessionId: number | string; dryRun: boolean; previewStudentIds?: number[] },
+): Promise<BulkGraduationResponse> {
+    return apiFetch<BulkGraduationResponse>('/graduation-records/bulk-graduate/', {
+        method: 'POST',
+        body: JSON.stringify(body),
+    });
+}
+
 // ─── Holds ───────────────────────────────────────────────────────────────────
 
 export async function getActiveHolds(studentId?: string): Promise<Hold[]> {

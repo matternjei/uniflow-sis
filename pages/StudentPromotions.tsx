@@ -12,11 +12,13 @@ import {
     updateStudentAcademicStanding,
     promoteStudent,
     graduateStudent,
+    bulkGraduateEligibleStudents,
     checkPromotionEligibility,
     checkGraduationEligibility,
     getClearanceRecord,
     EligibilityResult
 } from '../services/dataService';
+import type { BulkGraduationResponse } from '../services/dataService';
 import { useToast } from '../components/Toast';
 import { canAccessRoleOrPermission } from '../utils/accessControl';
 
@@ -43,6 +45,10 @@ const StudentPromotions: React.FC = () => {
   const [cardStatuses, setCardStatuses] = useState<PromotionCardStatus[]>([]);
   const [statusLoading, setStatusLoading] = useState(false);
   const [expandedChecks, setExpandedChecks] = useState<Record<string, boolean>>({});
+  const [bulkGraduationPreview, setBulkGraduationPreview] = useState<BulkGraduationResponse | null>(null);
+  const [bulkGraduationLoading, setBulkGraduationLoading] = useState(false);
+  const [bulkGraduationConfirming, setBulkGraduationConfirming] = useState(false);
+  const [bulkSectionsOpen, setBulkSectionsOpen] = useState({ eligible: true, skipped: false });
 
   // ConfirmDialog state
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
@@ -81,41 +87,42 @@ const StudentPromotions: React.FC = () => {
     return 'FAIL_GPA';
   };
 
+  const loadStudents = async () => {
+      setLoading(true);
+      try {
+          const [fetchedStudents, fetchedSessions] = await Promise.all([
+              fetchStudents(),
+              fetchAcademicSessions(),
+          ]);
+          let processedStudents: StudentWithSuggestion[];
+          processedStudents = fetchedStudents.map((u: any) => {
+              const studentData = {
+                  ...u,
+                  studentId: u.studentId || u.id,
+                  gpa: u.gpa || 0.0,
+                  cgpa: u.cgpa || 0.0,
+                  creditsEarned: u.creditsEarned || 0,
+                  status: u.status || 'Active',
+                  academicStanding: u.academicStanding || AcademicStanding.GOOD_STANDING,
+                  attendanceDaysMissed: u.attendanceDaysMissed || 0,
+                  failedCoursesCount: u.failedCoursesCount || 0,
+                  isDeferred: !!u.isDeferred
+              } as Student;
+              return { ...studentData, suggestedStanding: calculateSuggestedStanding(studentData) };
+          });
+          setStudents(processedStudents);
+          setSessions(fetchedSessions);
+          if (!statusSessionId && fetchedSessions[0]?.id) {
+              setStatusSessionId(String(fetchedSessions[0].id));
+          }
+      } catch (error) {
+          console.error('Failed to load students:', error);
+      } finally {
+          setLoading(false);
+      }
+  };
+
   useEffect(() => {
-    const loadStudents = async () => {
-        setLoading(true);
-        try {
-            const [fetchedStudents, fetchedSessions] = await Promise.all([
-                fetchStudents(),
-                fetchAcademicSessions(),
-            ]);
-            let processedStudents: StudentWithSuggestion[];
-            processedStudents = fetchedStudents.map((u: any) => {
-                const studentData = {
-                    ...u,
-                    studentId: u.studentId || u.id,
-                    gpa: u.gpa || 0.0,
-                    cgpa: u.cgpa || 0.0,
-                    creditsEarned: u.creditsEarned || 0,
-                    status: u.status || 'Active',
-                    academicStanding: u.academicStanding || AcademicStanding.GOOD_STANDING,
-                    attendanceDaysMissed: u.attendanceDaysMissed || 0,
-                    failedCoursesCount: u.failedCoursesCount || 0,
-                    isDeferred: !!u.isDeferred
-                } as Student;
-                return { ...studentData, suggestedStanding: calculateSuggestedStanding(studentData) };
-            });
-            setStudents(processedStudents);
-            setSessions(fetchedSessions);
-            if (!statusSessionId && fetchedSessions[0]?.id) {
-                setStatusSessionId(String(fetchedSessions[0].id));
-            }
-        } catch (error) {
-            console.error('Failed to load students:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
     loadStudents();
   }, []);
 
@@ -242,6 +249,52 @@ const StudentPromotions: React.FC = () => {
       }
   };
 
+  const handleBulkGraduationPreview = async () => {
+      if (!statusSessionId) {
+          showToast('Select an academic session before running bulk graduation.', 'warning');
+          return;
+      }
+      setBulkGraduationPreview(null);
+      setBulkGraduationLoading(true);
+      setBulkSectionsOpen({ eligible: true, skipped: false });
+      try {
+          const preview = await bulkGraduateEligibleStudents({
+              academicSessionId: statusSessionId,
+              dryRun: true,
+          });
+          setBulkGraduationPreview(preview);
+      } catch (err: unknown) {
+          showToast(err instanceof Error ? err.message : 'Failed to check graduation eligibility.', 'error');
+      } finally {
+          setBulkGraduationLoading(false);
+      }
+  };
+
+  const handleBulkGraduationConfirm = async () => {
+      if (!bulkGraduationPreview || !statusSessionId || bulkGraduationPreview.eligibleCount === 0) return;
+      setBulkGraduationConfirming(true);
+      try {
+          const result = await bulkGraduateEligibleStudents({
+              academicSessionId: statusSessionId,
+              dryRun: false,
+              previewStudentIds: bulkGraduationPreview.eligible.map((student) => student.studentPk),
+          });
+          const delta = Math.max(0, result.previewEligibleCount - result.graduatedCount);
+          showToast(
+              delta > 0
+                  ? `Graduated ${result.graduatedCount} student(s). ${delta} student(s) were skipped after rechecking eligibility.`
+                  : `Graduated ${result.graduatedCount} student(s).`,
+              delta > 0 ? 'info' : 'success',
+          );
+          setBulkGraduationPreview(null);
+          await Promise.all([loadStudents(), refreshCardStatuses()]);
+      } catch (err: unknown) {
+          showToast(err instanceof Error ? err.message : 'Graduation failed. No students were graduated. Please try again.', 'error');
+      } finally {
+          setBulkGraduationConfirming(false);
+      }
+  };
+
   const handleDemoteYear = (student: StudentWithSuggestion) => {
     const status = cardStatusByStudentId.get(student.studentId);
     setPendingAction(() => async () => {
@@ -344,6 +397,41 @@ const StudentPromotions: React.FC = () => {
       </button>
   );
 
+  const BulkGraduationTable = ({
+      rows,
+      showReason = false,
+  }: {
+      rows: BulkGraduationResponse['eligible'];
+      showReason?: boolean;
+  }) => (
+      <div className="max-h-72 overflow-auto rounded-lg border border-slate-200 dark:border-slate-700">
+          <table className="w-full text-left text-sm">
+              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-900 text-xs uppercase text-slate-500">
+                  <tr>
+                      <th className="px-3 py-2 font-semibold">Student ID</th>
+                      <th className="px-3 py-2 font-semibold">Name</th>
+                      <th className="px-3 py-2 font-semibold">Programme</th>
+                      {showReason && <th className="px-3 py-2 font-semibold">Reason</th>}
+                  </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {rows.length === 0 ? (
+                      <tr>
+                          <td className="px-3 py-4 text-slate-500" colSpan={showReason ? 4 : 3}>No students in this group.</td>
+                      </tr>
+                  ) : rows.map((row) => (
+                      <tr key={`${row.studentPk}-${row.studentId}`}>
+                          <td className="px-3 py-2 font-medium text-slate-900 dark:text-white">{row.studentId}</td>
+                          <td className="px-3 py-2 text-slate-700 dark:text-slate-200">{row.name}</td>
+                          <td className="px-3 py-2 text-slate-600 dark:text-slate-300">{row.programme || '-'}</td>
+                          {showReason && <td className="px-3 py-2 text-amber-700 dark:text-amber-300">{row.reason || '-'}</td>}
+                      </tr>
+                  ))}
+              </tbody>
+          </table>
+      </div>
+  );
+
   if (loading) return (
     <div className="flex flex-col items-center justify-center min-h-[60vh] animate-fade-in">
       <div className="w-12 h-12 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin mb-4"></div>
@@ -399,6 +487,93 @@ const StudentPromotions: React.FC = () => {
           </>
         )}
       </Modal>
+
+      <Modal
+        isOpen={bulkGraduationLoading || !!bulkGraduationPreview}
+        onClose={() => {
+          if (!bulkGraduationConfirming) setBulkGraduationPreview(null);
+        }}
+        title="Bulk Graduation Preview"
+        size="full"
+        footer={bulkGraduationPreview ? (
+          <>
+            <Button variant="secondary" onClick={() => setBulkGraduationPreview(null)} disabled={bulkGraduationConfirming}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={handleBulkGraduationConfirm}
+              disabled={bulkGraduationPreview.eligibleCount === 0 || bulkGraduationConfirming}
+              loading={bulkGraduationConfirming}
+              icon="fa-solid fa-graduation-cap"
+              className="bg-emerald-600 hover:bg-emerald-700"
+            >
+              {bulkGraduationConfirming ? 'Graduating students...' : `Confirm Graduation (${bulkGraduationPreview.eligibleCount})`}
+            </Button>
+          </>
+        ) : undefined}
+      >
+        {bulkGraduationLoading && !bulkGraduationPreview ? (
+          <div className="flex items-center gap-3 py-10 text-slate-600 dark:text-slate-300">
+            <div className="w-8 h-8 border-4 border-emerald-100 border-t-emerald-600 rounded-full animate-spin"></div>
+            <span className="font-medium">Checking graduation eligibility...</span>
+          </div>
+        ) : bulkGraduationPreview ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/20 p-4">
+                <p className="text-xs font-bold uppercase text-emerald-700 dark:text-emerald-300">Eligible</p>
+                <p className="mt-1 text-3xl font-bold text-emerald-800 dark:text-emerald-200">{bulkGraduationPreview.eligibleCount}</p>
+              </div>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/20 p-4">
+                <p className="text-xs font-bold uppercase text-amber-700 dark:text-amber-300">Skipped</p>
+                <p className="mt-1 text-3xl font-bold text-amber-800 dark:text-amber-200">{bulkGraduationPreview.skippedCount}</p>
+              </div>
+            </div>
+
+            {bulkGraduationPreview.eligibleCount === 0 && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-900/50 p-3 text-sm text-slate-600 dark:text-slate-300">
+                No students are eligible for graduation in this session.
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <section className="rounded-lg border border-slate-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setBulkSectionsOpen((prev) => ({ ...prev, eligible: !prev.eligible }))}
+                  className="flex w-full items-center justify-between px-4 py-3 text-left font-semibold text-slate-800 dark:text-slate-100"
+                >
+                  <span>Eligible Students ({bulkGraduationPreview.eligibleCount})</span>
+                  <i className={`fa-solid fa-chevron-${bulkSectionsOpen.eligible ? 'up' : 'down'} text-slate-400`}></i>
+                </button>
+                {bulkSectionsOpen.eligible && (
+                  <div className="px-4 pb-4">
+                    <BulkGraduationTable rows={bulkGraduationPreview.eligible} />
+                  </div>
+                )}
+              </section>
+
+              <section className="rounded-lg border border-slate-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setBulkSectionsOpen((prev) => ({ ...prev, skipped: !prev.skipped }))}
+                  className="flex w-full items-center justify-between px-4 py-3 text-left font-semibold text-slate-800 dark:text-slate-100"
+                >
+                  <span>Skipped Students ({bulkGraduationPreview.skippedCount})</span>
+                  <i className={`fa-solid fa-chevron-${bulkSectionsOpen.skipped ? 'up' : 'down'} text-slate-400`}></i>
+                </button>
+                {bulkSectionsOpen.skipped && (
+                  <div className="px-4 pb-4">
+                    <BulkGraduationTable rows={bulkGraduationPreview.skipped} showReason />
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
       <PageHeader
         title="Promotions & Demotions"
         subtitle="Manage academic standing and view degree classifications."
@@ -412,6 +587,29 @@ const StudentPromotions: React.FC = () => {
 
       {canPromoteStudents && (
         <BatchPromotionPanel sessionId={statusSessionId} onSessionChange={setStatusSessionId} />
+      )}
+
+      {canGraduateStudents && (
+        <Card padding="md" className="border-l-4 border-emerald-500">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Bulk Graduation</h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                Preview all eligible students in the selected session, then graduate them in one confirmed action.
+              </p>
+            </div>
+            <Button
+              variant="primary"
+              icon="fa-solid fa-graduation-cap"
+              onClick={handleBulkGraduationPreview}
+              disabled={!statusSessionId || bulkGraduationLoading}
+              loading={bulkGraduationLoading}
+              className="bg-emerald-600 hover:bg-emerald-700"
+            >
+              Graduate All Eligible
+            </Button>
+          </div>
+        </Card>
       )}
 
       {statusLoading && (
