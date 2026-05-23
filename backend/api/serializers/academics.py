@@ -86,9 +86,20 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
         if obj.semester_type != 'RESIT':
             return 0
         base_semester_id = obj.standard_semester_id
+        original_offering = CourseOffering.objects.filter(
+            course=obj.course,
+            year=obj.year,
+            semester=obj.semester,
+            semester_type='REGULAR',
+            level=obj.level,
+            programme_id=obj.programme_id,
+        ).first()
+        if original_offering is None:
+            return 0
         return ResitRegistration.objects.filter(
             resit_mount__course_code=obj.course.code,
             resit_mount__semester_id__in=[base_semester_id, f'{base_semester_id}_RESIT'],
+            original_result__mount_id=str(original_offering.id),
         ).count()
 
     def get_programme_name(self, obj):

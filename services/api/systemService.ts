@@ -868,18 +868,45 @@ async function attachTrailCounts(offerings: CourseOffering[]): Promise<CourseOff
         const mount = detail as Record<string, unknown>;
         const courseCode = String(mount.courseCode || '');
         const semesterId = String(mount.semesterId || '');
-        if (!courseCode || !semesterId) return;
-        const key = `${courseCode}|${semesterId}`;
+        const originalMountId = String(
+            registration.originalMountId ||
+            mount.originalMountId ||
+            ''
+        );
+        if (!courseCode || !semesterId || !originalMountId) return;
+        const key = `${courseCode}|${semesterId}|${originalMountId}`;
         counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    const regularOfferingByKey = new Map<string, CourseOffering>();
+    offerings.forEach(offering => {
+        if (offering.semesterType === 'RESIT') return;
+        const key = [
+            offering.course.code,
+            offering.year,
+            offering.semester,
+            offering.level ?? '',
+            offering.programmeId ?? '',
+        ].join('|');
+        regularOfferingByKey.set(key, offering);
     });
 
     return offerings.map(offering => {
         if (offering.semesterType !== 'RESIT') return offering;
         const semesterId = `${offering.year}_${offering.year + 1}_${offering.semester}_RESIT`;
-        const derivedTrailCount = counts.get(`${offering.course.code}|${semesterId}`) || 0;
+        const regularKey = [
+            offering.course.code,
+            offering.year,
+            offering.semester,
+            offering.level ?? '',
+            offering.programmeId ?? '',
+        ].join('|');
+        const originalOffering = regularOfferingByKey.get(regularKey);
+        const derivedTrailCount = originalOffering
+            ? counts.get(`${offering.course.code}|${semesterId}|${originalOffering.id}`) || 0
+            : 0;
         return {
             ...offering,
-            trailCount: Math.max(offering.trailCount ?? 0, derivedTrailCount),
+            trailCount: derivedTrailCount,
         };
     });
 }

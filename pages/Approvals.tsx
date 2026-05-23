@@ -92,6 +92,8 @@ const WEIGHT_EXAM = 60;
 const isResitAttempt = (registrationType?: RegistrationType) =>
     registrationType === RegistrationType.TRAIL || registrationType === RegistrationType.RESIT;
 
+const normalizeStatus = (value?: string | null) => String(value || '').replace(/\s+/g, '_').toUpperCase();
+
 const calculateTotalAndGrade = (
     quiz: number, midsem: number, exam: number,
     quizMax = 100, midsemMax = 100, examMax = 100,
@@ -300,7 +302,13 @@ const Approvals: React.FC = () => {
 
     const loadPrincipal = async () => {
         setLoading(true); setLoadError(null);
-        try { setPrincipalResults(await fetchPrincipalPendingResults()); }
+        try {
+            const results = await fetchPrincipalPendingResults();
+            setPrincipalResults(isPrincipal && !isAdmin
+                ? results.filter(r => normalizeStatus(r.status) === ResultStatus.DEPT_APPROVED)
+                : results,
+            );
+        }
         catch (e) { console.error('Failed to load principal results:', e); setLoadError('Failed to load principal results. Please refresh the page.'); }
         finally { setLoading(false); }
     };
@@ -382,7 +390,10 @@ const Approvals: React.FC = () => {
         if (!user) return;
         try {
             await principalApproveResults([id]);
-            setPrincipalResults(prev => prev.map(r => r.id === id ? { ...r, status: ResultStatus.PRINCIPAL_APPROVED } : r));
+            setPrincipalResults(prev => canPublish
+                ? prev.map(r => r.id === id ? { ...r, status: ResultStatus.PRINCIPAL_APPROVED } : r)
+                : prev.filter(r => r.id !== id),
+            );
         } catch (e) {
             console.error('Principal approve failed:', e);
             showToast('Failed to approve. Please try again.', 'error');
@@ -446,9 +457,10 @@ const Approvals: React.FC = () => {
         try {
             await principalApproveResults(targets.map(r => r.id));
             const flipped = new Set(targets.map(r => r.id));
-            setPrincipalResults(prev => prev.map(r =>
-                flipped.has(r.id) ? { ...r, status: ResultStatus.PRINCIPAL_APPROVED } : r,
-            ));
+            setPrincipalResults(prev => canPublish
+                ? prev.map(r => flipped.has(r.id) ? { ...r, status: ResultStatus.PRINCIPAL_APPROVED } : r)
+                : prev.filter(r => !flipped.has(r.id)),
+            );
             showToast(`${targets.length} result(s) principal-approved.`, 'success');
         } catch (e) {
             console.error('Course principal approve failed:', e);

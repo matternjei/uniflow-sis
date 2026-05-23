@@ -668,6 +668,28 @@ const ResultsEntry: React.FC = () => {
           showToast('Resit and practical scores are reserved for HOD/Admin oversight mode.', 'error');
           return;
       }
+      if (targetStatus === ResultStatus.SUBMITTED && isHODOrAdmin && !isDirty) {
+          const enteredStudents = enrolledStudents.filter(student => student.registrationStatus !== 'DEBARRED');
+          const alreadyReleased = enteredStudents.length > 0 && enteredStudents.every(student => {
+              const existing = results.find(r =>
+                  r.studentId === (student.studentId || student.id) &&
+                  resultMatchesCourseMount(r, selectedCourse)
+              );
+              if (!existing || existing.id.startsWith('temp_')) return false;
+              if ([ResultStatus.DRAFT, ResultStatus.DEPT_RETURNED].includes(existing.status)) return false;
+              if (isCaOnlyEntryMode && !usesSingleScore) return !!existing.isCAPublished;
+              return hasFinalExamScore(existing);
+          });
+          if (alreadyReleased) {
+              showToast(
+                  isCaOnlyEntryMode && !usesSingleScore
+                      ? 'CA has already been released. Make an edit before releasing again.'
+                      : 'Results have already been released. Make an edit before releasing again.',
+                  'info',
+              );
+              return;
+          }
+      }
 
       // Validate assessment component weights sum to 100
       if (!usesSingleScore) {
@@ -1207,6 +1229,29 @@ const ResultsEntry: React.FC = () => {
       });
   }, [selectedBulkCourseId, courseList, enrolledStudents, results, courseConfig, assessmentComponents, isCaOnlyEntryMode, isSelectedResitCourse]);
 
+  const releaseActionComplete = useMemo(() => {
+      const enteredRows = tableData.filter(row => !row.isDebarred);
+      if (enteredRows.length === 0) return false;
+      return enteredRows.every(({ result }) => {
+          if (!result || result.id.startsWith('temp_')) return false;
+          if ([ResultStatus.DRAFT, ResultStatus.DEPT_RETURNED].includes(result.status)) return false;
+          if (isCaOnlyEntryMode && !usesSingleScore) return !!result.isCAPublished;
+          return hasFinalExamScore(result);
+      });
+  }, [tableData, isCaOnlyEntryMode, usesSingleScore]);
+
+  const releaseButtonDisabled = isSaving || (!isDirty && releaseActionComplete);
+  const releaseButtonIcon = !isDirty && releaseActionComplete ? 'fa-solid fa-circle-check' : 'fa-solid fa-paper-plane';
+  const releaseButtonLabel = isSaving
+      ? 'Releasing...'
+      : !isDirty && releaseActionComplete
+      ? isCaOnlyEntryMode && !usesSingleScore
+          ? 'CA Released'
+          : 'Results Released'
+      : isCaOnlyEntryMode && !usesSingleScore
+      ? 'Release CA'
+      : 'Release Results';
+
   if (loading && allStudents.length === 0) return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] animate-fade-in">
           <div className="w-12 h-12 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin mb-4"></div>
@@ -1622,15 +1667,17 @@ const ResultsEntry: React.FC = () => {
                        <Button variant="outline" onClick={() => handleBatchSave(ResultStatus.DRAFT)} loading={isSaving} icon="fa-solid fa-floppy-disk" size="lg">
                            {isSaving ? 'Processing...' : 'Save as Draft'}
                        </Button>
-                       {isCaOnlyEntryMode && !usesSingleScore ? (
-                            <Button variant="primary" onClick={() => handleBatchSave(ResultStatus.SUBMITTED)} loading={isSaving} icon="fa-solid fa-paper-plane" size="lg" className="font-black uppercase tracking-wider shadow-lg shadow-brand-500/20">
-                                {isSaving ? 'Releasing...' : 'Release CA'}
-                            </Button>
-                        ) : (
-                            <Button variant="primary" onClick={() => handleBatchSave(ResultStatus.SUBMITTED)} loading={isSaving} icon="fa-solid fa-paper-plane" size="lg" className="font-black uppercase tracking-wider shadow-lg shadow-brand-500/20">
-                                {isSaving ? 'Releasing...' : 'Release Results'}
-                            </Button>
-                        )}
+                       <Button
+                           variant={!isDirty && releaseActionComplete ? 'secondary' : 'primary'}
+                           onClick={() => handleBatchSave(ResultStatus.SUBMITTED)}
+                           loading={isSaving}
+                           disabled={releaseButtonDisabled}
+                           icon={releaseButtonIcon}
+                           size="lg"
+                           className="font-black uppercase tracking-wider shadow-lg shadow-brand-500/20"
+                       >
+                           {releaseButtonLabel}
+                       </Button>
                        </div>
                    </div>
                )}

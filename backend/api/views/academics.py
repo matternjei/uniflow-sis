@@ -533,12 +533,25 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
                     offering.standard_semester_id,
                     f'{offering.standard_semester_id}_RESIT',
                 }
+                original_offering = (
+                    CourseOffering.objects
+                    .filter(
+                        course=offering.course,
+                        year=offering.year,
+                        semester=offering.semester,
+                        semester_type='REGULAR',
+                        level=offering.level,
+                        programme_id=offering.programme_id,
+                    )
+                    .first()
+                )
                 rows = []
                 registrations = (
                     ResitRegistration.objects
                     .filter(
                         resit_mount__course_code=offering.course.code,
                         resit_mount__semester_id__in=semester_ids,
+                        original_result__mount_id=str(original_offering.id) if original_offering else '',
                     )
                     .select_related('student', 'resit_mount', 'original_result')
                     .order_by('student__student_id', 'id')
