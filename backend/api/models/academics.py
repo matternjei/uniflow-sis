@@ -25,6 +25,21 @@ class AcademicSession(models.Model):
         return self.label
 
 
+def semester_ordinal_word(number):
+    number = int(number or 0)
+    if number == 1:
+        return 'FIRST'
+    if number == 2:
+        return 'SECOND'
+    if number == 3:
+        return 'THIRD'
+    return str(number)
+
+
+def canonical_semester_label(semester_number, semester_type):
+    return f'{semester_ordinal_word(semester_number)} SEMESTER ({str(semester_type).upper()})'
+
+
 class Semester(models.Model):
     SEMESTER_TYPE_CHOICES = [('REGULAR', 'Regular'), ('RESIT', 'Resit')]
     
@@ -47,6 +62,10 @@ class Semester(models.Model):
     class Meta:
         unique_together = ('academic_session', 'sequence')
         ordering = ['academic_session__start_year', 'sequence']
+
+    def save(self, *args, **kwargs):
+        self.label = canonical_semester_label(self.semester_number, self.semester_type)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f'{self.academic_session.label} - {self.label}'
@@ -272,6 +291,15 @@ class AcademicConfig(models.Model):
     registration_open_at = models.DateTimeField(null=True, blank=True)
     registration_close_at = models.DateTimeField(null=True, blank=True)
     auto_gate_enabled = models.BooleanField(default=False)
+    late_registration_mode = models.BooleanField(default=False)
+    late_registration_enabled_at = models.DateTimeField(null=True, blank=True)
+    late_registration_enabled_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='late_registration_modes_enabled',
+    )
     # ── Auto-publish on final approval (PR 7 / B4) ──────────────────────────
     # When True, the Principal-Approve endpoint immediately calls
     # ResultService.bulk_publish_results in the same transaction. Default
@@ -302,6 +330,56 @@ class AcademicConfig(models.Model):
 
     def __str__(self):
         return f'{self.academic_year} Sem {self.semester} ({"Open" if self.is_open else "Closed"})'
+
+
+class RegistrationClearance(models.Model):
+    """Per-student registration clearance for late registration mode."""
+
+    REG_TYPE_CHOICES = [
+        ('REGULAR', 'Regular'),
+        ('TRAIL', 'Trail/Resit'),
+    ]
+    STATUS_CHOICES = [
+        ('CLEARED', 'Cleared'),
+        ('DENIED', 'Denied'),
+    ]
+
+    student = models.ForeignKey(
+        'api.StudentProfile',
+        on_delete=models.CASCADE,
+        related_name='registration_clearances',
+    )
+    academic_config = models.ForeignKey(
+        AcademicConfig,
+        on_delete=models.CASCADE,
+        related_name='registration_clearances',
+    )
+    registration_type = models.CharField(max_length=20, choices=REG_TYPE_CHOICES, default='REGULAR')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES)
+    reason = models.TextField(blank=True)
+    granted_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='registration_clearances_granted',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [['student', 'academic_config', 'registration_type']]
+        ordering = ['-updated_at']
+        indexes = [
+            models.Index(
+                fields=['academic_config', 'registration_type', 'status'],
+                name='idx_reg_clear_cfg_type',
+            ),
+            models.Index(fields=['student', 'academic_config'], name='idx_reg_clear_student_cfg'),
+        ]
+
+    def __str__(self):
+        return f'{self.student.student_id} {self.registration_type} {self.status}'
 
 
 class PromotionRuleConfig(models.Model):

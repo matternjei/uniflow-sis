@@ -3,7 +3,7 @@ UniFlow SIS — Serializers package.
 """
 
 from .students import StudentProfileSerializer, OnboardingChecklistSerializer, GuardianProfileSerializer  # noqa: F401
-from .academics import AcademicSessionSerializer, SemesterSerializer, CourseSerializer, CourseOfferingSerializer, CourseRegistrationSerializer, DepartmentSerializer, ProgrammeSerializer, ProgrammeCourseSerializer, CoursePrerequisiteSerializer, AcademicConfigSerializer, PromotionRuleConfigSerializer  # noqa: F401
+from .academics import AcademicSessionSerializer, SemesterSerializer, CourseSerializer, CourseOfferingSerializer, CourseRegistrationSerializer, RegistrationClearanceSerializer, DepartmentSerializer, ProgrammeSerializer, ProgrammeCourseSerializer, CoursePrerequisiteSerializer, AcademicConfigSerializer, PromotionRuleConfigSerializer  # noqa: F401
 from .results import AcademicResultSerializer, ResitMountSerializer, ResitRegistrationSerializer, GpaSnapshotSerializer, AssessmentConfigSerializer, TutorAssessmentSerializer, AssessmentComponentSerializer  # noqa: F401
 from .clinical import ClinicalPostingSerializer, ClinicalAttendanceSerializer, ClinicalFacilitySerializer, ClinicalAllocationSerializer, ClinicalSkillDefinitionSerializer, ClinicalSkillLogSerializer, OsceStationSerializer, OsceScoreSerializer  # noqa: F401
 from .finance import FeeItemSerializer, StudentBillSerializer, PaymentRecordSerializer, StudentBillItemSerializer  # noqa: F401
@@ -20,6 +20,7 @@ __all__ = [
     "CourseSerializer",
     "CourseOfferingSerializer",
     "CourseRegistrationSerializer",
+    "RegistrationClearanceSerializer",
     "DepartmentSerializer",
     "ProgrammeSerializer",
     "ProgrammeCourseSerializer",

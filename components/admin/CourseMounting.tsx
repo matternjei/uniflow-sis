@@ -70,6 +70,7 @@ const CourseMounting: React.FC<CourseMountingProps> = ({
               <option value="100">Level 100 (First Year)</option>
               <option value="200">Level 200 (Second Year)</option>
               <option value="300">Level 300 (Third Year)</option>
+              <option value="400">Level 400 (Fourth Year)</option>
             </select>
 
             <select

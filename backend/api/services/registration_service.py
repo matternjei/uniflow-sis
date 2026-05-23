@@ -17,7 +17,7 @@ from __future__ import annotations
 from django.db import transaction
 from rest_framework.exceptions import ValidationError
 
-from api.models.academics import AcademicConfig, CourseOffering, CourseRegistration
+from api.models.academics import AcademicConfig, CourseOffering, CourseRegistration, RegistrationClearance
 from api.models.finance import FeeItem, StudentBill
 from api.models.students import StudentProfile
 from api.models.system import SystemFeatureFlag
@@ -39,9 +39,7 @@ def _parse_semester_id(semester_id: str) -> tuple[str, str]:
 class RegistrationService(BaseService):
     service_name = "RegistrationService"
 
-    def validate_registration_eligibility(
-        self, student: StudentProfile, semester_id: str
-    ) -> None:
+    def academic_config_for_semester_id(self, semester_id: str) -> AcademicConfig:
         try:
             academic_year, semester_number = _parse_semester_id(semester_id)
         except ValueError as exc:
@@ -50,8 +48,19 @@ class RegistrationService(BaseService):
         config = AcademicConfig.objects.filter(
             academic_year=academic_year, semester=semester_number
         ).first()
+        if not config:
+            raise ValidationError(
+                "Course registration is not currently open for this semester. "
+                "Contact the academic office."
+            )
+        return config
 
-        if not config or not config.is_open:
+    def validate_registration_eligibility(
+        self, student: StudentProfile, semester_id: str
+    ) -> None:
+        config = self.academic_config_for_semester_id(semester_id)
+
+        if not config.is_open:
             raise ValidationError(
                 "Course registration is not currently open for this semester. "
                 "Contact the academic office."
@@ -97,6 +106,72 @@ class RegistrationService(BaseService):
         self.log_info(
             f"Registration eligibility confirmed: "
             f"{student.student_id} / {semester_id}"
+        )
+
+    def existing_registration_exists(
+        self,
+        student: StudentProfile,
+        semester_id: str,
+        registration_type: str = "REGULAR",
+    ) -> bool:
+        academic_year, semester_number = _parse_semester_id(semester_id)
+        start_year = int(academic_year.split("/")[0])
+        qs = CourseRegistration.objects.filter(
+            student=student,
+            registration_type=registration_type,
+            offering__year=start_year,
+            offering__semester=semester_number,
+        )
+        if registration_type == "REGULAR":
+            qs = qs.filter(offering__semester_type="REGULAR")
+        if qs.exists():
+            return True
+        if registration_type == "TRAIL":
+            from api.models.results import ResitRegistration
+            base_semester_id = f"{start_year}_{start_year + 1}_{semester_number}"
+            return ResitRegistration.objects.filter(
+                student=student,
+                resit_mount__semester_id__in=[base_semester_id, f"{base_semester_id}_RESIT"],
+            ).exists()
+        return False
+
+    def validate_registration_clearance(
+        self,
+        student: StudentProfile,
+        semester_id: str,
+        registration_type: str = "REGULAR",
+    ) -> dict:
+        registration_type = (registration_type or "REGULAR").upper()
+        if registration_type not in {"REGULAR", "TRAIL"}:
+            registration_type = "REGULAR"
+        config = self.academic_config_for_semester_id(semester_id)
+
+        clearance = RegistrationClearance.objects.filter(
+            student=student,
+            academic_config=config,
+            registration_type=registration_type,
+        ).first()
+
+        if clearance and clearance.status == "DENIED":
+            reason = f": {clearance.reason}" if clearance.reason else "."
+            raise ValidationError(f"Registration denied{reason}")
+
+        if not config.late_registration_mode:
+            return {
+                "late_mode": False,
+                "cleared": clearance is not None and clearance.status == "CLEARED",
+            }
+
+        if self.existing_registration_exists(student, semester_id, registration_type):
+            raise ValidationError(
+                "Registration locked. No modifications are allowed for this semester."
+            )
+
+        if clearance and clearance.status == "CLEARED":
+            return {"late_mode": True, "cleared": True}
+
+        raise ValidationError(
+            "Late registration requires clearance. Contact your department."
         )
 
     def register_courses(

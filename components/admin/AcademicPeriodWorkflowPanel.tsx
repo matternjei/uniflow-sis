@@ -1,21 +1,33 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { AcademicConfig, AcademicSession, CreateSemesterPayload, Semester } from '../../types';
-import { fetchSemesters, createSemester } from '../../services/api';
+import {
+  createSemester,
+  fetchSemesters,
+} from '../../services/api';
 import { fetchAcademicConfig, saveSessionConfig } from '../../services/dataService';
 import { Badge, Button, Card, EmptyState, HelpHint, Input } from '../ui';
+import LocalDateTimePicker from '../ui/LocalDateTimePicker';
 import { useToast } from '../Toast';
 import SessionSelect from './SessionSelect';
 import {
   SEMESTER_TILES,
   computeTileState,
   deriveSemesterDefaults,
+  semesterSlotDisplayLabel,
   type TileKey,
 } from '../../pages/AcademicSetup.helpers';
 
 type ConfigState = Pick<
   AcademicConfig,
   'academicYear' | 'semester' | 'isOpen' | 'feeGateOpen' | 'registrationOpenAt' | 'registrationCloseAt' | 'autoGateEnabled'
-> | null;
+> & { id?: string | number } | null;
+
+interface CourseGateSummary {
+  total: number;
+  assigned: number;
+  open: number;
+  ready: number;
+}
 
 interface AcademicPeriodWorkflowPanelProps {
   sessions: AcademicSession[];
@@ -29,6 +41,9 @@ interface AcademicPeriodWorkflowPanelProps {
   onRefresh: () => Promise<void>;
   canOpenStudentGate?: boolean;
   studentGateLockReason?: string;
+  courseGateSummary?: CourseGateSummary;
+  initialConfig?: ConfigState;
+  readinessNow?: Date;
 }
 
 function toLocalInput(iso: string): string {
@@ -49,6 +64,35 @@ function defaultScheduleWindow(): { openAt: string; closeAt: string } {
   };
 }
 
+function readinessTone(isReady: boolean, isPartial = false) {
+  if (isReady) return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-800';
+  if (isPartial) return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800';
+  return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/30 dark:text-rose-300 dark:border-rose-800';
+}
+
+function scheduleWindowStatus(
+  enabled: boolean,
+  openAt: string,
+  closeAt: string,
+  now: Date,
+): { label: string; ready: boolean; partial: boolean; detail: string } {
+  if (!enabled || !openAt || !closeAt) {
+    return { label: 'NOT ENFORCED', ready: true, partial: false, detail: 'Date window is not blocking registration.' };
+  }
+  const open = new Date(openAt);
+  const close = new Date(closeAt);
+  if (Number.isNaN(open.getTime()) || Number.isNaN(close.getTime()) || close <= open) {
+    return { label: 'NOT ENFORCED', ready: true, partial: false, detail: 'Date window is not blocking registration.' };
+  }
+  if (now < open) {
+    return { label: 'NOT STARTED', ready: false, partial: true, detail: 'Registration starts at the scheduled open date.' };
+  }
+  if (now > close) {
+    return { label: 'ENDED', ready: false, partial: false, detail: 'Registration ended at the scheduled close date.' };
+  }
+  return { label: 'INSIDE WINDOW', ready: true, partial: false, detail: 'Current date is inside the registration window.' };
+}
+
 const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = ({
   sessions,
   semesters,
@@ -61,12 +105,14 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
   onRefresh,
   canOpenStudentGate = true,
   studentGateLockReason = 'Complete department mounting, tutor assignment and course registration before opening the student gate.',
+  courseGateSummary = { total: 0, assigned: 0, open: 0, ready: 0 },
+  initialConfig = null,
+  readinessNow,
 }) => {
   const { showToast } = useToast();
-  const [config, setConfig] = useState<ConfigState>(null);
+  const [config, setConfig] = useState<ConfigState>(initialConfig);
   const [semRows, setSemRows] = useState<Semester[]>(semesters);
   const [selectedTile, setSelectedTile] = useState<TileKey | null>(null);
-  const [labelOverride, setLabelOverride] = useState<string | null>(null);
   const [sequenceOverride, setSequenceOverride] = useState<number | null>(null);
   const [parentOverride, setParentOverride] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -74,11 +120,11 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
   const [togglingSemesterId, setTogglingSemesterId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [gateOpenAt, setGateOpenAt] = useState('');
-  const [gateCloseAt, setGateCloseAt] = useState('');
-  const [gateEnabled, setGateEnabled] = useState(false);
-  const [registrationOpen, setRegistrationOpen] = useState(false);
-  const [feeGateOpen, setFeeGateOpen] = useState(false);
+  const [gateOpenAt, setGateOpenAt] = useState(initialConfig?.registrationOpenAt ? toLocalInput(initialConfig.registrationOpenAt) : '');
+  const [gateCloseAt, setGateCloseAt] = useState(initialConfig?.registrationCloseAt ? toLocalInput(initialConfig.registrationCloseAt) : '');
+  const [gateEnabled, setGateEnabled] = useState(!!initialConfig?.autoGateEnabled);
+  const [registrationOpen, setRegistrationOpen] = useState(!!initialConfig?.isOpen);
+  const [feeGateOpen, setFeeGateOpen] = useState(!!initialConfig?.feeGateOpen);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => setSemRows(semesters), [semesters]);
@@ -99,20 +145,47 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
     () => SEMESTER_TILES.map(tile => ({ tile, state: computeTileState(tile, sessionSemesters) })),
     [sessionSemesters],
   );
+  const selectedSemesterTile = useMemo(
+    () => selectedSemester
+      ? SEMESTER_TILES.find(
+        tile => tile.semNum === selectedSemester.semesterNumber && tile.type === selectedSemester.semesterType,
+      )?.key ?? null
+      : null,
+    [selectedSemester],
+  );
   const derivedDefaults = useMemo(
     () => selectedSessionId && selectedTile ? deriveSemesterDefaults(selectedSessionId, selectedTile, sessionSemesters) : null,
     [selectedSessionId, selectedTile, sessionSemesters],
   );
+  const semesterSelectorValue = selectedSemesterId || (selectedTile ? `create:${selectedTile}` : '');
   const scheduleComplete = !!gateEnabled || (!!gateOpenAt && !!gateCloseAt);
+  const scheduleStatus = scheduleWindowStatus(gateEnabled, gateOpenAt, gateCloseAt, readinessNow ?? new Date());
+  const courseGateTone = readinessTone(
+    courseGateSummary.total > 0 && courseGateSummary.ready === courseGateSummary.total,
+    courseGateSummary.ready > 0 && courseGateSummary.ready < courseGateSummary.total,
+  );
+  const semesterGateTone = readinessTone(registrationOpen);
+  const scheduleTone = readinessTone(scheduleStatus.ready, scheduleStatus.partial);
+  const courseGateLabel = courseGateSummary.total > 0
+    ? `${courseGateSummary.ready}/${courseGateSummary.total} COURSES READY`
+    : 'NO COURSES MOUNTED';
 
   useEffect(() => {
+    if (selectedSemesterId) {
+      if (selectedTile) setSelectedTile(null);
+      return;
+    }
     const current = tileStates.find(ts => ts.tile.key === selectedTile);
     if (current?.state.kind === 'available') return;
     setSelectedTile(tileStates.find(ts => ts.state.kind === 'available')?.tile.key ?? null);
-  }, [tileStates, selectedTile]);
+  }, [selectedSemesterId, selectedTile, tileStates]);
 
   useEffect(() => {
-    setLabelOverride(null);
+    if (!selectedSemesterTile) return;
+    setSelectedTile(null);
+  }, [selectedSemesterTile]);
+
+  useEffect(() => {
     setSequenceOverride(null);
     setParentOverride(null);
   }, [selectedTile]);
@@ -154,7 +227,6 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
     if (!derivedDefaults || !isAdmin) return;
     const payload: CreateSemesterPayload = {
       ...derivedDefaults,
-      label: labelOverride ?? derivedDefaults.label,
       sequence: sequenceOverride ?? derivedDefaults.sequence,
       parentSemester:
         derivedDefaults.semesterType === 'RESIT'
@@ -298,16 +370,43 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
             helpHint="Pre-selected to the currently active session. Switch to a different session to operate on historical or future data."
           />
           <div>
-            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Selected semester</label>
+            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Selected semester / slot</label>
             <select
-              value={selectedSemesterId}
-              onChange={(e) => onSemesterChange(e.target.value)}
+              value={semesterSelectorValue}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (value.startsWith('create:')) {
+                  onSemesterChange('');
+                  setSelectedTile(value.replace('create:', '') as TileKey);
+                  return;
+                }
+                onSemesterChange(value);
+                setSelectedTile(null);
+              }}
               className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
             >
-              <option value="">Select semester</option>
-              {sessionSemesters.map(s => (
-                <option key={s.id} value={s.id}>{s.label} ({s.semesterType})</option>
-              ))}
+              <option value="">Select semester or slot</option>
+              {tileStates.map(({ tile, state }) => {
+                if (state.kind === 'exists') {
+                  return (
+                    <option key={tile.key} value={state.semester.id}>
+                      {semesterSlotDisplayLabel(state.semester.semesterNumber, state.semester.semesterType, true)}
+                    </option>
+                  );
+                }
+                if (state.kind === 'available') {
+                  return (
+                    <option key={tile.key} value={`create:${tile.key}`}>
+                      {semesterSlotDisplayLabel(tile.semNum, tile.type, false)}
+                    </option>
+                  );
+                }
+                return (
+                  <option key={tile.key} value={`blocked:${tile.key}`} disabled>
+                    {semesterSlotDisplayLabel(tile.semNum, tile.type, false)}
+                  </option>
+                );
+              })}
             </select>
           </div>
         </div>
@@ -325,33 +424,54 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
                 const isAvailable = state.kind === 'available';
                 const isBlocked = state.kind === 'blocked';
                 const isExists = state.kind === 'exists';
-                const isSelected = selectedTile === tile.key;
                 const semester = isExists ? state.semester : null;
+                const isSelected = isExists
+                  ? String(semester?.id ?? '') === String(selectedSemesterId)
+                  : !selectedSemesterId && selectedTile === tile.key;
                 const isCurrentlyActive =
                   !!semester
                   && semester.academicSessionLabel === config?.academicYear
                   && String(semester.semesterNumber) === String(config?.semester);
                 const isOpen = isCurrentlyActive && !!config?.isOpen;
+                const displayLabel = isExists && semester
+                  ? semesterSlotDisplayLabel(semester.semesterNumber, semester.semesterType, true)
+                  : semesterSlotDisplayLabel(tile.semNum, tile.type, false);
                 const tileBase = 'relative rounded-2xl border-2 p-3 transition-all flex flex-col gap-2 min-h-[6.5rem] text-left';
                 const tileColour = isAvailable
                   ? (isSelected
                     ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20 shadow-sm cursor-pointer'
                     : 'border-[#bec9c5]/70 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-brand-300 cursor-pointer')
                   : isExists
-                    ? 'border-[#bec9c5]/70 dark:border-slate-700 bg-white/70 dark:bg-slate-800/40'
+                    ? (isSelected
+                      ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20 shadow-sm cursor-pointer'
+                      : 'border-[#bec9c5]/70 dark:border-slate-700 bg-white/70 dark:bg-slate-800/40 hover:border-brand-300 cursor-pointer')
                     : 'border-[#bec9c5]/50 dark:border-slate-800 bg-white/50 dark:bg-slate-900/40 opacity-60';
 
                 return (
                   <div
                     key={tile.key}
-                    role={isAvailable && isAdmin ? 'radio' : 'presentation'}
-                    aria-checked={isAvailable && isAdmin ? isSelected : undefined}
+                    role={(isAvailable || isExists) && isAdmin ? 'radio' : 'presentation'}
+                    aria-checked={(isAvailable || isExists) && isAdmin ? isSelected : undefined}
                     aria-disabled={(isBlocked || !isAdmin) || undefined}
-                    tabIndex={isAvailable && isAdmin ? 0 : -1}
-                    onClick={isAvailable && isAdmin ? () => setSelectedTile(tile.key) : undefined}
-                    onKeyDown={isAvailable && isAdmin ? (e) => {
+                    tabIndex={(isAvailable || isExists) && isAdmin ? 0 : -1}
+                    onClick={(isAvailable || isExists) && isAdmin ? () => {
+                      if (isExists && semester) {
+                        onSemesterChange(semester.id);
+                        setSelectedTile(null);
+                        return;
+                      }
+                      onSemesterChange('');
+                      setSelectedTile(tile.key);
+                    } : undefined}
+                    onKeyDown={(isAvailable || isExists) && isAdmin ? (e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
+                        if (isExists && semester) {
+                          onSemesterChange(semester.id);
+                          setSelectedTile(null);
+                          return;
+                        }
+                        onSemesterChange('');
                         setSelectedTile(tile.key);
                       }
                     } : undefined}
@@ -360,7 +480,7 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
                     <div className="flex items-start justify-between gap-1">
                       <div>
                         <p className={`text-sm font-bold ${tile.type === 'RESIT' ? 'text-amber-700 dark:text-amber-300' : 'text-slate-900 dark:text-white'}`}>
-                          {tile.label}
+                          {displayLabel}
                         </p>
                         <p className="text-xs text-slate-500 mt-0.5">{tile.sub}</p>
                       </div>
@@ -411,15 +531,15 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
                   <span className="inline-flex items-center gap-2">
                     <i className="fa-solid fa-chevron-right text-xs transition-transform" style={{ transform: advancedOpen ? 'rotate(90deg)' : 'none' }} aria-hidden="true" />
                     Advanced (auto-filled - click to override)
-                    <HelpHint content="Override the auto-derived label, sequence or parent. Otherwise the form posts the values shown below." />
+                    <HelpHint content="Override the auto-derived sequence or parent. The semester label is standardized automatically." />
                   </span>
                 </summary>
                 <div className="px-4 py-3 space-y-3 border-t border-[#bec9c5]/70 dark:border-slate-700">
                   <Input
                     label="Label"
-                    value={labelOverride ?? derivedDefaults.label}
-                    onChange={(e) => setLabelOverride(e.target.value)}
-                    helperText='e.g. "FIRST SEMESTER"'
+                    value={derivedDefaults.label}
+                    disabled
+                    helperText="Semester labels are standardized automatically."
                   />
                   <Input
                     label="Sequence"
@@ -444,7 +564,9 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
                       >
                         <option value="">None</option>
                         {sessionSemesters.filter(s => s.semesterType === 'REGULAR').map(s => (
-                          <option key={s.id} value={s.id}>{s.label}</option>
+                          <option key={s.id} value={s.id}>
+                            {semesterSlotDisplayLabel(s.semesterNumber, s.semesterType, true)}
+                          </option>
                         ))}
                       </select>
                     </div>
@@ -470,20 +592,59 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
       </Card>
 
       <Card padding="md" className="space-y-4">
+        <header>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">Can students register?</h2>
+          <p className="text-sm text-slate-500 mt-1">
+            Course setup ready + semester registration gate open + current date inside schedule window.
+          </p>
+        </header>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+          <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+            <p className="text-xs font-bold uppercase text-slate-500">Course setup</p>
+            <a
+              href="#assign"
+              className={`mt-2 inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-black uppercase tracking-widest transition hover:underline ${courseGateTone}`}
+            >
+              {courseGateLabel}
+            </a>
+            <p className="mt-2 text-xs text-slate-500">
+              Tutors assigned: {courseGateSummary.assigned}/{courseGateSummary.total} &middot; Course gates open: {courseGateSummary.open}/{courseGateSummary.total}
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+            <p className="text-xs font-bold uppercase text-slate-500">Semester gate</p>
+            <span className={`mt-2 inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-black uppercase tracking-widest ${semesterGateTone}`}>
+              {registrationOpen ? 'OPEN' : 'CLOSED'}
+            </span>
+            <p className="mt-2 text-xs text-slate-500">Master semester switch for student registration.</p>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+            <p className="text-xs font-bold uppercase text-slate-500">Schedule window</p>
+            <span className={`mt-2 inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-black uppercase tracking-widest ${scheduleTone}`}>
+              {scheduleStatus.label}
+            </span>
+            <p className="mt-2 text-xs text-slate-500">{scheduleStatus.detail}</p>
+          </div>
+        </div>
+      </Card>
+
+      <Card padding="md" className="space-y-4">
         <header className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
               Registration Schedule
-              <HelpHint content="Saving a schedule completes the Admin handoff prerequisites for HOD course setup." />
+              <HelpHint content="Controls the date window for student registration." />
             </h2>
-            <p className="text-sm text-slate-500 mt-1">HOD setup unlocks after the academic year, semester and schedule exist.</p>
+            <p className="text-sm text-slate-500 mt-1">The schedule window controls when registration is allowed by date.</p>
           </div>
           <Badge variant={scheduleComplete ? 'success' : 'warning'}>{scheduleComplete ? 'Ready' : 'Needed'}</Badge>
         </header>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Input label="Open at" type="datetime-local" value={gateOpenAt} onChange={(e) => setGateOpenAt(e.target.value)} />
-          <Input label="Close at" type="datetime-local" value={gateCloseAt} onChange={(e) => setGateCloseAt(e.target.value)} />
+          <LocalDateTimePicker label="Open at" value={gateOpenAt} onChange={setGateOpenAt} />
+          <LocalDateTimePicker label="Close at" value={gateCloseAt} onChange={setGateCloseAt} />
         </div>
         <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
           <input type="checkbox" checked={gateEnabled} onChange={(e) => setGateEnabled(e.target.checked)} className="accent-brand-600" />
@@ -498,9 +659,9 @@ const AcademicPeriodWorkflowPanel: React.FC<AcademicPeriodWorkflowPanelProps> = 
         <header>
           <h2 className="text-lg font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
             Final Student Registration Gate
-            <HelpHint content="Open this only after departments have mounted courses, assigned tutors and opened course registration." />
+            <HelpHint content="Master semester switch. Students still need ready course setup and a valid schedule window." />
           </h2>
-          <p className="text-sm text-slate-500 mt-1">This is the semester-wide student registration switch.</p>
+          <p className="text-sm text-slate-500 mt-1">This opens the semester gate after course setup and schedule readiness are in place.</p>
         </header>
         <label className="flex items-start gap-3 text-sm text-slate-700 dark:text-slate-300">
           <input type="checkbox" checked={registrationOpen} onChange={(e) => setRegistrationOpen(e.target.checked)} className="mt-0.5 accent-brand-600" />

@@ -198,7 +198,7 @@ def test_transcript_view_labels_resit_semester_from_metadata(api_client):
 
     assert response.status_code == 200
     semester = response.data['years'][0]['semesters'][0]
-    assert semester['semester_label'] == "FIRST SEMESTER RESIT"
+    assert semester['semester_label'] == "FIRST SEMESTER (RESIT)"
     assert semester['semester_type'] == "RESIT"
     assert semester['sequence'] == 3
     assert response.data['programme'] == "RM"

@@ -12,8 +12,10 @@ import type { Semester } from '../types';
 import {
   SEMESTER_TILES,
   computeTileState,
+  canonicalSemesterLabel,
   deriveSemesterDefaults,
   deriveSessions,
+  semesterSlotDisplayLabel,
   type TileDef,
 } from '../pages/AcademicSetup.helpers';
 
@@ -47,6 +49,29 @@ describe('SEMESTER_TILES', () => {
     const types = SEMESTER_TILES.map((t) => t.type);
     expect(types.slice(0, 2)).toEqual(['REGULAR', 'REGULAR']);
     expect(types.slice(2)).toEqual(['RESIT', 'RESIT']);
+  });
+
+  it('uses canonical uppercase labels for every tile', () => {
+    expect(SEMESTER_TILES.map((t) => t.label)).toEqual([
+      'FIRST SEMESTER (REGULAR)',
+      'SECOND SEMESTER (REGULAR)',
+      'FIRST SEMESTER (RESIT)',
+      'SECOND SEMESTER (RESIT)',
+    ]);
+  });
+});
+
+describe('semester display labels', () => {
+  it('formats persisted regular and resit labels with the parenthesized type', () => {
+    expect(canonicalSemesterLabel(1, 'REGULAR')).toBe('FIRST SEMESTER (REGULAR)');
+    expect(canonicalSemesterLabel(2, 'RESIT')).toBe('SECOND SEMESTER (RESIT)');
+    expect(canonicalSemesterLabel(3, 'REGULAR')).toBe('THIRD SEMESTER (REGULAR)');
+  });
+
+  it('uses NO RESIT only for missing resit slots', () => {
+    expect(semesterSlotDisplayLabel(1, 'RESIT', false)).toBe('FIRST SEMESTER (NO RESIT)');
+    expect(semesterSlotDisplayLabel(1, 'RESIT', true)).toBe('FIRST SEMESTER (RESIT)');
+    expect(semesterSlotDisplayLabel(1, 'REGULAR', false)).toBe('FIRST SEMESTER (REGULAR)');
   });
 });
 
@@ -95,11 +120,11 @@ describe('deriveSemesterDefaults', () => {
     expect(deriveSemesterDefaults('sess-1', 'bogus' as any, [])).toBeNull();
   });
 
-  it('auto-derives FIRST SEMESTER / sequence 1 / no parent for the empty Sem 1 Regular slot', () => {
+  it('auto-derives FIRST SEMESTER (REGULAR) / sequence 1 / no parent for the empty Sem 1 Regular slot', () => {
     const payload = deriveSemesterDefaults('sess-1', 'sem1-regular', []);
     expect(payload).toEqual({
       academicSession: 'sess-1',
-      label: 'FIRST SEMESTER',
+      label: 'FIRST SEMESTER (REGULAR)',
       semesterType: 'REGULAR',
       sequence: 1,
       semesterNumber: 1,
@@ -110,7 +135,7 @@ describe('deriveSemesterDefaults', () => {
   it('auto-derives SECOND SEMESTER and sequence = max + 1 when Sem 1 already exists', () => {
     const reg1 = semester({ id: 'sem-r1', semesterNumber: 1, semesterType: 'REGULAR', sequence: 1 });
     const payload = deriveSemesterDefaults('sess-1', 'sem2-regular', [reg1]);
-    expect(payload?.label).toBe('SECOND SEMESTER');
+    expect(payload?.label).toBe('SECOND SEMESTER (REGULAR)');
     expect(payload?.sequence).toBe(2);
     expect(payload?.semesterNumber).toBe(2);
     expect(payload?.parentSemester).toBeNull();
@@ -119,7 +144,7 @@ describe('deriveSemesterDefaults', () => {
   it('auto-resolves the parent semester for a Resit tile', () => {
     const reg1 = semester({ id: 'sem-r1', semesterNumber: 1, semesterType: 'REGULAR', sequence: 1 });
     const payload = deriveSemesterDefaults('sess-1', 'sem1-resit', [reg1]);
-    expect(payload?.label).toBe('FIRST SEMESTER RESIT');
+    expect(payload?.label).toBe('FIRST SEMESTER (RESIT)');
     expect(payload?.semesterType).toBe('RESIT');
     expect(payload?.parentSemester).toBe('sem-r1');
     expect(payload?.sequence).toBe(2);
@@ -128,7 +153,7 @@ describe('deriveSemesterDefaults', () => {
   it('leaves parent null on a Resit when no matching Regular is present (caller is expected to block this case)', () => {
     const payload = deriveSemesterDefaults('sess-1', 'sem2-resit', []);
     expect(payload?.parentSemester).toBeNull();
-    expect(payload?.label).toBe('SECOND SEMESTER RESIT');
+    expect(payload?.label).toBe('SECOND SEMESTER (RESIT)');
   });
 
   it('keeps sequence monotonic across both REGULAR and RESIT siblings in the same session', () => {

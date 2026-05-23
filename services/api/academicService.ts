@@ -36,6 +36,8 @@ import type {
     AssessmentComponent,
     TutorAssessment,
     AcademicConfig,
+    RegistrationClearance,
+    RegistrationClearancePendingStudent,
     Announcement,
     AppNotification,
     Hold,
@@ -176,9 +178,104 @@ function mapAcademicConfig(raw: Record<string, unknown>): AcademicConfig {
         registrationOpenAt: (raw.registrationOpenAt ?? raw.registration_open_at ?? null) as string | null,
         registrationCloseAt: (raw.registrationCloseAt ?? raw.registration_close_at ?? null) as string | null,
         autoGateEnabled: Boolean(raw.autoGateEnabled ?? raw.auto_gate_enabled ?? false),
+        lateRegistrationMode: Boolean(raw.lateRegistrationMode ?? raw.late_registration_mode ?? false),
+        lateRegistrationEnabledAt: (raw.lateRegistrationEnabledAt ?? raw.late_registration_enabled_at ?? null) as string | null,
+        lateRegistrationEnabledBy: (raw.lateRegistrationEnabledBy ?? raw.late_registration_enabled_by ?? null) as string | number | null,
+        lateRegistrationEnabledByName: String(raw.lateRegistrationEnabledByName ?? raw.late_registration_enabled_by_name ?? ''),
         feeGateOpen: Boolean(raw.feeGateOpen ?? raw.fee_gate_open ?? false),
         autoPublishOnFinalApproval: Boolean(raw.autoPublishOnFinalApproval ?? raw.auto_publish_on_final_approval ?? false),
     };
+}
+
+export async function setLateRegistrationMode(
+    academicConfigId: string | number,
+    enabled: boolean,
+): Promise<AcademicConfig> {
+    const raw = await apiFetch<Record<string, unknown>>(`/academic-config/${academicConfigId}/late-registration-mode/`, {
+        method: 'POST',
+        body: JSON.stringify({ enabled }),
+    });
+    return mapAcademicConfig(raw);
+}
+
+export async function fetchRegistrationClearances(params: {
+    academicConfigId: string | number;
+    registrationType?: 'REGULAR' | 'TRAIL';
+}): Promise<RegistrationClearance[]> {
+    return fetchList<RegistrationClearance>('/registration-clearances/' + qs({
+        academic_config_id: params.academicConfigId,
+        registration_type: params.registrationType || 'REGULAR',
+    }));
+}
+
+export async function fetchPendingRegistrationClearances(params: {
+    academicConfigId: string | number;
+    registrationType?: 'REGULAR' | 'TRAIL';
+}): Promise<{ count: number; students: RegistrationClearancePendingStudent[] }> {
+    return apiFetch('/registration-clearances/pending/' + qs({
+        academic_config_id: params.academicConfigId,
+        registration_type: params.registrationType || 'REGULAR',
+    }));
+}
+
+export async function fetchEffectiveRegistrationClearance(params: {
+    academicConfigId: string | number;
+    registrationType?: 'REGULAR' | 'TRAIL';
+    student?: string | number;
+}): Promise<{
+    decision: 'NORMAL' | 'DENIED' | 'LOCKED' | 'CLEARED' | 'PENDING';
+    lateMode: boolean;
+    hasRegistration: boolean;
+    status?: string;
+    reason?: string;
+}> {
+    return apiFetch('/registration-clearances/effective/' + qs({
+        academic_config_id: params.academicConfigId,
+        registration_type: params.registrationType || 'REGULAR',
+        student: params.student,
+    }));
+}
+
+export async function saveRegistrationClearance(data: {
+    student: string | number;
+    academicConfig: string | number;
+    registrationType: 'REGULAR' | 'TRAIL';
+    status: 'CLEARED' | 'DENIED';
+    reason?: string;
+}): Promise<RegistrationClearance> {
+    return apiFetch<RegistrationClearance>('/registration-clearances/', {
+        method: 'POST',
+        body: JSON.stringify({
+            student: data.student,
+            academic_config: data.academicConfig,
+            registration_type: data.registrationType,
+            status: data.status,
+            reason: data.reason || '',
+        }),
+    });
+}
+
+export async function bulkSaveRegistrationClearances(data: {
+    studentIds: Array<string | number>;
+    academicConfig: string | number;
+    registrationType: 'REGULAR' | 'TRAIL';
+    status: 'CLEARED' | 'DENIED';
+    reason?: string;
+}): Promise<{ updated: number; records: RegistrationClearance[] }> {
+    return apiFetch('/registration-clearances/bulk/', {
+        method: 'POST',
+        body: JSON.stringify({
+            student_ids: data.studentIds,
+            academic_config: data.academicConfig,
+            registration_type: data.registrationType,
+            status: data.status,
+            reason: data.reason || '',
+        }),
+    });
+}
+
+export async function deleteRegistrationClearance(id: string | number): Promise<void> {
+    await apiFetch(`/registration-clearances/${id}/`, { method: 'DELETE' });
 }
 
 export async function getAcademicConfig(): Promise<AcademicConfig | null> {

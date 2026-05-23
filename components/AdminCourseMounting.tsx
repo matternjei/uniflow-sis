@@ -86,6 +86,7 @@ interface AdminCourseMountingProps {
   onMountingChanged?: () => void | Promise<void>;
   readOnly?: boolean;
   setupUnlocked?: boolean;
+  initialLevel?: string;
 }
 
 const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
@@ -97,6 +98,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
   onMountingChanged,
   readOnly = false,
   setupUnlocked = true,
+  initialLevel,
 }) => {
   const { showToast } = useToast();
   const [stage, setStage] = useState<Stage>('VIEW');
@@ -132,7 +134,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
     activeConfig,
     loading: hookSessionLoading,
   } = useActiveSession();
-  const [level, setLevel] = useState('100');
+  const [level, setLevel] = useState(initialLevel || '100');
   const [programmeId, setProgrammeId] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -156,6 +158,12 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
     const matchedStaff = staff.find(s => sameStaffAssignment(s, tutorId));
     return matchedStaff ? staffAssignmentId(matchedStaff) : tutorId;
   }, [staff]);
+
+  useEffect(() => {
+    if (focus === 'assign' && initialLevel) {
+      setLevel(initialLevel);
+    }
+  }, [focus, initialLevel, selectedSemesterId]);
 
   // Pre-select the active session on first non-null read.
   useEffect(() => {
@@ -321,12 +329,18 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
       && !m.tutorId
       && (
         !programmeId
-        || programmeId === LEGACY_PROGRAMME_FILTER
+        || (programmeId === LEGACY_PROGRAMME_FILTER
           ? !m.programmeId
-          : m.programmeId === programmeId
+          : m.programmeId === programmeId)
       )
     ).length;
   }, [mounted, academicYear, semester, level, programmeId]);
+
+  useEffect(() => {
+    if (showOnlyUnassigned && unassignedCount === 0) {
+      setShowOnlyUnassigned(false);
+    }
+  }, [showOnlyUnassigned, unassignedCount]);
 
   const mountedCourseIds = useMemo(() => new Set(currentMounted.map(m => m.courseId)), [currentMounted]);
   const sortedCatalog = useMemo(() =>
@@ -850,6 +864,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
                 <option value="100">Level 100 (1st Year)</option>
                 <option value="200">Level 200 (2nd Year)</option>
                 <option value="300">Level 300 (3rd Year)</option>
+                <option value="400">Level 400 (4th Year)</option>
               </select>
             </div>
             <div className="col-span-2 min-w-0">
@@ -993,7 +1008,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
                   <div className="flex items-center gap-3 mb-1">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
                       Batch Registration Controls
-                      <HelpHint content="Apply a single deadline and access state to every active course shown below. These per-course gates are independent of the semester-wide registration switch in Academic Setup — both must be open for students to register." />
+                      <HelpHint content="Open or close the course gates shown below. Students can register only when course setup is ready, the semester registration gate is open, and the schedule window allows registration." />
                     </h3>
                     {isAllOpen ? (
                       <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 shadow-[0_0_15px_rgba(16,185,129,0.15)] relative overflow-hidden">

@@ -4,6 +4,7 @@ UniFlow SIS — Academics domain serializers.
 
 from rest_framework import serializers
 from api.models import *  # noqa: F403
+from api.models.academics import canonical_semester_label
 from django.contrib.auth.models import User
 
 
@@ -35,6 +36,16 @@ class SemesterSerializer(serializers.ModelSerializer):
             'label', 'semester_type', 'sequence', 'semester_number',
             'parent_semester',
         ]
+        extra_kwargs = {
+            'label': {'required': False, 'allow_blank': True},
+        }
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        semester_number = attrs.get('semester_number', getattr(self.instance, 'semester_number', 1))
+        semester_type = attrs.get('semester_type', getattr(self.instance, 'semester_type', 'REGULAR'))
+        attrs['label'] = canonical_semester_label(semester_number, semester_type)
+        return attrs
 
 
 # ─── Courses ──────────────────────────────────────────────────────────────────
@@ -215,14 +226,88 @@ class CoursePrerequisiteSerializer(serializers.ModelSerializer):
 
 
 class AcademicConfigSerializer(serializers.ModelSerializer):
+    late_registration_enabled_by_name = serializers.SerializerMethodField()
+
     class Meta:
         model = AcademicConfig
         fields = '__all__'
-        read_only_fields = ['id', 'updated_at']
+        read_only_fields = ['id', 'updated_at', 'late_registration_enabled_at', 'late_registration_enabled_by']
         extra_kwargs = {
             'is_open': {'validators': []},
         }
         validators = []
+
+    def get_late_registration_enabled_by_name(self, obj):
+        user = getattr(obj, 'late_registration_enabled_by', None)
+        if not user:
+            return ''
+        return user.get_full_name() or user.username
+
+
+class RegistrationClearanceSerializer(serializers.ModelSerializer):
+    student_id_number = serializers.CharField(source='student.student_id', read_only=True)
+    student_name = serializers.SerializerMethodField()
+    student_department = serializers.CharField(source='student.department', read_only=True)
+    student_program = serializers.CharField(source='student.program', read_only=True)
+    student_level = serializers.IntegerField(source='student.level', read_only=True)
+    academic_year = serializers.CharField(source='academic_config.academic_year', read_only=True)
+    semester = serializers.CharField(source='academic_config.semester', read_only=True)
+    granted_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = RegistrationClearance
+        fields = [
+            'id', 'student', 'student_id_number', 'student_name',
+            'student_department', 'student_program', 'student_level',
+            'academic_config', 'academic_year', 'semester',
+            'registration_type', 'status', 'reason',
+            'granted_by', 'granted_by_name', 'created_at', 'updated_at',
+        ]
+        read_only_fields = [
+            'id', 'student_id_number', 'student_name',
+            'student_department', 'student_program', 'student_level',
+            'academic_year', 'semester', 'granted_by', 'granted_by_name',
+            'created_at', 'updated_at',
+        ]
+        validators = []
+
+    def get_student_name(self, obj):
+        user = getattr(obj.student, 'user', None)
+        if not user:
+            return obj.student.student_id
+        return user.get_full_name() or user.username or obj.student.student_id
+
+    def get_granted_by_name(self, obj):
+        user = getattr(obj, 'granted_by', None)
+        if not user:
+            return ''
+        return user.get_full_name() or user.username
+
+    def validate_registration_type(self, value):
+        value = (value or 'REGULAR').upper()
+        if value not in {'REGULAR', 'TRAIL'}:
+            raise serializers.ValidationError('registration_type must be REGULAR or TRAIL.')
+        return value
+
+    def validate_status(self, value):
+        value = (value or '').upper()
+        if value not in {'CLEARED', 'DENIED'}:
+            raise serializers.ValidationError('status must be CLEARED or DENIED.')
+        return value
+
+    def create(self, validated_data):
+        user = self.context.get('request').user if self.context.get('request') else None
+        obj, _ = RegistrationClearance.objects.update_or_create(
+            student=validated_data['student'],
+            academic_config=validated_data['academic_config'],
+            registration_type=validated_data.get('registration_type', 'REGULAR'),
+            defaults={
+                'status': validated_data['status'],
+                'reason': validated_data.get('reason', ''),
+                'granted_by': user if user and user.is_authenticated else None,
+            },
+        )
+        return obj
 
 
 class PromotionRuleConfigSerializer(serializers.ModelSerializer):

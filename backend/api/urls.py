@@ -39,6 +39,7 @@ router.register(r'course-offerings',      views.CourseOfferingViewSet,      base
 router.register(r'academic-sessions',     views.AcademicSessionViewSet,     basename='academic-session')
 router.register(r'semesters',             views.SemesterViewSet,            basename='semester')
 router.register(r'registrations',         views.CourseRegistrationViewSet,  basename='registration')
+router.register(r'registration-clearances', views.RegistrationClearanceViewSet, basename='registration-clearance')
 router.register(r'fees',                  views.FeeItemViewSet,             basename='fee')
 router.register(r'bills',                 views.StudentBillViewSet,         basename='bill')
 router.register(r'payments',              views.PaymentViewSet,             basename='payment')

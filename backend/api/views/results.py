@@ -1864,9 +1864,15 @@ class ResitMountViewSet(viewsets.ModelViewSet):
             )
 
         from api.services import RegistrationService
-        RegistrationService().validate_registration_eligibility(
+        registration_service = RegistrationService()
+        registration_service.validate_registration_eligibility(
             profile,
             resit_mount.semester_id,
+        )
+        registration_service.validate_registration_clearance(
+            profile,
+            resit_mount.semester_id,
+            'TRAIL',
         )
 
         def is_failing_result(result: AcademicResult) -> bool:

@@ -641,12 +641,45 @@ export interface AcademicConfig {
   registrationOpenAt?: string | null;  // ISO datetime string
   registrationCloseAt?: string | null; // ISO datetime string
   autoGateEnabled?: boolean;
+  lateRegistrationMode?: boolean;
+  lateRegistrationEnabledAt?: string | null;
+  lateRegistrationEnabledBy?: string | number | null;
+  lateRegistrationEnabledByName?: string;
   // Presence-of-policy fee gate (see CLAUDE.md). When True, registration also
   // requires StudentBill.status='PAID'. Exposed on the Open Registration
   // footer band in Academic Setup → Semesters.
   feeGateOpen?: boolean;
   // PR 7 / B4 — when true, principal-approve also publishes immediately.
   autoPublishOnFinalApproval?: boolean;
+}
+
+export interface RegistrationClearance {
+  id: string;
+  student: string | number;
+  studentIdNumber: string;
+  studentName: string;
+  studentDepartment: string;
+  studentProgram: string;
+  studentLevel: number;
+  academicConfig: string | number;
+  academicYear: string;
+  semester: string;
+  registrationType: 'REGULAR' | 'TRAIL';
+  status: 'CLEARED' | 'DENIED';
+  reason?: string;
+  grantedBy?: string | number | null;
+  grantedByName?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface RegistrationClearancePendingStudent {
+  id: string | number;
+  studentId: string;
+  name: string;
+  department: string;
+  program: string;
+  level: number;
 }
 
 export interface SessionConfig {

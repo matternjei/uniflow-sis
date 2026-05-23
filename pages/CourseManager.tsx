@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import AdminCourseMounting from '../components/AdminCourseMounting';
 import {
@@ -36,14 +36,17 @@ interface MountedWorkflowRow {
   isRegistrationOpen?: boolean;
   courseDepartment?: string;
   programmeName?: string;
+  level?: number | string;
 }
 
-function tabFromHash(isAdmin: boolean): CourseManagerTab {
-  if (typeof window === 'undefined') return isAdmin ? 'period' : 'mount';
-  const hash = window.location.hash.replace('#', '').toLowerCase();
+function tabFromHash(canUsePeriod: boolean, isAdmin: boolean, sourceHash?: string): CourseManagerTab {
+  if (typeof window === 'undefined' && !sourceHash) return canUsePeriod ? 'period' : 'mount';
+  const rawHash = sourceHash ?? window.location.hash;
+  const hash = rawHash.replace('#', '').toLowerCase();
   if (hash === 'mount' || hash === 'assign' || hash === 'resit') return hash;
-  if (isAdmin && (hash === 'period' || hash === 'tools')) return hash;
-  return isAdmin ? 'period' : 'mount';
+  if (canUsePeriod && hash === 'period') return hash;
+  if (isAdmin && hash === 'tools') return 'tools';
+  return canUsePeriod ? 'period' : 'mount';
 }
 
 function buildDepartmentProgress(rows: MountedWorkflowRow[]) {
@@ -114,9 +117,12 @@ export function ResitWorkflowStepper() {
 
 const CourseManager: React.FC = () => {
   const { user } = useAuth();
+  const location = useLocation();
   const isAdmin = user?.role === UserRole.ADMIN;
   const isHod = user?.role === UserRole.HOD;
-  const [activeTab, setActiveTab] = useState<CourseManagerTab>(() => tabFromHash(isAdmin));
+  const canUsePeriod = isAdmin || isHod;
+  const routeHash = location.hash || (typeof window !== 'undefined' ? window.location.hash : '');
+  const [activeTab, setActiveTab] = useState<CourseManagerTab>(() => tabFromHash(canUsePeriod, isAdmin, routeHash));
   const {
     activeConfig,
     activeSession,
@@ -130,10 +136,14 @@ const CourseManager: React.FC = () => {
   const [selectedSemesterId, setSelectedSemesterId] = useState('');
 
   useEffect(() => {
-    const onHashChange = () => setActiveTab(tabFromHash(isAdmin));
+    const onHashChange = () => setActiveTab(tabFromHash(canUsePeriod, isAdmin));
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, [isAdmin]);
+  }, [canUsePeriod, isAdmin]);
+
+  useEffect(() => {
+    setActiveTab(tabFromHash(canUsePeriod, isAdmin, routeHash));
+  }, [canUsePeriod, isAdmin, routeHash]);
 
   useEffect(() => {
     if (selectedSessionId || !activeSession) return;
@@ -142,14 +152,9 @@ const CourseManager: React.FC = () => {
 
   useEffect(() => {
     if (selectedSemesterId || !activeSemester) return;
+    if (selectedSessionId && String(activeSemester.academicSession) !== String(selectedSessionId)) return;
     setSelectedSemesterId(activeSemester.id);
-  }, [activeSemester, selectedSemesterId]);
-
-  useEffect(() => {
-    if (selectedSemesterId) return;
-    const firstForSession = semesters.find(s => String(s.academicSession) === String(selectedSessionId));
-    if (firstForSession) setSelectedSemesterId(firstForSession.id);
-  }, [selectedSessionId, selectedSemesterId, semesters]);
+  }, [activeSemester, selectedSemesterId, selectedSessionId]);
 
   const selectedSemester = useMemo(
     () => semesters.find(s => String(s.id) === String(selectedSemesterId)) ?? null,
@@ -173,7 +178,8 @@ const CourseManager: React.FC = () => {
 
   const handleTabChange = (key: string) => {
     const next = key as CourseManagerTab;
-    if (!isAdmin && (next === 'period' || next === 'tools')) return;
+    if (!canUsePeriod && next === 'period') return;
+    if (!isAdmin && next === 'tools') return;
     setActiveTab(next);
     window.history.replaceState(null, '', `#${next}`);
   };
@@ -197,6 +203,16 @@ const CourseManager: React.FC = () => {
   const completedSteps = deriveCompletedSteps(stepperState);
   const currentStep = activeTab === 'period' ? deriveCurrentStep(stepperState) : TAB_TO_STEP[activeTab];
   const progressRows = useMemo(() => buildDepartmentProgress(mountedRows), [mountedRows]);
+  const courseGateSummary = useMemo(() => ({
+    total: mountedRows.length,
+    assigned: mountedRows.filter(row => !!row.tutorId).length,
+    open: mountedRows.filter(row => !!row.isRegistrationOpen).length,
+    ready: mountedRows.filter(row => !!row.tutorId && !!row.isRegistrationOpen).length,
+  }), [mountedRows]);
+  const defaultAssignLevel = useMemo(() => {
+    const focusRow = mountedRows.find(row => !row.tutorId || !row.isRegistrationOpen) ?? mountedRows[0];
+    return focusRow?.level ? String(focusRow.level) : undefined;
+  }, [mountedRows]);
   const canOpenStudentGate =
     progressRows.length > 0
     && progressRows.every(row => row.total > 0 && row.assigned === row.total && row.open === row.total);
@@ -226,7 +242,7 @@ const CourseManager: React.FC = () => {
   const selectedRegularSemesterId = selectedSemester?.semesterType === 'REGULAR' ? selectedSemesterId : '';
 
   const tabs = [
-    ...(isAdmin ? [{ key: 'period', label: 'Academic Period', icon: 'fa-solid fa-calendar-days' }] : []),
+    ...(canUsePeriod ? [{ key: 'period', label: 'Academic Period', icon: 'fa-solid fa-calendar-days' }] : []),
     { key: 'mount', label: 'Mount Courses', icon: 'fa-solid fa-layer-group' },
     { key: 'assign', label: 'Assign Tutors', icon: 'fa-solid fa-user-check' },
     { key: 'resit', label: 'Resit Workflow', icon: 'fa-solid fa-rotate-right' },
@@ -321,7 +337,7 @@ const CourseManager: React.FC = () => {
         className="rounded-[24px] border border-[#bec9c5]/70 bg-white/90 p-1.5 shadow-soft dark:border-slate-700 dark:bg-slate-800"
       />
 
-      {activeTab === 'period' && isAdmin ? (
+      {activeTab === 'period' && canUsePeriod ? (
         <AcademicPeriodWorkflowPanel
           sessions={sessions}
           semesters={semesters}
@@ -340,6 +356,8 @@ const CourseManager: React.FC = () => {
           }}
           canOpenStudentGate={canOpenStudentGate}
           studentGateLockReason="All department rows must have mounted courses, assigned tutors and open course registration before opening the student registration gate."
+          courseGateSummary={courseGateSummary}
+          initialConfig={activeConfig ?? null}
         />
       ) : activeTab === 'mount' ? (
         <div className="space-y-5">
@@ -429,6 +447,7 @@ const CourseManager: React.FC = () => {
           onMountingChanged={refreshMounted}
           readOnly={isHistoricalPeriod}
           setupUnlocked={setupUnlocked}
+          initialLevel={defaultAssignLevel}
         />
       )}
     </div>

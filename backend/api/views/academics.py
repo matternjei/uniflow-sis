@@ -6,7 +6,7 @@ from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from django.db.models import Q
 from django.db import transaction, IntegrityError
 from django.utils import timezone as tz
@@ -126,6 +126,60 @@ def _enforce_hod_registration_scope(user, student, offerings):
             programme_dept = _programme_department_name(programme_id)
             if not programme_dept or hod_dept.casefold() != programme_dept.casefold():
                 raise PermissionDenied('HODs may manage registrations only for programmes in their department.')
+
+
+def _enforce_hod_student_scope(user, student):
+    if not _in_group(user, 'HOD') or _in_group(user, 'Admin', 'Registrar'):
+        return
+    hod_dept = _hod_department_name(user)
+    student_dept = (getattr(student, 'department', '') or '').strip()
+    if not hod_dept or not student_dept or hod_dept.casefold() != student_dept.casefold():
+        raise PermissionDenied('HODs may manage only students in their department.')
+
+
+def _academic_year_start(academic_year: str) -> int:
+    return int(str(academic_year).split('/')[0])
+
+
+def _programme_keys(raw_programme_id: str) -> set[str]:
+    raw = str(raw_programme_id or '').strip()
+    keys = {raw.casefold()} if raw else set()
+    programme = None
+    if raw.isdigit():
+        programme = Programme.objects.filter(pk=int(raw)).first()
+    if programme is None and raw:
+        programme = Programme.objects.filter(legacy_firestore_id=raw).first()
+    if programme is None and raw:
+        programme = Programme.objects.filter(name__iexact=raw).first()
+    if programme is not None:
+        keys.update(
+            value.casefold()
+            for value in [
+                str(programme.pk),
+                programme.name,
+                programme.legacy_firestore_id or '',
+            ]
+            if value
+        )
+    return keys
+
+
+def _student_matches_offering_cohort(student, offering):
+    if int(getattr(student, 'level', 0) or 0) != int(getattr(offering, 'level', 0) or 0):
+        return False
+    offering_programme = str(getattr(offering, 'programme_id', '') or '').strip()
+    if not offering_programme:
+        return True
+    return bool(_programme_keys(getattr(student, 'program', '') or '') & _programme_keys(offering_programme))
+
+
+def _validation_detail(exc):
+    detail = getattr(exc, 'detail', str(exc))
+    if isinstance(detail, list) and detail:
+        return str(detail[0])
+    if isinstance(detail, dict) and 'detail' in detail:
+        return str(detail['detail'])
+    return str(detail)
 
 
 class CourseViewSet(viewsets.ModelViewSet):
@@ -781,7 +835,16 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
                 )
 
         from api.services import RegistrationService
-        RegistrationService().validate_registration_eligibility(profile, semester_id)
+        registration_service = RegistrationService()
+        try:
+            registration_service.validate_registration_eligibility(profile, semester_id)
+            clearance_state = registration_service.validate_registration_clearance(
+                profile,
+                semester_id,
+                'REGULAR',
+            )
+        except ValidationError as exc:
+            return Response({'detail': _validation_detail(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         from api.models.governance import Hold
         if Hold.objects.filter(student=profile, is_active=True).exists():
@@ -796,7 +859,11 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
                     {'detail': f'Course registration is currently closed for {offering.course.code}.'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            if offering.registration_deadline and tz.now() > offering.registration_deadline:
+            if (
+                not clearance_state.get('late_mode')
+                and offering.registration_deadline
+                and tz.now() > offering.registration_deadline
+            ):
                 return Response(
                     {'detail': f'The registration deadline for {offering.course.code} has passed.'},
                     status=status.HTTP_400_BAD_REQUEST,
@@ -880,7 +947,17 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
         # the student's bill status. It honours the legacy `fee_gate_enabled`
         # feature flag as an ops kill-switch.
         from api.services import RegistrationService
-        RegistrationService().validate_registration_eligibility(student, semester_id)
+        registration_service = RegistrationService()
+        registration_type = serializer.validated_data.get('registration_type') or 'REGULAR'
+        try:
+            registration_service.validate_registration_eligibility(student, semester_id)
+            clearance_state = registration_service.validate_registration_clearance(
+                student,
+                semester_id,
+                registration_type,
+            )
+        except ValidationError as exc:
+            return Response({'detail': _validation_detail(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         # ── Active holds gate ────────────────────────────────────────────────
         from api.models.governance import Hold
@@ -897,7 +974,11 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
                 {'detail': 'Course registration is currently closed for this offering.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if offering.registration_deadline and tz.now() > offering.registration_deadline:
+        if (
+            not clearance_state.get('late_mode')
+            and offering.registration_deadline
+            and tz.now() > offering.registration_deadline
+        ):
             return Response(
                 {
                     'detail': (
@@ -956,6 +1037,224 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
 
 
 # ─── Phase 2–7 ViewSets ─────────────────────────────────────────────────────
+
+class RegistrationClearanceViewSet(viewsets.ModelViewSet):
+    serializer_class = RegistrationClearanceSerializer
+    permission_classes = [
+        require_uniflow_permission('registrations.manage_clearances'),
+        IsAdminOrHOD,
+    ]
+    filter_backends = [filters.OrderingFilter]
+    ordering_fields = ['updated_at', 'created_at', 'status', 'registration_type']
+    ordering = ['-updated_at']
+
+    def get_permissions(self):
+        if self.action == 'effective':
+            return [IsAuthenticated()]
+        return [
+            require_uniflow_permission('registrations.manage_clearances')(),
+            IsAdminOrHOD(),
+        ]
+
+    def get_queryset(self):
+        qs = RegistrationClearance.objects.select_related(
+            'student__user',
+            'academic_config',
+            'granted_by',
+        )
+        academic_config_id = self.request.query_params.get('academic_config_id') or self.request.query_params.get('academic_config')
+        if academic_config_id:
+            qs = qs.filter(academic_config_id=academic_config_id)
+        registration_type = (self.request.query_params.get('registration_type') or '').upper()
+        if registration_type:
+            qs = qs.filter(registration_type=registration_type)
+        status_param = (self.request.query_params.get('status') or '').upper()
+        if status_param:
+            qs = qs.filter(status=status_param)
+        student_id = self.request.query_params.get('student') or self.request.query_params.get('student_id')
+        if student_id:
+            qs = qs.filter(Q(student__student_id=student_id) | Q(student_id=student_id))
+        if _in_group(self.request.user, 'HOD') and not _in_group(self.request.user, 'Admin'):
+            dept = _hod_department_name(self.request.user)
+            return qs.filter(student__department__iexact=dept) if dept else RegistrationClearance.objects.none()
+        return qs
+
+    def perform_create(self, serializer):
+        _enforce_hod_student_scope(self.request.user, serializer.validated_data['student'])
+        serializer.save()
+
+    def perform_update(self, serializer):
+        _enforce_hod_student_scope(self.request.user, serializer.instance.student)
+        serializer.save(granted_by=self.request.user)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        _enforce_hod_student_scope(request.user, instance.student)
+        return super().destroy(request, *args, **kwargs)
+
+    def _config(self, request):
+        config_id = (
+            request.query_params.get('academic_config_id')
+            or request.query_params.get('academic_config')
+            or request.data.get('academic_config')
+            or request.data.get('academic_config_id')
+        )
+        if not config_id:
+            return None
+        return AcademicConfig.objects.filter(pk=config_id).first()
+
+    def _pending_students(self, config, registration_type):
+        start_year = _academic_year_start(config.academic_year)
+        offerings = list(
+            CourseOffering.objects
+            .filter(year=start_year, semester=config.semester, semester_type='REGULAR')
+            .select_related('course')
+        )
+        if _in_group(self.request.user, 'HOD') and not _in_group(self.request.user, 'Admin'):
+            dept = _hod_department_name(self.request.user)
+            offerings = [
+                offering for offering in offerings
+                if dept and (getattr(offering.course, 'department', '') or '').casefold() == dept.casefold()
+            ]
+        students = StudentProfile.objects.select_related('user').filter(status='Active')
+        if _in_group(self.request.user, 'HOD') and not _in_group(self.request.user, 'Admin'):
+            dept = _hod_department_name(self.request.user)
+            students = students.filter(department__iexact=dept) if dept else StudentProfile.objects.none()
+
+        cohort_ids = set()
+        for student in students:
+            if any(_student_matches_offering_cohort(student, offering) for offering in offerings):
+                cohort_ids.add(student.pk)
+
+        registered_ids = set(
+            CourseRegistration.objects.filter(
+                student_id__in=cohort_ids,
+                registration_type=registration_type,
+                offering__year=start_year,
+                offering__semester=config.semester,
+                offering__semester_type='REGULAR',
+            ).values_list('student_id', flat=True)
+        )
+        has_record_ids = set(
+            RegistrationClearance.objects.filter(
+                academic_config=config,
+                registration_type=registration_type,
+                student_id__in=cohort_ids,
+            ).values_list('student_id', flat=True)
+        )
+        pending_ids = cohort_ids - registered_ids - has_record_ids
+        return (
+            StudentProfile.objects.select_related('user')
+            .filter(pk__in=pending_ids)
+            .order_by('level', 'program', 'student_id')
+        )
+
+    @action(detail=False, methods=['get'], url_path='pending')
+    def pending(self, request):
+        config = self._config(request)
+        if not config:
+            return Response({'detail': 'academic_config_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        registration_type = (request.query_params.get('registration_type') or 'REGULAR').upper()
+        if registration_type not in {'REGULAR', 'TRAIL'}:
+            return Response({'detail': 'registration_type must be REGULAR or TRAIL.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not config.late_registration_mode:
+            return Response({'count': 0, 'students': []})
+        data = [
+            {
+                'id': student.pk,
+                'student_id': student.student_id,
+                'name': student.user.get_full_name() or student.user.username or student.student_id,
+                'department': student.department,
+                'program': student.program,
+                'level': student.level,
+            }
+            for student in self._pending_students(config, registration_type)
+        ]
+        return Response({'count': len(data), 'students': data})
+
+    @action(detail=False, methods=['get'], url_path='effective')
+    def effective(self, request):
+        config = self._config(request)
+        if not config:
+            return Response({'detail': 'academic_config_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        registration_type = (request.query_params.get('registration_type') or 'REGULAR').upper()
+        if registration_type not in {'REGULAR', 'TRAIL'}:
+            return Response({'detail': 'registration_type must be REGULAR or TRAIL.'}, status=status.HTTP_400_BAD_REQUEST)
+        raw_student = request.query_params.get('student') or request.query_params.get('student_id')
+        profile = None
+        if raw_student and _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
+            q = Q(student_id=raw_student)
+            if str(raw_student).isdigit():
+                q |= Q(pk=int(raw_student))
+            profile = StudentProfile.objects.filter(q).first()
+        if profile is None:
+            profile = _student_profile_for_user(request.user)
+        if profile is None:
+            return Response({'detail': 'Student profile not found.'}, status=status.HTTP_404_NOT_FOUND)
+        _enforce_hod_student_scope(request.user, profile)
+
+        clearance = RegistrationClearance.objects.filter(
+            student=profile,
+            academic_config=config,
+            registration_type=registration_type,
+        ).first()
+        semester_id = f"{config.academic_year.replace('/', '_')}_{config.semester}"
+        from api.services import RegistrationService
+        has_registration = RegistrationService().existing_registration_exists(
+            profile,
+            semester_id,
+            registration_type,
+        )
+        decision = 'NORMAL'
+        if clearance and clearance.status == 'DENIED':
+            decision = 'DENIED'
+        elif config.late_registration_mode and has_registration:
+            decision = 'LOCKED'
+        elif config.late_registration_mode and clearance and clearance.status == 'CLEARED':
+            decision = 'CLEARED'
+        elif config.late_registration_mode:
+            decision = 'PENDING'
+        return Response({
+            'decision': decision,
+            'late_mode': config.late_registration_mode,
+            'has_registration': has_registration,
+            'status': clearance.status if clearance else '',
+            'reason': clearance.reason if clearance else '',
+        })
+
+    @action(detail=False, methods=['post'], url_path='bulk')
+    @transaction.atomic
+    def bulk(self, request):
+        config = self._config(request)
+        student_ids = request.data.get('student_ids') or []
+        registration_type = (request.data.get('registration_type') or 'REGULAR').upper()
+        status_value = (request.data.get('status') or '').upper()
+        reason = request.data.get('reason') or ''
+        if not config:
+            return Response({'detail': 'Academic config not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if registration_type not in {'REGULAR', 'TRAIL'}:
+            return Response({'detail': 'registration_type must be REGULAR or TRAIL.'}, status=status.HTTP_400_BAD_REQUEST)
+        if status_value not in {'CLEARED', 'DENIED'}:
+            return Response({'detail': 'status must be CLEARED or DENIED.'}, status=status.HTTP_400_BAD_REQUEST)
+        touched = []
+        for student in StudentProfile.objects.select_related('user').filter(pk__in=student_ids):
+            _enforce_hod_student_scope(request.user, student)
+            clearance, _ = RegistrationClearance.objects.update_or_create(
+                student=student,
+                academic_config=config,
+                registration_type=registration_type,
+                defaults={
+                    'status': status_value,
+                    'reason': reason,
+                    'granted_by': request.user,
+                },
+            )
+            touched.append(clearance)
+        return Response({
+            'updated': len(touched),
+            'records': RegistrationClearanceSerializer(touched, many=True).data,
+        })
+
 
 class DepartmentViewSet(viewsets.ModelViewSet):
     queryset = Department.objects.select_related('hod').all()
@@ -1103,6 +1402,8 @@ class AcademicConfigViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve', 'current', 'latest'):
             return [IsAuthenticated()]
+        if self.action == 'late_registration_mode':
+            return [HasUniFlowPermission('academics.manage_sessions'), IsAdminGroup()]
         return [HasUniFlowPermission('academics.manage_config'), IsAdminGroup()]
 
     def update(self, request, *args, **kwargs):
@@ -1129,6 +1430,24 @@ class AcademicConfigViewSet(viewsets.ModelViewSet):
     def partial_update(self, request, *args, **kwargs):
         kwargs['partial'] = True
         return self.update(request, *args, **kwargs)
+
+    @action(detail=True, methods=['post'], url_path='late-registration-mode')
+    def late_registration_mode(self, request, pk=None):
+        cfg = self.get_object()
+        enabled = request.data.get('enabled', request.data.get('late_registration_mode'))
+        if isinstance(enabled, str):
+            enabled = enabled.lower() in ('1', 'true', 'yes', 'on')
+        enabled = bool(enabled)
+        cfg.late_registration_mode = enabled
+        cfg.late_registration_enabled_at = tz.now() if enabled else None
+        cfg.late_registration_enabled_by = request.user if enabled else None
+        cfg.save(update_fields=[
+            'late_registration_mode',
+            'late_registration_enabled_at',
+            'late_registration_enabled_by',
+            'updated_at',
+        ])
+        return Response(AcademicConfigSerializer(cfg).data)
 
     @action(detail=False, methods=['get'], url_path='current')
     def current(self, request):

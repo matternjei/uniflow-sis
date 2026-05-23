@@ -43,6 +43,7 @@ const pathLabels: Record<string, string> = {
   '/hostels': 'Hostel Management',
   '/privacy': 'Privacy & Data',
   '/course-manager': 'Course Manager',
+  '/late-registration-clearance': 'Late Registration',
   // Admin namespace + children
   '/admin': 'Administration',
   '/admin/departments': 'Departments',

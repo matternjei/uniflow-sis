@@ -22,10 +22,10 @@ export interface TileDef {
 }
 
 export const SEMESTER_TILES: ReadonlyArray<TileDef> = [
-  { key: 'sem1-regular', semNum: 1, type: 'REGULAR', label: 'Semester 1',  sub: 'Regular' },
-  { key: 'sem2-regular', semNum: 2, type: 'REGULAR', label: 'Semester 2',  sub: 'Regular' },
-  { key: 'sem1-resit',   semNum: 1, type: 'RESIT',   label: 'Sem 1 Resit', sub: 'Make-up' },
-  { key: 'sem2-resit',   semNum: 2, type: 'RESIT',   label: 'Sem 2 Resit', sub: 'Make-up' },
+  { key: 'sem1-regular', semNum: 1, type: 'REGULAR', label: 'FIRST SEMESTER (REGULAR)',  sub: 'Regular' },
+  { key: 'sem2-regular', semNum: 2, type: 'REGULAR', label: 'SECOND SEMESTER (REGULAR)', sub: 'Regular' },
+  { key: 'sem1-resit',   semNum: 1, type: 'RESIT',   label: 'FIRST SEMESTER (RESIT)',    sub: 'Make-up' },
+  { key: 'sem2-resit',   semNum: 2, type: 'RESIT',   label: 'SECOND SEMESTER (RESIT)',   sub: 'Make-up' },
 ] as const;
 
 export type TileState =
@@ -63,6 +63,24 @@ function ordinalWord(n: number): string {
   return String(n);
 }
 
+export function canonicalSemesterLabel(
+  semesterNumber: number,
+  semesterType: 'REGULAR' | 'RESIT' | 'NO RESIT',
+): string {
+  return `${ordinalWord(semesterNumber)} SEMESTER (${semesterType})`;
+}
+
+export function semesterSlotDisplayLabel(
+  semesterNumber: number,
+  semesterType: 'REGULAR' | 'RESIT',
+  exists: boolean,
+): string {
+  if (!exists && semesterType === 'RESIT') {
+    return canonicalSemesterLabel(semesterNumber, 'NO RESIT');
+  }
+  return canonicalSemesterLabel(semesterNumber, semesterType);
+}
+
 /**
  * Compute the canonical CreateSemesterPayload for a given session + tile +
  * existing semesters list. Returns `null` if the tile key is unknown.
@@ -79,8 +97,7 @@ export function deriveSemesterDefaults(
   const tile = SEMESTER_TILES.find((t) => t.key === tileKey);
   if (!tile) return null;
 
-  const word = ordinalWord(tile.semNum);
-  const label = tile.type === 'RESIT' ? `${word} SEMESTER RESIT` : `${word} SEMESTER`;
+  const label = canonicalSemesterLabel(tile.semNum, tile.type);
 
   const maxSeq = sessionSemesters.reduce((m, s) => Math.max(m, s.sequence), 0);
   const sequence = maxSeq + 1;

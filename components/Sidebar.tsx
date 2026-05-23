@@ -118,6 +118,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
   const canGraduation = canRoute([UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL], ['students.graduate']);
   const canNmcManagement = canRoute([UserRole.ADMIN, UserRole.HOD], ['students.manage_nmc']);
   const canCourseManager = canRoute([UserRole.ADMIN, UserRole.HOD], ['academics.manage_courses', 'academics.manage_programmes', 'academics.manage_mounting', 'academics.manage_semesters']);
+  const canLateRegistrationClearance = canRoute([UserRole.ADMIN, UserRole.HOD], ['registrations.manage_clearances']);
   const canClinicalPostings = canRoute([UserRole.ADMIN, UserRole.HOD], ['clinical.manage_postings']);
   const canClinicalFacilities = canRoute([UserRole.ADMIN, UserRole.HOD], ['clinical.manage_facilities']);
   const canClinicalAttendance = canRoute([UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR], ['clinical.record_attendance']);
@@ -136,7 +137,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
   const canSystemSettings = canRoute([UserRole.ADMIN], ['system.settings']);
   const canAccommodation = canRoute([UserRole.ADMIN], ['accommodation.manage_hostels', 'accommodation.manage_rooms', 'accommodation.manage_allocations']);
   const showManagementMenu = !isTutor && (
-    isAdmin || isHOD || canApprovals || canPromotions || canCourseManager
+    isAdmin || isHOD || canApprovals || canPromotions || canCourseManager || canLateRegistrationClearance
     || canAttendance || canClinicalPostings || canClinicalFacilities || canClinicalAttendance
     || canClinicalSkills || canClinicalOsce || canFinance || canStudentGovernance
     || canEarlyWarning || canAcademicSetup || canPromotionRules || canAuditLog
@@ -162,7 +163,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
   useEffect(() => {
     const path = location.pathname;
     const getRouteGroup = (): string | null => {
-      if (['/courses', '/results-entry', '/resit-management', '/attendance', '/academic-setup', '/tutor-analytics', '/approvals', '/published-results', '/returned-results', '/timetable', '/exam-timetable', '/calendar'].some(p => path.startsWith(p))) return 'academics';
+      if (['/courses', '/results-entry', '/resit-management', '/attendance', '/academic-setup', '/course-manager', '/late-registration-clearance', '/tutor-analytics', '/approvals', '/published-results', '/returned-results', '/timetable', '/exam-timetable', '/calendar'].some(p => path.startsWith(p))) return 'academics';
       if (['/results', '/admin/requests', '/past-records', '/admin/transcript/generate'].some(p => path.startsWith(p))) return 'records';
       if (['/student-directory', '/student-analytics', '/promotions', '/clearance', '/graduation', '/nmc-management'].some(p => path.startsWith(p))) return 'students';
       if (['/clinical'].some(p => path.startsWith(p))) return 'clinical';
@@ -394,7 +395,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
               <>
                 <div className="my-4 border-t border-[#bec9c5]/60 dark:border-slate-800 mx-4"></div>
                 
-                {(isAdmin || isHOD || canAcademicSetup || canCourseManager || canResultEntry || canAttendance || canApprovals) && (
+                {(isAdmin || isHOD || canAcademicSetup || canCourseManager || canLateRegistrationClearance || canResultEntry || canAttendance || canApprovals) && (
                   <NavGroup title="Academics" icon="fa-solid fa-school" isExpanded={openGroup === 'academics'} onToggle={() => toggleGroup('academics')}>
                     {canAcademicSetup && (
                       <NavItem to="/academic-setup" icon="fa-solid fa-screwdriver-wrench" label="Academic Setup" isActive={isActive('/academic-setup')} onClose={onClose} />
@@ -402,6 +403,9 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
                     {canCourseManager && <FeatureGuard feature="staff_course_mounting">
                       <NavItem to="/course-manager" icon="fa-solid fa-chalkboard-user" label="Course Manager" isActive={isActive('/course-manager')} onClose={onClose} />
                     </FeatureGuard>}
+                    {canLateRegistrationClearance && (
+                      <NavItem to="/late-registration-clearance" icon="fa-solid fa-user-clock" label="Late Registration" isActive={isActive('/late-registration-clearance')} onClose={onClose} />
+                    )}
                     {(isAdmin || isHOD) && <NavItem to="/registration-status" icon="fa-solid fa-list-check" label="Registration Status" isActive={isActive('/registration-status')} onClose={onClose} />}
                     {(isAdmin || isHOD) && <NavItem to="/exam-register" icon="fa-solid fa-file-signature" label="Exam Register" isActive={isActive('/exam-register')} onClose={onClose} />}
                     <NavItem to="/timetable" icon="fa-solid fa-calendar-week" label="Timetable" isActive={isActive('/timetable')} onClose={onClose} />

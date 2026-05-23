@@ -68,6 +68,7 @@ const CurriculumMap       = lazy(() => import('./pages/CurriculumMap'));
 const CourseCatalog       = lazy(() => import('./pages/CourseCatalog'));
 const ExamTimetable       = lazy(() => import('./pages/ExamTimetable'));
 const CourseManager       = lazy(() => import('./pages/CourseManager'));
+const LateRegistrationClearance = lazy(() => import('./pages/LateRegistrationClearance'));
 const FeeManagement       = lazy(() => import('./pages/FeeManagement'));
 const HoldsManagement     = lazy(() => import('./pages/HoldsManagement'));
 const PaymentManagement   = lazy(() => import('./pages/PaymentManagement'));
@@ -226,6 +227,7 @@ const AppRoutes = () => {
           <Route path="curriculum-map" element={<RoleRoute allowed={[UserRole.ADMIN]}><CurriculumMap /></RoleRoute>} />
           <Route path="admin/course-catalog" element={<RoleRoute allowed={[UserRole.ADMIN]}><CourseCatalog /></RoleRoute>} />
           <Route path="course-manager" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]} permissions={['academics.manage_courses', 'academics.manage_programmes', 'academics.manage_mounting', 'academics.manage_semesters']}><CourseManager /></RoleRoute>} />
+          <Route path="late-registration-clearance" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]} permissions={['registrations.manage_clearances']}><LateRegistrationClearance /></RoleRoute>} />
           <Route path="exam-timetable" element={<CurrentStudentRoute><ExamTimetable /></CurrentStudentRoute>} />
           <Route path="admin/fees" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]} permissions={['fees.manage_catalog', 'fees.manage_bills', 'fees.manage_bill_items']}><FeeManagement /></RoleRoute>} />
           <Route path="admin/holds" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]} permissions={['students.manage_holds']}><HoldsManagement /></RoleRoute>} />
