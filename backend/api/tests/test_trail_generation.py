@@ -19,6 +19,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from api.models.academics import AcademicSession, Course, Semester
+from api.models.notifications import AppNotification
 from api.models.results import AcademicResult, ResitMount, ResitRegistration
 from api.models.students import StudentProfile
 from api.models.system import AuditLog
@@ -69,6 +70,7 @@ class GenerateTrailRegistrationsServiceTests(TestCase):
         AcademicResult.objects.all().delete()
         ResitMount.objects.all().delete()
         ResitRegistration.objects.all().delete()
+        AppNotification.objects.all().delete()
 
         _make_course('NUR101', 'Anatomy')
         _make_course('NUR102', 'Physio')
@@ -114,6 +116,34 @@ class GenerateTrailRegistrationsServiceTests(TestCase):
             AuditLog.objects.filter(action='AUTO_TRAIL_GENERATION').count(), 1
         )
 
+    def test_commit_creates_one_notification_per_student(self):
+        _publish_failed(self.s1, 'NUR102', 'F')
+
+        result = AutomationService().generate_trail_registrations(
+            source_semester_id=SOURCE_SEM,
+            target_semester_id=TARGET_SEM,
+        )
+
+        self.assertEqual(result['notifications_created'], 2)
+        notifications = AppNotification.objects.filter(
+            title='Resit registration available',
+            link_to='/courses',
+            type='SYSTEM',
+        )
+        self.assertEqual(notifications.count(), 2)
+
+        by_user = {n.user_id: n for n in notifications}
+        self.assertIn(self.s1.user.username, by_user)
+        self.assertIn(self.s2.user.username, by_user)
+        self.assertEqual(
+            by_user[self.s1.user.username].message,
+            'Your resit registration is available for NUR101, NUR102.',
+        )
+        self.assertEqual(
+            by_user[self.s2.user.username].message,
+            'Your resit registration is available for NUR101.',
+        )
+
     def test_rerun_is_idempotent(self):
         AutomationService().generate_trail_registrations(
             source_semester_id=SOURCE_SEM, target_semester_id=TARGET_SEM,
@@ -123,7 +153,12 @@ class GenerateTrailRegistrationsServiceTests(TestCase):
         )
         self.assertEqual(result['created_mounts'], [])
         self.assertEqual(result['created_registrations'], [])
+        self.assertEqual(result['notifications_created'], 0)
         self.assertCountEqual(result['skipped_registrations'], ['TR001', 'TR002'])
+        self.assertEqual(
+            AppNotification.objects.filter(title='Resit registration available').count(),
+            2,
+        )
         preview = AutomationService().generate_trail_registrations(
             source_semester_id=SOURCE_SEM,
             target_semester_id=TARGET_SEM,
@@ -139,6 +174,33 @@ class GenerateTrailRegistrationsServiceTests(TestCase):
             ResitRegistration.objects.filter(
                 resit_mount__semester_id=TARGET_SEM,
             ).count(), 2,
+        )
+
+    def test_rerun_notifies_only_new_registration(self):
+        AutomationService().generate_trail_registrations(
+            source_semester_id=SOURCE_SEM,
+            target_semester_id=TARGET_SEM,
+        )
+        _publish_failed(self.s1, 'NUR102', 'F')
+
+        result = AutomationService().generate_trail_registrations(
+            source_semester_id=SOURCE_SEM,
+            target_semester_id=TARGET_SEM,
+        )
+
+        self.assertEqual(result['notifications_created'], 1)
+        self.assertEqual(
+            AppNotification.objects.filter(title='Resit registration available').count(),
+            3,
+        )
+        latest = AppNotification.objects.filter(
+            user_id=self.s1.user.username,
+            title='Resit registration available',
+        ).order_by('-created_at').first()
+        self.assertIsNotNone(latest)
+        self.assertEqual(
+            latest.message,
+            'Your resit registration is available for NUR102.',
         )
 
     def test_passing_results_are_ignored(self):
@@ -247,6 +309,7 @@ class GenerateTrailsEndpointTests(TestCase):
         AcademicResult.objects.all().delete()
         ResitMount.objects.all().delete()
         ResitRegistration.objects.all().delete()
+        AppNotification.objects.all().delete()
         _make_course('NUR201', 'Pharma')
         s = _make_student('EP020', email='ep020@ntcbolga.edu')
         _publish_failed(s, 'NUR201', 'F')

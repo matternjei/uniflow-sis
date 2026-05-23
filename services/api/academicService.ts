@@ -166,9 +166,24 @@ export async function getRegistrationCounts(): Promise<Record<string, number>> {
 
 // ─── Academic Config ─────────────────────────────────────────────────────────
 
+function mapAcademicConfig(raw: Record<string, unknown>): AcademicConfig {
+    return {
+        ...(raw as unknown as AcademicConfig),
+        academicYear: String(raw.academicYear ?? raw.academic_year ?? ''),
+        semester: String(raw.semester ?? ''),
+        isOpen: Boolean(raw.isOpen ?? raw.is_open ?? false),
+        registrationCloseDate: (raw.registrationCloseDate ?? raw.registration_close_date ?? undefined) as string | undefined,
+        registrationOpenAt: (raw.registrationOpenAt ?? raw.registration_open_at ?? null) as string | null,
+        registrationCloseAt: (raw.registrationCloseAt ?? raw.registration_close_at ?? null) as string | null,
+        autoGateEnabled: Boolean(raw.autoGateEnabled ?? raw.auto_gate_enabled ?? false),
+        feeGateOpen: Boolean(raw.feeGateOpen ?? raw.fee_gate_open ?? false),
+        autoPublishOnFinalApproval: Boolean(raw.autoPublishOnFinalApproval ?? raw.auto_publish_on_final_approval ?? false),
+    };
+}
+
 export async function getAcademicConfig(): Promise<AcademicConfig | null> {
     try {
-        return await apiFetch<AcademicConfig>('/academic-config/current/');
+        return mapAcademicConfig(await apiFetch<Record<string, unknown>>('/academic-config/current/'));
     } catch (e: any) {
         if (e?.status === 404) return null;
         throw e;
@@ -177,7 +192,7 @@ export async function getAcademicConfig(): Promise<AcademicConfig | null> {
 
 export async function getLatestAcademicConfig(): Promise<AcademicConfig | null> {
     try {
-        return await apiFetch<AcademicConfig>('/academic-config/latest/');
+        return mapAcademicConfig(await apiFetch<Record<string, unknown>>('/academic-config/latest/'));
     } catch (e: any) {
         if (e?.status === 404) return null;
         throw e;

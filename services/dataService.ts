@@ -28,7 +28,7 @@ export { USE_DJANGO_BACKEND } from './api';
 export { ApiError } from './api';
 export type { BackendHealthResult } from './api';
 export { checkDjangoBackendHealth } from './api';
-export type { ResitMount, EligibilityResult, CourseResultReport, SemesterResultSummary, PublishedResultCourseSummary } from './api';
+export type { ResitMount, EligibilityResult, CourseResultReport, SemesterResultSummary, PublishedResultCourseSummary, BulkGraduationResponse } from './api';
 
 import * as django from './api';
 import * as polling from './subscriptionPolling';
@@ -207,6 +207,7 @@ export const promoteStudent = django.promoteStudent;
 export const demoteStudent = django.demoteStudent;
 export const checkGraduationEligibility = django.checkGraduationEligibility;
 export const graduateStudent = django.graduateStudent;
+export const bulkGraduateEligibleStudents = django.bulkGraduateEligibleStudents;
 export const updateStudentAcademicStanding = django.updateStudentAcademicStanding;
 
 
@@ -579,6 +580,7 @@ export const uploadServiceRequestDocument = django.uploadServiceRequestDocument;
 export const saveStudentRegistrations = django.saveStudentRegistrations;
 export const checkPrerequisitesMet = django.checkPrerequisitesMet;
 export const fetchStudentReferredCourses = django.fetchStudentReferredCourses;
+export const fetchStudentResitRegistrations = django.fetchStudentResitRegistrations;
 export const fetchStudentResitCourseIds = django.fetchStudentResitCourseIds;
 export const fetchCourseRegistrations = django.fetchCourseRegistrationsMap;
 

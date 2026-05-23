@@ -117,6 +117,15 @@ const styles = StyleSheet.create({
     cellCredits: { width: 50, textAlign: 'center' as const },
     cellType: { width: 60, textAlign: 'center' as const },
     cellStatus: { width: 70, textAlign: 'center' as const },
+    emptyMessage: {
+        borderWidth: 0.5,
+        borderColor: colors.slate200,
+        borderRadius: 2,
+        padding: 10,
+        color: colors.slate500,
+        fontSize: 8,
+        textAlign: 'center' as const,
+    },
     summaryBox: {
         flexDirection: 'row',
         justifyContent: 'flex-end',
@@ -197,6 +206,7 @@ interface CourseRegistrationPDFProps {
     academicYear: string;
     semester: string;
     courses: RegisteredCourse[];
+    registrationType?: 'REGULAR' | 'TRAIL' | 'RESIT';
     date: string;
 }
 
@@ -208,11 +218,23 @@ const CourseRegistrationPDF: React.FC<CourseRegistrationPDFProps> = ({
     academicYear,
     semester,
     courses,
+    registrationType,
     date,
 }) => {
-    const totalCredits = courses.reduce((sum, c) => sum + (c.credits || 0), 0);
-    const regularCourses = courses.filter(c => c.registrationType !== 'TRAIL');
-    const trailCourses = courses.filter(c => c.registrationType === 'TRAIL');
+    const isTrailCourse = (course: RegisteredCourse) =>
+        course.registrationType === 'TRAIL' || course.registrationType === 'RESIT';
+    const filteredCourses = registrationType === 'REGULAR'
+        ? courses.filter(c => !isTrailCourse(c))
+        : registrationType === 'TRAIL' || registrationType === 'RESIT'
+        ? courses.filter(isTrailCourse)
+        : courses;
+    const totalCredits = filteredCourses.reduce((sum, c) => sum + (c.credits || 0), 0);
+    const regularCourses = registrationType === 'TRAIL' || registrationType === 'RESIT'
+        ? []
+        : filteredCourses.filter(c => !isTrailCourse(c));
+    const trailCourses = registrationType === 'REGULAR'
+        ? []
+        : filteredCourses.filter(isTrailCourse);
 
     const renderTable = (items: RegisteredCourse[], startIndex: number = 1) => (
         <View>
@@ -300,11 +322,18 @@ const CourseRegistrationPDF: React.FC<CourseRegistrationPDFProps> = ({
                     </>
                 )}
 
+                {filteredCourses.length === 0 && (
+                    <>
+                        <Text style={styles.sectionTitle}>Registered Courses</Text>
+                        <Text style={styles.emptyMessage}>No courses registered.</Text>
+                    </>
+                )}
+
                 {/* Summary */}
                 <View style={styles.summaryBox}>
                     <View style={styles.summaryItem}>
                         <Text style={styles.summaryLabel}>Total Courses</Text>
-                        <Text style={styles.summaryValue}>{courses.length}</Text>
+                        <Text style={styles.summaryValue}>{filteredCourses.length}</Text>
                     </View>
                     <View style={styles.summaryItem}>
                         <Text style={styles.summaryLabel}>Total Credits</Text>

@@ -22,11 +22,13 @@ import {
   fetchFullSchedule,
   fetchMountedCourses,
   fetchPendingResults,
+  fetchPrincipalPendingResults,
   fetchReturnedResultsForTutor,
   fetchSchedulesForCourses,
   fetchSessionConfig,
   fetchStudentAssessments,
   fetchStudentRegisteredCourseIds,
+  fetchStudentResitRegistrations,
   fetchStudentRegistrations,
   fetchStudentResults,
   fetchStudents,
@@ -48,6 +50,7 @@ import StudentAnalyticsSummary from '../components/dashboard/StudentAnalyticsSum
 type PortalTone = 'teal' | 'amber' | 'red' | 'green' | 'indigo';
 
 const academicYearStart = (value?: string | number | null) => String(value || '').split('/')[0];
+const normalizeStatus = (value?: string | null) => String(value || '').replace(/\s+/g, '_').toUpperCase();
 
 const roleLabels: Record<string, string> = {
   [UserRole.ADMIN]: 'System Administrator',
@@ -171,6 +174,7 @@ const Dashboard: React.FC = () => {
   const [studentProfile, setStudentProfile] = useState<Student | null>(null);
   const [pendingEvalCount, setPendingEvalCount] = useState(0);
   const [evalGateActive, setEvalGateActive] = useState(false);
+  const [resitRegistrationCount, setResitRegistrationCount] = useState(0);
   const [connectionStatus, setConnectionStatus] = useState<{
     db: 'CHECKING' | 'ONLINE' | 'OFFLINE';
     api: 'CHECKING' | 'ONLINE' | 'OFFLINE';
@@ -298,16 +302,20 @@ const Dashboard: React.FC = () => {
           if (!config) {
             setIsRegistered(false);
             setShowRegistrationNotice(false);
+            setResitRegistrationCount(0);
             setUpcomingExams([]);
             processScheduleQueue([]);
             return;
           }
           const studentForRegistration = profile || user;
           const studentLevel = Number((studentForRegistration as any)?.level || 0);
-          const [regIds, mountedData] = await Promise.all([
+          const studentIdentifier = profile?.studentId || user.id;
+          const [regIds, mountedData, resitRegistrations] = await Promise.all([
             fetchStudentRegisteredCourseIds(user.id, config.academicYear, config.semester, studentLevel || undefined),
             fetchMountedCourses().catch(() => ({ instances: [] as CourseOffering[] })),
+            fetchStudentResitRegistrations(studentIdentifier, config.academicYear, config.semester).catch(() => []),
           ]);
+          setResitRegistrationCount(resitRegistrations.length);
           const currentLevelOfferings = (mountedData.instances || []).filter((offering: any) =>
             offering.academicYear === config.academicYear &&
             String(offering.semester) === String(config.semester) &&
@@ -323,7 +331,6 @@ const Dashboard: React.FC = () => {
           setUpcomingExams(exams.filter(e => e.date >= today).sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)).slice(0, 5));
 
           if (featureFlags.student_lecturer_assessment) {
-            const studentIdentifier = profile?.studentId || user.id;
             const [assessConfig, mounted, registrations, submitted] = await Promise.all([
               fetchAssessmentConfig(),
               fetchMountedCourses(),
@@ -360,6 +367,7 @@ const Dashboard: React.FC = () => {
         } catch (error) {
           console.error('Failed to check registration status', error);
           setShowRegistrationNotice(false);
+          setResitRegistrationCount(0);
           processScheduleQueue([]);
         }
       } else {
@@ -446,7 +454,14 @@ const Dashboard: React.FC = () => {
     const loadApprovals = async () => {
       let resultsItems: any[] = [];
       try {
-        const results = await fetchPendingResults();
+        const results = isPrincipal
+          ? (await fetchPrincipalPendingResults()).filter(r => normalizeStatus(r.status) === ResultStatus.DEPT_APPROVED)
+          : isAdmin
+          ? [
+              ...(await fetchPendingResults()),
+              ...(await fetchPrincipalPendingResults()),
+            ]
+          : await fetchPendingResults();
         resultsItems = results.map(r => ({
           id: r.id,
           type: 'RESULT',
@@ -457,6 +472,7 @@ const Dashboard: React.FC = () => {
       } catch (error) {
         console.error('Error loading pending results', error);
       }
+      setPendingApprovals(resultsItems);
 
       unsubscribeReqs = subscribeToAllRequests(reqs => {
         const pendingReqs = reqs.filter(r => r.status === 'PENDING').map(r => ({
@@ -466,7 +482,7 @@ const Dashboard: React.FC = () => {
           subtitle: `${r.studentName || 'Student'} (${r.studentId})`,
           link: '/admin/requests',
         }));
-        setPendingApprovals([...pendingReqs, ...resultsItems].slice(0, 8));
+        setPendingApprovals([...pendingReqs, ...resultsItems]);
       });
     };
 
@@ -581,6 +597,20 @@ const Dashboard: React.FC = () => {
                     isRegistered={isRegistered}
                   />
                 </div>
+              )}
+              {resitRegistrationCount > 0 && (
+                <Panel className="mb-6 border-indigo-200 bg-indigo-50 p-5 dark:border-indigo-800 dark:bg-indigo-900/20">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                    <IconBubble icon="fa-solid fa-rotate-right" tone="indigo" />
+                    <div className="flex-1">
+                      <h3 className="font-semibold text-indigo-900 dark:text-indigo-200">
+                        {resitRegistrationCount} resit course{resitRegistrationCount === 1 ? '' : 's'} registered
+                      </h3>
+                      <p className="text-sm text-indigo-800 dark:text-indigo-300">Your resit registration is available.</p>
+                    </div>
+                    <Button variant="primary" size="sm" onClick={() => go('/courses')} className="!rounded-xl !bg-[#004f45]">View Registration</Button>
+                  </div>
+                </Panel>
               )}
               {featureFlags.student_lecturer_assessment && evalGateActive && pendingEvalCount > 0 && (
                 <Panel className="mb-6 border-amber-200 bg-amber-50 p-5 dark:border-amber-800 dark:bg-amber-900/20">

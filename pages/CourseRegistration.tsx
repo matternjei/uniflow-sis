@@ -14,7 +14,7 @@ import {
     saveStudentRegistrations,
     subscribeToStudentRegistrations,
     fetchStudentReferredCourses,
-    fetchStudentResitCourseIds,
+    fetchStudentResitRegistrations,
     fetchSessionConfig,
     saveSessionConfig,
     checkPrerequisitesMet,
@@ -29,6 +29,7 @@ import { getCurrentAcademicYear } from '../utils/dateUtils';
 import RegistrationStatus from '../components/dashboard/RegistrationStatus';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Card, EmptyState, Select } from '../components/ui';
+import type { StudentResitRegistrationInfo } from '../services/api/studentService';
 
 /**
  * Live countdown to the earliest active registration deadline.
@@ -118,6 +119,7 @@ const CourseRegistration: React.FC = () => {
   const [referredCourses, setReferredCourses] = useState<AcademicResult[]>([]);
   const [activeResitMounts, setActiveResitMounts] = useState<ResitMountRecord[]>([]);
   const [selectedResitCourses, setSelectedResitCourses] = useState<string[]>([]);
+  const [resitRegistrations, setResitRegistrations] = useState<StudentResitRegistrationInfo[]>([]);
   const [resitRegistered, setResitRegistered] = useState(false);
   const [resitProcessing, setResitProcessing] = useState(false);
 
@@ -212,13 +214,13 @@ const CourseRegistration: React.FC = () => {
               const resitSemIdForResit = `${semIdForResit}_RESIT`;
               const [
                   referredRaw,
-                  existingResitIds,
+                  existingResitRegistrations,
                   currentSemResults,
                   regularTokenResitMounts,
                   resitTokenResitMounts,
               ] = await Promise.all([
                   fetchStudentReferredCourses(user.id),
-                  fetchStudentResitCourseIds(user.id, activeYear, activeSem),
+                  fetchStudentResitRegistrations(user.id, activeYear, activeSem),
                   getResults({ semester_id: semIdForResit }),
                   import('../services/api').then(m => m.getActiveResitMounts(semIdForResit)),
                   import('../services/api').then(m => m.getActiveResitMounts(resitSemIdForResit)),
@@ -262,10 +264,36 @@ const CourseRegistration: React.FC = () => {
               // Combine both sets
               currentSemCourseCodes.forEach(code => registeredCourseCodes.add(code));
               
+              const registeredResitCodes = new Set(
+                  existingResitRegistrations
+                      .map(reg => reg.courseCode)
+                      .filter(Boolean)
+              );
+              setResitRegistrations(existingResitRegistrations);
+
               const filteredReferred = referredRaw.filter(r => !registeredCourseCodes.has(r.courseCode));
-              setReferredCourses(filteredReferred);
+              const referredByCode = new Map(filteredReferred.map(result => [result.courseCode, result]));
+              for (const reg of existingResitRegistrations) {
+                  if (!referredByCode.has(reg.courseCode)) {
+                      referredByCode.set(reg.courseCode, {
+                          id: reg.originalResultId || reg.id,
+                          studentId: user.id,
+                          studentName: user.name || '',
+                          courseCode: reg.courseCode,
+                          courseTitle: reg.courseTitle,
+                          score: typeof reg.originalScore === 'number' ? reg.originalScore : 0,
+                          grade: reg.originalGrade || 'E',
+                          status: 'PUBLISHED',
+                          semesterId: reg.originalSemesterId,
+                          mountId: reg.originalMountId,
+                          isActiveForGpa: true,
+                      } as AcademicResult);
+                  }
+              }
+              const displayReferred = Array.from(referredByCode.values());
+              setReferredCourses(displayReferred);
               const carriedCodes = new Set(
-                  filteredReferred
+                  displayReferred
                       .filter(r => r.isCarriedForward)
                       .map(r => r.courseCode)
                       .filter(Boolean)
@@ -283,12 +311,17 @@ const CourseRegistration: React.FC = () => {
                       setSelectedCourses(prev => Array.from(new Set([...prev, ...carriedCourseIds])));
                   }
               }
-              if (existingResitIds.length > 0) {
+              if (existingResitRegistrations.length > 0) {
                   setResitRegistered(true);
-                  setSelectedResitCourses(existingResitIds);
+                  setSelectedResitCourses(
+                      catalogData
+                          .filter(course => registeredResitCodes.has(course.course.code))
+                          .map(course => course.id)
+                  );
               } else {
                   setResitRegistered(false);
                   setSelectedResitCourses([]);
+                  setResitRegistrations([]);
               }
           }
           return { academicYear: activeYear, semester: activeSem };
@@ -463,6 +496,7 @@ const CourseRegistration: React.FC = () => {
           );
           showToast('Resit registration submitted!');
           setResitRegistered(true);
+          await loadGlobalData();
       } catch (e: any) {
           showToast(`Resit registration failed: ${e?.message || 'Please try again.'}`, 'error');
       } finally {
@@ -542,6 +576,60 @@ const CourseRegistration: React.FC = () => {
         .filter(c => selectedCourses.includes(c.id))
         .reduce((sum, c) => sum + c.course.credits, 0);
   }, [selectedCourses, courseCatalog]);
+
+  const regularPdfCourses = useMemo(() => selectedCourses.map(cId => {
+      const off = courseCatalog.find(o => o.id === cId);
+      return {
+          courseCode: off?.course?.code || cId,
+          courseTitle: off?.course?.title || 'Unknown',
+          credits: off?.course?.credits || 0,
+          type: off?.type || 'CORE',
+          registrationType: RegistrationType.REGULAR,
+          registrationStatus: 'REGISTERED',
+      };
+  }), [selectedCourses, courseCatalog]);
+
+  const resitPdfCourses = useMemo(() => resitRegistrations.map(reg => {
+      const off = courseCatalog.find(o => o.course?.code === reg.courseCode);
+      return {
+          courseCode: reg.courseCode,
+          courseTitle: reg.courseTitle || off?.course?.title || 'Unknown',
+          credits: off?.course?.credits || 0,
+          type: off?.type || 'TRAIL',
+          registrationType: RegistrationType.TRAIL,
+          registrationStatus: 'REGISTERED',
+      };
+  }), [resitRegistrations, courseCatalog]);
+
+  const downloadRegistrationPdf = async (
+      courses: typeof regularPdfCourses,
+      registrationType: RegistrationType.REGULAR | RegistrationType.TRAIL | RegistrationType.RESIT,
+      filename: string,
+  ) => {
+      const [{ pdf }, { default: CourseRegistrationPDF }] = await Promise.all([
+          import('@react-pdf/renderer'),
+          import('../components/pdf/CourseRegistrationPDF'),
+      ]);
+      const blob = await pdf(
+          <CourseRegistrationPDF
+              studentName={user?.name || ''}
+              studentId={user?.id || ''}
+              programme={user?.program || user?.department || ''}
+              level={(user as any)?.level || '100'}
+              academicYear={masterConfig.academicYear}
+              semester={masterConfig.semester}
+              courses={courses}
+              registrationType={registrationType}
+              date={new Date().toLocaleDateString('en-GB')}
+          />
+      ).toBlob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+  };
 
   if (!hasLoaded) return <div className="p-20 text-center animate-pulse font-bold text-slate-400">Loading courses...</div>;
 
@@ -712,41 +800,11 @@ const CourseRegistration: React.FC = () => {
                             variant="ghost"
                             size="sm"
                             icon="fa-solid fa-file-pdf"
-                            onClick={async () => {
-                                const regCourses = selectedCourses.map(cId => {
-                                    const off = courseCatalog.find(o => o.id === cId);
-                                    return {
-                                        courseCode: off?.course?.code || cId,
-                                        courseTitle: off?.course?.title || 'Unknown',
-                                        credits: off?.course?.credits || 0,
-                                        type: off?.type || 'CORE',
-                                        registrationType: 'REGULAR',
-                                        registrationStatus: 'REGISTERED',
-                                    };
-                                });
-                                const [{ pdf }, { default: CourseRegistrationPDF }] = await Promise.all([
-                                    import('@react-pdf/renderer'),
-                                    import('../components/pdf/CourseRegistrationPDF'),
-                                ]);
-                                const blob = await pdf(
-                                    <CourseRegistrationPDF
-                                        studentName={user?.name || ''}
-                                        studentId={user?.id || ''}
-                                        programme={user?.program || user?.department || ''}
-                                        level={(user as any)?.level || '100'}
-                                        academicYear={masterConfig.academicYear}
-                                        semester={masterConfig.semester}
-                                        courses={regCourses}
-                                        date={new Date().toLocaleDateString('en-GB')}
-                                    />
-                                ).toBlob();
-                                const url = URL.createObjectURL(blob);
-                                const a = document.createElement('a');
-                                a.href = url;
-                                a.download = `Registration_${user?.id}_${masterConfig.semester}.pdf`;
-                                a.click();
-                                URL.revokeObjectURL(url);
-                            }}
+                            onClick={() => downloadRegistrationPdf(
+                                regularPdfCourses,
+                                RegistrationType.REGULAR,
+                                `Registration_${user?.id}_${masterConfig.semester}.pdf`,
+                            )}
                             className="text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-900/20"
                         >
                             Download Registration PDF
@@ -784,76 +842,101 @@ const CourseRegistration: React.FC = () => {
         )}
 
         {/* RESIT / TRAIL REGISTRATION SECTION */}
-        {!configMode && user?.role === UserRole.STUDENT && referredCourses.length > 0 && (
-            <div className="space-y-4 animate-slide-up">
-                <div className="flex items-center gap-3">
-                    <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
-                    <Badge variant="warning" size="md" className="text-[10px] font-black uppercase tracking-widest">
-                        Resit Registration
-                    </Badge>
-                    <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
-                </div>
-
-                <div className="bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800 rounded-2xl p-5 space-y-4">
-                    <div className="flex items-start gap-3">
-                        <i className="fa-solid fa-triangle-exclamation text-amber-500 mt-0.5"></i>
+        {!configMode && user?.role === UserRole.STUDENT && (resitRegistered || referredCourses.length > 0) && (
+            resitRegistered ? (
+                <div className="bg-emerald-50 dark:bg-emerald-900/20 border-l-4 border-emerald-500 p-4 rounded-r-lg mb-6 flex flex-col gap-4 animate-slide-up shadow-sm sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-start gap-4">
+                        <div className="bg-emerald-100 dark:bg-emerald-900/50 p-2 rounded-full text-emerald-600 dark:text-emerald-400 shrink-0">
+                            <i className="fa-solid fa-circle-check text-lg"></i>
+                        </div>
                         <div>
-                            <p className="text-sm font-bold text-amber-800 dark:text-amber-300">You have {referredCourses.length} referred course{referredCourses.length !== 1 ? 's' : ''}</p>
-                            <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
-                                Resit scores are capped at 50% (grade D). Select courses mounted this semester to register as TRAIL.
+                            <h4 className="font-bold text-emerald-900 dark:text-emerald-100">Resit Registration Complete</h4>
+                            <p className="text-sm text-emerald-800 dark:text-emerald-300 mt-1 leading-relaxed">
+                                {resitRegistrations.length > 0
+                                    ? `${resitRegistrations.length} resit course${resitRegistrations.length === 1 ? '' : 's'} registered for Semester ${masterConfig.semester}`
+                                    : 'No resit courses registered'}
                             </p>
                         </div>
                     </div>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        icon="fa-solid fa-file-pdf"
+                        onClick={() => downloadRegistrationPdf(
+                            resitPdfCourses,
+                            RegistrationType.TRAIL,
+                            `Resit_Registration_${user?.id}_${masterConfig.semester}.pdf`,
+                        )}
+                        className="text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-900/20 sm:self-center"
+                    >
+                        Download Resit Registration PDF
+                    </Button>
+                </div>
+            ) : (
+                <div className="space-y-4 animate-slide-up">
+                    <div className="flex items-center gap-3">
+                        <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
+                        <Badge variant="warning" size="md" className="text-[10px] font-black uppercase tracking-widest">
+                            Resit Registration
+                        </Badge>
+                        <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
+                    </div>
 
-                    {resitOfferings.length === 0 ? (
-                        <div className="text-center py-6 text-sm text-slate-400 font-medium">
-                            <i className="fa-solid fa-calendar-xmark text-2xl mb-2 block"></i>
-                            None of your referred courses are mounted this semester.
-                        </div>
-                    ) : (
-                        <>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                                {resitOfferings.map(offering => {
-                                    const isChosen = selectedResitCourses.includes(offering.id);
-                                    const referred = referredCourses.find(r => r.courseCode === offering.course.code);
-                                    return (
-                                        <div
-                                            key={offering.id}
-                                            onClick={() => {
-                                                if (resitRegistered) return;
-                                                setSelectedResitCourses(prev =>
-                                                    prev.includes(offering.id)
-                                                        ? prev.filter(id => id !== offering.id)
-                                                        : [...prev, offering.id]
-                                                );
-                                            }}
-                                            className={`p-4 rounded-xl border-2 cursor-pointer transition-all ${
-                                                isChosen
-                                                    ? 'border-amber-500 bg-amber-50 dark:bg-amber-900/20 shadow-md'
-                                                    : 'border-[#bec9c5] bg-white dark:bg-slate-800 hover:border-amber-300'
-                                            } ${resitRegistered ? 'pointer-events-none opacity-80' : ''}`}
-                                        >
-                                            <div className="flex justify-between items-start mb-2">
-                                                <span className="text-[9px] font-mono font-bold text-slate-400">{offering.course.code}</span>
-                                                <Badge variant={referred?.grade === 'F' ? 'danger' : 'warning'} size="sm" className="text-[9px] font-black uppercase">
-                                                    Grade {referred?.grade ?? '\u2013'}
-                                                </Badge>
-                                            </div>
-                                            <p className="text-sm font-bold text-slate-900 dark:text-white leading-tight line-clamp-2">{offering.course.title}</p>
-                                            <div className="flex items-center gap-2 mt-3">
-                                                <div className={`h-4 w-4 rounded border-2 flex items-center justify-center transition-colors ${isChosen ? 'bg-amber-500 border-amber-500' : 'border-slate-300'}`}>
-                                                    {isChosen && <i className="fa-solid fa-check text-white text-[8px]"></i>}
-                                                </div>
-                                                <span className="text-[10px] font-bold text-slate-500">
-                                                    {resitRegistered ? 'Registered' : isChosen ? 'Selected for Resit' : 'Click to Select'}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    );
-                                })}
+                    <div className="bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800 rounded-2xl p-5 space-y-4">
+                        <div className="flex items-start gap-3">
+                            <i className="fa-solid fa-triangle-exclamation text-amber-500 mt-0.5"></i>
+                            <div>
+                                <p className="text-sm font-bold text-amber-800 dark:text-amber-300">You have {referredCourses.length} referred course{referredCourses.length !== 1 ? 's' : ''}</p>
                             </div>
+                        </div>
 
-                            {!resitRegistered && (
+                        {resitOfferings.length === 0 ? (
+                            <div className="text-center py-6 text-sm text-slate-400 font-medium">
+                                <i className="fa-solid fa-calendar-xmark text-2xl mb-2 block"></i>
+                                None of your referred courses are mounted this semester.
+                            </div>
+                        ) : (
+                            <>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                                    {resitOfferings.map(offering => {
+                                        const isChosen = selectedResitCourses.includes(offering.id);
+                                        const referred = referredCourses.find(r => r.courseCode === offering.course.code);
+                                        return (
+                                            <div
+                                                key={offering.id}
+                                                onClick={() => {
+                                                    setSelectedResitCourses(prev =>
+                                                        prev.includes(offering.id)
+                                                            ? prev.filter(id => id !== offering.id)
+                                                            : [...prev, offering.id]
+                                                    );
+                                                }}
+                                                className={`p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                                                    isChosen
+                                                        ? 'border-amber-500 bg-amber-50 dark:bg-amber-900/20 shadow-md'
+                                                        : 'border-[#bec9c5] bg-white dark:bg-slate-800 hover:border-amber-300'
+                                                }`}
+                                            >
+                                                <div className="flex justify-between items-start mb-2">
+                                                    <span className="text-[9px] font-mono font-bold text-slate-400">{offering.course.code}</span>
+                                                    <Badge variant={referred?.grade === 'F' ? 'danger' : 'warning'} size="sm" className="text-[9px] font-black uppercase">
+                                                        Grade {referred?.grade ?? '\u2013'}
+                                                    </Badge>
+                                                </div>
+                                                <p className="text-sm font-bold text-slate-900 dark:text-white leading-tight line-clamp-2">{offering.course.title}</p>
+                                                <div className="flex items-center gap-2 mt-3">
+                                                    <div className={`h-4 w-4 rounded border-2 flex items-center justify-center transition-colors ${isChosen ? 'bg-amber-500 border-amber-500' : 'border-slate-300'}`}>
+                                                        {isChosen && <i className="fa-solid fa-check text-white text-[8px]"></i>}
+                                                    </div>
+                                                    <span className="text-[10px] font-bold text-slate-500">
+                                                        {isChosen ? 'Selected for Resit' : 'Click to Select'}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+
                                 <Button
                                     variant="primary"
                                     size="lg"
@@ -865,34 +948,26 @@ const CourseRegistration: React.FC = () => {
                                 >
                                     Register for Resit ({selectedResitCourses.length})
                                 </Button>
-                            )}
+                            </>
+                        )}
 
-                            {resitRegistered && (
-                                <div className="flex items-center gap-2 text-emerald-600 font-bold text-sm">
-                                    <i className="fa-solid fa-circle-check"></i>
-                                    Resit registration confirmed — scores will be capped at 50%.
+                        {referredCourses.filter(r => !resitOfferings.some(o => o.course.code === r.courseCode)).length > 0 && (
+                            <div className="border-t border-amber-200 dark:border-amber-800 pt-3 mt-2">
+                                <p className="text-[10px] font-black text-amber-600 uppercase tracking-widest mb-2">Not available this semester</p>
+                                <div className="flex flex-wrap gap-2">
+                                    {referredCourses
+                                        .filter(r => !resitOfferings.some(o => o.course.code === r.courseCode))
+                                        .map(r => (
+                                            <Badge key={r.id} variant="neutral" size="sm" className="text-[10px] font-bold">
+                                                {r.courseCode} (Grade {r.grade})
+                                            </Badge>
+                                        ))}
                                 </div>
-                            )}
-                        </>
-                    )}
-
-                    {/* Unmounted referred courses (informational) */}
-                    {referredCourses.filter(r => !resitOfferings.some(o => o.course.code === r.courseCode)).length > 0 && (
-                        <div className="border-t border-amber-200 dark:border-amber-800 pt-3 mt-2">
-                            <p className="text-[10px] font-black text-amber-600 uppercase tracking-widest mb-2">Not available this semester</p>
-                            <div className="flex flex-wrap gap-2">
-                                {referredCourses
-                                    .filter(r => !resitOfferings.some(o => o.course.code === r.courseCode))
-                                    .map(r => (
-                                        <Badge key={r.id} variant="neutral" size="sm" className="text-[10px] font-bold">
-                                            {r.courseCode} (Grade {r.grade})
-                                        </Badge>
-                                    ))}
                             </div>
-                        </div>
-                    )}
+                        )}
+                    </div>
                 </div>
-            </div>
+            )
         )}
 
         {/* TUTOR VIEW — shows assigned courses with semester filter, student counts, and result entry links */}
@@ -992,8 +1067,8 @@ const CourseRegistration: React.FC = () => {
             );
         })()}
 
-        {/* STUDENT / ADMIN COURSE GRID — hidden from tutors and config mode */}
-        {!configMode && user?.role !== UserRole.TUTOR && (
+        {/* STUDENT / ADMIN COURSE GRID — hidden from tutors, config mode, and completed student registrations */}
+        {!configMode && user?.role !== UserRole.TUTOR && !isRegisteredInSession && (
         <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 ${(isExpired || isRegisteredInSession) ? 'opacity-75' : ''}`}>
             {displayedCourses.map(offering => {
                 const isSelected = selectedCourses.includes(offering.id);

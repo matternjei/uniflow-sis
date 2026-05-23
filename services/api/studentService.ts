@@ -210,26 +210,62 @@ export async function fetchStudentReferredCourses(studentId: string): Promise<Ac
     );
 }
 
-export async function fetchStudentResitCourseIds(
+export interface StudentResitRegistrationInfo {
+    id: string;
+    resitMountId: string;
+    courseCode: string;
+    courseTitle: string;
+    semesterId: string;
+    originalResultId: string;
+    originalScore?: number;
+    originalGrade: string;
+    originalMountId: string;
+    originalSemesterId: string;
+}
+
+export async function fetchStudentResitRegistrations(
     studentId: string,
     academicYear?: string,
     semester?: string,
-): Promise<string[]> {
+): Promise<StudentResitRegistrationInfo[]> {
     const regs = await fetchList<Record<string, unknown>>('/resit-registrations/');
     const regularToken = academicYear && semester
         ? `${academicYear.replace('/', '_')}_${semester}`
         : '';
     const resitToken = regularToken ? `${regularToken}_RESIT` : '';
+
     return regs
         .filter((r: any) => {
             const mount = r.resitMountDetail || r.resit_mount_detail || {};
-            if (studentId && r.studentIdNumber && r.studentIdNumber !== studentId) return false;
             if (regularToken || resitToken) {
                 const semesterId = mount.semesterId || mount.semester_id || '';
                 if (semesterId !== regularToken && semesterId !== resitToken) return false;
             }
             return true;
         })
-        .map((r: any) => String(r.resitMount || r.resit_mount || ''))
-        .filter(Boolean);
+        .map((r: any) => {
+            const mount = r.resitMountDetail || r.resit_mount_detail || {};
+            return {
+                id: String(r.id || ''),
+                resitMountId: String(r.resitMount || r.resit_mount || ''),
+                courseCode: String(mount.courseCode || mount.course_code || r.originalCourseCode || r.original_course_code || ''),
+                courseTitle: String(mount.courseTitle || mount.course_title || ''),
+                semesterId: String(mount.semesterId || mount.semester_id || ''),
+                originalResultId: String(r.originalResult || r.original_result || ''),
+                originalScore: r.originalScore ?? r.original_score,
+                originalGrade: String(r.originalGrade || r.original_grade || ''),
+                originalMountId: String(r.originalMountId || r.original_mount_id || ''),
+                originalSemesterId: String(r.originalSemesterId || r.original_semester_id || ''),
+            };
+        })
+        .filter(reg => reg.resitMountId && reg.courseCode);
+}
+
+export async function fetchStudentResitCourseIds(
+    studentId: string,
+    academicYear?: string,
+    semester?: string,
+): Promise<string[]> {
+    const regs = await fetchStudentResitRegistrations(studentId, academicYear, semester);
+    return regs.map(reg => reg.resitMountId);
 }

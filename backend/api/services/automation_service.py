@@ -31,6 +31,7 @@ from api.models.academics import AcademicConfig, Programme, Semester
 from api.models.clinical import ClinicalAttendance
 from api.models.finance import StudentBill
 from api.models.governance import ClearanceItem, ClearanceRecord, Hold
+from api.models.notifications import AppNotification
 from api.models.results import AcademicResult, ResitMount, ResitRegistration
 from api.models.students import StudentProfile
 from api.models.system import AuditLog
@@ -228,7 +229,7 @@ class AutomationService(BaseService):
                 status='PUBLISHED',
             )
             .filter(Q(score__lt=50) | Q(grade__in=['E', 'F']) | Q(grade_letter__in=['E', 'F']))
-            .select_related('student')
+            .select_related('student__user')
         )
 
         # Cache existing target-semester mounts by course_code (active only).
@@ -259,6 +260,11 @@ class AutomationService(BaseService):
             plan_registrations.append({
                 'student_id': result.student.student_id,
                 'student_pk': result.student_id,
+                'notification_user_id': (
+                    result.student.user.username
+                    if result.student.user_id and result.student.user
+                    else result.student.student_id
+                ),
                 'course_code': result.course_code,
                 'original_result_id': result.id,
                 'registration_existing': (
@@ -297,6 +303,7 @@ class AutomationService(BaseService):
         created_mounts: list[str] = []
         created_registrations: list[str] = []
         skipped_registrations: list[str] = []
+        new_courses_by_student: dict[str, set[str]] = {}
 
         with transaction.atomic():
             for course_code, info in plan_mounts.items():
@@ -328,10 +335,28 @@ class AutomationService(BaseService):
                 )
                 existing_regs.add(key)
                 created_registrations.append(entry['student_id'])
+                user_id = entry['notification_user_id'] or entry['student_id']
+                new_courses_by_student.setdefault(user_id, set()).add(entry['course_code'])
+
+            if new_courses_by_student:
+                AppNotification.objects.bulk_create([
+                    AppNotification(
+                        user_id=user_id,
+                        title='Resit registration available',
+                        message=(
+                            'Your resit registration is available for '
+                            f'{", ".join(sorted(course_codes))}.'
+                        ),
+                        type='SYSTEM',
+                        link_to='/courses',
+                    )
+                    for user_id, course_codes in new_courses_by_student.items()
+                ])
 
         summary['created_mounts'] = created_mounts
         summary['created_registrations'] = created_registrations
         summary['skipped_registrations'] = skipped_registrations
+        summary['notifications_created'] = len(new_courses_by_student)
         audit_system(
             action='AUTO_TRAIL_GENERATION',
             task_name='generate_trail_registrations',
