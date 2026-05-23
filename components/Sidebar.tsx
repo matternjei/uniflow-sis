@@ -261,7 +261,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
           {/* P3 — Active-session pill, visible to every role. Mirrors the
               ActiveSessionBanner on each role's dashboard so the two surfaces
               never disagree about what is "current". */}
-          {(() => {
+          {!isAlumni && (() => {
             const { year, semester, isOpen } = formatActiveSession(currentConfig);
             const hasConfig = !!currentConfig?.academicYear;
             return (
@@ -511,7 +511,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
                   {user?.name}
                 </p>
                 <p className="text-sm uppercase font-bold text-slate-500 dark:text-slate-400 truncate tracking-wider">
-                  {user?.role}
+                  {isAlumni ? 'ALUMNI' : user?.role}
                 </p>
               </div>
             </div>

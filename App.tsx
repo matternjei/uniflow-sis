@@ -146,6 +146,16 @@ const RoleRoute = ({
   return <>{children}</>;
 };
 
+const DocumentRequestsRoute = () => {
+  const { user } = useAuth();
+  const student = user as Student | null;
+  const isAlumniStudent = user?.role === UserRole.STUDENT && student?.status === 'Alumni';
+  const isStaffRequestsUser = canAccessRoleOrPermission(user, [UserRole.ADMIN, UserRole.HOD]);
+
+  if (!isAlumniStudent && !isStaffRequestsUser) return <Navigate to="/" replace />;
+  return <TranscriptRequests />;
+};
+
 const ClinicalSkillsRoute = ({ children }: { children: ReactNode }) => {
   const { user } = useAuth();
   const { flags, isLoading } = useFeatures();
@@ -181,7 +191,7 @@ const AppRoutes = () => {
           <Route path="results-entry" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR]} permissions={['results.enter_ca', 'results.enter_exam']}><ResultsEntry /></RoleRoute>} />
           <Route path="resit-management" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]} permissions={['academics.manage_sessions', 'academics.manage_config']}><ResitManagement /></RoleRoute>} />
           <Route path="attendance" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.TUTOR]} permissions={['attendance.record', 'attendance.view_summary', 'attendance.debarment_check', 'attendance.manage_corrections']}><Attendance /></RoleRoute>} />
-          <Route path="requests" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><TranscriptRequests /></RoleRoute>} />
+          <Route path="requests" element={<DocumentRequestsRoute />} />
           <Route path="approvals" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]} permissions={['results.approve_dept', 'results.approve_principal', 'results.publish']}><Approvals /></RoleRoute>} />
           <Route path="promotions" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]} permissions={['students.promote', 'students.graduate', 'students.demote', 'students.update_standing']}><StudentPromotions /></RoleRoute>} />
           <Route path="staff-analytics" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]}><StaffAnalytics /></RoleRoute>} />
