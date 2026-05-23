@@ -526,7 +526,8 @@ export interface AnalyticsMetric {
 }
 
 export enum RequestType {
-  TRANSCRIPT = 'TRANSCRIPT',
+  INTERNATIONAL_TRANSCRIPT = 'INTERNATIONAL_TRANSCRIPT',
+  LOCAL_TRANSCRIPT = 'LOCAL_TRANSCRIPT',
   RECOMMENDATION = 'RECOMMENDATION',
   ENGLISH_PROFICIENCY = 'ENGLISH_PROFICIENCY'
 }
@@ -548,6 +549,7 @@ export interface ServiceRequest {
   status: RequestStatus;
   dateRequested: string;
   notes?: string;
+  rejectionReason?: string;
   documentUrl?: string; // Path to the uploaded PDF/Doc
   uploadedAt?: string;  // ISO timestamp of upload
   isAlumniRequest?: boolean; // true when submitted by an alumni user

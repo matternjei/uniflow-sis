@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, Student, GraduationRecord, NmcRecord, AcademicResult, ServiceRequest, RequestType, RequestStatus } from '../types';
@@ -8,9 +8,10 @@ import {
     getNmcRecord,
     fetchStudentResults,
     createRequest,
+    uploadServiceRequestDocument,
 } from '../services/dataService';
 import { useToast } from '../components/Toast';
-import { Badge, Button, PageLoader, Card, StatusPipeline } from '../components/ui';
+import { Badge, Button, PageLoader, Card, StatusPipeline, Modal } from '../components/ui';
 
 const AWARD_STYLES: Record<string, string> = {
     Distinction: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
@@ -32,6 +33,14 @@ const GRADE_COLORS: Record<string, string> = {
     D: 'text-orange-600', F: 'text-red-600',
 };
 
+type AlumniServiceOption = {
+    type: RequestType;
+    title: string;
+    description: string;
+    icon: string;
+    defaultNotes: string;
+};
+
 const AlumniPortal: React.FC = () => {
     const { user } = useAuth();
     const { showToast } = useToast();
@@ -49,6 +58,43 @@ const AlumniPortal: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [requestLoading, setRequestLoading] = useState(false);
     const [requestSuccess, setRequestSuccess] = useState<string | null>(null);
+    const [selectedService, setSelectedService] = useState<AlumniServiceOption | null>(null);
+    const [requestNotes, setRequestNotes] = useState('');
+    const [selectedFile, setSelectedFile] = useState<File | null>(null);
+    const [uploadProgress, setUploadProgress] = useState(0);
+    const [uploadError, setUploadError] = useState('');
+    const fileInputRef = useRef<HTMLInputElement>(null);
+
+    const alumniServices: AlumniServiceOption[] = [
+        {
+            type: RequestType.INTERNATIONAL_TRANSCRIPT,
+            title: 'International Transcript',
+            description: 'Transcript for international use',
+            icon: 'fa-solid fa-file-lines',
+            defaultNotes: 'International transcript request from alumni portal',
+        },
+        {
+            type: RequestType.LOCAL_TRANSCRIPT,
+            title: 'Local Transcript',
+            description: 'Transcript for local use',
+            icon: 'fa-solid fa-file-invoice',
+            defaultNotes: 'Local transcript request from alumni portal',
+        },
+        {
+            type: RequestType.RECOMMENDATION,
+            title: 'Verification Letter',
+            description: 'Certificate of completion / verification',
+            icon: 'fa-solid fa-stamp',
+            defaultNotes: 'Verification letter request from alumni portal',
+        },
+        {
+            type: RequestType.ENGLISH_PROFICIENCY,
+            title: 'English Proficiency',
+            description: 'English proficiency certificate',
+            icon: 'fa-solid fa-language',
+            defaultNotes: 'English proficiency certificate request from alumni portal',
+        },
+    ];
 
     useEffect(() => {
         const load = async () => {
@@ -92,6 +138,71 @@ const AlumniPortal: React.FC = () => {
             showToast('Failed to submit request: ' + (e as Error).message, 'error');
         } finally {
             setRequestLoading(false);
+        }
+    };
+
+    const resetRequestModal = () => {
+        setSelectedService(null);
+        setRequestNotes('');
+        setSelectedFile(null);
+        setUploadProgress(0);
+        setUploadError('');
+        if (fileInputRef.current) fileInputRef.current.value = '';
+    };
+
+    const openRequestModal = (service: AlumniServiceOption) => {
+        setRequestSuccess(null);
+        setSelectedService(service);
+        setRequestNotes('');
+        setSelectedFile(null);
+        setUploadProgress(0);
+        setUploadError('');
+        if (fileInputRef.current) fileInputRef.current.value = '';
+    };
+
+    const handleRequestSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!selectedService || requestLoading) return;
+
+        setRequestLoading(true);
+        setRequestSuccess(null);
+        setUploadError('');
+        const requestId = `req_${Date.now()}_${student.id}`;
+        let documentUrl: string | undefined;
+
+        try {
+            if (selectedFile) {
+                setUploadProgress(10);
+                documentUrl = await uploadServiceRequestDocument(requestId, selectedFile);
+                setUploadProgress(100);
+            }
+
+            const req: ServiceRequest = {
+                id: requestId,
+                studentId: student.id,
+                studentName: student.name,
+                department: student.department || 'General',
+                studentStatus: student.status,
+                type: selectedService.type,
+                status: RequestStatus.PENDING,
+                dateRequested: new Date().toISOString(),
+                notes: requestNotes.trim() || selectedService.defaultNotes || `Alumni request - ${student.name}`,
+                ...(documentUrl ? { documentUrl, uploadedAt: new Date().toISOString() } : {}),
+                isAlumniRequest: true,
+            };
+            await createRequest(req);
+            setRequestSuccess(`${selectedService.title} request submitted successfully.`);
+            resetRequestModal();
+            setTimeout(() => setRequestSuccess(null), 5000);
+        } catch (e) {
+            if (selectedFile && !documentUrl) {
+                setUploadError((e as Error).message || 'File upload failed.');
+            } else {
+                showToast('Failed to submit request: ' + (e as Error).message, 'error');
+            }
+        } finally {
+            setRequestLoading(false);
+            setUploadProgress(0);
         }
     };
 
@@ -311,50 +422,23 @@ const AlumniPortal: React.FC = () => {
                         )}
 
                         <div className="space-y-3">
-                            <button
-                                onClick={() => handleRequest(RequestType.TRANSCRIPT, 'Official transcript request from alumni portal')}
-                                disabled={requestLoading}
-                                className="w-full flex items-center justify-between px-4 py-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition text-left disabled:opacity-50"
-                            >
-                                <div className="flex items-center gap-3">
-                                    <i className="fa-solid fa-file-lines text-brand-600 w-5 text-center"></i>
-                                    <div>
-                                        <p className="text-sm font-medium text-slate-900 dark:text-white">Official Transcript</p>
-                                        <p className="text-xs text-slate-500">Request certified academic transcript</p>
+                            {alumniServices.map(service => (
+                                <button
+                                    key={service.type}
+                                    onClick={() => openRequestModal(service)}
+                                    disabled={requestLoading}
+                                    className="w-full flex items-center justify-between px-4 py-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition text-left disabled:opacity-50"
+                                >
+                                    <div className="flex items-center gap-3">
+                                        <i className={`${service.icon} text-brand-600 w-5 text-center`}></i>
+                                        <div>
+                                            <p className="text-sm font-medium text-slate-900 dark:text-white">{service.title}</p>
+                                            <p className="text-xs text-slate-500">{service.description}</p>
+                                        </div>
                                     </div>
-                                </div>
-                                <i className="fa-solid fa-chevron-right text-slate-400 text-xs"></i>
-                            </button>
-
-                            <button
-                                onClick={() => handleRequest(RequestType.RECOMMENDATION, 'Verification letter request from alumni portal')}
-                                disabled={requestLoading}
-                                className="w-full flex items-center justify-between px-4 py-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition text-left disabled:opacity-50"
-                            >
-                                <div className="flex items-center gap-3">
-                                    <i className="fa-solid fa-stamp text-brand-600 w-5 text-center"></i>
-                                    <div>
-                                        <p className="text-sm font-medium text-slate-900 dark:text-white">Verification Letter</p>
-                                        <p className="text-xs text-slate-500">Certificate of completion / verification</p>
-                                    </div>
-                                </div>
-                                <i className="fa-solid fa-chevron-right text-slate-400 text-xs"></i>
-                            </button>
-
-                            <button
-                                onClick={() => handleRequest(RequestType.ENGLISH_PROFICIENCY, 'English proficiency certificate request from alumni portal')}
-                                disabled={requestLoading}
-                                className="w-full flex items-center justify-between px-4 py-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition text-left disabled:opacity-50"
-                            >
-                                <div className="flex items-center gap-3">
-                                    <i className="fa-solid fa-language text-brand-600 w-5 text-center"></i>
-                                    <div>
-                                        <p className="text-sm font-medium text-slate-900 dark:text-white">English Proficiency</p>
-                                        <p className="text-xs text-slate-500">English proficiency certificate</p>
-                                    </div>
-                                </div>
-                                <i className="fa-solid fa-chevron-right text-slate-400 text-xs"></i>
-                            </button>
+                                    <i className="fa-solid fa-chevron-right text-slate-400 text-xs"></i>
+                                </button>
+                            ))}
                         </div>
                     </Card>
 
@@ -370,6 +454,99 @@ const AlumniPortal: React.FC = () => {
                     </div>
                 </div>
             </div>
+
+            <Modal
+                isOpen={!!selectedService}
+                onClose={requestLoading ? () => undefined : resetRequestModal}
+                title="New Alumni Request"
+                size="md"
+            >
+                {selectedService && (
+                    <form onSubmit={handleRequestSubmit} className="space-y-4">
+                        <div>
+                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                                Document Type
+                            </label>
+                            <div className="flex items-center gap-3 rounded-lg border border-brand-500 bg-brand-50 dark:bg-brand-900/20 px-4 py-3">
+                                <i className={`${selectedService.icon} text-brand-600 w-5 text-center`}></i>
+                                <div>
+                                    <p className="font-medium text-slate-900 dark:text-white">{selectedService.title}</p>
+                                    <p className="text-xs text-slate-500 dark:text-slate-400">{selectedService.description}</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                                Notes / Purpose
+                            </label>
+                            <textarea
+                                value={requestNotes}
+                                onChange={(e) => setRequestNotes(e.target.value)}
+                                className="w-full px-4 py-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:text-white"
+                                rows={3}
+                                placeholder="E.g. For job application, licensing, visa, or further studies..."
+                                disabled={requestLoading}
+                            />
+                        </div>
+
+                        <div>
+                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                                Supporting Document <span className="text-slate-400 font-normal">(optional - PDF or image, max 10 MB)</span>
+                            </label>
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept="application/pdf,image/*"
+                                disabled={requestLoading}
+                                onChange={(e) => {
+                                    setSelectedFile(e.target.files?.[0] ?? null);
+                                    setUploadError('');
+                                    setUploadProgress(0);
+                                }}
+                                className="w-full text-sm text-slate-500 dark:text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 dark:file:bg-slate-700 dark:file:text-slate-300"
+                            />
+                            {selectedFile && (
+                                <p className="mt-1 text-xs text-slate-500">
+                                    Selected: {selectedFile.name} ({(selectedFile.size / 1024).toFixed(0)} KB)
+                                </p>
+                            )}
+                            {uploadProgress > 0 && uploadProgress < 100 && (
+                                <div className="mt-2 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                    <div
+                                        className="h-full bg-brand-600 transition-all"
+                                        style={{ width: `${uploadProgress}%` }}
+                                    />
+                                </div>
+                            )}
+                            {uploadError && (
+                                <p className="mt-1 text-xs text-red-600 dark:text-red-400">{uploadError}</p>
+                            )}
+                        </div>
+
+                        <div className="pt-4 flex gap-3">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={resetRequestModal}
+                                disabled={requestLoading}
+                                className="flex-1"
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="submit"
+                                variant="primary"
+                                disabled={requestLoading}
+                                loading={requestLoading}
+                                className="flex-1"
+                            >
+                                {requestLoading && selectedFile ? 'Uploading...' : 'Submit Request'}
+                            </Button>
+                        </div>
+                    </form>
+                )}
+            </Modal>
         </div>
     );
 };

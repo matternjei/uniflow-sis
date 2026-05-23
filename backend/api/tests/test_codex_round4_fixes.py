@@ -24,7 +24,7 @@ from api.models import (
     StudentProfile, StaffProfile,
     Course, CourseOffering, CourseRegistration,
     AcademicConfig, AcademicResult,
-    Announcement, ServiceRequest, OnboardingChecklist,
+    Announcement, ServiceRequest, AppNotification, OnboardingChecklist,
     SmsLog, Hold,
     AcademicSession, Semester, StudentProgrammeYearHistory, AttendanceRecord,
 )
@@ -171,7 +171,7 @@ class ServiceRequestOwnershipTests(TestCase):
             '/api/v1/service-requests/',
             data={
                 'student': self.stu_b.id,
-                'type': 'TRANSCRIPT',
+                'type': 'INTERNATIONAL_TRANSCRIPT',
                 'notes': 'forged',
             },
             format='json',
@@ -185,7 +185,7 @@ class ServiceRequestOwnershipTests(TestCase):
         resp = self.client_a.post(
             '/api/v1/service-requests/',
             data={
-                'type': 'TRANSCRIPT',
+                'type': 'INTERNATIONAL_TRANSCRIPT',
                 'status': 'READY',
                 'document_url': 'https://evil.example/fake.pdf',
             },
@@ -199,7 +199,7 @@ class ServiceRequestOwnershipTests(TestCase):
     def test_student_cannot_patch_request_status_or_document(self):
         sr = ServiceRequest.objects.create(
             student=self.stu_a,
-            type='TRANSCRIPT',
+            type='INTERNATIONAL_TRANSCRIPT',
             status='PENDING',
         )
         resp = self.client_a.patch(
@@ -221,7 +221,7 @@ class ServiceRequestOwnershipTests(TestCase):
         admin.groups.add(admin_group)
         sr = ServiceRequest.objects.create(
             student=self.stu_a,
-            type='TRANSCRIPT',
+            type='INTERNATIONAL_TRANSCRIPT',
             status='PENDING',
         )
         client = APIClient()
@@ -247,7 +247,7 @@ class ServiceRequestOwnershipTests(TestCase):
             user=hod, firebase_uid='hod_nursing', role='HOD', department='Nursing',
         )
         own = ServiceRequest.objects.create(
-            student=self.stu_a, type='TRANSCRIPT', status='PENDING',
+            student=self.stu_a, type='INTERNATIONAL_TRANSCRIPT', status='PENDING',
         )
         ServiceRequest.objects.create(
             student=self.stu_b, type='RECOMMENDATION', status='PENDING',
@@ -268,7 +268,7 @@ class ServiceRequestOwnershipTests(TestCase):
         admin_group, _ = Group.objects.get_or_create(name='Admin')
         admin.groups.add(admin_group)
         ServiceRequest.objects.create(
-            student=self.stu_a, type='TRANSCRIPT', status='PENDING',
+            student=self.stu_a, type='INTERNATIONAL_TRANSCRIPT', status='PENDING',
         )
         client = APIClient()
         client.force_authenticate(user=admin)
@@ -281,6 +281,119 @@ class ServiceRequestOwnershipTests(TestCase):
         self.assertEqual(row['student_name'], 'A001')
         self.assertEqual(row['department'], 'Nursing')
         self.assertEqual(row['student_status'], 'Active')
+
+    def test_service_request_duplicate_active_same_type_is_rejected(self):
+        ServiceRequest.objects.create(
+            student=self.stu_a,
+            type='INTERNATIONAL_TRANSCRIPT',
+            status='PENDING',
+        )
+
+        resp = self.client_a.post(
+            '/api/v1/service-requests/',
+            data={'type': 'INTERNATIONAL_TRANSCRIPT'},
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, 400, msg=resp.content)
+        self.assertEqual(
+            ServiceRequest.objects.filter(
+                student=self.stu_a,
+                type='INTERNATIONAL_TRANSCRIPT',
+            ).count(),
+            1,
+        )
+
+    def test_service_request_duplicate_allowed_after_ready(self):
+        ServiceRequest.objects.create(
+            student=self.stu_a,
+            type='INTERNATIONAL_TRANSCRIPT',
+            status='READY',
+        )
+
+        resp = self.client_a.post(
+            '/api/v1/service-requests/',
+            data={'type': 'INTERNATIONAL_TRANSCRIPT'},
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, 201, msg=resp.content)
+        self.assertEqual(
+            ServiceRequest.objects.filter(
+                student=self.stu_a,
+                type='INTERNATIONAL_TRANSCRIPT',
+            ).count(),
+            2,
+        )
+
+    def test_service_request_local_and_international_transcript_are_separate_active_scopes(self):
+        ServiceRequest.objects.create(
+            student=self.stu_a,
+            type='INTERNATIONAL_TRANSCRIPT',
+            status='PROCESSING',
+        )
+
+        resp = self.client_a.post(
+            '/api/v1/service-requests/',
+            data={'type': 'LOCAL_TRANSCRIPT'},
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, 201, msg=resp.content)
+        self.assertTrue(
+            ServiceRequest.objects.filter(
+                student=self.stu_a,
+                type='LOCAL_TRANSCRIPT',
+                status='PENDING',
+            ).exists()
+        )
+
+    def test_service_request_staff_created_request_obeys_duplicate_rule(self):
+        admin = User.objects.create_user(username='admin_duplicate', password='x')
+        admin_group, _ = Group.objects.get_or_create(name='Admin')
+        admin.groups.add(admin_group)
+        ServiceRequest.objects.create(
+            student=self.stu_a,
+            type='LOCAL_TRANSCRIPT',
+            status='PROCESSING',
+        )
+        client = APIClient()
+        client.force_authenticate(user=admin)
+
+        resp = client.post(
+            '/api/v1/service-requests/',
+            data={'student_id': self.stu_a.student_id, 'type': 'LOCAL_TRANSCRIPT'},
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, 400, msg=resp.content)
+
+    def test_service_request_reject_saves_reason_and_notifies_student(self):
+        admin = User.objects.create_user(username='admin_reject', password='x')
+        admin_group, _ = Group.objects.get_or_create(name='Admin')
+        admin.groups.add(admin_group)
+        sr = ServiceRequest.objects.create(
+            student=self.stu_a,
+            type='LOCAL_TRANSCRIPT',
+            status='PENDING',
+        )
+        client = APIClient()
+        client.force_authenticate(user=admin)
+
+        resp = client.patch(
+            f'/api/v1/service-requests/{sr.id}/',
+            data={'status': 'REJECTED', 'rejection_reason': 'Missing payment receipt.'},
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, 200, msg=resp.content)
+        sr.refresh_from_db()
+        self.assertEqual(sr.status, 'REJECTED')
+        self.assertEqual(sr.rejection_reason, 'Missing payment receipt.')
+        note = AppNotification.objects.get(user_id='stu_a')
+        self.assertEqual(note.title, 'Request rejected')
+        self.assertEqual(note.link_to, '/requests')
+        self.assertIn('Missing payment receipt.', note.message)
 
 
 @override_settings(

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { UserRole } from '../types';
+import { Student, UserRole } from '../types';
 
 interface Action {
   icon: string;
@@ -38,6 +38,8 @@ const FloatingActionButton: React.FC = () => {
   const [open, setOpen] = useState(false);
 
   if (!user) return null;
+  const isAlumni = user.role === UserRole.STUDENT && (user as Student).status === 'Alumni';
+  if (isAlumni) return null;
   if (location.pathname.startsWith('/course-manager')) return null;
   const actions = roleActions[user.role] ?? [];
   if (actions.length === 0) return null;

@@ -32,10 +32,27 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
             and user.groups.filter(name__in=['Admin', 'HOD', 'Registrar']).exists()
         )
         if not can_manage:
-            for field_name in ['status', 'document_url', 'uploaded_at']:
+            for field_name in ['status', 'document_url', 'uploaded_at', 'rejection_reason']:
                 kwargs = extra_kwargs.setdefault(field_name, {})
                 kwargs['read_only'] = True
         return extra_kwargs
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        can_manage = bool(
+            user
+            and getattr(user, 'is_authenticated', False)
+            and user.groups.filter(name__in=['Admin', 'HOD', 'Registrar']).exists()
+        )
+        status = attrs.get('status', getattr(self.instance, 'status', None))
+        reason = attrs.get('rejection_reason', getattr(self.instance, 'rejection_reason', ''))
+        if can_manage and status == 'REJECTED' and not str(reason or '').strip():
+            raise serializers.ValidationError({
+                'rejection_reason': 'A rejection reason is required.'
+            })
+        return attrs
 
     def get_student_name(self, obj) -> str:
         if obj.student and obj.student.user:

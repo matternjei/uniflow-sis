@@ -1161,13 +1161,17 @@ class Command(BaseCommand):
         if not student:
             self.stats['service_requests']['skipped'] += 1
             return
+        request_type = self._str(d.get('type', 'INTERNATIONAL_TRANSCRIPT'))
+        if request_type == 'TRANSCRIPT':
+            request_type = 'INTERNATIONAL_TRANSCRIPT'
         ServiceRequest.objects.update_or_create(
             legacy_firestore_id=doc.id,
             defaults={
                 'student': student,
-                'type': self._str(d.get('type', 'TRANSCRIPT')),
+                'type': request_type,
                 'status': self._str(d.get('status', 'PENDING')),
                 'notes': self._str(d.get('notes')),
+                'rejection_reason': self._str(d.get('rejectionReason')),
                 'document_url': self._str(d.get('documentUrl')),
                 'is_alumni_request': bool(d.get('isAlumniRequest')),
             },
@@ -1176,11 +1180,14 @@ class Command(BaseCommand):
     def _migrate_request_types(self, doc):
         from api.models import RequestTypeConfig
         d = doc.to_dict()
+        name = self._str(d.get('name', doc.id))
+        if name == 'TRANSCRIPT':
+            name = 'INTERNATIONAL_TRANSCRIPT'
         RequestTypeConfig.objects.update_or_create(
             legacy_firestore_id=doc.id,
             defaults={
-                'name': self._str(d.get('name', doc.id)),
-                'label': self._str(d.get('label')),
+                'name': name,
+                'label': 'International Transcript' if name == 'INTERNATIONAL_TRANSCRIPT' else self._str(d.get('label')),
                 'description': self._str(d.get('description')),
                 'fee': self._float(d.get('fee')) if d.get('fee') else None,
                 'is_active': d.get('isActive', True),

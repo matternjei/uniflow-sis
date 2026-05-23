@@ -13,7 +13,8 @@ class ServiceRequest(models.Model):
     """Student service request (transcript, recommendation, etc.)."""
 
     TYPE_CHOICES = [
-        ('TRANSCRIPT', 'Transcript'),
+        ('INTERNATIONAL_TRANSCRIPT', 'International Transcript'),
+        ('LOCAL_TRANSCRIPT', 'Local Transcript'),
         ('RECOMMENDATION', 'Recommendation'),
         ('ENGLISH_PROFICIENCY', 'English Proficiency'),
     ]
@@ -32,6 +33,7 @@ class ServiceRequest(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
     date_requested = models.DateTimeField(auto_now_add=True)
     notes = models.TextField(blank=True)
+    rejection_reason = models.TextField(blank=True)
     document_url = models.URLField(max_length=500, blank=True)
     uploaded_at = models.DateTimeField(null=True, blank=True)
     is_alumni_request = models.BooleanField(default=False)
@@ -39,6 +41,13 @@ class ServiceRequest(models.Model):
 
     class Meta:
         ordering = ['-date_requested']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['student', 'type'],
+                condition=models.Q(status__in=['PENDING', 'PROCESSING']),
+                name='uniq_active_service_request_type',
+            ),
+        ]
 
     def __str__(self):
         return f'{self.type} — {self.student.student_id} ({self.status})'

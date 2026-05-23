@@ -3264,8 +3264,9 @@ export const checkResultHolds = async (
 export const fetchRequestTypes = async (): Promise<RequestTypeConfig[]> => {
     // Hard-coded defaults — used as fallback when the collection is empty or unreadable
     const defaults: RequestTypeConfig[] = [
-        { id: 'rt_transcript', name: 'TRANSCRIPT', label: 'Academic Transcript', description: 'Official or unofficial academic transcript', isActive: true, createdAt: new Date().toISOString() },
-        { id: 'rt_recommendation', name: 'RECOMMENDATION', label: 'Recommendation Letter', description: 'Letter of recommendation from faculty', isActive: true, createdAt: new Date().toISOString() },
+        { id: 'rt_international_transcript', name: 'INTERNATIONAL_TRANSCRIPT', label: 'International Transcript', description: 'Transcript for international use', isActive: true, createdAt: new Date().toISOString() },
+        { id: 'rt_local_transcript', name: 'LOCAL_TRANSCRIPT', label: 'Local Transcript', description: 'Transcript for local use', isActive: true, createdAt: new Date().toISOString() },
+        { id: 'rt_recommendation', name: 'RECOMMENDATION', label: 'Verification Letter', description: 'Certificate of completion or verification letter', isActive: true, createdAt: new Date().toISOString() },
         { id: 'rt_english_proficiency', name: 'ENGLISH_PROFICIENCY', label: 'English Proficiency Certificate', description: 'Certificate of English language proficiency', isActive: true, createdAt: new Date().toISOString() },
     ];
     try {

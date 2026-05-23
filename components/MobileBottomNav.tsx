@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { UserRole } from '../types';
+import { Student, UserRole } from '../types';
 
 interface NavItem {
   to: string;
@@ -13,6 +13,12 @@ const studentNav: NavItem[] = [
   { to: '/', icon: 'fa-solid fa-gauge-high', label: 'Home' },
   { to: '/courses', icon: 'fa-solid fa-book-open', label: 'Courses' },
   { to: '/results', icon: 'fa-solid fa-chart-bar', label: 'Results' },
+  { to: '/profile', icon: 'fa-solid fa-user-gear', label: 'Profile' },
+];
+
+const alumniNav: NavItem[] = [
+  { to: '/alumni', icon: 'fa-solid fa-user-graduate', label: 'Home' },
+  { to: '/requests', icon: 'fa-solid fa-file-signature', label: 'Requests' },
   { to: '/profile', icon: 'fa-solid fa-user-gear', label: 'Profile' },
 ];
 
@@ -36,16 +42,21 @@ const MobileBottomNav: React.FC = () => {
 
   if (!user) return null;
 
+  const isAlumni = user.role === UserRole.STUDENT && (user as Student).status === 'Alumni';
   let navItems: NavItem[];
-  switch (user.role) {
-    case UserRole.STUDENT:
-      navItems = studentNav;
-      break;
-    case UserRole.TUTOR:
-      navItems = tutorNav;
-      break;
-    default:
-      navItems = adminNav;
+  if (isAlumni) {
+    navItems = alumniNav;
+  } else {
+    switch (user.role) {
+      case UserRole.STUDENT:
+        navItems = studentNav;
+        break;
+      case UserRole.TUTOR:
+        navItems = tutorNav;
+        break;
+      default:
+        navItems = adminNav;
+    }
   }
 
   const isActive = (path: string) => {

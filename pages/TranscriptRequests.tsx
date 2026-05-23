@@ -13,12 +13,47 @@ import {
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, PageLoader, EmptyState, Card, Modal } from '../components/ui';
 
+const FALLBACK_REQUEST_TYPES: RequestTypeConfig[] = [
+  {
+    id: 'rt_international_transcript',
+    name: RequestType.INTERNATIONAL_TRANSCRIPT,
+    label: 'International Transcript',
+    description: 'Transcript for international use',
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 'rt_local_transcript',
+    name: RequestType.LOCAL_TRANSCRIPT,
+    label: 'Local Transcript',
+    description: 'Transcript for local use',
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 'rt_recommendation',
+    name: RequestType.RECOMMENDATION,
+    label: 'Verification Letter',
+    description: 'Certificate of completion or verification letter',
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 'rt_english_proficiency',
+    name: RequestType.ENGLISH_PROFICIENCY,
+    label: 'English Proficiency',
+    description: 'English proficiency certificate',
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  },
+];
+
 const TranscriptRequests: React.FC = () => {
   const { user } = useAuth();
   const { showToast } = useToast();
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
   const [showNewModal, setShowNewModal] = useState(false);
-  const [newRequestType, setNewRequestType] = useState<string>(RequestType.TRANSCRIPT);
+  const [newRequestType, setNewRequestType] = useState<string>(RequestType.INTERNATIONAL_TRANSCRIPT);
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(true);
   const [dynamicTypes, setDynamicTypes] = useState<RequestTypeConfig[]>([]);
@@ -50,6 +85,13 @@ const TranscriptRequests: React.FC = () => {
       default: return 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-400';
     }
   };
+
+  const requestTypeOptions = dynamicTypes.length > 0
+    ? dynamicTypes.filter(rt => rt.isActive)
+    : FALLBACK_REQUEST_TYPES;
+
+  const getRequestTypeLabel = (type: string) =>
+    requestTypeOptions.find(rt => rt.name === type)?.label || type.replace(/_/g, ' ');
 
   const handleDownload = async (req: ServiceRequest) => {
     if (req.documentUrl) {
@@ -130,7 +172,7 @@ const TranscriptRequests: React.FC = () => {
       if (fileInputRef.current) fileInputRef.current.value = '';
     } catch (error) {
       console.error("Failed to submit request", error);
-      showToast("Failed to submit request. Please try again.", 'error');
+      showToast(error instanceof Error ? error.message : "Failed to submit request. Please try again.", 'error');
     } finally {
       setProcessing(false);
     }
@@ -178,13 +220,15 @@ const TranscriptRequests: React.FC = () => {
                 {requests.map((req) => (
                   <tr key={req.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                     <td className="px-6 py-4 font-medium text-slate-900 dark:text-white">
-                      {req.type.replace(/_/g, ' ')}
+                      {getRequestTypeLabel(req.type)}
                     </td>
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400">
                       {new Date(req.dateRequested).toLocaleDateString()}
                     </td>
                     <td className={`px-6 py-4 text-slate-500 max-w-xs ${req.status === RequestStatus.REJECTED ? 'whitespace-pre-wrap' : 'truncate'}`}>
-                      {req.notes || '-'}
+                      {req.status === RequestStatus.REJECTED && req.rejectionReason
+                        ? `Rejection reason: ${req.rejectionReason}`
+                        : req.notes || '-'}
                     </td>
                     <td className="px-6 py-4">
                       <Badge
@@ -233,7 +277,7 @@ const TranscriptRequests: React.FC = () => {
                   Document Type
                 </label>
                 <div className="grid grid-cols-1 gap-2">
-                  {(dynamicTypes.length > 0 ? dynamicTypes.filter(rt => rt.isActive) : Object.values(RequestType).map(t => ({ name: t, label: t.replace(/_/g, ' ') }))).map((type) => (
+                  {requestTypeOptions.map((type) => (
                     <label
                       key={type.name}
                       className={`flex items-center p-3 rounded-lg border cursor-pointer transition-all ${

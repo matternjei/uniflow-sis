@@ -70,10 +70,19 @@ export async function createRequest(request: Partial<ServiceRequest>): Promise<S
     return apiFetch<ServiceRequest>('/service-requests/', { method: 'POST', body: JSON.stringify(request) });
 }
 
-export async function updateRequestStatus(requestId: string, status: RequestStatus, notes?: string): Promise<void> {
+export async function updateRequestStatus(
+    requestId: string,
+    status: RequestStatus,
+    notes?: string,
+    rejectionReason?: string,
+): Promise<void> {
     await apiFetch(`/service-requests/${requestId}/`, {
         method: 'PATCH',
-        body: JSON.stringify({ status, ...(notes !== undefined ? { notes } : {}) }),
+        body: JSON.stringify({
+            status,
+            ...(notes !== undefined ? { notes } : {}),
+            ...(rejectionReason !== undefined ? { rejectionReason } : {}),
+        }),
     });
 }
 

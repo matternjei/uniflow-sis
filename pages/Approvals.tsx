@@ -510,7 +510,7 @@ const Approvals: React.FC = () => {
     };
 
     const handleRejectRequest = async (id: string) => {
-        try { await updateRequestStatus(id, RequestStatus.REJECTED); }
+        try { await updateRequestStatus(id, RequestStatus.REJECTED, undefined, 'Rejected from approvals review.'); }
         catch (e) { console.error('Failed to reject request:', e); showToast('Failed to reject request. Please try again.', 'error'); }
     };
 

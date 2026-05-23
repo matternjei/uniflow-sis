@@ -18,6 +18,41 @@ import { useToast } from '../components/Toast';
 
 type RequestTab = 'CURRENT' | 'ALUMNI';
 
+const FALLBACK_REQUEST_TYPES: RequestTypeConfig[] = [
+  {
+    id: 'rt_international_transcript',
+    name: RequestType.INTERNATIONAL_TRANSCRIPT,
+    label: 'International Transcript',
+    description: 'Transcript for international use',
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 'rt_local_transcript',
+    name: RequestType.LOCAL_TRANSCRIPT,
+    label: 'Local Transcript',
+    description: 'Transcript for local use',
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 'rt_recommendation',
+    name: RequestType.RECOMMENDATION,
+    label: 'Verification Letter',
+    description: 'Certificate of completion or verification letter',
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 'rt_english_proficiency',
+    name: RequestType.ENGLISH_PROFICIENCY,
+    label: 'English Proficiency',
+    description: 'English proficiency certificate',
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  },
+];
+
 // Extended type to handle optional display fields if needed from mocks
 type ExtendedServiceRequest = ServiceRequest & {
   studentName?: string;
@@ -145,15 +180,18 @@ const RequestManagement: React.FC = () => {
     }
   };
 
+  const requestTypeOptions = requestTypes.length > 0
+    ? requestTypes.filter(rt => rt.isActive)
+    : FALLBACK_REQUEST_TYPES;
+
+  const getRequestTypeLabel = (type: string) =>
+    requestTypeOptions.find(rt => rt.name === type)?.label || type.replace(/_/g, ' ');
+
   const handleRejectRequest = async () => {
     if (!rejectTarget || !rejectReason.trim()) return;
     setRejecting(true);
     try {
-      const priorNotes = rejectTarget.notes?.trim();
-      const notes = priorNotes
-        ? `${priorNotes}\n\nRejection reason: ${rejectReason.trim()}`
-        : `Rejection reason: ${rejectReason.trim()}`;
-      await updateRequestStatus(String(rejectTarget.id), RequestStatus.REJECTED, notes);
+      await updateRequestStatus(String(rejectTarget.id), RequestStatus.REJECTED, undefined, rejectReason.trim());
       setRejectTarget(null);
       setRejectReason('');
       showToast('Request rejected with reason.', 'success');
@@ -247,8 +285,8 @@ const RequestManagement: React.FC = () => {
       setCreateSearchResults([]);
       setCreateType('');
       setCreateNotes('');
-    } catch {
-      showToast('Failed to create request.', 'error');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Failed to create request.', 'error');
     } finally {
       setCreating(false);
     }
@@ -363,10 +401,7 @@ const RequestManagement: React.FC = () => {
                 className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
              >
                  <option value="ALL">All Types</option>
-                 {requestTypes.length > 0
-                   ? requestTypes.filter(rt => rt.isActive).map(rt => <option key={rt.id} value={rt.name}>{rt.label}</option>)
-                   : Object.values(RequestType).map(t => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)
-                 }
+                 {requestTypeOptions.map(rt => <option key={rt.id} value={rt.name}>{rt.label}</option>)}
              </select>
           </div>
         </div>
@@ -410,10 +445,15 @@ const RequestManagement: React.FC = () => {
                         {req.department || '-'}
                     </td>
                     <td className="px-6 py-4 font-medium text-slate-900 dark:text-white">
-                        {req.type.replace(/_/g, ' ')}
+                        {getRequestTypeLabel(req.type)}
                         {req.notes && (
                             <div className="text-xs text-slate-500 mt-1 max-w-[150px] truncate" title={req.notes}>
                                 "{req.notes}"
+                            </div>
+                        )}
+                        {req.status === RequestStatus.REJECTED && req.rejectionReason && (
+                            <div className="text-xs text-red-600 dark:text-red-400 mt-1 max-w-[180px] whitespace-pre-wrap">
+                                {req.rejectionReason}
                             </div>
                         )}
                         {req.uploadedAt && (
@@ -553,7 +593,7 @@ const RequestManagement: React.FC = () => {
             <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Request Type</label>
             <select value={createType} onChange={e => setCreateType(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm">
               <option value="">-- Select Type --</option>
-              {requestTypes.filter(rt => rt.isActive).map(rt => <option key={rt.id} value={rt.name}>{rt.label}</option>)}
+              {requestTypeOptions.map(rt => <option key={rt.id} value={rt.name}>{rt.label}</option>)}
             </select>
           </div>
           {/* Notes */}
@@ -605,7 +645,7 @@ const RequestManagement: React.FC = () => {
           {rejectTarget && (
             <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 text-sm">
               <p className="font-medium text-slate-900 dark:text-white">{rejectTarget.studentName || rejectTarget.studentId || 'Selected request'}</p>
-              <p className="text-xs text-slate-500">{rejectTarget.type.replace(/_/g, ' ')}</p>
+              <p className="text-xs text-slate-500">{getRequestTypeLabel(rejectTarget.type)}</p>
             </div>
           )}
           <textarea

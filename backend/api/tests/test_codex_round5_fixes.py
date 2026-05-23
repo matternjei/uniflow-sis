@@ -723,7 +723,7 @@ class SystemResetGuardrailTests(TestCase):
             graduation_semester='2',
             graduated_by='uid_reset_admin',
         )
-        ServiceRequest.objects.create(student=student, type='TRANSCRIPT')
+        ServiceRequest.objects.create(student=student, type='INTERNATIONAL_TRANSCRIPT')
         StudentProgrammeYearHistory.objects.create(
             student=student,
             academic_session=session,

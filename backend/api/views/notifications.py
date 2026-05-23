@@ -5,7 +5,7 @@ UniFlow SIS — Notifications domain views.
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from django.db.models import Q, Count, Sum, Avg
 from django.contrib.auth.models import User, Group, Permission
@@ -19,6 +19,7 @@ from .permissions import HasUniFlowPermission, IsAdminGroup, IsStaffRole, IsAdmi
 
 class ServiceRequestViewSet(viewsets.ModelViewSet):
     serializer_class = ServiceRequestSerializer
+    ACTIVE_REQUEST_STATUSES = ('PENDING', 'PROCESSING')
 
     def get_queryset(self):
         user = self.request.user
@@ -41,6 +42,63 @@ class ServiceRequestViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         return [IsAdminOrHODOrRegistrar()]
 
+    def _resolve_student_from_payload(self):
+        raw_student = (
+            self.request.data.get('student')
+            or self.request.data.get('student_id')
+            or self.request.data.get('studentId')
+        )
+        if not raw_student:
+            raise PermissionDenied(
+                'Staff must provide `student` when creating on behalf of a student.'
+            )
+        query = Q(student_id=str(raw_student)) | Q(firebase_uid=str(raw_student))
+        if str(raw_student).isdigit():
+            query |= Q(pk=int(raw_student))
+        student = StudentProfile.objects.filter(query).first()
+        if not student:
+            raise PermissionDenied('Student not found.')
+        return student
+
+    def _check_duplicate_active_request(self, student, request_type):
+        if ServiceRequest.objects.filter(
+            student=student,
+            type=request_type,
+            status__in=self.ACTIVE_REQUEST_STATUSES,
+        ).exists():
+            label = self._request_type_label(request_type)
+            raise ValidationError({
+                'type': (
+                    f'An active {label} request already exists. '
+                    'Wait until it is processed or closed before creating another.'
+                )
+            })
+
+    def _request_type_label(self, request_type):
+        configured = RequestTypeConfig.objects.filter(name=request_type).values_list('label', flat=True).first()
+        if configured:
+            return configured
+        labels = dict(ServiceRequest.TYPE_CHOICES)
+        return labels.get(request_type, str(request_type).replace('_', ' ').title())
+
+    def _notify_rejection(self, instance):
+        reason = (instance.rejection_reason or '').strip()
+        if not reason:
+            return
+        user_id = (
+            instance.student.user.username
+            if instance.student and instance.student.user
+            else instance.student.student_id
+        )
+        request_label = self._request_type_label(instance.type)
+        AppNotification.objects.create(
+            user_id=user_id,
+            title='Request rejected',
+            message=f'Your {request_label} request was rejected. Reason: {reason}',
+            type='SYSTEM',
+            link_to='/requests',
+        )
+
     def perform_create(self, serializer):
         """Student is ALWAYS stamped from the authenticated caller so students
         cannot file transcript/recommendation requests on another student's
@@ -48,16 +106,8 @@ class ServiceRequestViewSet(viewsets.ModelViewSet):
         /staff-create/ action — not via the generic POST endpoint."""
         user = self.request.user
         if _in_group(user, 'Admin', 'HOD', 'Registrar'):
-            # Staff route: require client-supplied student PK.
-            student_pk = self.request.data.get('student')
-            if not student_pk:
-                raise PermissionDenied(
-                    'Staff must provide `student` when creating on behalf of a student.'
-                )
-            try:
-                student = StudentProfile.objects.get(pk=student_pk)
-            except StudentProfile.DoesNotExist:
-                raise PermissionDenied('Student not found.')
+            student = self._resolve_student_from_payload()
+            self._check_duplicate_active_request(student, serializer.validated_data.get('type'))
             serializer.save(student=student)
             return
         profile = _student_profile_for_user(user)
@@ -65,7 +115,14 @@ class ServiceRequestViewSet(viewsets.ModelViewSet):
             raise PermissionDenied(
                 'Only students with a profile may file service requests.'
             )
+        self._check_duplicate_active_request(profile, serializer.validated_data.get('type'))
         serializer.save(student=profile)
+
+    def perform_update(self, serializer):
+        old_status = serializer.instance.status
+        instance = serializer.save()
+        if old_status != 'REJECTED' and instance.status == 'REJECTED':
+            self._notify_rejection(instance)
 
 
 
