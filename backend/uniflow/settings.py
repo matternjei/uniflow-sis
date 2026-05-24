@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -45,16 +46,21 @@ if _ENVIRONMENT_LOWER == 'production':
         'CELERY_BROKER_URL',
         'GOOGLE_APPLICATION_CREDENTIALS',
         'FIREBASE_PROJECT_ID',
+        'EMAIL_BACKEND',
+        'EMAIL_HOST',
+        'EMAIL_PORT',
+        'DEFAULT_FROM_EMAIL',
+        'FRONTEND_BASE_URL',
     ]
     _missing = [name for name in _required_env if not os.environ.get(name)]
     if _missing:
-        raise RuntimeError(f'Missing required production environment variable(s): {", ".join(_missing)}')
+        raise ImproperlyConfigured(f'Missing required production environment variable(s): {", ".join(_missing)}')
     if DEBUG:
-        raise RuntimeError('DJANGO_DEBUG must be false when ENVIRONMENT=production.')
+        raise ImproperlyConfigured('DJANGO_DEBUG must be false when ENVIRONMENT=production.')
     if SECRET_KEY.startswith('INSECURE-DEV-KEY') or 'CHANGE-IN-PRODUCTION' in SECRET_KEY:
-        raise RuntimeError('DJANGO_SECRET_KEY must be a real production secret.')
+        raise ImproperlyConfigured('DJANGO_SECRET_KEY must be a real production secret.')
     if LOCAL_PASSWORD_AUTH_ENABLED or os.environ.get('LOCAL_PASSWORD_AUTH_ENABLED', '').lower() == 'true':
-        raise RuntimeError('LOCAL_PASSWORD_AUTH_ENABLED cannot be true in production.')
+        raise ImproperlyConfigured('LOCAL_PASSWORD_AUTH_ENABLED cannot be true in production.')
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -166,15 +172,42 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # --- CORS CONFIGURATION ---
 # Explicit allowlist replaces the broad CORS_ALLOW_ALL_ORIGINS=True.
 # Add production domain via CORS_ALLOWED_ORIGINS env var (comma-separated).
-CORS_ALLOWED_ORIGINS = [
+_LOCAL_CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://localhost:3001",
     "http://localhost:5173",
-] + [o.strip() for o in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',') if o.strip()]
+]
+_ENV_CORS_ALLOWED_ORIGINS = [
+    o.strip() for o in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',') if o.strip()
+]
+CORS_ALLOWED_ORIGINS = (
+    _ENV_CORS_ALLOWED_ORIGINS
+    if _ENVIRONMENT_LOWER == 'production'
+    else _LOCAL_CORS_ALLOWED_ORIGINS + _ENV_CORS_ALLOWED_ORIGINS
+)
 CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = [
     o.strip() for o in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()
 ]
+
+SECURE_SSL_REDIRECT = False
+SESSION_COOKIE_SECURE = False
+CSRF_COOKIE_SECURE = False
+SECURE_HSTS_SECONDS = 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+SECURE_HSTS_PRELOAD = False
+SECURE_PROXY_SSL_HEADER = None
+SECURE_REFERRER_POLICY = 'same-origin'
+
+if _ENVIRONMENT_LOWER == 'production':
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.environ.get('SECURE_HSTS_SECONDS', '31536000'))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_REFERRER_POLICY = 'same-origin'
 
 # --- DRF CONFIGURATION ---
 REST_FRAMEWORK = {
@@ -271,3 +304,7 @@ EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'noreply@ntcbolga.edu')
 FRONTEND_BASE_URL = os.environ.get('FRONTEND_BASE_URL', 'http://localhost:3000')
+
+if _ENVIRONMENT_LOWER == 'production':
+    if EMAIL_BACKEND == 'django.core.mail.backends.console.EmailBackend':
+        raise ImproperlyConfigured('EMAIL_BACKEND cannot be the console backend when ENVIRONMENT=production.')

@@ -19,7 +19,7 @@ from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
 from api.serializers.transcript import TranscriptResponseSerializer
 from api.grade_service import compute_grade, compute_semester_gpa, compute_cgpa_at_semester
-from .permissions import HasUniFlowPermission, IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrPrincipal, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, require_uniflow_permission, _in_group, _student_profile_for_user
+from .permissions import HasUniFlowPermission, IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrPrincipal, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, require_uniflow_permission, user_has_uniflow_permission, _in_group, _student_profile_for_user
 
 
 # ── Nursing-standard assessment weights ──────────────────────────────────────
@@ -38,6 +38,18 @@ BULK_UPLOAD_STATUS_ALLOWLIST = {
     'Admin':     {'DRAFT', 'SUBMITTED', 'DEPT_APPROVED', 'DEPT_RETURNED', 'PRINCIPAL_APPROVED'},
     'Registrar': {'DRAFT', 'SUBMITTED', 'DEPT_APPROVED', 'DEPT_RETURNED', 'PRINCIPAL_APPROVED'},
 }
+
+
+def _bulk_upload_required_permissions(records):
+    required = set()
+    for rec in records:
+        if any(field in rec for field in ('quiz_score', 'midsem_score', 'quiz_max', 'midsem_max')):
+            required.add('results.enter_ca')
+        if any(field in rec for field in ('exam_score', 'exam_max')):
+            required.add('results.enter_exam')
+        if str(rec.get('status') or '').strip().upper() == 'SUBMITTED':
+            required.add('results.submit')
+    return required
 
 
 def _reject_cross_department(user, result_ids, action_name):
@@ -482,6 +494,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             return [IsStaffRole()]
         if self.action in ('dept_approve',):
             return [HasUniFlowPermission('results.approve_dept'), IsAdminOrHOD()]
+        if self.action in ('dept_return',):
+            return [HasUniFlowPermission('results.return'), IsAdminOrHOD()]
         if self.action in ('principal_approve',):
             return [HasUniFlowPermission('results.approve_principal'), IsAdminOrPrincipal()]
         if self.action in ('publish',):
@@ -490,6 +504,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             return [HasUniFlowPermission('results.correct'), IsAdminOrHOD()]
         if self.action in ('historical_import',):
             return [HasUniFlowPermission('results.historical_import'), IsAdminGroup()]
+        if self.action in ('board_report',):
+            return [HasUniFlowPermission('reports.view_analytics'), IsStaffRole()]
         return [IsAdminOrHOD()]  # destroy, create, update, partial_update
 
     def create(self, request, *args, **kwargs):
@@ -805,7 +821,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         )
         return Response({'approved': count, 'edited': edited})
 
-    @action(detail=False, methods=['post'], url_path='dept-return', permission_classes=[IsAdminOrHOD])
+    @action(detail=False, methods=['post'], url_path='dept-return', permission_classes=[require_uniflow_permission('results.return'), IsAdminOrHOD])
     @transaction.atomic
     def dept_return(self, request):
         """HOD returns results to tutor for correction."""
@@ -929,6 +945,13 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
 
         if len(records) > 500:
             return Response({'detail': 'Maximum 500 records allowed per upload batch to prevent resource exhaustion.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        for codename in sorted(_bulk_upload_required_permissions(records)):
+            if not user_has_uniflow_permission(request.user, codename):
+                return Response(
+                    {'detail': f'Missing required permission: {codename}'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
         entry_context = str(request.data.get('entry_context') or '').strip().upper()
         assigned_tutor_context = False
@@ -1691,13 +1714,20 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         ).update(is_viewed=True)
         return Response({'marked': count})
 
-    @action(detail=False, methods=['get'], url_path='board-report', permission_classes=[IsStaffRole])
+    @action(detail=False, methods=['get'], url_path='board-report', permission_classes=[require_uniflow_permission('reports.view_analytics'), IsStaffRole])
     def board_report(self, request):
         """Academic board report — summary by course and semester."""
         semester_id = request.query_params.get('semester_id', '')
         qs = AcademicResult.objects.filter(status='PUBLISHED')
         if semester_id:
             qs = qs.filter(semester_id=semester_id)
+        if _in_group(request.user, 'HOD') and not _in_group(request.user, 'Admin', 'Principal'):
+            staff = StaffProfile.objects.filter(user=request.user).first()
+            hod_dept = (staff.department if staff else '').strip()
+            if not hod_dept:
+                return Response([])
+            dept_codes = set(Course.objects.filter(department=hod_dept).values_list('code', flat=True))
+            qs = qs.filter(course_code__in=dept_codes)
         from django.db.models import Avg, Count, Q
         summary = qs.values('course_code').annotate(
             total=Count('id'),

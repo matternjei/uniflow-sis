@@ -178,6 +178,8 @@ class BulkCreateFirebaseUidTests(TestCase):
         # Django User must be keyed by the Firebase UID, not the staff id —
         # so that FirebaseAuthentication finds the same user on real login.
         self.assertTrue(User.objects.filter(username='FB_UID_JANE_123').exists())
+        profile = StaffProfile.objects.get(firebase_uid='FB_UID_JANE_123')
+        self.assertTrue(profile.must_change_password)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

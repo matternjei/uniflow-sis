@@ -9,9 +9,10 @@ Verifies that:
 import json
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
-from django.contrib.auth.models import User, Group
+from django.contrib.auth.models import User, Group, Permission
+from django.contrib.contenttypes.models import ContentType
 from rest_framework.test import APIClient
-from api.models import StudentProfile, AcademicResult, Course, CourseOffering, CourseRegistration, Department, Programme, StaffProfile
+from api.models import StudentProfile, AcademicResult, Course, CourseOffering, CourseRegistration, Department, Programme, StaffProfile, UserPermissionDeny
 
 
 @override_settings(
@@ -65,6 +66,64 @@ class TestBulkUpload(TestCase):
 
         self.client = APIClient()
         self.client.force_authenticate(user=self.tutor_user)
+
+    def _deny_permission(self, codename):
+        content_type = ContentType.objects.get(app_label='api', model='uniflow_permission')
+        permission = Permission.objects.get(content_type=content_type, codename=codename)
+        UserPermissionDeny.objects.create(user=self.tutor_user, permission=permission)
+
+    def test_bulk_upload_requires_ca_permission_for_ca_fields(self):
+        self._deny_permission('results.enter_ca')
+        response = self.client.post(
+            '/api/v1/results/bulk-upload/',
+            data=json.dumps({
+                'records': [{
+                    'student_id': 'NTC001',
+                    'course_code': 'NUR101',
+                    'semester_id': '2025_2026_1',
+                    'quiz_score': 25,
+                    'status': 'DRAFT',
+                }]
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertIn('results.enter_ca', response.json()['detail'])
+
+    def test_bulk_upload_requires_exam_permission_for_exam_fields(self):
+        self._deny_permission('results.enter_exam')
+        response = self.client.post(
+            '/api/v1/results/bulk-upload/',
+            data=json.dumps({
+                'records': [{
+                    'student_id': 'NTC001',
+                    'course_code': 'NUR101',
+                    'semester_id': '2025_2026_1',
+                    'exam_score': 70,
+                    'status': 'DRAFT',
+                }]
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertIn('results.enter_exam', response.json()['detail'])
+
+    def test_bulk_upload_requires_submit_permission_for_submitted_status(self):
+        self._deny_permission('results.submit')
+        response = self.client.post(
+            '/api/v1/results/bulk-upload/',
+            data=json.dumps({
+                'records': [{
+                    'student_id': 'NTC001',
+                    'course_code': 'NUR101',
+                    'semester_id': '2025_2026_1',
+                    'status': 'SUBMITTED',
+                }]
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertIn('results.submit', response.json()['detail'])
 
     def test_create_new_result_via_bulk_upload(self):
         """First upload should create a new result."""
@@ -229,7 +288,9 @@ class TestBulkUpload(TestCase):
             status='DRAFT',
         )
 
-        response = self.client.post(
+        admin_client = APIClient()
+        admin_client.force_authenticate(user=self.admin_user)
+        response = admin_client.post(
             '/api/v1/results/bulk-upload/',
             data=json.dumps({
                 'records': [{

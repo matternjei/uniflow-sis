@@ -69,18 +69,67 @@ export async function updateUserProfile(userId: string, updates: Partial<User>):
     await apiFetch(`/staff-profiles/${userId}/`, { method: 'PATCH', body: JSON.stringify(updates) });
 }
 
-export async function bulkCreateUsers(users: Partial<User>[]): Promise<{ created: number }> {
+export interface CreatedUserCredential {
+    id: string;
+    email: string;
+    tempPassword: string;
+}
+
+export interface BulkCreateUsersResult {
+    created: number;
+    credentials: CreatedUserCredential[];
+}
+
+const PASSWORD_GROUPS = [
+    'ABCDEFGHJKLMNPQRSTUVWXYZ',
+    'abcdefghijkmnopqrstuvwxyz',
+    '23456789',
+    '!@#$%&*?',
+];
+const PASSWORD_CHARS = PASSWORD_GROUPS.join('');
+
+function secureRandomIndex(maxExclusive: number): number {
+    const values = new Uint32Array(1);
+    globalThis.crypto.getRandomValues(values);
+    return values[0] % maxExclusive;
+}
+
+export function generateTemporaryPassword(length = 16): string {
+    if (!globalThis.crypto?.getRandomValues) {
+        throw new Error('Secure random password generation is not available in this browser.');
+    }
+    const chars = [
+        ...PASSWORD_GROUPS.map(group => group[secureRandomIndex(group.length)]),
+    ];
+    while (chars.length < length) {
+        chars.push(PASSWORD_CHARS[secureRandomIndex(PASSWORD_CHARS.length)]);
+    }
+    for (let i = chars.length - 1; i > 0; i -= 1) {
+        const j = secureRandomIndex(i + 1);
+        [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    return chars.join('');
+}
+
+export async function bulkCreateUsers(users: Partial<User>[]): Promise<BulkCreateUsersResult> {
     const { createUserWithEmailAndPassword } = await import('firebase/auth');
     const { secondaryAuth } = await import('../../firebaseConfig');
 
     // Create Firebase Auth accounts first (so users can log in)
     const enriched = [];
+    const credentials: CreatedUserCredential[] = [];
     for (const u of users) {
         let firebaseUid = '';
         if (u.email) {
+            const tempPassword = generateTemporaryPassword();
             try {
-                const cred = await createUserWithEmailAndPassword(secondaryAuth, u.email, '123456');
+                const cred = await createUserWithEmailAndPassword(secondaryAuth, u.email, tempPassword);
                 firebaseUid = cred.user.uid;
+                credentials.push({
+                    id: String(u.id || ''),
+                    email: u.email,
+                    tempPassword,
+                });
             } catch (e: unknown) {
                 const code = e && typeof e === 'object' && 'code' in e ? (e as { code: string }).code : '';
                 if (code !== 'auth/email-already-in-use') {
@@ -108,7 +157,7 @@ export async function bulkCreateUsers(users: Partial<User>[]): Promise<{ created
         });
         totalCreated += res.created;
     }
-    return { created: totalCreated };
+    return { created: totalCreated, credentials };
 }
 
 export async function getFeatureFlags(): Promise<Record<string, boolean>> {

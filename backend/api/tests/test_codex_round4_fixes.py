@@ -806,6 +806,22 @@ class BulkCreateUidCollisionTests(TestCase):
             StudentProfile.objects.filter(student_id='S-NEW-1').exists()
         )
 
+    def test_bulk_create_student_requires_password_change(self):
+        resp = self.admin_client.post(
+            '/api/v1/students/bulk-create/',
+            data={'students': [{
+                'student_id': 'S-NEW-2',
+                'firebase_uid': 'student_uid_password_change',
+                'name': 'New Student',
+                'email': 'new.student@example.edu',
+            }]},
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()['created'], 1)
+        profile = StudentProfile.objects.get(student_id='S-NEW-2')
+        self.assertTrue(profile.must_change_password)
+
 
 @override_settings(
     DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}},

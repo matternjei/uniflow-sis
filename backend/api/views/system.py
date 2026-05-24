@@ -697,6 +697,7 @@ class StaffProfileViewSet(viewsets.ModelViewSet):
                 department=department_name,
                 program=rec.get('program', ''),
                 sex=sex,
+                must_change_password=True,
             )
             if role == 'HOD' and department is not None:
                 department.hod = dj_user
@@ -1204,8 +1205,8 @@ def admin_system_reset(request):
     Deletes transactional data for iterative testing. Keeps user accounts,
     course catalog, and system configuration intact.
 
-    Codex round-5 F24: in production the confirm_token is still required
-    (belt-and-suspenders alongside ALLOW_PROD_RESET). In non-production the
+    Codex round-5 F24: production resets are disabled unconditionally.
+    In non-production the
     UI is already authenticated as an Admin group member and wraps the
     action in a double-confirm dialog, so the token is optional; when
     present it must still validate so a wrong token never silently passes.
@@ -1215,7 +1216,7 @@ def admin_system_reset(request):
     # Environment guard — fail closed in production.
     env = (getattr(settings, 'ENVIRONMENT', '') or '').lower()
     is_production = env == 'production'
-    if is_production and not getattr(settings, 'ALLOW_PROD_RESET', False):
+    if is_production:
         return Response(
             {'detail': 'System reset is disabled in production.'},
             status=status.HTTP_403_FORBIDDEN,

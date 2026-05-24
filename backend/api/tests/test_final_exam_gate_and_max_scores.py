@@ -127,6 +127,7 @@ class TestBulkUploadMaxScorePrecedence(TestCase):
             mount_id='OFF-MAX-1', component_id='quiz',
             label='Quiz', weight=15, max_score=10,
         )
+        self.client.force_authenticate(user=self.admin_user)
         resp = self._upload({'quiz_max': 20, 'midsem_max': 30, 'exam_max': 100})
         self.assertEqual(resp.status_code, 200, resp.content)
         row = AcademicResult.objects.get(student=self.profile, course_code='NUR301')

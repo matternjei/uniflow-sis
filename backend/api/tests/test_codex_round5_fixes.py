@@ -567,12 +567,12 @@ class SystemResetGuardrailTests(TestCase):
         self.assertEqual(resp.status_code, 403)
 
     @override_settings(ENVIRONMENT='production', ALLOW_PROD_RESET=True)
-    def test_production_requires_token(self):
-        # Even with ALLOW_PROD_RESET, the token is still mandatory in prod.
+    def test_production_refused_even_with_override(self):
         resp = self.client.post('/api/v1/system/reset/', data={
             'action': 'clear_registrations',
+            'confirm_token': self._token(),
         }, format='json')
-        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.status_code, 403)
 
     def test_full_reset_wipes_testing_data_and_preserves_catalog_and_config(self):
         student_u, student = _student('uid_full_reset_stu', 'RESET01')

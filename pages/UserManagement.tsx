@@ -19,6 +19,60 @@ import GuardedUI from '../components/GuardedUI';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Modal, Input, Select, Card, EmptyState, ConfirmDialog } from '../components/ui';
 
+type CreatedUserCredential = {
+  id: string;
+  email: string;
+  tempPassword: string;
+};
+
+const TemporaryCredentialsModal: React.FC<{
+  credentials: CreatedUserCredential[];
+  onClose: () => void;
+}> = ({ credentials, onClose }) => {
+  const copyAll = async () => {
+    const text = credentials
+      .map(item => `${item.id}\t${item.email}\t${item.tempPassword}`)
+      .join('\n');
+    await navigator.clipboard?.writeText(text);
+  };
+
+  return (
+    <Modal
+      isOpen={credentials.length > 0}
+      onClose={onClose}
+      title="Temporary Passwords"
+      size="xl"
+      footer={(
+        <div className="flex justify-end gap-3">
+          <Button variant="secondary" onClick={copyAll}>Copy All</Button>
+          <Button onClick={onClose}>Done</Button>
+        </div>
+      )}
+    >
+      <div className="overflow-x-auto">
+        <table className="min-w-full text-sm">
+          <thead>
+            <tr className="border-b border-slate-200 dark:border-slate-700 text-left text-slate-500 dark:text-slate-400">
+              <th className="py-2 pr-4 font-medium">ID</th>
+              <th className="py-2 pr-4 font-medium">Email</th>
+              <th className="py-2 pr-4 font-medium">Temporary Password</th>
+            </tr>
+          </thead>
+          <tbody>
+            {credentials.map(item => (
+              <tr key={`${item.id}-${item.email}`} className="border-b border-slate-100 dark:border-slate-800">
+                <td className="py-2 pr-4 font-medium text-slate-900 dark:text-white">{item.id}</td>
+                <td className="py-2 pr-4 text-slate-700 dark:text-slate-300">{item.email}</td>
+                <td className="py-2 pr-4 font-mono text-slate-900 dark:text-white">{item.tempPassword}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Modal>
+  );
+};
+
 const UserManagement: React.FC = () => {
   const { user, login } = useAuth();
   const navigate = useNavigate();
@@ -49,6 +103,7 @@ const UserManagement: React.FC = () => {
   const [importStep, setImportStep] = useState<'IDLE' | 'PREVIEW' | 'COMMITTING'>('IDLE');
   const [importPreview, setImportPreview] = useState<User[]>([]);
   const [importErrors, setImportErrors] = useState<string[]>([]);
+  const [createdCredentials, setCreatedCredentials] = useState<CreatedUserCredential[]>([]);
   
   // Purge State
   const [showPurgeModal, setShowPurgeModal] = useState(false);
@@ -259,10 +314,15 @@ const UserManagement: React.FC = () => {
     
         // Create in Firebase Auth + Firestore
         try {
-            await bulkCreateUsers([createdUser]);
+            const result = await bulkCreateUsers([createdUser]);
             const updatedUsers = [createdUser, ...users];
             setUsers(updatedUsers);
-            showToast(`User ${createdUser.name} created successfully with ID: ${createdUser.id}. Default Password: 123456`, 'success');
+            if (result.credentials.length > 0) {
+              setCreatedCredentials(result.credentials);
+              showToast(`User ${createdUser.name} created successfully with ID: ${createdUser.id}. Temporary password: ${result.credentials[0].tempPassword}`, 'success');
+            } else {
+              showToast(`User ${createdUser.name} created successfully with ID: ${createdUser.id}. Existing auth account was not changed.`, 'success');
+            }
         } catch (err: unknown) {
             console.error("Failed to create user:", err);
             showToast(`Failed to create user: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error');
@@ -594,12 +654,15 @@ const UserManagement: React.FC = () => {
   const handleCommitImport = async () => {
       setIsProcessing(true);
       try {
-          await bulkCreateUsers(importPreview);
+          const result = await bulkCreateUsers(importPreview);
           const updatedUsers = [...importPreview, ...users];
           setUsers(updatedUsers);
           localStorage.setItem('uniflow_all_users', JSON.stringify(updatedUsers));
           
-          showToast(`Successfully imported ${importPreview.length} users. Default password is '123456'.`, 'success');
+          if (result.credentials.length > 0) {
+              setCreatedCredentials(result.credentials);
+          }
+          showToast(`Successfully imported ${importPreview.length} users. Temporary passwords generated for ${result.credentials.length} new auth accounts.`, 'success');
           setImportStep('IDLE');
           setImportPreview([]);
           setImportErrors([]);
@@ -751,6 +814,11 @@ const UserManagement: React.FC = () => {
           onChange={handleFileChange}
           accept=".csv"
           className="hidden"
+      />
+
+      <TemporaryCredentialsModal
+        credentials={createdCredentials}
+        onClose={() => setCreatedCredentials([])}
       />
 
       {/* Drag-and-Drop Upload Zone (visible when IDLE, admin only) */}

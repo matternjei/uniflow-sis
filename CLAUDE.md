@@ -51,7 +51,7 @@ Environment:
 Admin login:
 
 - Identifier/email: `admin` or `admin@ntcbolga.edu`
-- Password: `123456`
+- Password: use the local demo password configured by the seed/auth setup.
 
 ## Project Map
 

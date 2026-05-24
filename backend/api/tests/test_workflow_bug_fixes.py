@@ -11,14 +11,15 @@ import json
 from unittest import mock
 
 from django.test import TestCase, override_settings
-from django.contrib.auth.models import User, Group
+from django.contrib.auth.models import User, Group, Permission
+from django.contrib.contenttypes.models import ContentType
 from django.db import IntegrityError
 from rest_framework.test import APIClient
 
 from api.models import (
     StudentProfile, AcademicResult, Course, CourseOffering, Semester,
     StaffProfile, AcademicSession, AppNotification, CourseRegistration,
-    Department, Programme,
+    Department, Programme, UserPermissionDeny,
 )
 
 
@@ -249,6 +250,30 @@ class TestIsCaPublishedServerDerived(TestCase):
         ).count()
         self.assertEqual(notif_count_after, notif_count_before + 1,
                          'B5: dept_return must post an AppNotification to the tutor.')
+
+    def test_dept_return_requires_return_permission(self):
+        self._upload('SUBMITTED', submitted_by=self.tutor.username)
+        row = AcademicResult.objects.get(student=self.student, course_code='NUR_CA')
+
+        hod = User.objects.create_user(username='hod_return_denied', password='x', is_staff=True)
+        hod.groups.add(Group.objects.get_or_create(name='HOD')[0])
+        StaffProfile.objects.create(user=hod, firebase_uid='hod_return_denied', role='HOD', department='Nursing')
+        Course.objects.filter(code='NUR_CA').update(department='Nursing')
+        content_type = ContentType.objects.get(app_label='api', model='uniflow_permission')
+        permission = Permission.objects.get(content_type=content_type, codename='results.return')
+        UserPermissionDeny.objects.create(user=hod, permission=permission)
+
+        hod_client = APIClient()
+        hod_client.force_authenticate(user=hod)
+        r = hod_client.post(
+            '/api/v1/results/dept-return/',
+            data=json.dumps({'ids': [row.id], 'reason': 'Needs correction'}),
+            content_type='application/json',
+        )
+
+        self.assertEqual(r.status_code, 403)
+        row.refresh_from_db()
+        self.assertEqual(row.status, 'SUBMITTED')
 
     def test_patch_cannot_bypass_is_ca_published(self):
         """F1: direct PATCH on /results/{id}/ is disabled — all result writes

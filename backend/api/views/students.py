@@ -281,6 +281,7 @@ class StudentViewSet(viewsets.ModelViewSet):
                 sponsor_type=(rec.get('sponsor_type', '') or rec.get('sponsorType', '') or '').upper(),
                 admission_year=rec.get('admission_year') or rec.get('admissionYear') or None,
                 nmc_index_number=rec.get('nmc_index_number', '') or rec.get('nmcIndexNumber', ''),
+                must_change_password=True,
             )
             created += 1
         return Response({'created': created, 'skipped': skipped})
