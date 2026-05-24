@@ -635,7 +635,7 @@ const CourseRegistration: React.FC = () => {
           courseCode: reg.courseCode,
           courseTitle: reg.courseTitle || off?.course?.title || 'Unknown',
           credits: off?.course?.credits || 0,
-          type: off?.type || 'TRAIL',
+          type: off?.type || 'CORE',
           registrationType: RegistrationType.TRAIL,
           registrationStatus: 'REGISTERED',
       };

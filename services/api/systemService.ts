@@ -966,7 +966,7 @@ export async function fetchActiveCoursesForEntry(
     options?: { resultEntry?: boolean; assignedToMe?: boolean },
 ): Promise<CourseOffering[]> {
     let offerings: CourseOffering[];
-    const activeScope = await getActiveCourseOfferingScope().catch(() => ({}));
+    const activeScope: { year?: number; semester?: string } = await getActiveCourseOfferingScope().catch(() => ({}));
     if (options?.resultEntry) {
         offerings = await getCourseOfferings({
             forResultsEntry: true,

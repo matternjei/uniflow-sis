@@ -416,7 +416,7 @@ export const fetchMountedCourses = async () => {
             programmeId: co.programmeId || '',
         };
     });
-    return { ids, types, assignments, raw };
+    return { ids, types, assignments, raw, instances: offerings };
 };
 export const fetchDepartments = getDepartments;
 export const fetchProgrammes = getProgrammes;

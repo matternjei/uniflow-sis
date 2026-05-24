@@ -38,7 +38,7 @@ describe('CourseCatalog filtering and pagination', () => {
         durationYears: 3,
         departmentId: '1',
         totalCreditsRequired: 120,
-        minCgpaForGraduation: 1.5,
+        minCGPAForGraduation: 1.5,
       },
       {
         id: '2',
@@ -47,7 +47,7 @@ describe('CourseCatalog filtering and pagination', () => {
         durationYears: 4,
         departmentId: '1',
         totalCreditsRequired: 120,
-        minCgpaForGraduation: 1.5,
+        minCGPAForGraduation: 1.5,
       },
     ];
     const programmeCourses: ProgrammeCourse[] = [

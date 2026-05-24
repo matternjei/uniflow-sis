@@ -312,7 +312,13 @@ const Dashboard: React.FC = () => {
           const studentIdentifier = profile?.studentId || user.id;
           const [regIds, mountedData, resitRegistrations] = await Promise.all([
             fetchStudentRegisteredCourseIds(user.id, config.academicYear, config.semester, studentLevel || undefined),
-            fetchMountedCourses().catch(() => ({ instances: [] as CourseOffering[] })),
+            fetchMountedCourses().catch(() => ({
+              ids: [] as string[],
+              types: {} as Record<string, string>,
+              assignments: {} as Record<string, string>,
+              raw: [],
+              instances: [] as CourseOffering[],
+            })),
             fetchStudentResitRegistrations(studentIdentifier, config.academicYear, config.semester).catch(() => []),
           ]);
           setResitRegistrationCount(resitRegistrations.length);

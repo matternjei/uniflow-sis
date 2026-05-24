@@ -252,7 +252,7 @@ const CourseCatalog: React.FC = () => {
         />
         <Card padding="none" variant="panel">
           <div className="p-4 border-b border-[#bec9c5]/60 dark:border-slate-700">
-            <Skeleton variant="rectangular" width="100%" height={40} className="max-w-sm rounded-xl" />
+            <Skeleton variant="rectangular" width="100%" height="40px" className="max-w-sm rounded-xl" />
           </div>
           <div className="p-4 space-y-3">
             {[0, 1, 2, 3, 4].map((row) => (
