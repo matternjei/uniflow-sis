@@ -89,6 +89,19 @@ class FeeAmountConstraintTests(TestCase):
         fee.refresh_from_db()
         self.assertEqual(fee.amount, Decimal('100'))
 
+    def test_fee_list_filters_by_semester_and_active_state(self):
+        FeeItem.objects.create(name='Tuition', amount=Decimal('100'), semester_id='2025_2026_1', is_active=True)
+        FeeItem.objects.create(name='Lab', amount=Decimal('50'), semester_id='2025_2026_1', is_active=False)
+        FeeItem.objects.create(name='Tuition', amount=Decimal('200'), semester_id='2025_2026_2', is_active=True)
+
+        resp = self.client.get('/api/v1/fees/?semester_id=2025_2026_1&is_active=true')
+
+        self.assertEqual(resp.status_code, 200)
+        rows = resp.data.get('results', resp.data)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['name'], 'Tuition')
+        self.assertEqual(rows[0]['semester_id'], '2025_2026_1')
+
 
 @override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}})
 class StudentBillAmountConstraintTests(TestCase):

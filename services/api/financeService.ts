@@ -218,21 +218,30 @@ export async function copyFeeItemsFromSemester(
     copiedBy: string,
 ): Promise<number> {
     void copiedBy;
-    const sourceItems = await fetchList<Record<string, unknown>>(
-        '/fees/' + qs({ semester_id: sourceSemesterId, is_active: 'true' }),
+    const [sourceItems, targetItems] = await Promise.all([
+        fetchList<Record<string, unknown>>('/fees/' + qs({ semester_id: sourceSemesterId, is_active: 'true' })),
+        fetchList<Record<string, unknown>>('/fees/' + qs({ semester_id: targetSemesterId, is_active: 'true' })),
+    ]);
+    const existingNames = new Set(
+        targetItems.map(item => String((item as any).name || '').trim().toLowerCase()).filter(Boolean),
     );
     let count = 0;
     for (const item of sourceItems) {
+        const name = String((item as any).name || '').trim();
+        if (!name || existingNames.has(name.toLowerCase())) {
+            continue;
+        }
         await apiFetch('/fees/', {
             method: 'POST',
             body: JSON.stringify({
-                name: (item as any).name,
+                name,
                 amount: (item as any).amount,
                 semester_id: targetSemesterId,
                 description: (item as any).description || '',
                 is_active: true,
             }),
         });
+        existingNames.add(name.toLowerCase());
         count++;
     }
     return count;

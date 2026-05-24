@@ -68,6 +68,16 @@ class FeeItemViewSet(viewsets.ModelViewSet):
     search_fields = ['name', 'semester_id']
     ordering_fields = ['semester_id', 'name', 'amount']
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        semester_id = self.request.query_params.get('semester_id') or self.request.query_params.get('semesterId')
+        is_active = self.request.query_params.get('is_active') or self.request.query_params.get('isActive')
+        if semester_id:
+            qs = qs.filter(semester_id=semester_id)
+        if is_active is not None:
+            qs = qs.filter(is_active=str(is_active).lower() in ('1', 'true', 'yes'))
+        return qs
+
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAdminOrHODOrRegistrar()]
