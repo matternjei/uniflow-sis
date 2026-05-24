@@ -15,6 +15,11 @@ const AWARD_STYLES: Record<string, string> = {
     Pass: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300',
 };
 
+const asText = (value: unknown): string => (value == null ? '' : String(value));
+const formatCgpa = (value: unknown): string => (
+    typeof value === 'number' && Number.isFinite(value) ? value.toFixed(2) : ''
+);
+
 const GraduationList: React.FC = () => {
     const { user } = useAuth();
     const [records, setRecords] = useState<GraduationRecord[]>([]);
@@ -45,8 +50,9 @@ const GraduationList: React.FC = () => {
     }, []);
 
     const filteredRecords = records.filter(r => {
-        const nameMatch = r.studentName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            r.studentId.toLowerCase().includes(searchTerm.toLowerCase());
+        const normalizedSearch = searchTerm.toLowerCase();
+        const nameMatch = asText(r.studentName).toLowerCase().includes(normalizedSearch) ||
+            asText(r.studentId).toLowerCase().includes(normalizedSearch);
         const awardMatch = filterAward === 'ALL' || r.award === filterAward;
         return nameMatch && awardMatch;
     });
@@ -54,7 +60,7 @@ const GraduationList: React.FC = () => {
     const handleExportCSV = () => {
         const header = 'Student ID,Name,CGPA,Award,Programme,Graduation Year,Credits Earned\n';
         const rows = filteredRecords.map(r =>
-            `${r.studentId},"${r.studentName}",${r.cgpa.toFixed(2)},${r.award},"${r.programName || ''}",${r.graduationYear},${r.creditsEarned || ''}`
+            `${asText(r.studentId)},"${asText(r.studentName)}",${formatCgpa(r.cgpa)},${asText(r.award)},"${asText(r.programName)}",${asText(r.graduationYear)},${asText(r.creditsEarned)}`
         ).join('\n');
         const blob = new Blob([header + rows], { type: 'text/csv' });
         const url = URL.createObjectURL(blob);
@@ -168,8 +174,8 @@ const GraduationList: React.FC = () => {
                         sortable: true,
                         render: (record) => (
                             <div>
-                                <p className="font-medium text-slate-900 dark:text-white">{record.studentName}</p>
-                                <p className="text-xs text-slate-500 font-mono">{record.studentId}</p>
+                                <p className="font-medium text-slate-900 dark:text-white">{asText(record.studentName) || 'Unnamed student'}</p>
+                                <p className="text-xs text-slate-500 font-mono">{asText(record.studentId) || 'No student ID'}</p>
                             </div>
                         ),
                     },
@@ -179,7 +185,7 @@ const GraduationList: React.FC = () => {
                         sortable: true,
                         headerClassName: 'text-center',
                         className: 'text-center font-bold text-brand-600',
-                        render: (record) => record.cgpa.toFixed(2),
+                        render: (record) => formatCgpa(record.cgpa) || '\u2014',
                     },
                     {
                         key: 'award',

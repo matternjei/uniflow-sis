@@ -35,10 +35,12 @@ class ClearanceRecordSerializer(serializers.ModelSerializer):
 
 
 class GraduationRecordSerializer(serializers.ModelSerializer):
+    student_id = serializers.CharField(source='student.student_id', read_only=True)
+
     class Meta:
         model = GraduationRecord
         fields = '__all__'
-        read_only_fields = ['id']
+        read_only_fields = ['id', 'student_id']
 
 
 
