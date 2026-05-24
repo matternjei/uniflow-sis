@@ -129,6 +129,16 @@ describe('LateRegistrationClearancePanel', () => {
     expect(html).toContain('aria-label="Toggle late registration mode"');
   });
 
+  it('shows student name verification before single-student actions', () => {
+    const html = renderPanel(true);
+
+    expect(html).toContain('Student ID');
+    expect(html).toContain('Student Name');
+    expect(html).toContain('Student name appears after lookup');
+    expect(html).toContain('Reason');
+    expect(html).toContain('disabled=""');
+  });
+
   it('hides the late-mode toggle for HOD users', () => {
     const html = renderPanel(false);
 

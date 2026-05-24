@@ -545,10 +545,12 @@ const CourseRegistration: React.FC = () => {
 
   const toggleStudentSelection = (id: string) => {
     if (isRegisteredInSession) return;
-    if (!currentSessionConfig.isOpen) return;
+    const isLateCleared = registrationClearanceDecision === 'CLEARED';
+    if (['PENDING', 'DENIED', 'LOCKED'].includes(registrationClearanceDecision)) return;
+    if (!currentSessionConfig.isOpen && !isLateCleared) return;
     
     const deadline = new Date(currentSessionConfig.registrationCloseDate).getTime();
-    if (currentSessionConfig.registrationCloseDate && Date.now() > deadline) return;
+    if (currentSessionConfig.registrationCloseDate && Date.now() > deadline && !isLateCleared) return;
 
     // Check mount type (set by admin when mounting), not catalog type
     const mount = mountedInstances.find(inst =>
@@ -674,6 +676,13 @@ const CourseRegistration: React.FC = () => {
   const nowTime = Date.now();
   const deadlineTime = currentSessionConfig.registrationCloseDate ? new Date(currentSessionConfig.registrationCloseDate).getTime() : Infinity;
   const isExpired = !isRegisteredInSession && nowTime > deadlineTime;
+  const clearanceEnforced = ['PENDING', 'DENIED', 'CLEARED', 'LOCKED'].includes(registrationClearanceDecision);
+  const registrationBlockedByClearance = ['PENDING', 'DENIED'].includes(registrationClearanceDecision);
+  const canSubmitRegularRegistration = !isRegisteredInSession
+      && !registrationBlockedByClearance
+      && registrationClearanceDecision !== 'LOCKED'
+      && (currentSessionConfig.isOpen || registrationClearanceDecision === 'CLEARED')
+      && (!isExpired || registrationClearanceDecision === 'CLEARED');
 
   return (
     <div className="space-y-5 pb-32">
@@ -793,7 +802,7 @@ const CourseRegistration: React.FC = () => {
             </div>
         )}
 
-        {!configMode && user?.role === UserRole.STUDENT && !isRegisteredInSession && (visibleCourses.length === 0 || !currentSessionConfig.isOpen) && (
+        {!configMode && user?.role === UserRole.STUDENT && !isRegisteredInSession && (visibleCourses.length === 0 || (!currentSessionConfig.isOpen && !clearanceEnforced)) && (
             <Card className="text-center py-16">
                 <div className="flex flex-col items-center gap-4">
                     <div className="w-16 h-16 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
@@ -809,7 +818,7 @@ const CourseRegistration: React.FC = () => {
             </Card>
         )}
 
-        {!configMode && user?.role === UserRole.STUDENT && (isRegisteredInSession || (visibleCourses.length > 0 && currentSessionConfig.isOpen)) && (
+        {!configMode && user?.role === UserRole.STUDENT && (isRegisteredInSession || (visibleCourses.length > 0 && (currentSessionConfig.isOpen || clearanceEnforced))) && (
             <div className="space-y-5">
                 <RegistrationStatus
                     academicYear={masterConfig.academicYear}
@@ -857,21 +866,14 @@ const CourseRegistration: React.FC = () => {
                     </div>
                 )}
 
-                {registrationClearanceDecision === 'DENIED' && (
+                {!isRegisteredInSession && registrationClearanceDecision === 'DENIED' && (
                     <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-red-700 dark:border-red-900/60 dark:bg-red-950/20 dark:text-red-200">
                         <p className="font-bold">Registration denied</p>
                         <p className="text-sm">{registrationClearanceReason || 'Contact your department for details.'}</p>
                     </div>
                 )}
 
-                {registrationClearanceDecision === 'LOCKED' && (
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-                        <p className="font-bold">Registration locked</p>
-                        <p className="text-sm">Your registration is locked for this semester.</p>
-                    </div>
-                )}
-
-                {!isRegisteredInSession && !isExpired && currentSessionConfig.isOpen && !['PENDING', 'DENIED', 'LOCKED'].includes(registrationClearanceDecision) && (
+                {canSubmitRegularRegistration && (
                     <div className="flex flex-col items-center justify-between gap-5 rounded-[24px] border border-[#bec9c5]/70 bg-white p-5 shadow-soft animate-slide-up dark:border-slate-700 dark:bg-slate-800 md:flex-row">
                         <div className="flex items-center gap-8">
                             <div>
@@ -1128,7 +1130,7 @@ const CourseRegistration: React.FC = () => {
 
         {/* STUDENT / ADMIN COURSE GRID — hidden from tutors, config mode, and completed student registrations */}
         {!configMode && user?.role !== UserRole.TUTOR && !isRegisteredInSession && (
-        <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 ${(isExpired || isRegisteredInSession || ['PENDING', 'DENIED', 'LOCKED'].includes(registrationClearanceDecision)) ? 'opacity-75' : ''}`}>
+        <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 ${(!canSubmitRegularRegistration || isRegisteredInSession) ? 'opacity-75' : ''}`}>
             {displayedCourses.map(offering => {
                 const isSelected = selectedCourses.includes(offering.id);
 
@@ -1146,7 +1148,7 @@ const CourseRegistration: React.FC = () => {
                         isSelected 
                         ? 'border-brand-500 bg-brand-50/70 dark:bg-brand-900/20 shadow-[0_8px_30px_rgb(0,0,0,0.04)] shadow-brand-500/20 scale-[1.02] ring-1 ring-brand-500/50' 
                         : 'border-[#bec9c5]/80 bg-white/90 dark:bg-slate-800/80 hover:border-brand-200 hover:shadow-soft-lg dark:hover:shadow-black/50 hover:-translate-y-1'
-                      } ${isRegisteredInSession || !currentSessionConfig.isOpen || isExpired || ['PENDING', 'DENIED', 'LOCKED'].includes(registrationClearanceDecision) ? 'cursor-default pointer-events-none' : ''}`}
+                      } ${isRegisteredInSession || !canSubmitRegularRegistration ? 'cursor-default pointer-events-none' : ''}`}
                     >
                         <div className="relative z-10">
                             <div className="flex justify-between items-start mb-4">
@@ -1191,7 +1193,7 @@ const CourseRegistration: React.FC = () => {
                             </div>
                         </div>
 
-                        {!isRegisteredInSession && !isExpired && !['PENDING', 'DENIED', 'LOCKED'].includes(registrationClearanceDecision) && (
+                        {canSubmitRegularRegistration && (
                             <div className="mt-6 pt-5 border-t border-slate-200/50 dark:border-slate-700/50 relative z-10">
                                 <Button
                                     variant={isSelected ? 'primary' : 'secondary'}

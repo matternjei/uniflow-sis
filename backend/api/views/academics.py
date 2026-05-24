@@ -837,12 +837,12 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
         from api.services import RegistrationService
         registration_service = RegistrationService()
         try:
-            registration_service.validate_registration_eligibility(profile, semester_id)
             clearance_state = registration_service.validate_registration_clearance(
                 profile,
                 semester_id,
                 'REGULAR',
             )
+            registration_service.validate_registration_eligibility(profile, semester_id)
         except ValidationError as exc:
             return Response({'detail': _validation_detail(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -950,12 +950,12 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
         registration_service = RegistrationService()
         registration_type = serializer.validated_data.get('registration_type') or 'REGULAR'
         try:
-            registration_service.validate_registration_eligibility(student, semester_id)
             clearance_state = registration_service.validate_registration_clearance(
                 student,
                 semester_id,
                 registration_type,
             )
+            registration_service.validate_registration_eligibility(student, semester_id)
         except ValidationError as exc:
             return Response({'detail': _validation_detail(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1157,7 +1157,8 @@ class RegistrationClearanceViewSet(viewsets.ModelViewSet):
         registration_type = (request.query_params.get('registration_type') or 'REGULAR').upper()
         if registration_type not in {'REGULAR', 'TRAIL'}:
             return Response({'detail': 'registration_type must be REGULAR or TRAIL.'}, status=status.HTTP_400_BAD_REQUEST)
-        if not config.late_registration_mode:
+        from api.services import RegistrationService
+        if not RegistrationService().clearance_enforcement_active(config):
             return Response({'count': 0, 'students': []})
         data = [
             {
@@ -1200,7 +1201,9 @@ class RegistrationClearanceViewSet(viewsets.ModelViewSet):
         ).first()
         semester_id = f"{config.academic_year.replace('/', '_')}_{config.semester}"
         from api.services import RegistrationService
-        has_registration = RegistrationService().existing_registration_exists(
+        registration_service = RegistrationService()
+        clearance_enforced = registration_service.clearance_enforcement_active(config)
+        has_registration = registration_service.existing_registration_exists(
             profile,
             semester_id,
             registration_type,
@@ -1208,15 +1211,15 @@ class RegistrationClearanceViewSet(viewsets.ModelViewSet):
         decision = 'NORMAL'
         if clearance and clearance.status == 'DENIED':
             decision = 'DENIED'
-        elif config.late_registration_mode and has_registration:
+        elif clearance_enforced and has_registration:
             decision = 'LOCKED'
-        elif config.late_registration_mode and clearance and clearance.status == 'CLEARED':
+        elif clearance_enforced and clearance and clearance.status == 'CLEARED':
             decision = 'CLEARED'
-        elif config.late_registration_mode:
+        elif clearance_enforced:
             decision = 'PENDING'
         return Response({
             'decision': decision,
-            'late_mode': config.late_registration_mode,
+            'late_mode': clearance_enforced,
             'has_registration': has_registration,
             'status': clearance.status if clearance else '',
             'reason': clearance.reason if clearance else '',

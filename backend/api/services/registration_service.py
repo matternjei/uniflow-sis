@@ -15,6 +15,7 @@ Gate semantics:
 from __future__ import annotations
 
 from django.db import transaction
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from api.models.academics import AcademicConfig, CourseOffering, CourseRegistration, RegistrationClearance
@@ -39,6 +40,12 @@ def _parse_semester_id(semester_id: str) -> tuple[str, str]:
 class RegistrationService(BaseService):
     service_name = "RegistrationService"
 
+    def schedule_gate_closed(self, config: AcademicConfig) -> bool:
+        return bool(config.registration_close_at and config.registration_close_at <= timezone.now())
+
+    def clearance_enforcement_active(self, config: AcademicConfig) -> bool:
+        return bool(config.late_registration_mode or self.schedule_gate_closed(config))
+
     def academic_config_for_semester_id(self, semester_id: str) -> AcademicConfig:
         try:
             academic_year, semester_number = _parse_semester_id(semester_id)
@@ -59,8 +66,9 @@ class RegistrationService(BaseService):
         self, student: StudentProfile, semester_id: str
     ) -> None:
         config = self.academic_config_for_semester_id(semester_id)
+        clearance_enforced = self.clearance_enforcement_active(config)
 
-        if not config.is_open:
+        if not config.is_open and not clearance_enforced:
             raise ValidationError(
                 "Course registration is not currently open for this semester. "
                 "Contact the academic office."
@@ -70,7 +78,7 @@ class RegistrationService(BaseService):
         fee_gate_active = not fee_flag or fee_flag.enabled
 
         if fee_gate_active:
-            if not config.fee_gate_open:
+            if not config.fee_gate_open and not clearance_enforced:
                 raise ValidationError(
                     "Registration is temporarily locked while fee structures "
                     "are being finalised. Contact the academic office."
@@ -156,7 +164,8 @@ class RegistrationService(BaseService):
             reason = f": {clearance.reason}" if clearance.reason else "."
             raise ValidationError(f"Registration denied{reason}")
 
-        if not config.late_registration_mode:
+        clearance_enforced = self.clearance_enforcement_active(config)
+        if not clearance_enforced:
             return {
                 "late_mode": False,
                 "cleared": clearance is not None and clearance.status == "CLEARED",

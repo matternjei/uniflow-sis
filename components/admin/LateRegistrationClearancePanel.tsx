@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { AcademicConfig, RegistrationClearance, RegistrationClearancePendingStudent } from '../../types';
+import type { AcademicConfig, RegistrationClearance, RegistrationClearancePendingStudent, Student } from '../../types';
 import {
   bulkSaveRegistrationClearances,
   deleteRegistrationClearance,
@@ -44,14 +44,47 @@ const LateRegistrationClearancePanel: React.FC<LateRegistrationClearancePanelPro
   const [pendingStudents, setPendingStudents] = useState<RegistrationClearancePendingStudent[]>(initialPendingStudents);
   const [selectedPendingIds, setSelectedPendingIds] = useState<Array<string | number>>([]);
   const [clearanceStudentId, setClearanceStudentId] = useState('');
+  const [resolvedStudent, setResolvedStudent] = useState<Student | null>(null);
+  const [studentLookupState, setStudentLookupState] = useState<'idle' | 'checking' | 'found' | 'missing'>('idle');
   const [clearanceReason, setClearanceReason] = useState('');
   const [clearanceBusy, setClearanceBusy] = useState(false);
   const [lateMode, setLateMode] = useState(!!config?.lateRegistrationMode);
   const configId = config?.id;
+  const canSaveSingleClearance = !!configId && !!resolvedStudent && studentLookupState === 'found' && !clearanceBusy;
 
   useEffect(() => {
     setLateMode(!!config?.lateRegistrationMode);
   }, [config?.lateRegistrationMode, config?.id]);
+
+  useEffect(() => {
+    const studentId = clearanceStudentId.trim();
+    setResolvedStudent(null);
+    if (!studentId) {
+      setStudentLookupState('idle');
+      return;
+    }
+
+    let alive = true;
+    setStudentLookupState('checking');
+    const timer = window.setTimeout(() => {
+      getStudentById(studentId)
+        .then((student) => {
+          if (!alive) return;
+          setResolvedStudent(student);
+          setStudentLookupState('found');
+        })
+        .catch(() => {
+          if (!alive) return;
+          setResolvedStudent(null);
+          setStudentLookupState('missing');
+        });
+    }, 250);
+
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [clearanceStudentId]);
 
   const refreshClearanceData = async () => {
     if (!configId) {
@@ -114,11 +147,10 @@ const LateRegistrationClearancePanel: React.FC<LateRegistrationClearancePanelPro
   };
 
   const saveSingleClearance = async (statusValue: 'CLEARED' | 'DENIED') => {
-    if (!configId || !clearanceStudentId.trim()) return;
+    if (!configId || !resolvedStudent) return;
     setClearanceBusy(true);
     try {
-      const student = await getStudentById(clearanceStudentId.trim());
-      const studentPk = (student as any).djangoPk || (student as any).pkId || student.id;
+      const studentPk = (resolvedStudent as any).djangoPk || (resolvedStudent as any).pkId || resolvedStudent.id;
       await saveRegistrationClearance({
         student: studentPk,
         academicConfig: configId,
@@ -127,6 +159,8 @@ const LateRegistrationClearancePanel: React.FC<LateRegistrationClearancePanelPro
         reason: clearanceReason,
       });
       setClearanceStudentId('');
+      setResolvedStudent(null);
+      setStudentLookupState('idle');
       setClearanceReason('');
       showToast(statusValue === 'CLEARED' ? 'Student cleared for registration.' : 'Student denied registration.', 'success');
       await refreshClearanceData();
@@ -292,6 +326,20 @@ const LateRegistrationClearancePanel: React.FC<LateRegistrationClearancePanelPro
               placeholder="Student ID"
             />
             <Input
+              label="Student Name"
+              value={
+                studentLookupState === 'checking'
+                  ? 'Checking...'
+                  : studentLookupState === 'missing'
+                    ? 'Student not found'
+                    : resolvedStudent?.name || ''
+              }
+              readOnly
+              placeholder="Student name appears after lookup"
+              error={studentLookupState === 'missing' ? 'Enter a valid student ID before saving clearance.' : undefined}
+              helperText={studentLookupState === 'found' ? 'Confirm this student before applying clearance.' : undefined}
+            />
+            <Input
               label="Reason"
               value={clearanceReason}
               onChange={(e) => setClearanceReason(e.target.value)}
@@ -302,7 +350,7 @@ const LateRegistrationClearancePanel: React.FC<LateRegistrationClearancePanelPro
                 variant="primary"
                 onClick={() => saveSingleClearance('CLEARED')}
                 loading={clearanceBusy}
-                disabled={!configId || !clearanceStudentId.trim() || clearanceBusy}
+                disabled={!canSaveSingleClearance}
                 icon="fa-solid fa-check"
               >
                 Grant
@@ -311,7 +359,7 @@ const LateRegistrationClearancePanel: React.FC<LateRegistrationClearancePanelPro
                 variant="danger"
                 onClick={() => saveSingleClearance('DENIED')}
                 loading={clearanceBusy}
-                disabled={!configId || !clearanceStudentId.trim() || clearanceBusy}
+                disabled={!canSaveSingleClearance}
                 icon="fa-solid fa-ban"
               >
                 Deny

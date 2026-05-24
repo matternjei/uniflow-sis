@@ -1,5 +1,8 @@
+from datetime import timedelta
+
 from django.contrib.auth.models import Group, User
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from api.models.academics import (
@@ -135,8 +138,19 @@ class LateRegistrationClearanceTests(TestCase):
         self.assertEqual(locked.status_code, 400)
         self.assertIn('Registration locked', locked.json()['detail'])
 
-    def test_global_gate_closed_blocks_cleared_student(self):
+    def test_schedule_closed_requires_clearance_for_unregistered_student(self):
         self.config.is_open = False
+        self.config.fee_gate_open = False
+        self.config.registration_close_at = timezone.now() - timedelta(minutes=1)
+        self.config.save()
+        response = self._finalize()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('Late registration requires clearance', response.json()['detail'])
+
+    def test_schedule_closed_allows_cleared_student_then_locks_changes(self):
+        self.config.is_open = False
+        self.config.fee_gate_open = False
+        self.config.registration_close_at = timezone.now() - timedelta(minutes=1)
         self.config.late_registration_mode = True
         self.config.save()
         RegistrationClearance.objects.create(
@@ -147,8 +161,19 @@ class LateRegistrationClearanceTests(TestCase):
             granted_by=self.admin,
         )
         response = self._finalize()
+        self.assertEqual(response.status_code, 200, response.content)
+
+        locked = self._finalize()
+        self.assertEqual(locked.status_code, 400)
+        self.assertIn('Registration locked', locked.json()['detail'])
+
+    def test_manual_late_mode_requires_clearance_before_schedule_closes(self):
+        self.config.registration_close_at = timezone.now() + timedelta(days=1)
+        self.config.late_registration_mode = True
+        self.config.save()
+        response = self._finalize()
         self.assertEqual(response.status_code, 400)
-        self.assertIn('not currently open', response.json()['detail'])
+        self.assertIn('Late registration requires clearance', response.json()['detail'])
 
     def test_pending_endpoint_returns_unregistered_mounted_cohort_only(self):
         self.config.late_registration_mode = True
