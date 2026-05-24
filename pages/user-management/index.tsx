@@ -339,7 +339,8 @@ const UserManagement: React.FC = () => {
               showToast(`User ${createdUser.name} created successfully with ID: ${createdUser.id}. Existing auth account was not changed.`, 'success');
             }
         } catch (err: unknown) {
-            showToast(`Failed to create user: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error');
+            console.error('Failed to create user:', err);
+            showToast(extractErrorMessage(err, 'Failed to create user. Please contact IT support.'), 'error');
             return;
         }
     }

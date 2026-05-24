@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { performDatabaseWriteTest } from '../services/dataService';
+import { extractErrorMessage } from '../utils/errorMessages';
 
 const SystemHealth: React.FC = () => {
     const [status, setStatus] = useState<'IDLE' | 'LOADING' | 'SUCCESS' | 'ERROR'>('IDLE');
@@ -19,7 +20,7 @@ const SystemHealth: React.FC = () => {
             }
         } catch (error: unknown) {
             setStatus('ERROR');
-            setMessage(error instanceof Error ? error.message : 'Write Failed. Check console/rules.');
+            setMessage(extractErrorMessage(error, 'Database write test failed. Please contact IT support.'));
         }
     };
 

@@ -326,7 +326,7 @@ const UserManagement: React.FC = () => {
             }
         } catch (err: unknown) {
             console.error("Failed to create user:", err);
-            showToast(`Failed to create user: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error');
+            showToast(extractErrorMessage(err, 'Failed to create user. Please contact IT support.'), 'error');
             return;
         }
     }

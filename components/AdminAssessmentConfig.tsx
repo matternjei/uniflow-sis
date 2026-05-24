@@ -1,9 +1,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { AssessmentQuestion, AssessmentQuestionType } from '../types';
-import { 
-    fetchAssessmentConfig, 
-    toggleAssessmentStatus, 
+import {
+    fetchAssessmentConfig,
+    toggleAssessmentStatus,
     addAssessmentQuestion, 
     deleteAssessmentQuestion, 
     updateAssessmentQuestion,
@@ -11,6 +11,7 @@ import {
 } from '../services/dataService';
 import { useToast } from './Toast';
 import { ConfirmDialog, HelpHint } from './ui';
+import { extractErrorMessage } from '../utils/errorMessages';
 
 const AdminAssessmentConfig: React.FC = () => {
   const { showToast } = useToast();
@@ -94,7 +95,7 @@ const AdminAssessmentConfig: React.FC = () => {
           showToast("Success! Database updated to the NMC Standard (21 evaluation criteria).", 'success');
       } catch (e) {
           console.error("Seed failed:", e);
-          showToast("Failed to seed questions. Check console for details.", 'error');
+          showToast(extractErrorMessage(e, 'Failed to seed assessment questions. Please contact IT support.'), 'error');
       } finally {
           setLoading(false);
       }
