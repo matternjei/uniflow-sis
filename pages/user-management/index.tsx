@@ -18,6 +18,7 @@ import {
 import { adminResetUserPassword } from '../../services/firebaseService';
 import { useToast } from '../../components/Toast';
 import { Card, Button, Input, Select, Modal, ConfirmDialog } from '../../components/ui';
+import { extractErrorMessage } from '../../utils/errorMessages';
 
 // Sub-components
 import { SystemHealthCard } from './SystemHealthCard';
@@ -390,7 +391,8 @@ const UserManagement: React.FC = () => {
           setUsers(prev => prev.filter(u => u.id !== delId));
           showToast("User profile and all associated data deleted successfully.", 'success');
         } catch (error) {
-          showToast("Failed to delete user fully. Check console.", 'error');
+          console.error('Delete failed:', error);
+          showToast(extractErrorMessage(error, 'Failed to remove user. Please contact IT support.'), 'error');
         }
         break;
       }
@@ -418,7 +420,8 @@ const UserManagement: React.FC = () => {
           }
           showToast(msg, 'success');
         } catch (e) {
-          showToast("Scan failed. See console.", 'error');
+          console.error('System integrity scan failed:', e);
+          showToast(extractErrorMessage(e, 'System scan failed. Please contact IT support.'), 'error');
         } finally {
           setIsProcessing(false);
         }
@@ -429,7 +432,8 @@ const UserManagement: React.FC = () => {
           const count = await SystemIntegrity.purgeOrphanedResults();
           showToast(`Cleanup Success! Deleted ${count} safe ghost records.`, 'success');
         } catch (e) {
-          showToast("Failed to purge records. Check console.", 'error');
+          console.error('Ghost record cleanup failed:', e);
+          showToast(extractErrorMessage(e, 'Failed to remove user data. Please contact IT support.'), 'error');
         } finally {
           setIsProcessing(false);
         }
@@ -601,7 +605,8 @@ const UserManagement: React.FC = () => {
           setImportPreview([]);
           setImportErrors([]);
       } catch (e) {
-          showToast("Import failed. Please check console.", 'error');
+          console.error('User import failed:', e);
+          showToast(extractErrorMessage(e, 'User import failed. Please contact IT support.'), 'error');
       } finally {
           setIsProcessing(false);
           if (fileInputRef.current) fileInputRef.current.value = '';
@@ -636,7 +641,8 @@ const UserManagement: React.FC = () => {
           setPurgeConfirmationText('');
           showToast(`System Purge Complete. Removed ${deletedCount} student records and associated data.`, 'success');
       } catch (e) {
-          showToast("Purge operation failed. Check console for details.", 'error');
+          console.error('System purge failed:', e);
+          showToast(extractErrorMessage(e, 'System purge failed. Please contact IT support.'), 'error');
       } finally {
           setIsProcessing(false);
       }

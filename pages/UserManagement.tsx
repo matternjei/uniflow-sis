@@ -18,6 +18,7 @@ import { adminResetUserPassword } from '../services/firebaseService';
 import GuardedUI from '../components/GuardedUI';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Modal, Input, Select, Card, EmptyState, ConfirmDialog } from '../components/ui';
+import { extractErrorMessage } from '../utils/errorMessages';
 
 type CreatedUserCredential = {
   id: string;
@@ -387,7 +388,7 @@ const UserManagement: React.FC = () => {
           showToast("User profile and all associated data deleted successfully.", 'success');
         } catch (error) {
           console.error("Delete failed", error);
-          showToast("Failed to delete user fully. Check console.", 'error');
+          showToast(extractErrorMessage(error, 'Failed to remove user. Please contact IT support.'), 'error');
         }
         break;
       }
@@ -410,7 +411,7 @@ const UserManagement: React.FC = () => {
           showToast(msg, 'success');
         } catch (e) {
           console.error(e);
-          showToast("Scan failed. See console.", 'error');
+          showToast(extractErrorMessage(e, 'System scan failed. Please contact IT support.'), 'error');
         } finally {
           setIsProcessing(false);
         }
@@ -422,7 +423,7 @@ const UserManagement: React.FC = () => {
           showToast(`Cleanup Success! Deleted ${count} ghost records.`, 'success');
         } catch (e) {
           console.error("Purge Error:", e);
-          showToast("Failed to purge records. Check console.", 'error');
+          showToast(extractErrorMessage(e, 'Failed to remove user data. Please contact IT support.'), 'error');
         } finally {
           setIsProcessing(false);
         }
@@ -667,8 +668,8 @@ const UserManagement: React.FC = () => {
           setImportPreview([]);
           setImportErrors([]);
       } catch (e) {
-          showToast("Import failed. Please check console.", 'error');
           console.error(e);
+          showToast(extractErrorMessage(e, 'User import failed. Please contact IT support.'), 'error');
       } finally {
           setIsProcessing(false);
           if (fileInputRef.current) fileInputRef.current.value = '';
@@ -720,7 +721,7 @@ const UserManagement: React.FC = () => {
           showToast(`System Purge Complete. Removed ${deletedCount} student records and associated data.`, 'success');
       } catch (e) {
           console.error("Purge failed", e);
-          showToast("Purge operation failed. Check console for details.", 'error');
+          showToast(extractErrorMessage(e, 'System purge failed. Please contact IT support.'), 'error');
       } finally {
           setIsProcessing(false);
       }
