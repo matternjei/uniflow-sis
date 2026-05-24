@@ -69,3 +69,4 @@ E2E_TEST_PROMPT.md
 PLAYWRIGHT_TEST_PROMPT.md
 test-report-*.md
 backend/test_registration_*.py
+PREDEPLOYMENT_REVIEW_REPORT.md
