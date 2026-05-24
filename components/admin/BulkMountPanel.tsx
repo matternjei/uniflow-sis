@@ -7,7 +7,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Button, Card, Select, Badge, EmptyState, HelpHint } from '../ui';
+import { Button, Card, Select, Badge, EmptyState, HelpHint, Modal } from '../ui';
 import SemesterSelect from './SemesterSelect';
 import { getProgrammes, fetchSemesters } from '../../services/api';
 import {
@@ -17,11 +17,13 @@ import {
 import {
     cloneSemesterSetup,
     type CloneSemesterResponse,
+    type ResitWorkflowSetupResponse,
 } from '../../services/api/orchestration';
 import {
     usePreviewBulkMount,
     useBulkMountCourses,
     useCloneResitOfferings,
+    useSetupResitWorkflow,
 } from '../../hooks/queries/useMounting';
 import type {
     MountPreviewResponse,
@@ -108,11 +110,7 @@ export default function BulkMountPanel({
                 onSemesterChange={onSemesterChange}
                 onMountComplete={onMountComplete}
             />
-            <CloneResitCard
-                regularSemesters={regularSemesters}
-                resitSemesters={resitSemesters}
-            />
-            <TrailGenerationCard
+            <ResitSetupCard
                 regularSemesters={regularSemesters}
                 resitSemesters={resitSemesters}
             />
@@ -152,12 +150,8 @@ export function ResitWorkflowCards({
     resitSemesters,
 }: ResitWorkflowCardsProps) {
     return (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <CloneResitCard
-                regularSemesters={regularSemesters}
-                resitSemesters={resitSemesters}
-            />
-            <TrailGenerationCard
+        <div className="space-y-6">
+            <ResitSetupCard
                 regularSemesters={regularSemesters}
                 resitSemesters={resitSemesters}
             />
@@ -374,6 +368,238 @@ function MountByProgrammeLevelForm({
                 </div>
             )}
         </Card>
+    );
+}
+
+function ResitSetupCard({
+    regularSemesters,
+    resitSemesters,
+}: {
+    regularSemesters: Semester[];
+    resitSemesters: Semester[];
+}) {
+    const [regularId, setRegularId] = useState('');
+    const [preview, setPreview] = useState<ResitWorkflowSetupResponse | null>(null);
+    const [commitResult, setCommitResult] = useState<ResitWorkflowSetupResponse | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const setupMut = useSetupResitWorkflow();
+    const { activeSemester } = useActiveSession();
+
+    useEffect(() => {
+        if (regularId && !regularSemesters.some((s) => String(s.id) === String(regularId))) {
+            setRegularId('');
+            setPreview(null);
+            return;
+        }
+        if (regularId) return;
+        if (
+            activeSemester
+            && activeSemester.semesterType === 'REGULAR'
+            && regularSemesters.some((s) => String(s.id) === String(activeSemester.id))
+        ) {
+            setRegularId(String(activeSemester.id));
+            return;
+        }
+        if (regularSemesters[0]) setRegularId(String(regularSemesters[0].id));
+    }, [activeSemester, regularId, regularSemesters]);
+
+    const selectedRegular = regularSemesters.find((s) => String(s.id) === String(regularId));
+    const matchingResit = selectedRegular
+        ? resitSemesters.find((s) => String(s.parentSemester) === String(selectedRegular.id))
+        : undefined;
+    const busy = setupMut.isPending;
+
+    const onPreview = async () => {
+        if (!regularId) return;
+        setError(null);
+        setCommitResult(null);
+        try {
+            const result = await setupMut.mutateAsync({
+                regularSemesterId: Number(regularId),
+                dryRun: true,
+            });
+            setPreview(result);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Unable to preview resit setup.');
+        }
+    };
+
+    const onConfirm = async () => {
+        if (!regularId || !preview) return;
+        setError(null);
+        try {
+            const result = await setupMut.mutateAsync({
+                regularSemesterId: Number(regularId),
+                dryRun: false,
+            });
+            setCommitResult(result);
+            setPreview(null);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Unable to set up resit.');
+        }
+    };
+
+    return (
+        <Card className="p-6 space-y-5">
+            <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                <div>
+                    <h3 className="font-bold text-lg inline-flex items-center gap-2">
+                        Set Up Resit
+                        <HelpHint content="Preview and run the complete resit setup: clone missing resit offerings and create resit registrations for students with published failed results." />
+                    </h3>
+                    <p className="text-sm text-slate-500">
+                        Select the regular semester, preview the affected students and courses, then confirm once.
+                    </p>
+                </div>
+                <Badge variant={matchingResit ? 'success' : 'warning'}>
+                    {matchingResit ? 'RESIT SLOT READY' : 'RESIT SLOT NEEDED'}
+                </Badge>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <SemesterSelect
+                    label="Regular semester"
+                    value={regularId}
+                    onChange={(value) => {
+                        setRegularId(value);
+                        setPreview(null);
+                        setCommitResult(null);
+                    }}
+                    semesters={regularSemesters}
+                    helpHint="Source REGULAR semester whose failed published results will be used for resit setup."
+                />
+                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900/50">
+                    <p className="text-xs font-bold uppercase text-slate-500">Matching resit semester</p>
+                    <p className="mt-1 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                        {matchingResit?.label ?? 'Create the matching resit semester slot first'}
+                    </p>
+                    {!matchingResit && (
+                        <a
+                            href="#period"
+                            className="mt-2 inline-flex text-xs font-bold text-brand-700 hover:text-brand-900"
+                        >
+                            Go to semester setup
+                        </a>
+                    )}
+                </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+                <Button
+                    onClick={onPreview}
+                    disabled={!regularId || !matchingResit || busy}
+                    loading={busy && !preview}
+                    icon="fa-solid fa-magnifying-glass-chart"
+                >
+                    Preview Resit Setup
+                </Button>
+                <HelpHint content="Preview is read-only. Confirming writes the cloned offerings, resit mounts, registrations, notifications, and audit log in one backend transaction." />
+            </div>
+
+            {error && <p className="text-sm text-red-600">{error}</p>}
+
+            {commitResult && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+                    Set up complete: cloned {(commitResult.offeringsCloned ?? []).length} offering(s), created{' '}
+                    {(commitResult.mountsCreated ?? []).length} resit mount(s), and created{' '}
+                    {(commitResult.registrationsCreated ?? []).length} registration(s).
+                    <a href="/resit-management" className="ml-2 font-bold underline">Open Resit Management</a>
+                </div>
+            )}
+
+            <Modal
+                isOpen={!!preview}
+                onClose={() => setPreview(null)}
+                title="Preview Resit Setup"
+                size="full"
+                footer={(
+                    <>
+                        <Button variant="outline" onClick={() => setPreview(null)} disabled={busy}>
+                            Cancel
+                        </Button>
+                        <Button
+                            onClick={onConfirm}
+                            disabled={!preview || busy}
+                            loading={busy}
+                            icon="fa-solid fa-check"
+                        >
+                            Confirm Setup
+                        </Button>
+                    </>
+                )}
+            >
+                {preview && (
+                    <div className="space-y-5">
+                        <div className="grid gap-3 md:grid-cols-4">
+                            <PreviewMetric label="Offerings to clone" value={preview.offeringsToCloneCount} />
+                            <PreviewMetric label="Already present" value={preview.offeringsAlreadyExistCount} />
+                            <PreviewMetric label="Students affected" value={preview.studentsWithFailures} />
+                            <PreviewMetric label="Resit registrations" value={preview.registrationsToCreate} />
+                        </div>
+
+                        <div className="rounded-lg border border-slate-200 p-4 dark:border-slate-700">
+                            <p className="text-sm font-bold text-slate-900 dark:text-white">
+                                {preview.regularSemester.label} → {preview.resitSemester.label}
+                            </p>
+                            <p className="mt-1 text-xs text-slate-500">
+                                {preview.failedCourseCount} failed course(s) found. Existing offerings and registrations are skipped.
+                            </p>
+                        </div>
+
+                        {preview.students.length === 0 ? (
+                            <EmptyState
+                                icon="fa-solid fa-circle-check"
+                                title="No failed students found"
+                                description="There are no published failed results to convert into resit registrations for this semester."
+                            />
+                        ) : (
+                            <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+                                <div className="max-h-[360px] overflow-auto">
+                                    <table className="w-full text-left text-sm">
+                                        <thead className="sticky top-0 bg-slate-50 text-xs uppercase text-slate-500 dark:bg-slate-900 dark:text-slate-400">
+                                            <tr>
+                                                <th className="px-4 py-3">Student ID</th>
+                                                <th className="px-4 py-3">Student Name</th>
+                                                <th className="px-4 py-3">Failed Courses</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
+                                            {preview.students.map((student) => (
+                                                <tr key={student.studentPk}>
+                                                    <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">{student.studentId}</td>
+                                                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{student.studentName}</td>
+                                                    <td className="px-4 py-3">
+                                                        <div className="flex flex-wrap gap-1.5">
+                                                            {student.failedCourses.map((course) => (
+                                                                <Badge
+                                                                    key={`${student.studentPk}-${course.courseCode}`}
+                                                                    variant={course.registrationExisting ? 'neutral' : 'warning'}
+                                                                >
+                                                                    {course.courseCode}{course.registrationExisting ? ' SKIP' : ''}
+                                                                </Badge>
+                                                            ))}
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+            </Modal>
+        </Card>
+    );
+}
+
+function PreviewMetric({ label, value }: { label: string; value: number }) {
+    return (
+        <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+            <p className="text-xs font-bold uppercase text-slate-500">{label}</p>
+            <p className="mt-1 text-2xl font-black text-brand-900 dark:text-white">{value}</p>
+        </div>
     );
 }
 

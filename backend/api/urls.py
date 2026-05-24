@@ -133,6 +133,7 @@ urlpatterns = [
     path('mounting/bulk-mount/',  views.mounting_bulk_mount,  name='mounting-bulk-mount'),
     path('mounting/clone-resit/',    views.mounting_clone_resit,    name='mounting-clone-resit'),
     path('mounting/clone-semester/', views.mounting_clone_semester, name='mounting-clone-semester'),
+    path('resit-workflow/setup/', views.resit_workflow_setup, name='resit-workflow-setup'),
     # ── Phase 2: Promotion orchestration (ADMIN) ──────────────────────────────
     path('promotion/preview/',           views.promotion_preview,           name='promotion-preview'),
     path('promotion/promote/',           views.promotion_promote,           name='promotion-promote'),

@@ -82,6 +82,7 @@ vi.mock('../hooks/queries/useMounting', () => ({
   usePreviewBulkMount: () => ({ mutate: vi.fn(), isPending: false, error: null }),
   useBulkMountCourses: () => ({ mutate: vi.fn(), isPending: false }),
   useCloneResitOfferings: () => ({ mutate: vi.fn(), isPending: false, error: null }),
+  useSetupResitWorkflow: () => ({ mutateAsync: vi.fn(), isPending: false, error: null }),
 }));
 
 function renderWithProviders(ui: React.ReactElement) {
@@ -121,8 +122,10 @@ describe('CourseManager mount and resit workflows', () => {
   it('keeps the resit tab focused on local resit setup and next-step links', () => {
     const html = renderCourseManagerAt('#resit');
 
-    expect(html).toContain('Clone Offerings');
-    expect(html).toContain('Generate Trail Registrations');
+    expect(html).toContain('Set Up Resit');
+    expect(html).toContain('Preview Resit Setup');
+    expect(html).not.toContain('Clone Offerings');
+    expect(html).not.toContain('Generate Trail Registrations');
     expect(html).toContain('Enter Results');
     expect(html).toContain('Approve/Publish');
     expect(html).toContain('Close Resit Window');

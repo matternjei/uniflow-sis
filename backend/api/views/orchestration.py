@@ -26,7 +26,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from api.models import StudentProfile
-from api.services import MountingService, PromotionService
+from api.services import MountingService, PromotionService, ResitWorkflowService
 
 from .permissions import IsAdminGroup, IsAdminOrHOD, require_uniflow_permission, user_has_uniflow_permission, _in_group
 
@@ -124,6 +124,27 @@ def mounting_clone_semester(request):
 
 
 # ─── Promotion ───────────────────────────────────────────────────────────────
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, require_uniflow_permission('academics.manage_mounting'), IsAdminOrHOD])
+def resit_workflow_setup(request):
+    data = request.data or {}
+    regular_id = _require_int(data, "regular_semester_id")
+    scope_department = None
+    if _in_group(request.user, "HOD") and not _in_group(request.user, "Admin"):
+        scope_department = _hod_department_name(request.user)
+        if not scope_department:
+            raise ValidationError("HOD account has no department assigned.")
+    try:
+        result = ResitWorkflowService().setup_resit(
+            regular_semester_id=regular_id,
+            dry_run=bool(data.get("dry_run", True)),
+            scope_department=scope_department,
+        )
+    except ValueError as exc:
+        raise ValidationError(str(exc))
+    return Response(result)
+
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsAdminGroup])

@@ -62,6 +62,65 @@ export async function cloneResitOfferings(
     });
 }
 
+export interface ResitWorkflowSemester {
+    id: number;
+    label: string;
+    academicSession: string;
+    semesterNumber: number;
+    semesterType: 'REGULAR' | 'RESIT';
+}
+
+export interface ResitWorkflowOffering {
+    courseCode: string;
+    courseTitle: string;
+    level: number;
+    programmeId: string;
+}
+
+export interface ResitWorkflowFailedCourse {
+    courseCode: string;
+    score: number | null;
+    grade: string;
+    registrationExisting: boolean;
+}
+
+export interface ResitWorkflowStudent {
+    studentPk: number;
+    studentId: string;
+    studentName: string;
+    failedCourses: ResitWorkflowFailedCourse[];
+}
+
+export interface ResitWorkflowSetupResponse {
+    dryRun: boolean;
+    regularSemester: ResitWorkflowSemester;
+    resitSemester: ResitWorkflowSemester;
+    offeringsToClone: ResitWorkflowOffering[];
+    offeringsAlreadyExist: ResitWorkflowOffering[];
+    offeringsToCloneCount: number;
+    offeringsAlreadyExistCount: number;
+    studentsWithFailures: number;
+    failedCourseCount: number;
+    students: ResitWorkflowStudent[];
+    registrationsToCreate: number;
+    registrationsAlreadyExist: number;
+    offeringsCloned?: string[];
+    offeringsSkipped?: string[];
+    mountsCreated?: string[];
+    registrationsCreated?: string[];
+    registrationsSkipped?: string[];
+    notificationsCreated?: number;
+}
+
+export async function setupResitWorkflow(
+    body: { regularSemesterId: number; dryRun?: boolean }
+): Promise<ResitWorkflowSetupResponse> {
+    return apiFetch<ResitWorkflowSetupResponse>('/resit-workflow/setup/', {
+        method: 'POST',
+        body: JSON.stringify(body),
+    });
+}
+
 export interface CloneSemesterSection {
     toCreate: string[];
     alreadyPresent: string[];

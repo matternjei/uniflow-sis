@@ -245,7 +245,7 @@ def test_fee_gate_blocks_resit_registration_when_unpaid(student_client, offering
     response = _post_trail_registration(client, student, offering)
 
     assert response.status_code == 400
-    assert 'No fee record' in str(response.data[0])
+    assert 'No fee record' in str(response.data['detail'])
 
 
 @pytest.mark.django_db

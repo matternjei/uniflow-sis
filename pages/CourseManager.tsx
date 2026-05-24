@@ -78,14 +78,14 @@ function buildDepartmentProgress(rows: MountedWorkflowRow[]) {
 export function ResitWorkflowStepper() {
   const steps = [
     {
-      label: 'Clone Offerings',
-      icon: 'fa-solid fa-copy',
-      description: 'Copy regular course offerings into the matching resit semester.',
+      label: 'Preview Setup',
+      icon: 'fa-solid fa-magnifying-glass-chart',
+      description: 'Review offerings, skipped items, failed students, and resit registrations before writing.',
     },
     {
-      label: 'Generate Trail Registrations',
-      icon: 'fa-solid fa-user-plus',
-      description: 'Create resit registrations for students with published failed results.',
+      label: 'Confirm Resit Setup',
+      icon: 'fa-solid fa-check',
+      description: 'Clone missing resit offerings and create resit registrations in one transaction.',
     },
   ];
 

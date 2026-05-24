@@ -3,6 +3,7 @@ import {
     previewBulkMount,
     bulkMountCourses,
     cloneResitOfferings,
+    setupResitWorkflow,
 } from '../../services/api/orchestration';
 import { OFFERING_KEYS, RESULT_KEYS } from './keys';
 
@@ -31,6 +32,17 @@ export function useCloneResitOfferings() {
     const qc = useQueryClient();
     return useMutation({
         mutationFn: cloneResitOfferings,
+        onSuccess: () => {
+            qc.invalidateQueries({ queryKey: OFFERING_KEYS.all });
+            qc.invalidateQueries({ queryKey: RESULT_KEYS.all });
+        },
+    });
+}
+
+export function useSetupResitWorkflow() {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: setupResitWorkflow,
         onSuccess: () => {
             qc.invalidateQueries({ queryKey: OFFERING_KEYS.all });
             qc.invalidateQueries({ queryKey: RESULT_KEYS.all });

@@ -1,5 +1,5 @@
 import type { AcademicResult, Student } from '../../types';
-import { fetchList, mapResult, mapStudent, qs } from './_shared';
+import { apiFetch, fetchList, mapResult, mapStudent, qs } from './_shared';
 
 /*
  * Implementation findings:
@@ -26,6 +26,8 @@ export interface ResitManagementRecord {
     studentName: string;
     courseCode: string;
     courseTitle: string;
+    date: string;
+    venue: string;
     trailStatus: ResitDisplayStatus;
     confirmationStatus: ResitDisplayStatus;
     scoreEntered: boolean;
@@ -43,6 +45,9 @@ export interface ResitCourseSummary {
     semesterId: string;
     courseCode: string;
     courseTitle: string;
+    resitMountId: string;
+    date: string;
+    venue: string;
     totalTrailRecords: number;
     confirmedCount: number;
     gradedCount: number;
@@ -61,6 +66,8 @@ interface ResitMountDetail {
     courseCode?: string;
     courseTitle?: string;
     semesterId?: string;
+    date?: string;
+    venue?: string;
 }
 
 interface RawResitRegistration {
@@ -114,6 +121,8 @@ export const mapResitRecord = (
         studentName: asString(raw.studentName || student?.name || studentId),
         courseCode,
         courseTitle: asString(mount.courseTitle),
+        date: asString(mount.date),
+        venue: asString(mount.venue),
         trailStatus: 'eligible',
         confirmationStatus: 'confirmed',
         scoreEntered,
@@ -131,12 +140,18 @@ export const mapResitCourseSummary = (
     semesterId: string,
     courseCode: string,
     courseTitle: string,
+    resitMountId: string,
+    date: string,
+    venue: string,
     records: ResitManagementRecord[],
 ): ResitCourseSummary => ({
     id: `${semesterId}|${courseCode}`,
     semesterId,
     courseCode,
     courseTitle,
+    resitMountId,
+    date,
+    venue,
     totalTrailRecords: records.length,
     confirmedCount: records.filter(record => record.confirmationStatus === 'confirmed').length,
     gradedCount: records.filter(record => record.scoreEntered).length,
@@ -190,9 +205,22 @@ export async function getResitManagementData(period?: string): Promise<ResitMana
             group[0].semesterId,
             group[0].courseCode,
             group[0].courseTitle,
+            group[0].resitMountId,
+            group[0].date,
+            group[0].venue,
             group.sort((a, b) => a.studentId.localeCompare(b.studentId)),
         ))
         .sort((a, b) => a.semesterId.localeCompare(b.semesterId) || a.courseCode.localeCompare(b.courseCode));
 
     return { periods, summaries };
+}
+
+export async function updateResitMountDetails(
+    resitMountId: string,
+    data: { date: string; venue: string },
+): Promise<ResitMountDetail> {
+    return apiFetch<ResitMountDetail>(`/resits/${encodeURIComponent(resitMountId)}/`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+    });
 }
