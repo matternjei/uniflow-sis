@@ -264,7 +264,7 @@ const StudentResults: React.FC = () => {
                     );
                     setAllEvalsComplete(allDone);
                     shouldHoldAtAssessmentGate = !!(
-                        assessmentConfig?.isActive &&
+                        (assessmentGateOpen || assessmentConfig?.isActive) &&
                         flags.student_lecturer_assessment &&
                         activeHydratedRegs.length > 0 &&
                         !allDone
@@ -463,6 +463,7 @@ const StudentResults: React.FC = () => {
         isHOD={isManagement}
         evaluationsComplete={allEvalsComplete}
         activeSemester={activeConfig?.semester}
+        activeAcademicYear={activeConfig?.academicYear}
         onCompleted={() => setGateCompletedAt(Date.now())}
     >
         {/* Tutor Evaluation Prompt — shown to students when the HOD has opened the gate */}

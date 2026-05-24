@@ -8,14 +8,12 @@ import {
     addFeeItem,
     updateFeeItem,
     deactivateFeeItem,
-    fetchAcademicConfig,
-    fetchAcademicSessions,
-    fetchSemesters,
     copyFeeItemsFromSemester,
     generateBillsForAllStudents,
 } from '../services/dataService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Button, Card, Modal, DataTable, Input, Select } from '../components/ui';
+import { useActiveSession } from '../hooks/useActiveSession';
 
 const money = (value: unknown): number => {
     const n = Number(value ?? 0);
@@ -43,8 +41,14 @@ const sourcePeriodLabel = (session: AcademicSession, semester: Semester, value: 
 };
 
 const FeeManagement: React.FC = () => {
-    const { user } = useAuth();
+    const { user, isLoading: authLoading } = useAuth();
     const { showToast } = useToast();
+    const {
+        activeConfig,
+        sessions,
+        semesters,
+        loading: activeSessionLoading,
+    } = useActiveSession();
 
     const [semesterId, setSemesterId] = useState('');
     const [feeItems, setFeeItems] = useState<FeeItem[]>([]);
@@ -68,10 +72,6 @@ const FeeManagement: React.FC = () => {
     // Generate bills
     const [generating, setGenerating] = useState(false);
 
-    if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD) {
-        return <Navigate to="/" replace />;
-    }
-
     const loadItems = useCallback(async (sid: string) => {
         if (!sid) return;
         setLoading(true);
@@ -83,55 +83,44 @@ const FeeManagement: React.FC = () => {
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [showToast]);
 
     useEffect(() => {
-        const loadConfig = async () => {
-            setLoadingSourcePeriods(true);
-            try {
-                const [cfg, sessions, semesters] = await Promise.all([
-                    fetchAcademicConfig(),
-                    fetchAcademicSessions(),
-                    fetchSemesters(),
-                ]);
-                if (!cfg) {
-                    setLoading(false);
-                    setSourcePeriodOptions([]);
-                    return;
-                }
+        if (authLoading || !user || activeSessionLoading) return;
+        setLoadingSourcePeriods(true);
+        if (!activeConfig) {
+            setLoading(false);
+            setSourcePeriodOptions([]);
+            setLoadingSourcePeriods(false);
+            return;
+        }
 
-                const sid = deriveSemesterId(cfg.academicYear, cfg.semester);
-                setSemesterId(sid);
-                loadItems(sid);
-                const sessionsById = new Map(sessions.map(session => [String(session.id), session]));
-                const seenPeriodIds = new Set<string>();
-                const options = semesters
-                    .map((semester): SourcePeriodOption | null => {
-                        const session = sessionsById.get(String(semester.academicSession));
-                        if (!session) return null;
-                        const value = deriveSemesterIdFromRows(session, semester);
-                        if (value === sid) return null;
-                        if (seenPeriodIds.has(value)) return null;
-                        seenPeriodIds.add(value);
-                        return {
-                            value,
-                            label: sourcePeriodLabel(session, semester, value),
-                            sortKey: (Number(session.startYear) || 0) * 10 + Number(semester.semesterNumber || 0) + (semester.semesterType === 'RESIT' ? 0.5 : 0),
-                        };
-                    })
-                    .filter((option): option is SourcePeriodOption => Boolean(option))
-                    .sort((a, b) => b.sortKey - a.sortKey);
-                setSourcePeriodOptions(options);
-                setCopySource(current => options.some(option => option.value === current) ? current : options[0]?.value || '');
-            } catch {
-                setLoading(false);
-                setSourcePeriodOptions([]);
-            } finally {
-                setLoadingSourcePeriods(false);
-            }
-        };
-        loadConfig();
-    }, [loadItems]);
+        const sid = deriveSemesterId(activeConfig.academicYear, activeConfig.semester);
+        setSemesterId(sid);
+        loadItems(sid);
+
+        const sessionsById = new Map(sessions.map(session => [String(session.id), session]));
+        const seenPeriodIds = new Set<string>();
+        const options = semesters
+            .map((semester): SourcePeriodOption | null => {
+                const session = sessionsById.get(String(semester.academicSession));
+                if (!session) return null;
+                const value = deriveSemesterIdFromRows(session, semester);
+                if (value === sid) return null;
+                if (seenPeriodIds.has(value)) return null;
+                seenPeriodIds.add(value);
+                return {
+                    value,
+                    label: sourcePeriodLabel(session, semester, value),
+                    sortKey: (Number(session.startYear) || 0) * 10 + Number(semester.semesterNumber || 0) + (semester.semesterType === 'RESIT' ? 0.5 : 0),
+                };
+            })
+            .filter((option): option is SourcePeriodOption => Boolean(option))
+            .sort((a, b) => b.sortKey - a.sortKey);
+        setSourcePeriodOptions(options);
+        setCopySource(current => options.some(option => option.value === current) ? current : options[0]?.value || '');
+        setLoadingSourcePeriods(false);
+    }, [activeConfig, activeSessionLoading, authLoading, loadItems, semesters, sessions, user]);
 
     const copySelectOptions = useMemo(
         () => sourcePeriodOptions.map(option => ({ value: option.value, label: option.label })),
@@ -239,6 +228,18 @@ const FeeManagement: React.FC = () => {
     const activeItems = feeItems.filter(f => f.isActive);
     const inactiveItems = feeItems.filter(f => !f.isActive);
     const total = activeItems.reduce((sum, f) => sum + money(f.amount), 0);
+
+    if (authLoading || activeSessionLoading) {
+        return (
+            <div className="flex min-h-[320px] items-center justify-center text-sm text-slate-500 dark:text-slate-400">
+                Loading fee management...
+            </div>
+        );
+    }
+
+    if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD) {
+        return <Navigate to="/" replace />;
+    }
 
     return (
         <div className="space-y-5 pb-20">

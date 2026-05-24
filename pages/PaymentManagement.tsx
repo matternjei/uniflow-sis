@@ -9,10 +9,10 @@ import {
     getStudentBillItems,
     recordManualPayment,
     fetchStudentPayments,
-    fetchAcademicConfig,
 } from '../services/dataService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Card, DataTable, EmptyState } from '../components/ui';
+import { useActiveSession } from '../hooks/useActiveSession';
 
 type StudentResult = Pick<Student, 'id' | 'name' | 'email'> & { studentId?: string };
 const studentDjangoPk = (student: StudentResult): number | undefined => {
@@ -49,8 +49,9 @@ function formatTimestamp(ts: any): string {
 }
 
 const PaymentManagement: React.FC = () => {
-    const { user } = useAuth();
+    const { user, isLoading: authLoading } = useAuth();
     const { showToast } = useToast();
+    const { activeConfig, loading: activeSessionLoading } = useActiveSession();
 
     const [searchQuery, setSearchQuery] = useState('');
     const [searchResults, setSearchResults] = useState<StudentResult[]>([]);
@@ -81,6 +82,14 @@ const PaymentManagement: React.FC = () => {
         !recording,
     );
 
+    if (authLoading || activeSessionLoading) {
+        return (
+            <div className="flex min-h-[320px] items-center justify-center text-sm text-slate-500 dark:text-slate-400">
+                Loading payment records...
+            </div>
+        );
+    }
+
     if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD) {
         return <Navigate to="/" replace />;
     }
@@ -108,8 +117,11 @@ const PaymentManagement: React.FC = () => {
         setBillItems([]);
         setPayments([]);
         try {
-            const cfg = await fetchAcademicConfig();
-            const sid = cfg.academicYear.replace(/\//g, '_') + '_' + cfg.semester;
+            if (!activeConfig) {
+                showToast('No active academic period is available.', 'error');
+                return;
+            }
+            const sid = activeConfig.academicYear.replace(/\//g, '_') + '_' + activeConfig.semester;
             setSemesterId(sid);
             const [billData, paymentData] = await Promise.all([
                 getStudentBill(student.id, sid),

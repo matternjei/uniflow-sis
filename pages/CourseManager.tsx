@@ -134,6 +134,12 @@ const CourseManager: React.FC = () => {
   } = useActiveSession();
   const [selectedSessionId, setSelectedSessionId] = useState('');
   const [selectedSemesterId, setSelectedSemesterId] = useState('');
+  const [allowBlankSemesterSelection, setAllowBlankSemesterSelection] = useState(false);
+
+  const handleSemesterSelection = useCallback((id: string) => {
+    setSelectedSemesterId(id);
+    setAllowBlankSemesterSelection(id === '');
+  }, []);
 
   useEffect(() => {
     const onHashChange = () => setActiveTab(tabFromHash(canUsePeriod, isAdmin));
@@ -151,10 +157,10 @@ const CourseManager: React.FC = () => {
   }, [activeSession, selectedSessionId]);
 
   useEffect(() => {
-    if (selectedSemesterId || !activeSemester) return;
+    if (selectedSemesterId || allowBlankSemesterSelection || !activeSemester) return;
     if (selectedSessionId && String(activeSemester.academicSession) !== String(selectedSessionId)) return;
     setSelectedSemesterId(activeSemester.id);
-  }, [activeSemester, selectedSemesterId, selectedSessionId]);
+  }, [activeSemester, allowBlankSemesterSelection, selectedSemesterId, selectedSessionId]);
 
   const selectedSemester = useMemo(
     () => semesters.find(s => String(s.id) === String(selectedSemesterId)) ?? null,
@@ -347,9 +353,10 @@ const CourseManager: React.FC = () => {
           selectedSemesterId={selectedSemesterId}
           onSessionChange={(id) => {
             setSelectedSessionId(id);
+            setAllowBlankSemesterSelection(false);
             setSelectedSemesterId(semesters.find(s => String(s.academicSession) === String(id))?.id ?? '');
           }}
-          onSemesterChange={setSelectedSemesterId}
+          onSemesterChange={handleSemesterSelection}
           onRefresh={async () => {
             await refetchActiveSession();
             await refreshMounted();
@@ -369,7 +376,7 @@ const CourseManager: React.FC = () => {
             <MountByProgrammeLevelCard
               regularSemesters={regularSemestersForSelectedSession}
               selectedSemesterId={selectedRegularSemesterId}
-              onSemesterChange={setSelectedSemesterId}
+              onSemesterChange={handleSemesterSelection}
               onMountComplete={refreshMounted}
             />
           </section>
@@ -384,7 +391,7 @@ const CourseManager: React.FC = () => {
               selectedSessionId={selectedSessionId}
               selectedSemesterId={selectedSemesterId}
               onSessionChange={setSelectedSessionId}
-              onSemesterChange={setSelectedSemesterId}
+              onSemesterChange={handleSemesterSelection}
               onMountingChanged={refreshMounted}
               readOnly={isHistoricalPeriod}
               setupUnlocked={setupUnlocked}
@@ -443,7 +450,7 @@ const CourseManager: React.FC = () => {
           selectedSessionId={selectedSessionId}
           selectedSemesterId={selectedSemesterId}
           onSessionChange={setSelectedSessionId}
-          onSemesterChange={setSelectedSemesterId}
+          onSemesterChange={handleSemesterSelection}
           onMountingChanged={refreshMounted}
           readOnly={isHistoricalPeriod}
           setupUnlocked={setupUnlocked}

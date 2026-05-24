@@ -17,11 +17,14 @@ interface AssessmentGateProps {
     isHOD: boolean;
     evaluationsComplete?: boolean;
     activeSemester?: string;
+    activeAcademicYear?: string;
     onCompleted?: () => void;
     children: React.ReactNode;
 }
 
-const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCourses, isHOD, evaluationsComplete = false, activeSemester, onCompleted, children }) => {
+const academicYearStart = (value?: string | number | null) => String(value || '').split('/')[0];
+
+const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCourses, isHOD, evaluationsComplete = false, activeSemester, activeAcademicYear, onCompleted, children }) => {
     const { showToast } = useToast();
     const { flags } = useFeatures();
     const [rulesActive, setRulesActive] = useState(false);
@@ -37,7 +40,7 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
     // Admin feature flag is the outer kill switch; HOD's per-semester
     // AssessmentConfig.is_active gates enforcement within an active window.
     // Either OFF → gate is inactive.
-    const isActive = rulesActive && flags.student_lecturer_assessment;
+    const isActive = !!(flags.student_lecturer_assessment && (rulesActive || config?.isActive));
 
     useEffect(() => {
         const unsubscribe = subscribeToAssessmentRules((active) => {
@@ -80,6 +83,11 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
                 const gateSemester = activeSemester || config?.semester;
 
                 const pending = registeredCourses.filter(c => {
+                    const courseYear = academicYearStart((c as any).academicYear);
+                    const gateYear = academicYearStart(activeAcademicYear);
+                    if (gateYear && courseYear && courseYear !== gateYear) {
+                        return false;
+                    }
                     if (gateSemester && c.semester && String(c.semester) !== String(gateSemester)) {
                         return false;
                     }
@@ -100,7 +108,7 @@ const AssessmentGate: React.FC<AssessmentGateProps> = ({ studentId, registeredCo
         };
 
         checkCompliance();
-    }, [studentId, registeredCourses, isActive, isHOD, config, evaluationsComplete, activeSemester]);
+    }, [studentId, registeredCourses, isActive, isHOD, config, evaluationsComplete, activeSemester, activeAcademicYear]);
 
     const handleOpenAssessment = (course: CourseOffering) => {
         setCourseToAssess(course);
