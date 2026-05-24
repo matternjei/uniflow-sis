@@ -22,7 +22,6 @@ Registered routes:
 
 Legacy (non-router):
   GET         /api/v1/health/
-  GET         /api/v1/staff/{staff_id}/
 """
 
 from django.urls import path, include
@@ -110,7 +109,6 @@ urlpatterns = [
     # ── Legacy non-router endpoints (preserved) ────────────────────────────────
     path('health/', views.health_check, name='health_check'),
     path('health/diagnostics/', views.health_diagnostics, name='health_diagnostics'),
-    path('staff/<str:staff_id>/', views.get_staff_profile, name='staff_profile'),
     # ── Current user profile ──────────────────────────────────────────────────
     path('me/', views.get_current_user, name='current-user'),
     # ── Pre-login identifier → email resolution (no auth required) ───────────

@@ -1425,18 +1425,6 @@ def health_diagnostics(request):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
-def get_staff_profile(request, staff_id):
-    """Staff profile endpoint (legacy stub — replace with full UserViewSet later)."""
-    return JsonResponse({
-        'id': staff_id,
-        'name': 'Prof. Mocked Backend',
-        'department': 'Engineering',
-    })
-
-
-
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
 def get_current_user(request):
     """Return the authenticated user's full profile (student or staff)."""
     user = request.user

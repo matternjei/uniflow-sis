@@ -10,7 +10,7 @@ from .clinical import ClinicalPostingViewSet, ClinicalAttendanceViewSet, Clinica
 from .finance import FeeItemViewSet, StudentBillViewSet, PaymentViewSet, StudentBillItemViewSet  # noqa: F401
 from .governance import HoldViewSet, ClearanceRecordViewSet, ClearanceItemViewSet, GraduationRecordViewSet, NmcRecordViewSet, PrivacyConsentViewSet, DataExportRequestViewSet  # noqa: F401
 from .notifications import ServiceRequestViewSet, AnnouncementViewSet, AppNotificationViewSet, SmsLogViewSet, CalendarEventViewSet  # noqa: F401
-from .system import health_check, health_diagnostics, get_staff_profile, get_current_user, resolve_user_email, local_password_login, permission_tree, role_templates, user_permissions, admin_system_reset, AuditLogViewSet, ExamSlotViewSet, ClassScheduleViewSet, SystemFeatureFlagViewSet, InstitutionSettingsViewSet, RequestTypeConfigViewSet, AttendanceRecordViewSet, AttendanceCorrectionViewSet, UserAuthMapViewSet, StaffProfileViewSet, EarlyWarningConfigViewSet, EarlyWarningInterventionViewSet, HostelViewSet, RoomViewSet, RoomAllocationViewSet, JobRunLogViewSet  # noqa: F401
+from .system import health_check, health_diagnostics, get_current_user, resolve_user_email, local_password_login, permission_tree, role_templates, user_permissions, admin_system_reset, AuditLogViewSet, ExamSlotViewSet, ClassScheduleViewSet, SystemFeatureFlagViewSet, InstitutionSettingsViewSet, RequestTypeConfigViewSet, AttendanceRecordViewSet, AttendanceCorrectionViewSet, UserAuthMapViewSet, StaffProfileViewSet, EarlyWarningConfigViewSet, EarlyWarningInterventionViewSet, HostelViewSet, RoomViewSet, RoomAllocationViewSet, JobRunLogViewSet  # noqa: F401
 from .orchestration import mounting_preview, mounting_bulk_mount, mounting_clone_resit, mounting_clone_semester, resit_workflow_setup, promotion_preview, promotion_promote, promotion_bulk_promote_all, promotion_card_status  # noqa: F401
 from .automation import automation_apply_debarment, automation_generate_trails, automation_bulk_clearance, automation_recalc_gpa  # noqa: F401
 from .dashboard_analytics import dashboard_level_counts, dashboard_programme_counts, dashboard_graduation_eligible, dashboard_earlier_completion, dashboard_student_analytics, dashboard_student_analytics_export  # noqa: F401
@@ -81,7 +81,6 @@ __all__ = [
     "JobRunLogViewSet",
     "health_check",
     "health_diagnostics",
-    "get_staff_profile",
     "get_current_user",
     "permission_tree",
     "role_templates",

@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { useFeatures } from '../context/FeatureContext';
 import { SystemFeatureFlags } from '../types';
-import { checkDatabaseHealth, performDatabaseWriteTest } from '../services/dataService';
-import { checkBackendHealth } from '../services/apiService';
+import { checkDatabaseHealth, checkDjangoBackendHealth, performDatabaseWriteTest } from '../services/dataService';
 import { generateAssistantResponse } from '../services/geminiService';
 import { useToast } from '../components/Toast';
 import { PageHeader, Card, Badge, Button } from '../components/ui';
@@ -79,7 +78,7 @@ const AdminFeatureControl: React.FC = () => {
 
       const [dbRes, apiRes] = await Promise.all([
           checkDatabaseHealth(),
-          checkBackendHealth()
+          checkDjangoBackendHealth()
       ]);
 
       setDiagnostics(prev => ({

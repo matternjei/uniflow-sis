@@ -34,8 +34,8 @@ import {
   fetchStudents,
   getStudentExamTimetable,
   subscribeToAllRequests,
+  checkDjangoBackendHealth,
 } from '../services/dataService';
-import { checkBackendHealth } from '../services/apiService';
 import RegistrationStatus from '../components/dashboard/RegistrationStatus';
 import SystemHealth from '../components/SystemHealth';
 import EarlyWarningWidget from '../components/dashboard/EarlyWarningWidget';
@@ -234,7 +234,7 @@ const Dashboard: React.FC = () => {
 
   const runDiagnostics = async () => {
     setConnectionStatus(prev => ({ ...prev, db: 'CHECKING', api: 'CHECKING', ai: 'CHECKING' }));
-    const apiHealth = await checkBackendHealth();
+    const apiHealth = await checkDjangoBackendHealth();
     let dbStatus: 'ONLINE' | 'OFFLINE' = 'OFFLINE';
     try {
       await fetchAnnouncements();
