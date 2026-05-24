@@ -2,6 +2,8 @@
 UniFlow SIS — Academics domain views.
 """
 
+from collections import defaultdict
+
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -649,16 +651,33 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
 
             if self.request.query_params.get('for_results_entry') in ('1', 'true', 'yes'):
                 service = RegistrationCompletenessService()
-                complete_ids = []
-                for reg in qs:
-                    status_row = service.student_status(
-                        reg.student,
-                        f'{reg.offering.year}/{reg.offering.year + 1}',
-                        reg.offering.semester,
+                registration_rows = list(qs.values_list('id', 'offering_id', 'student_id'))
+                student_ids_by_offering = defaultdict(set)
+                for _registration_id, registration_offering_id, registration_student_id in registration_rows:
+                    student_ids_by_offering[registration_offering_id].add(registration_student_id)
+
+                offerings = {
+                    offering.id: offering
+                    for offering in CourseOffering.objects.filter(id__in=student_ids_by_offering.keys()).select_related('course')
+                }
+                complete_student_ids_by_offering = {}
+                for registration_offering_id, registration_student_ids in student_ids_by_offering.items():
+                    offering = offerings.get(registration_offering_id)
+                    if offering is None:
+                        complete_student_ids_by_offering[registration_offering_id] = set()
+                        continue
+                    complete_student_ids_by_offering[registration_offering_id] = service.bulk_complete_student_ids(
+                        semester=offering.semester,
+                        offering=offering,
+                        student_ids=registration_student_ids,
                     )
-                    if status_row.get('complete'):
-                        complete_ids.append(reg.id)
-                qs = qs.filter(id__in=complete_ids)
+
+                complete_registration_ids = [
+                    registration_id
+                    for registration_id, registration_offering_id, registration_student_id in registration_rows
+                    if registration_student_id in complete_student_ids_by_offering.get(registration_offering_id, set())
+                ]
+                qs = qs.filter(id__in=complete_registration_ids)
 
             return qs.all()
         profile = _student_profile_for_user(user)

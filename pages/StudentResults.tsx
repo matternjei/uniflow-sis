@@ -11,7 +11,7 @@ import { ApiError } from '../services/api';
 import { PageHeader, Badge, Button, EmptyState, Modal, Card } from '../components/ui';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts';
 import { downloadPDF } from '../services/pdfService';
-import TranscriptPDF, { TranscriptSession, TranscriptSessionRow } from '../components/pdf/TranscriptPDF';
+import type { TranscriptSession, TranscriptSessionRow } from '../components/pdf/TranscriptPDF';
 import {
     fetchStudentRegistrations,
     fetchCourses,
@@ -562,6 +562,7 @@ const StudentResults: React.FC = () => {
                                             } as TranscriptSessionRow)),
                                         };
                                     });
+                                    const { default: TranscriptPDF } = await import('../components/pdf/TranscriptPDF');
                                     await downloadPDF(
                                         <TranscriptPDF
                                             studentName={effectiveStudentName || 'Student'}

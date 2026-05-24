@@ -240,7 +240,7 @@ function DataTable<T extends Record<string, any>>({
     const rows = Object.keys(rowSelection).length > 0
       ? table.getSelectedRowModel().rows.map((r: Row<T>) => r.original)
       : data;
-    exportToExcel(rows, columns, exportFilename);
+    await exportToExcel(rows, columns, exportFilename);
   }, [data, columns, exportFilename, rowSelection, table]);
 
   const cellPadding = compact ? 'px-4 py-2.5' : 'px-6 py-4';

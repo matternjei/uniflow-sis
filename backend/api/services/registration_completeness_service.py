@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Iterable
 
@@ -45,6 +46,13 @@ class RegistrationCompletenessService:
             if key and key in cache:
                 return cache[key]
         return None
+
+    def _programme_keys(self, programme: Programme) -> list[str]:
+        keys = [str(programme.id), ""]
+        if programme.legacy_firestore_id:
+            keys.append(programme.legacy_firestore_id)
+        keys.append(programme.name)
+        return keys
 
     def required_courses(self, programme: Programme, level: int, semester: str | int) -> list[RequiredCourseRow]:
         rows = (
@@ -100,10 +108,7 @@ class RegistrationCompletenessService:
         level: int,
     ):
         year = _start_year(academic_year)
-        programme_keys = [str(programme.id), ""]
-        if programme.legacy_firestore_id:
-            programme_keys.append(programme.legacy_firestore_id)
-        programme_keys.append(programme.name)
+        programme_keys = self._programme_keys(programme)
         return CourseOffering.objects.filter(
             year=year,
             semester=str(semester),
@@ -111,6 +116,205 @@ class RegistrationCompletenessService:
             semester_type="REGULAR",
             programme_id__in=programme_keys,
         ).select_related("course")
+
+    def bulk_complete_student_ids(
+        self,
+        semester: str | int,
+        offering: CourseOffering,
+        student_ids: Iterable[int],
+    ) -> set[int]:
+        """
+        Return the subset of student primary keys with complete regular
+        registration for the offering's academic year and semester.
+        """
+        student_id_list = list(dict.fromkeys(int(student_id) for student_id in student_ids))
+        if not student_id_list:
+            return set()
+
+        academic_year = f"{offering.year}/{offering.year + 1}"
+        year = _start_year(academic_year)
+        semester_value = str(semester)
+        programme_cache = self._programme_cache()
+        students = list(
+            StudentProfile.objects
+            .select_related("user")
+            .filter(pk__in=student_id_list)
+        )
+
+        student_programmes: dict[int, Programme] = {}
+        groups: dict[tuple[int, int], set[int]] = defaultdict(set)
+        for student in students:
+            programme = self.resolve_programme(student, programme_cache)
+            if programme is None:
+                continue
+            student_programmes[student.pk] = programme
+            groups[(programme.pk, int(student.level))].add(student.pk)
+
+        if not groups:
+            return set()
+
+        programme_ids = {programme_id for programme_id, _level in groups}
+        levels = {level for _programme_id, level in groups}
+        programmes_by_id = {
+            programme.pk: programme
+            for programme in student_programmes.values()
+        }
+
+        required_by_group: dict[tuple[int, int], list[RequiredCourseRow]] = defaultdict(list)
+        required_rows = (
+            ProgrammeCourse.objects
+            .filter(
+                programme_id__in=programme_ids,
+                level_id__in=levels,
+                semester_number=int(semester),
+                is_compulsory=True,
+            )
+            .select_related("course")
+            .order_by("course__code")
+        )
+        for row in required_rows:
+            required_by_group[(row.programme_id, int(row.level_id))].append(
+                RequiredCourseRow(
+                    id=row.course_id,
+                    code=row.course.code,
+                    title=row.course.title,
+                    credits=row.course.credits,
+                )
+            )
+
+        carried_codes_by_student: dict[int, set[str]] = defaultdict(set)
+        carried_result_rows = (
+            AcademicResult.objects
+            .filter(
+                student_id__in=student_id_list,
+                status="PUBLISHED",
+                is_active_for_gpa=True,
+                is_carried_forward=True,
+            )
+            .values("student_id", "course_code")
+            .distinct()
+        )
+        all_carried_codes: set[str] = set()
+        for row in carried_result_rows:
+            code = row["course_code"]
+            if not code:
+                continue
+            carried_codes_by_student[row["student_id"]].add(code)
+            all_carried_codes.add(code)
+
+        carried_courses_by_code = {
+            course.code: RequiredCourseRow(
+                id=course.id,
+                code=course.code,
+                title=course.title,
+                credits=course.credits,
+            )
+            for course in Course.objects.filter(code__in=all_carried_codes).order_by("code")
+        }
+        carried_by_student: dict[int, list[RequiredCourseRow]] = {
+            student_id: [
+                carried_courses_by_code[code]
+                for code in sorted(codes)
+                if code in carried_courses_by_code
+            ]
+            for student_id, codes in carried_codes_by_student.items()
+        }
+
+        programme_keys_by_id = {
+            programme_id: set(self._programme_keys(programme))
+            for programme_id, programme in programmes_by_id.items()
+        }
+        all_programme_keys = {
+            key
+            for keys in programme_keys_by_id.values()
+            for key in keys
+        }
+        offerings_by_group: dict[tuple[int, int], list[CourseOffering]] = defaultdict(list)
+        regular_offerings = (
+            CourseOffering.objects
+            .filter(
+                year=year,
+                semester=semester_value,
+                level__in=levels,
+                semester_type="REGULAR",
+                programme_id__in=all_programme_keys,
+            )
+            .select_related("course")
+        )
+        for regular_offering in regular_offerings:
+            for programme_id, keys in programme_keys_by_id.items():
+                group_key = (programme_id, int(regular_offering.level))
+                if group_key in groups and regular_offering.programme_id in keys:
+                    offerings_by_group[group_key].append(regular_offering)
+
+        carried_course_ids = {
+            row.id
+            for rows in carried_by_student.values()
+            for row in rows
+        }
+        carried_offerings_by_course_id: dict[int, list[CourseOffering]] = defaultdict(list)
+        if carried_course_ids:
+            carried_offerings = (
+                CourseOffering.objects
+                .filter(
+                    year=year,
+                    semester=semester_value,
+                    semester_type="REGULAR",
+                    course_id__in=carried_course_ids,
+                )
+                .select_related("course")
+            )
+            for carried_offering in carried_offerings:
+                carried_offerings_by_course_id[carried_offering.course_id].append(carried_offering)
+
+        all_offering_ids = {
+            row.id
+            for rows in offerings_by_group.values()
+            for row in rows
+        }
+        all_offering_ids.update(
+            row.id
+            for rows in carried_offerings_by_course_id.values()
+            for row in rows
+        )
+
+        registered_course_ids_by_student: dict[int, set[int]] = defaultdict(set)
+        if all_offering_ids:
+            registration_rows = (
+                CourseRegistration.objects
+                .filter(
+                    student_id__in=student_id_list,
+                    offering_id__in=all_offering_ids,
+                    registration_type="REGULAR",
+                )
+                .select_related("offering__course")
+            )
+            for registration in registration_rows:
+                registered_course_ids_by_student[registration.student_id].add(registration.offering.course_id)
+
+        complete_ids: set[int] = set()
+        for student in students:
+            programme = student_programmes.get(student.pk)
+            if programme is None:
+                continue
+            group_key = (programme.pk, int(student.level))
+            required = list(required_by_group.get(group_key, []))
+            seen_required = {row.id for row in required}
+            carried = carried_by_student.get(student.pk, [])
+            required.extend(row for row in carried if row.id not in seen_required)
+
+            offering_rows = list(offerings_by_group.get(group_key, []))
+            for carried_row in carried:
+                offering_rows.extend(carried_offerings_by_course_id.get(carried_row.id, []))
+
+            offering_course_ids = {offering_row.course_id for offering_row in offering_rows}
+            registered_course_ids = registered_course_ids_by_student.get(student.pk, set())
+            required_for_registration = [row for row in required if row.id in offering_course_ids]
+            missing = [row for row in required_for_registration if row.id not in registered_course_ids]
+            if not missing:
+                complete_ids.add(student.pk)
+
+        return complete_ids
 
     def student_status(
         self,

@@ -1,7 +1,9 @@
 import json
 
 from django.contrib.auth.models import Group, User
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from api.models.academics import (
@@ -15,6 +17,7 @@ from api.models.academics import (
 )
 from api.models.students import StudentProfile
 from api.models.system import StaffProfile
+from api.services import RegistrationCompletenessService
 
 
 def group(name: str) -> Group:
@@ -317,3 +320,125 @@ class RegistrationCompletenessTests(TestCase):
         body = response.json()
         seen = [row['student_id'] for row in body['complete'] + body['incomplete']]
         self.assertEqual(seen, ['BSC001'])
+
+    def test_bulk_complete_student_ids_matches_student_status_loop(self):
+        CourseRegistration.objects.create(student=self.student, offering=self.offering_a)
+        CourseRegistration.objects.create(student=self.student, offering=self.offering_b)
+
+        incomplete_user = User.objects.create_user('student_incomplete', password='x')
+        incomplete_student = StudentProfile.objects.create(
+            user=incomplete_user,
+            firebase_uid='student_incomplete',
+            student_id='REG002',
+            level=100,
+            status='Active',
+            department='Nursing',
+            program=str(self.programme.id),
+        )
+        CourseRegistration.objects.create(student=incomplete_student, offering=self.offering_a)
+
+        unmounted_course = Course.objects.create(
+            code='REQ103',
+            title='Unmounted Required',
+            credits=3,
+            department='Nursing',
+        )
+        ProgrammeCourse.objects.create(
+            programme=self.programme,
+            course=unmounted_course,
+            level_id=100,
+            semester_number=1,
+        )
+        setup_gap_user = User.objects.create_user('student_setup_gap', password='x')
+        setup_gap_student = StudentProfile.objects.create(
+            user=setup_gap_user,
+            firebase_uid='student_setup_gap',
+            student_id='REG003',
+            level=100,
+            status='Active',
+            department='Nursing',
+            program=str(self.programme.id),
+        )
+        CourseRegistration.objects.create(student=setup_gap_student, offering=self.offering_a)
+        CourseRegistration.objects.create(student=setup_gap_student, offering=self.offering_b)
+
+        unresolved_user = User.objects.create_user('student_unresolved', password='x')
+        unresolved_student = StudentProfile.objects.create(
+            user=unresolved_user,
+            firebase_uid='student_unresolved',
+            student_id='REG004',
+            level=100,
+            status='Active',
+            department='Nursing',
+            program='Missing Programme',
+        )
+
+        students = [self.student, incomplete_student, setup_gap_student, unresolved_student]
+        service = RegistrationCompletenessService()
+        expected = {
+            student.pk
+            for student in students
+            if service.student_status(student, '2025/2026', '1').get('complete')
+        }
+
+        actual = service.bulk_complete_student_ids(
+            semester='1',
+            offering=self.offering_a,
+            student_ids=[student.pk for student in students],
+        )
+
+        self.assertEqual(actual, expected)
+        self.assertEqual(actual, {self.student.pk, setup_gap_student.pk})
+
+    def test_results_entry_registration_list_filters_with_bulk_completeness(self):
+        CourseRegistration.objects.create(student=self.student, offering=self.offering_a)
+        CourseRegistration.objects.create(student=self.student, offering=self.offering_b)
+
+        incomplete_user = User.objects.create_user('student_results_entry_incomplete', password='x')
+        incomplete_student = StudentProfile.objects.create(
+            user=incomplete_user,
+            firebase_uid='student_results_entry_incomplete',
+            student_id='REG005',
+            level=100,
+            status='Active',
+            department='Nursing',
+            program=str(self.programme.id),
+        )
+        CourseRegistration.objects.create(student=incomplete_student, offering=self.offering_a)
+
+        response = self.admin_client.get(
+            f'/api/v1/registrations/?offering={self.offering_a.pk}&for_results_entry=1'
+        )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        rows = body.get('results', body) if isinstance(body, dict) else body
+        self.assertEqual([row['student_id_number'] for row in rows], ['REG001'])
+
+    def test_bulk_complete_student_ids_uses_constant_query_count_for_large_cohort(self):
+        student_ids = []
+        for index in range(50):
+            user = User.objects.create_user(f'bulk_complete_{index}', password='x')
+            student = StudentProfile.objects.create(
+                user=user,
+                firebase_uid=f'bulk_complete_{index}',
+                student_id=f'BULK{index:03d}',
+                level=100,
+                status='Active',
+                department='Nursing',
+                program=str(self.programme.id),
+            )
+            CourseRegistration.objects.create(student=student, offering=self.offering_a)
+            CourseRegistration.objects.create(student=student, offering=self.offering_b)
+            student_ids.append(student.pk)
+
+        service = RegistrationCompletenessService()
+        with CaptureQueriesContext(connection) as queries:
+            complete_ids = service.bulk_complete_student_ids(
+                semester='1',
+                offering=self.offering_a,
+                student_ids=student_ids,
+            )
+
+        self.assertEqual(complete_ids, set(student_ids))
+        self.assertLessEqual(len(queries), 15)

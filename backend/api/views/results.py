@@ -1803,11 +1803,15 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         }
 
         course_codes = sorted(set(registered_by_course) | set(published_rows))
+        missing_courses = {
+            course.code: course
+            for course in Course.objects.filter(code__in=(set(course_codes) - set(registered_by_course)))
+        }
         response = []
         for code in course_codes:
             course = registered_by_course.get(code)
             if course is None:
-                catalog = Course.objects.filter(code=code).first()
+                catalog = missing_courses.get(code)
                 course = {
                     'course_code': code,
                     'course_title': catalog.title if catalog else '',

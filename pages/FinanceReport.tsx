@@ -9,7 +9,6 @@ import {
 } from '../services/dataService';
 import type { OutstandingBalanceRow, PaymentCollectionSummary } from '../services/dataService';
 import { downloadPDF } from '../services/pdfService';
-import FinanceReportPDF from '../components/pdf/FinanceReportPDF';
 import { PageHeader, Badge, Button, PageLoader, EmptyState, Card, Input } from '../components/ui';
 
 const FinanceReport: React.FC = () => {
@@ -112,6 +111,7 @@ const FinanceReport: React.FC = () => {
                             onClick={async () => {
                                 setPdfLoading(true);
                                 try {
+                                    const { default: FinanceReportPDF } = await import('../components/pdf/FinanceReportPDF');
                                     await downloadPDF(
                                         <FinanceReportPDF semesterId={semesterId} summary={summary} balances={balances} />,
                                         `finance_report_${semesterId || 'all'}.pdf`,

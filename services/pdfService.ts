@@ -2,7 +2,6 @@ import React from 'react';
 import type { TranscriptResponse } from '../types';
 import { AuditAction } from '../types';
 import { logAudit } from './auditService';
-import { auth } from '../firebaseConfig';
 
 /**
  * Renders a @react-pdf/renderer Document element to a Blob and triggers
@@ -33,6 +32,7 @@ export async function downloadOfficialTranscript(
     studentName: string,
 ): Promise<void> {
     const { OfficialTranscriptPDF } = await import('../components/pdf/OfficialTranscriptPDF');
+    const { auth } = await import('../firebaseConfig');
     const datePrinted = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const filename = `TRANSCRIPT_${transcript.studentId}_${datePrinted}.pdf`;
     await downloadPDF(React.createElement(OfficialTranscriptPDF, { transcript }), filename);
@@ -59,6 +59,7 @@ export async function downloadResultSlip(
     filteredSemesterId?: string,
 ): Promise<void> {
     const { StudentResultSlipPDF } = await import('../components/pdf/StudentResultSlipPDF');
+    const { auth } = await import('../firebaseConfig');
 
     // Determine filename suffix
     let labelSuffix = 'ALL';

@@ -5,7 +5,6 @@ import { useAuth } from '../context/AuthContext';
 import { Navigate } from 'react-router-dom';
 import { getGraduationList } from '../services/dataService';
 import { downloadPDF } from '../services/pdfService';
-import GraduationListPDF from '../components/pdf/GraduationListPDF';
 import { PageHeader, Badge, Button, Card, DataTable } from '../components/ui';
 
 const AWARD_STYLES: Record<string, string> = {
@@ -104,6 +103,7 @@ const GraduationList: React.FC = () => {
                                 setPdfLoading(true);
                                 try {
                                     const year = filteredRecords[0]?.graduationYear ?? new Date().getFullYear();
+                                    const { default: GraduationListPDF } = await import('../components/pdf/GraduationListPDF');
                                     await downloadPDF(
                                         <GraduationListPDF records={filteredRecords} ceremonyYear={year} />,
                                         `graduation_list_${year}.pdf`,

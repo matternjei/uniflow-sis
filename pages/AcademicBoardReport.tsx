@@ -7,7 +7,6 @@ import {
 } from '../services/dataService';
 import type { AcademicBoardReport as BoardReport } from '../services/dataService';
 import { downloadPDF } from '../services/pdfService';
-import BoardReportPDF from '../components/pdf/BoardReportPDF';
 import { PageHeader, Badge, Button, PageLoader } from '../components/ui';
 
 const STANDING_COLORS: Record<string, string> = {
@@ -138,6 +137,7 @@ const AcademicBoardReport: React.FC = () => {
                                 if (!report) return;
                                 setPdfLoading(true);
                                 try {
+                                    const { default: BoardReportPDF } = await import('../components/pdf/BoardReportPDF');
                                     await downloadPDF(
                                         <BoardReportPDF report={report} />,
                                         `academic_board_report_${new Date().toISOString().slice(0, 10)}.pdf`,
