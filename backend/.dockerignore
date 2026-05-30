@@ -1,11 +1,12 @@
+.pytest_cache
 __pycache__
 *.pyc
 *.pyo
 .git
-.env
 .venv
 venv
 node_modules
+.env
+.env.*
 *.sqlite3
-.pytest_cache
 .mypy_cache
