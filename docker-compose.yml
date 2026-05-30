@@ -73,6 +73,8 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
+    env_file:
+      - .env.prod
     command: celery -A uniflow worker --loglevel=info --concurrency=2
     environment:
       ENVIRONMENT: production
@@ -105,6 +107,8 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
+    env_file:
+      - .env.prod
     command: celery -A uniflow beat --loglevel=info --scheduler django_celery_beat.schedulers:DatabaseScheduler
     environment:
       ENVIRONMENT: production

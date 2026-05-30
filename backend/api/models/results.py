@@ -62,6 +62,9 @@ class AcademicResult(models.Model):
 
     score = models.FloatField(null=True, blank=True)
     grade = models.CharField(max_length=2, blank=True)
+    historical_course_title = models.CharField(max_length=255, blank=True, default='')
+    historical_credit_hours = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
+    historical_total_score_only = models.BooleanField(default=False)
     status = models.CharField(max_length=30, choices=STATUS_CHOICES, default='DRAFT')
     registration_type = models.CharField(max_length=20, choices=REG_TYPE_CHOICES, default='REGULAR')
     
@@ -150,7 +153,13 @@ class AcademicResult(models.Model):
             ).count()
             self.attempt_number = prior_count + 1
 
-        if self.registration_type in ('TRAIL', 'RESIT'):
+        if self.historical_total_score_only:
+            if self.score is None:
+                self.grade = ''
+            else:
+                self.score = min(float(self.score), 100)
+                self.grade = self._grade_for_score(self.score)
+        elif self.registration_type in ('TRAIL', 'RESIT'):
             raw_score = self.exam_score if self.exam_score is not None else self.score
             if raw_score is None:
                 self.score = None

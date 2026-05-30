@@ -16,7 +16,7 @@ class TranscriptResultSerializer(serializers.Serializer):
     result_id         = serializers.CharField()
     course_code       = serializers.CharField()
     course_title      = serializers.CharField()
-    credit_units      = serializers.IntegerField()
+    credit_units      = serializers.FloatField()
     score             = serializers.DecimalField(max_digits=5, decimal_places=2, allow_null=True)
     grade_letter      = serializers.CharField(allow_blank=True)
     grade_point       = serializers.DecimalField(max_digits=4, decimal_places=2)
@@ -32,8 +32,8 @@ class TranscriptSemesterSerializer(serializers.Serializer):
     sequence                    = serializers.IntegerField()
     results                     = TranscriptResultSerializer(many=True)
     semester_gpa                = serializers.DecimalField(max_digits=6, decimal_places=4)
-    semester_credit_count       = serializers.IntegerField()
-    cumulative_credit_count     = serializers.IntegerField()   # CC: running total up to and including this semester
+    semester_credit_count       = serializers.FloatField()
+    cumulative_credit_count     = serializers.FloatField()   # CC: running total up to and including this semester
     cumulative_gpa              = serializers.DecimalField(max_digits=6, decimal_places=4)  # CGPA at this point
 
 
@@ -87,7 +87,7 @@ class TranscriptResponseSerializer(serializers.Serializer):
 
     # Final cumulative GPA across ALL semesters (only active rows)
     final_cgpa          = serializers.DecimalField(max_digits=6, decimal_places=4)
-    total_credits_earned = serializers.IntegerField()
+    total_credits_earned = serializers.FloatField()
 
     # Grading scale definitions for all three scale types
     grading_scales      = GradeScaleRowSerializer(many=True)

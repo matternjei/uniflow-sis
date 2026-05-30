@@ -131,15 +131,18 @@ class GPAService(BaseService):
         self, results, credit_map: dict[str, int]
     ) -> tuple[Decimal, int]:
         total_points = Decimal("0")
-        total_credits = 0
+        total_credits = Decimal("0")
         for r in results:
-            credits = credit_map.get(r.course_code, 0)
+            credits = getattr(r, "historical_credit_hours", None)
+            if credits in (None, ""):
+                credits = credit_map.get(r.course_code, 0)
+            credits = Decimal(str(credits or 0))
             if credits <= 0 or r.grade_point is None:
                 continue
             total_points += Decimal(str(r.grade_point)) * Decimal(str(credits))
             total_credits += credits
         if total_credits == 0:
-            return Decimal("0.00"), 0
+            return Decimal("0.00"), Decimal("0")
         gpa = (total_points / Decimal(str(total_credits))).quantize(
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )

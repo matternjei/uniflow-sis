@@ -1,19 +1,21 @@
+from decimal import Decimal
+from unittest.mock import patch
+
 from django.contrib.auth.models import Group, User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from rest_framework.test import APIClient
 
 from api.models import (
     AcademicResult,
-    AcademicSession,
     Course,
-    CourseOffering,
     CourseRegistration,
     Department,
     Programme,
     ProgrammeCourse,
     StudentProfile,
 )
-from api.services import PromotionService
+from api.services.gpa_service import GPAService
 
 
 class HistoricalImportTests(TestCase):
@@ -24,74 +26,141 @@ class HistoricalImportTests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(self.admin)
 
-    def post_import(self, mode, records):
+    def csv_file(self, content, name='historical.csv'):
+        data = content.encode('utf-8') if isinstance(content, str) else content
+        return SimpleUploadedFile(name, data, content_type='text/csv')
+
+    def post_import(self, mode, csv_content, *, name='historical.csv'):
         return self.client.post(
             '/api/v1/results/historical-import/',
-            {'mode': mode, 'records': records},
-            format='json',
+            {'mode': mode, 'file': self.csv_file(csv_content, name=name)},
+            format='multipart',
         )
 
-    def post_completion_import(self, records):
+    def post_validate(self, mode, csv_content, *, name='historical.csv'):
         return self.client.post(
-            '/api/v1/results/historical-import/',
-            {
-                'mode': 'CURRENT_STUDENT',
-                'records': records,
-                'createCompletionRegistrations': True,
-            },
-            format='json',
+            '/api/v1/results/historical-import-validate/',
+            {'mode': mode, 'file': self.csv_file(csv_content, name=name)},
+            format='multipart',
         )
 
-    def test_current_student_mode_creates_active_profile_and_published_result(self):
-        response = self.post_import('CURRENT_STUDENT', [{
-            'studentId': 'hist001',
-            'studentName': 'Ama Current',
-            'courseCode': 'NUR101',
-            'totalScore': 72,
-            'academicYear': '2024/2025',
-            'semester': '1',
-            'level': 200,
-            'currentProgrammeYear': 2,
-            'programme': 'RGN',
-        }])
+    def score_csv(self, rows, header=None):
+        header = header or (
+            'Student ID,Student Name,Email,Programme Code,Level,Current Programme Year,'
+            'Academic Year,Semester,Course Code,Course Title,Credit Hours,Total Score,'
+            'Registration Type (REGULAR/RESIT/TRAIL),Attempt Number'
+        )
+        return '\n'.join([header, *rows])
+
+    def old_score_csv(self, rows):
+        header = (
+            'Student ID,Student Name,Email,Programme Code,Level,Current Programme Year,'
+            'Academic Year,Semester,Course Code,Course Title,Credit Hours,CA Score,'
+            'Exam Score,Total Score,Grade,Registration Type,Attempt Number'
+        )
+        return self.score_csv(rows, header=header)
+
+    def service_csv(self, rows):
+        return '\n'.join(['Student ID,Student Name,Email,Programme Code', *rows])
+
+    def create_programme_course(self, code='NUR101', semester=1, level=200, credits=3):
+        dept = Department.objects.create(name='Registered General Nursing', code='RGN')
+        programme = Programme.objects.create(
+            name='Registered General Nursing',
+            award_type='DIPLOMA',
+            duration_years=3,
+            department=dept,
+        )
+        course = Course.objects.create(
+            code=code,
+            title=f'{code} Catalog Course',
+            credits=credits,
+            department='RGN',
+        )
+        ProgrammeCourse.objects.create(
+            programme=programme,
+            course=course,
+            level_id=level,
+            semester_number=semester,
+            is_compulsory=True,
+        )
+        return programme, course
+
+    def test_total_only_current_student_imports_and_computes_grade(self):
+        _programme, course = self.create_programme_course(code='NUR101', semester=1, level=200, credits=3)
+        response = self.post_import('CURRENT_STUDENT', self.score_csv([
+            f'HIST001,Ama Current,ama@example.com,RGN,200,2,2024/2025,1,{course.code},Ignored Uploaded Title,3,72,REGULAR,1',
+        ]))
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['created'], 1)
         self.assertEqual(response.data['students_created'], 1)
+        self.assertEqual(response.data['registrations_created'], 1)
         profile = StudentProfile.objects.get(student_id='HIST001')
         self.assertEqual(profile.status, 'Active')
         self.assertEqual(profile.level, 200)
         self.assertEqual(profile.current_programme_year, 2)
-        self.assertEqual(profile.program, 'RGN')
-        result = AcademicResult.objects.get(student=profile, course_code='NUR101')
+        result = AcademicResult.objects.get(student=profile, course_code=course.code)
         self.assertEqual(result.status, 'PUBLISHED')
         self.assertEqual(result.semester_id, '2024_2025_1')
         self.assertEqual(result.score, 72)
-        self.assertEqual(result.exam_score, 72)
+        self.assertIsNone(result.exam_score)
+        self.assertTrue(result.historical_total_score_only)
+        self.assertEqual(result.grade, 'B')
+        self.assertEqual(result.grade_letter, 'B')
+        self.assertEqual(result.grade_point, Decimal('3.00'))
+        self.assertEqual(result.historical_course_title, '')
+        self.assertIsNone(result.historical_credit_hours)
+        self.assertEqual(result.registration_type, 'REGULAR')
+        self.assertEqual(result.attempt_number, 1)
+        self.assertTrue(result.mount_id)
+        self.assertTrue(CourseRegistration.objects.filter(student=profile, offering_id=result.mount_id).exists())
 
-    def test_alumni_with_scores_creates_alumni_profile_and_result(self):
-        response = self.post_import('ALUMNI_WITH_SCORES', [{
-            'studentId': 'alum001',
-            'studentName': 'Kojo Alumni',
-            'courseCode': 'MID201',
-            'examScore': 80,
-            'academicYear': '2020/2021',
-            'semester': '2',
-            'programme': 'RM',
-        }])
+    def test_current_student_mode_rejects_unmapped_catalog_course(self):
+        self.create_programme_course(code='NUR101', semester=1, level=200)
+        response = self.post_import('CURRENT_STUDENT', self.score_csv([
+            'HISTUNMAPPED001,Unmapped Current,u@example.com,RGN,200,2,2024/2025,1,OLD999,Old Course,3,72,REGULAR,1',
+        ]))
 
         self.assertEqual(response.status_code, 200)
-        profile = StudentProfile.objects.get(student_id='ALUM001')
+        self.assertEqual(response.data['created'], 0)
+        self.assertEqual(response.data['validation_summary']['rejected_rows'], 1)
+        self.assertIn('not mapped', response.data['errors'][0]['message'])
+        self.assertFalse(StudentProfile.objects.filter(student_id='HISTUNMAPPED001').exists())
+
+    def test_current_student_credit_mismatch_is_rejected(self):
+        self.create_programme_course(code='NUR101', semester=1, level=200, credits=3)
+        response = self.post_validate('CURRENT_STUDENT', self.score_csv([
+            'CREDITBAD001,Credit Bad,creditbad@example.com,RGN,200,2,2024/2025,1,NUR101,Fundamentals,4,72,REGULAR,1',
+        ]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['valid_rows'], 0)
+        self.assertIn('must match catalog value 3', response.data['errors'][0]['message'])
+
+    def test_alumni_with_scores_accepts_legacy_unmapped_course_code(self):
+        response = self.post_import('ALUMNI_WITH_SCORES', self.score_csv([
+            'LEGACYALUM001,Legacy Alumni,legacy@example.com,Retired Programme,400,4,1998/1999,1,OLD999,Old Nursing,3,68,REGULAR,1',
+        ]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['created'], 1)
+        self.assertEqual(response.data['errors'], [])
+        profile = StudentProfile.objects.get(student_id='LEGACYALUM001')
         self.assertEqual(profile.status, 'Alumni')
-        self.assertEqual(profile.level, 400)
-        self.assertTrue(AcademicResult.objects.filter(student=profile, course_code='MID201').exists())
+        result = AcademicResult.objects.get(student=profile, course_code='OLD999')
+        self.assertEqual(result.score, 68)
+        self.assertIsNone(result.exam_score)
+        self.assertEqual(result.grade, 'C+')
+        self.assertEqual(result.grade_letter, 'C+')
+        self.assertEqual(result.historical_course_title, 'Old Nursing')
+        self.assertEqual(result.historical_credit_hours, Decimal('3.0'))
+        self.assertEqual(result.mount_id, '')
 
     def test_alumni_service_only_creates_profile_without_results(self):
-        response = self.post_import('ALUMNI_SERVICE_ONLY', [{
-            'studentId': 'alumsvc001',
-            'studentName': 'Service Only',
-            'programme': 'RGN',
-        }])
+        response = self.post_import('ALUMNI_SERVICE_ONLY', self.service_csv([
+            'ALUMSVC001,Service Only,service@example.com,RGN',
+        ]))
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['created'], 0)
@@ -99,215 +168,169 @@ class HistoricalImportTests(TestCase):
         self.assertEqual(profile.status, 'Alumni')
         self.assertFalse(AcademicResult.objects.filter(student=profile).exists())
 
-    def test_unknown_missing_student_id_is_reported(self):
-        response = self.post_import('CURRENT_STUDENT', [{
-            'studentName': 'No Identifier',
-            'courseCode': 'NUR101',
-            'totalScore': 60,
-            'academicYear': '2024/2025',
-            'semester': '1',
-        }])
+    def test_csv_parser_handles_quoted_commas(self):
+        response = self.post_validate('ALUMNI_WITH_SCORES', self.score_csv([
+            'QUOTE001,"Amina, Alumni",amina@example.com,Legacy,400,4,2020/2021,1,OLD301,"Nursing, Midwifery and Ethics",3,72,REGULAR,1',
+        ]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data['created'], 0)
-        self.assertIn('Missing student ID', response.data['errors'][0])
+        self.assertEqual(response.data['total_rows'], 1)
+        self.assertEqual(response.data['valid_rows'], 1)
+        self.assertEqual(response.data['errors'], [])
 
-    def test_existing_student_profile_is_preserved(self):
-        user = User.objects.create_user(username='EXIST001', first_name='Existing', last_name='Student')
-        existing = StudentProfile.objects.create(
-            user=user,
-            firebase_uid='EXIST001',
-            student_id='EXIST001',
-            status='Active',
-            level=200,
-            current_programme_year=2,
-            program='RGN',
+    def test_utf8_bom_csv_parses(self):
+        content = ('\ufeff' + self.score_csv([
+            'BOM001,Bom Student,bom@example.com,Legacy,400,4,2020/2021,1,OLD301,Old Course,3,72,REGULAR,1',
+        ])).encode('utf-8')
+        response = self.client.post(
+            '/api/v1/results/historical-import-validate/',
+            {'mode': 'ALUMNI_WITH_SCORES', 'file': self.csv_file(content)},
+            format='multipart',
         )
-
-        response = self.post_import('ALUMNI_WITH_SCORES', [{
-            'studentId': 'EXIST001',
-            'studentName': 'Changed Name',
-            'courseCode': 'NUR301',
-            'totalScore': 65,
-            'academicYear': '2023/2024',
-            'semester': '1',
-            'level': 400,
-            'programme': 'RM',
-        }])
 
         self.assertEqual(response.status_code, 200)
-        existing.refresh_from_db()
-        self.assertEqual(existing.status, 'Active')
-        self.assertEqual(existing.level, 200)
-        self.assertEqual(existing.current_programme_year, 2)
-        self.assertEqual(existing.program, 'RGN')
+        self.assertEqual(response.data['valid_rows'], 1)
 
-    def test_grade_only_academic_row_is_rejected_without_profile_creation(self):
-        response = self.post_import('CURRENT_STUDENT', [{
-            'studentId': 'GRADEONLY001',
-            'studentName': 'Grade Only',
-            'courseCode': 'NUR401',
-            'grade': 'B',
-            'academicYear': '2023/2024',
-            'semester': '2',
-        }])
+    def test_file_size_limit(self):
+        oversized = SimpleUploadedFile(
+            'large.csv',
+            b'a' * (10 * 1024 * 1024 + 1),
+            content_type='text/csv',
+        )
+        response = self.client.post(
+            '/api/v1/results/historical-import-validate/',
+            {'mode': 'ALUMNI_WITH_SCORES', 'file': oversized},
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('File too large', response.data['detail'])
+
+    def test_validation_endpoint_reports_counts_without_writes(self):
+        self.create_programme_course(code='NUR101', semester=1, level=200)
+        response = self.post_validate('CURRENT_STUDENT', self.score_csv([
+            'VALID001,Valid Student,valid@example.com,RGN,200,2,2024/2025,1,NUR101,Fundamentals,3,72,REGULAR,1',
+            'BAD001,Bad Student,bad@example.com,RGN,200,2,2024/2025,1,OLD999,Old Course,3,72,REGULAR,1',
+        ]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data['created'], 0)
-        self.assertIn('Grade-only historical rows are not accepted', response.data['errors'][0])
-        self.assertFalse(StudentProfile.objects.filter(student_id='GRADEONLY001').exists())
+        self.assertEqual(response.data['total_rows'], 2)
+        self.assertEqual(response.data['valid_rows'], 1)
+        self.assertEqual(response.data['rejected_rows'], 1)
+        self.assertEqual(StudentProfile.objects.count(), 0)
+        self.assertEqual(AcademicResult.objects.count(), 0)
 
-    def test_completion_import_creates_registration_and_published_result(self):
-        dept = Department.objects.create(name='Registered General Nursing', code='RGN')
-        programme = Programme.objects.create(
-            name='Diploma in Registered General Nursing',
-            award_type='DIPLOMA',
-            duration_years=3,
-            department=dept,
-        )
-        course = Course.objects.create(code='CHN311', title='Community Health Nursing', credits=3, department='RGN')
-        ProgrammeCourse.objects.create(
-            programme=programme,
-            course=course,
-            level_id=300,
-            semester_number=1,
-            is_compulsory=True,
-        )
-        user = User.objects.create_user(username='HISTREG001', first_name='Historical', last_name='Student')
-        profile = StudentProfile.objects.create(
-            user=user,
-            firebase_uid='HISTREG001',
-            student_id='HISTREG001',
-            status='Active',
-            level=300,
-            current_programme_year=3,
-            program=programme.name,
-        )
-
-        response = self.post_completion_import([{
-            'studentId': profile.student_id,
-            'studentName': 'Historical Student',
-            'programme': programme.name,
-            'courseCode': course.code,
-            'totalScore': 60,
-            'grade': 'C',
-            'academicYear': '2027/2028',
-            'semester': '1',
-        }])
+    def test_invalid_total_score_is_rejected(self):
+        response = self.post_validate('ALUMNI_WITH_SCORES', self.score_csv([
+            'BADTOTAL001,Bad Total,badtotal@example.com,Legacy,400,4,2020/2021,1,OLD301,Old Course,3,abc,REGULAR,1',
+        ]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data['created'], 1)
-        self.assertEqual(response.data['offerings_created'], 1)
-        self.assertEqual(response.data['registrations_created'], 1)
-        offering = CourseOffering.objects.get(course=course, programme_id=str(programme.id))
-        self.assertEqual(offering.year, 2027)
-        self.assertEqual(offering.level, 300)
-        self.assertEqual(offering.semester, '1')
-        self.assertEqual(offering.semester_type, 'REGULAR')
-        self.assertFalse(offering.is_registration_open)
-        self.assertTrue(CourseRegistration.objects.filter(student=profile, offering=offering).exists())
-        result = AcademicResult.objects.get(student=profile, course_code=course.code)
-        self.assertEqual(result.status, 'PUBLISHED')
-        self.assertEqual(result.score, 60)
-        self.assertEqual(result.grade, 'C')
-        self.assertEqual(result.mount_id, str(offering.id))
+        self.assertEqual(response.data['valid_rows'], 0)
+        self.assertIn('total_score value "abc" is not a valid number', response.data['errors'][0]['message'])
 
-    def test_completion_import_is_idempotent(self):
-        dept = Department.objects.create(name='Registered General Nursing', code='RGN')
-        programme = Programme.objects.create(
-            name='BSc in Registered General Nursing',
-            award_type='BSC',
-            duration_years=4,
-            department=dept,
-        )
-        course = Course.objects.create(code='FAM311', title='Family Health Nursing', credits=3, department='RGN')
-        ProgrammeCourse.objects.create(
-            programme=programme,
-            course=course,
-            level_id=300,
-            semester_number=1,
-            is_compulsory=True,
-        )
-        user = User.objects.create_user(username='HISTREG002')
-        profile = StudentProfile.objects.create(
-            user=user,
-            firebase_uid='HISTREG002',
-            student_id='HISTREG002',
-            status='Active',
-            level=300,
-            current_programme_year=3,
-            program=programme.name,
-        )
-        record = {
-            'studentId': profile.student_id,
-            'studentName': 'Historical Student',
-            'programme': programme.name,
-            'courseCode': course.code,
-            'totalScore': 60,
-            'grade': 'C',
-            'academicYear': '2027/2028',
-            'semester': '1',
-        }
+    def test_ca_exam_and_grade_are_not_required(self):
+        response = self.post_validate('ALUMNI_WITH_SCORES', self.score_csv([
+            'TOTALONLY001,Total Only,totalonly@example.com,Legacy,400,4,2020/2021,1,OLD301,Old Course,3,72,REGULAR,1',
+        ]))
 
-        first = self.post_completion_import([record])
-        second = self.post_completion_import([record])
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['valid_rows'], 1)
+        self.assertEqual(response.data['errors'], [])
+
+    def test_uploaded_grade_is_ignored_and_recomputed(self):
+        response = self.post_import('ALUMNI_WITH_SCORES', self.old_score_csv([
+            'GRADEIGNORE001,Grade Ignore,gradeignore@example.com,Legacy,400,4,2020/2021,1,OLD301,Old Course,3,30,42,72,E,REGULAR,1',
+        ]))
+
+        self.assertEqual(response.status_code, 200)
+        result = AcademicResult.objects.get(student__student_id='GRADEIGNORE001', course_code='OLD301')
+        self.assertEqual(result.score, 72)
+        self.assertEqual(result.grade, 'B')
+        self.assertEqual(result.grade_letter, 'B')
+
+    def test_registration_type_and_attempt_default(self):
+        header = (
+            'Student ID,Student Name,Email,Programme Code,Level,Current Programme Year,'
+            'Academic Year,Semester,Course Code,Course Title,Credit Hours,Total Score'
+        )
+        response = self.post_import('ALUMNI_WITH_SCORES', self.score_csv([
+            'DEFAULT001,Default Attempt,default@example.com,Legacy,400,4,2020/2021,1,OLD301,Old Course,3,72',
+        ], header=header))
+
+        self.assertEqual(response.status_code, 200)
+        result = AcademicResult.objects.get(student__student_id='DEFAULT001', course_code='OLD301')
+        self.assertEqual(result.registration_type, 'REGULAR')
+        self.assertEqual(result.attempt_number, 1)
+
+    def test_alumni_legacy_credit_hours_up_to_sixty_validate(self):
+        response = self.post_validate('ALUMNI_WITH_SCORES', self.score_csv([
+            'BIGCREDIT001,Big Credit,bigcredit@example.com,Legacy,400,4,2020/2021,1,OLD601,Legacy Block,60,72,REGULAR,1',
+        ]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['valid_rows'], 1)
+
+    def test_regular_and_resit_same_course_semester_are_not_duplicate(self):
+        regular = self.post_import('ALUMNI_WITH_SCORES', self.score_csv([
+            'RESIT001,Resit Student,resit@example.com,Legacy,400,4,2020/2021,1,OLD301,Old Course,3,72,REGULAR,1',
+        ]))
+        resit = self.post_import('ALUMNI_WITH_SCORES', self.score_csv([
+            'RESIT001,Resit Student,resit@example.com,Legacy,400,4,2020/2021,1,OLD301,Old Course,3,55,RESIT,1',
+        ]))
+
+        self.assertEqual(regular.status_code, 200)
+        self.assertEqual(resit.status_code, 200)
+        profile = StudentProfile.objects.get(student_id='RESIT001')
+        self.assertEqual(AcademicResult.objects.filter(student=profile, course_code='OLD301').count(), 2)
+        self.assertTrue(AcademicResult.objects.filter(student=profile, registration_type='REGULAR', attempt_number=1).exists())
+        self.assertTrue(AcademicResult.objects.filter(student=profile, registration_type='RESIT', attempt_number=1).exists())
+
+    def test_duplicate_import_is_skipped_by_full_identity(self):
+        csv_content = self.score_csv([
+            'DUP001,Duplicate Student,dup@example.com,Legacy,400,4,2020/2021,1,OLD301,Old Course,3,72,REGULAR,1',
+        ])
+
+        first = self.post_import('ALUMNI_WITH_SCORES', csv_content)
+        second = self.post_import('ALUMNI_WITH_SCORES', csv_content)
 
         self.assertEqual(first.status_code, 200)
         self.assertEqual(second.status_code, 200)
+        self.assertEqual(first.data['created'], 1)
         self.assertEqual(second.data['created'], 0)
         self.assertEqual(second.data['skipped'], 1)
-        self.assertEqual(second.data['registrations_skipped'], 1)
-        self.assertEqual(CourseRegistration.objects.filter(student=profile, offering__course=course).count(), 1)
-        self.assertEqual(AcademicResult.objects.filter(student=profile, course_code=course.code).count(), 1)
 
-    def test_completion_import_clears_promotion_required_course_gap(self):
-        session = AcademicSession.objects.create(
-            start_year=2027,
-            label='2027/2028',
-            resit_window_closed=True,
-            bypass_attendance_check=True,
-        )
-        dept = Department.objects.create(name='Registered General Nursing', code='RGN')
-        programme = Programme.objects.create(
-            name='BSc in Registered General Nursing',
-            award_type='BSC',
-            duration_years=4,
-            department=dept,
-        )
-        course = Course.objects.create(code='OBS311', title='Obstetric Nursing I', credits=3, department='RGN')
-        ProgrammeCourse.objects.create(
-            programme=programme,
-            course=course,
-            level_id=300,
-            semester_number=1,
-            is_compulsory=True,
-        )
-        user = User.objects.create_user(username='PROMHIST001')
-        profile = StudentProfile.objects.create(
-            user=user,
-            firebase_uid='PROMHIST001',
-            student_id='PROMHIST001',
-            status='Active',
-            level=300,
-            current_programme_year=3,
-            program=programme.name,
-            cgpa=2.5,
-        )
+    def test_gpa_recalculation_is_once_per_student_semester(self):
+        rows = []
+        for idx in range(10):
+            student_id = 'GPA001' if idx < 5 else 'GPA002'
+            rows.append(
+                f'{student_id},GPA Student {idx},gpa{idx}@example.com,Legacy,400,4,2020/2021,1,OLD{idx},Old Course {idx},3,72,REGULAR,1'
+            )
 
-        before = PromotionService().card_status(profile, session)
-        self.assertIn('Required level 300 courses not registered: OBS311.', before['reason'])
-
-        response = self.post_completion_import([{
-            'studentId': profile.student_id,
-            'studentName': 'Promotion Historical',
-            'programme': programme.name,
-            'courseCode': course.code,
-            'totalScore': 60,
-            'grade': 'C',
-            'academicYear': '2027/2028',
-            'semester': '1',
-        }])
+        with patch('api.services.gpa_service.GPAService.update_student_gpa') as update_gpa:
+            response = self.post_import('ALUMNI_WITH_SCORES', self.score_csv(rows))
 
         self.assertEqual(response.status_code, 200)
-        after = PromotionService().card_status(profile, session)
-        self.assertNotIn('Required level 300 courses not registered', after['reason'])
+        self.assertEqual(response.data['created'], 10)
+        self.assertEqual(update_gpa.call_count, 2)
+
+    def test_alumni_legacy_title_and_credits_feed_transcript_and_gpa(self):
+        response = self.post_import('ALUMNI_WITH_SCORES', self.score_csv([
+            'LEGACYGPA001,Legacy GPA,legacygpa@example.com,Legacy,400,4,2020/2021,1,OLD777,Legacy Specialist Nursing,4,80,REGULAR,1',
+        ]))
+        self.assertEqual(response.status_code, 200)
+
+        profile = StudentProfile.objects.get(student_id='LEGACYGPA001')
+        GPAService().update_student_gpa(profile, '2020_2021_1')
+        profile.refresh_from_db()
+        self.assertEqual(profile.gpa, 4.0)
+        self.assertEqual(profile.cgpa, 4.0)
+        self.assertEqual(profile.credits_earned, 4)
+
+        transcript = self.client.get('/api/v1/students/LEGACYGPA001/transcript/')
+        self.assertEqual(transcript.status_code, 200)
+        row = transcript.data['years'][0]['semesters'][0]['results'][0]
+        self.assertEqual(row['course_title'], 'Legacy Specialist Nursing')
+        self.assertEqual(row['credit_units'], 4.0)
+        self.assertEqual(row['grade_letter'], 'A')

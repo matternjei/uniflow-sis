@@ -366,6 +366,7 @@ export const fetchRegisteredStudentIds = django.fetchRegisteredStudentIds;
 // ─── Bulk Import ─────────────────────────────────────────────────────────────
 
 export const bulkImportPastResults = django.bulkImportPastResults;
+export const validatePastResultsImport = django.validatePastResultsImport;
 
 
 // ─── Notification Management ─────────────────────────────────────────────────

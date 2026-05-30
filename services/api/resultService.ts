@@ -368,28 +368,59 @@ export async function getSemesterResultSummary(semesterId: string, filters: Resu
 
 export type HistoricalImportMode = 'CURRENT_STUDENT' | 'ALUMNI_WITH_SCORES' | 'ALUMNI_SERVICE_ONLY';
 
-export async function bulkImportPastResults(
-    records: Array<Record<string, unknown>>,
-    mode: HistoricalImportMode = 'CURRENT_STUDENT',
-    options: { createCompletionRegistrations?: boolean } = {},
-): Promise<{
+export interface HistoricalImportErrorRow {
+    row: number | null;
+    message: string;
+}
+
+export interface HistoricalImportValidationSummary {
+    mode: HistoricalImportMode;
+    totalRows: number;
+    validRows: number;
+    rejectedRows: number;
+    affectedStudents: number;
+    affectedAcademicYears: string[];
+    duplicatesFound: number;
+    errors: HistoricalImportErrorRow[];
+}
+
+export interface HistoricalImportResult {
     mode: HistoricalImportMode;
     created: number;
     skipped: number;
-    offerings_created: number;
-    registrations_created: number;
-    registrations_skipped: number;
-    profiles_created: number;
-    students_created: number;
-    errors: string[];
-}> {
+    offeringsCreated: number;
+    registrationsCreated: number;
+    registrationsSkipped: number;
+    profilesCreated: number;
+    studentsCreated: number;
+    errors: HistoricalImportErrorRow[];
+    validationSummary: HistoricalImportValidationSummary;
+}
+
+function historicalImportFormData(file: File, mode: HistoricalImportMode): FormData {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('mode', mode);
+    return formData;
+}
+
+export async function validatePastResultsImport(
+    file: File,
+    mode: HistoricalImportMode = 'CURRENT_STUDENT',
+): Promise<HistoricalImportValidationSummary> {
+    return apiFetch('/results/historical-import-validate/', {
+        method: 'POST',
+        body: historicalImportFormData(file, mode),
+    });
+}
+
+export async function bulkImportPastResults(
+    file: File,
+    mode: HistoricalImportMode = 'CURRENT_STUDENT',
+): Promise<HistoricalImportResult> {
     return apiFetch('/results/historical-import/', {
         method: 'POST',
-        body: JSON.stringify({
-            mode,
-            records,
-            createCompletionRegistrations: options.createCompletionRegistrations,
-        }),
+        body: historicalImportFormData(file, mode),
     });
 }
 

@@ -25,7 +25,8 @@ class AcademicResultSerializer(serializers.ModelSerializer):
             'course_department',
             'quiz_score', 'midsem_score', 'exam_score',
             'quiz_max', 'midsem_max', 'exam_max',
-            'score', 'grade', 'status', 'registration_type',
+            'score', 'grade', 'historical_course_title', 'historical_credit_hours',
+            'historical_total_score_only', 'status', 'registration_type',
             'semester_id', 'mount_id', 'attempt_number', 'is_active_for_gpa',
             'is_carried_forward',
             'weighted_quiz_score', 'weighted_midsem_score',
@@ -63,7 +64,7 @@ class AcademicResultSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        if instance.exam_score is None:
+        if instance.exam_score is None and not instance.historical_total_score_only:
             data['score'] = None
             data['grade'] = None
             data['is_fail'] = False
