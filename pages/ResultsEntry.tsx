@@ -22,6 +22,7 @@ import {
     DEFAULT_ASSESSMENT_COMPONENTS,
 } from '../services/dataService';
 import { generateSignedTemplate, parseSecureCSV } from '../services/csvService';
+import { finalizeResultRow, calculateComponentTotal, getScoreForComponent, hasFinalExamScore } from './results-entry/resultRowFinalizer';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Card, Modal, EmptyState, ConfirmDialog } from '../components/ui';
@@ -510,9 +511,6 @@ const ResultsEntry: React.FC = () => {
           });
   }, [allStudents, enrolledStudentData, selectedBulkCourseId]);
 
-  const hasFinalExamScore = (result: AcademicResult): boolean =>
-      result.examScore !== undefined && result.examScore !== null;
-
   const calculateTotalAndGrade = (q: number = 0, m: number = 0, e: number | null | undefined = null, cfg = courseConfig, vp = false, trail = false) => {
       let total: number | null;
       let qW = 0, mW = 0, eW = 0;
@@ -545,45 +543,8 @@ const ResultsEntry: React.FC = () => {
   };
 
   // --- ASSESSMENT COMPONENT HELPERS (P3-T1) ---
-  const getScoreForComponent = (result: AcademicResult, componentId: string): number | undefined => {
-    if (componentId === 'quiz') return result.quizScore;
-    if (componentId === 'midsem') return result.midsemScore;
-    if (componentId === 'exam') return result.examScore;
-    return result.componentScores?.[componentId];
-  };
-
-  const calcComponentTotal = (
-    result: AcademicResult,
-    comps: AssessmentComponent[],
-    trail = false,
-    vp = false
-  ): { total: number | null; grade: string } => {
-    if (!hasFinalExamScore(result)) {
-      return { total: null, grade: '' };
-    }
-    let total = 0;
-    if (trail) {
-      total = Math.min(Math.round(Math.min(result.examScore ?? result.score ?? 0, 100)), 50);
-    } else if (vp) {
-      total = Math.round(((result.examScore ?? 0) / (courseConfig.examMax || 100)) * 100);
-    } else {
-      for (const comp of comps) {
-        const raw = getScoreForComponent(result, comp.id) ?? 0;
-        total += (raw / (comp.maxScore || 100)) * comp.weight;
-      }
-      total = Math.round(total);
-    }
-    let grade = 'F';
-    if (total >= 80) grade = 'A';
-    else if (total >= 75) grade = 'B+';
-    else if (total >= 70) grade = 'B';
-    else if (total >= 65) grade = 'C+';
-    else if (total >= 60) grade = 'C';
-    else if (total >= 55) grade = 'D+';
-    else if (total >= 50) grade = 'D';
-    else if (total >= 0) grade = 'E';
-    return { total, grade };
-  };
+  const calcComponentTotal = (result: AcademicResult, comps: AssessmentComponent[], trail = false, vp = false) =>
+      calculateComponentTotal(result, comps, trail, vp, courseConfig);
 
   const handleSaveComponentConfig = async () => {
     if (caMaxScoresLocked) {
@@ -661,6 +622,40 @@ const ResultsEntry: React.FC = () => {
       setIsDirty(true);
   };
 
+  const getEligibleStudentIds = (selectedCourse: CourseOffering, targetStatus: ResultStatus) =>
+      new Set(
+          enrolledStudents
+              .map(s => s.studentId || s.id)
+              .filter(sId => {
+                  const existing = results.find(r => r.studentId === sId && resultMatchesCourseMount(r, selectedCourse));
+                  const currentStatus = existing?.status ?? ResultStatus.DRAFT;
+                  if (targetStatus === ResultStatus.DRAFT)     return currentStatus === ResultStatus.DRAFT || currentStatus === ResultStatus.DEPT_RETURNED || (isHODOrAdmin && currentStatus === ResultStatus.SUBMITTED);
+                  if (targetStatus === ResultStatus.SUBMITTED) return currentStatus === ResultStatus.DRAFT || currentStatus === ResultStatus.DEPT_RETURNED || (isHODOrAdmin && currentStatus === ResultStatus.SUBMITTED);
+                  if (targetStatus === ResultStatus.APPROVED)  return currentStatus === ResultStatus.SUBMITTED;
+                  return false;
+              })
+      );
+
+  const finalizeGridRow = (
+      student: Student, selectedCourse: CourseOffering, targetStatus: ResultStatus,
+      scores: Partial<AcademicResult> = {},
+  ): AcademicResult => {
+      const sId = student.studentId || student.id;
+      const existing = results.find(r => r.studentId === sId && resultMatchesCourseMount(r, selectedCourse));
+      const base = existing ?? {
+          id: `${sId}_${selectedCourse.course.code}`,
+          studentName: student.name, studentId: sId, courseCode: selectedCourse.course.code,
+          score: null, grade: '-',
+      } as AcademicResult;
+      const studentMeta = enrolledStudentData.find(r => r.studentId === sId);
+      return finalizeResultRow({ ...base, ...scores }, {
+          selectedCourse, semesterId: getCourseSemesterId(selectedCourse),
+          registrationType: studentMeta?.registrationType,
+          assessmentComponents, courseConfig, targetStatus, isSelectedResitCourse,
+          isVacationPracticum, usesSingleScore, isCaOnlyEntryMode, isHODOrAdmin,
+      });
+  };
+
   const handleBatchSave = async (targetStatus: ResultStatus) => {
       const selectedCourse = courseList.find(c => c.id === selectedBulkCourseId);
       if (!selectedCourse) return;
@@ -708,18 +703,7 @@ const ResultsEntry: React.FC = () => {
       // Save Draft:          only DRAFT rows (never touch SUBMITTED / APPROVED / PUBLISHED)
       // Submit for Approval: only DRAFT rows (tutors resubmitting returned results clear returnReason)
       // Approve Results:     only SUBMITTED rows (never touch PUBLISHED rows)
-      const eligibleStudentIds = new Set(
-          enrolledStudents
-              .map(s => s.studentId || s.id)
-              .filter(sId => {
-                  const existing = results.find(r => r.studentId === sId && resultMatchesCourseMount(r, selectedCourse));
-                  const currentStatus = existing?.status ?? ResultStatus.DRAFT;
-                  if (targetStatus === ResultStatus.DRAFT)     return currentStatus === ResultStatus.DRAFT || currentStatus === ResultStatus.DEPT_RETURNED || (isHODOrAdmin && currentStatus === ResultStatus.SUBMITTED);
-                  if (targetStatus === ResultStatus.SUBMITTED) return currentStatus === ResultStatus.DRAFT || currentStatus === ResultStatus.DEPT_RETURNED || (isHODOrAdmin && currentStatus === ResultStatus.SUBMITTED);
-                  if (targetStatus === ResultStatus.APPROVED)  return currentStatus === ResultStatus.SUBMITTED;
-                  return false;
-              })
-      );
+      const eligibleStudentIds = getEligibleStudentIds(selectedCourse, targetStatus);
 
       if (eligibleStudentIds.size === 0) {
           showToast(
@@ -773,60 +757,7 @@ const ResultsEntry: React.FC = () => {
 
           const batchResults: AcademicResult[] = enrolledStudents
               .filter(student => eligibleStudentIds.has(student.studentId || student.id))
-              .map(student => {
-                  const sId = student.studentId || student.id;
-                  const existing = results.find(r => r.studentId === sId && resultMatchesCourseMount(r, selectedCourse));
-                  const base = existing ?? {
-                      id: `${sId}_${selectedCourse.course.code}`,
-                      studentName: student.name,
-                      studentId: sId,
-                      courseCode: selectedCourse.course.code,
-                      score: null as any, grade: '-'
-                  };
-                  // Strip returnReason fields from the base before spreading to
-                  // prevent stale return data from contaminating the new record object.
-                  const { returnReason: _rr, returnedAt: _ra, returnedBy: _rb, ...cleanBase } = base as (typeof base & { returnReason?: string; returnedAt?: string; returnedBy?: string });
-
-                  // Apply TRAIL cap: resit scores must not exceed 50 (grade D)
-                  const studentMeta = enrolledStudentData.find(r => r.studentId === sId);
-                  const regType = studentMeta?.registrationType ?? (isSelectedResitCourse ? RegistrationType.TRAIL : RegistrationType.REGULAR);
-                  const isTrail = isResitAttempt(regType) || isSelectedResitCourse;
-                  const { total: cappedScore, grade: cappedGrade } = calcComponentTotal(
-                      cleanBase as AcademicResult, assessmentComponents, isTrail, isVacationPracticum
-                  );
-
-                  // When admin/HOD saves a SUBMITTED result as "draft", preserve its SUBMITTED status
-                  const currentStatus = (cleanBase as AcademicResult).status ?? ResultStatus.DRAFT;
-                  const effectiveStatus = (targetStatus === ResultStatus.DRAFT && currentStatus === ResultStatus.SUBMITTED && isHODOrAdmin)
-                      ? ResultStatus.SUBMITTED
-                      : targetStatus;
-
-                  const updated: AcademicResult = {
-                      ...cleanBase,
-                      score: cappedScore as any,
-                      grade: cappedGrade || '',
-                      registrationType: regType,
-                      status: effectiveStatus,
-                      semesterId,
-                      mountId: selectedCourse.id,
-                      isCAPublished: effectiveStatus === ResultStatus.SUBMITTED
-                          || effectiveStatus === ResultStatus.APPROVED
-                          || effectiveStatus === ResultStatus.PUBLISHED,
-                      // Store the max scores so Approvals can recalculate totals
-                      // correctly without needing to fetch courseConfig separately.
-                      quizScore: isTrail ? undefined : (cleanBase as AcademicResult).quizScore,
-                      midsemScore: isTrail ? undefined : (cleanBase as AcademicResult).midsemScore,
-                      examScore: isTrail
-                          ? ((cleanBase as AcademicResult).examScore ?? (cleanBase as AcademicResult).score ?? null)
-                          : isCaOnlyEntryMode
-                          ? undefined
-                          : ((cleanBase as AcademicResult).examScore ?? null),
-                      quizMax: isTrail ? 100 : courseConfig.quizMax,
-                      midsemMax: isTrail ? 100 : courseConfig.midsemMax,
-                      examMax: (isTrail || usesSingleScore) ? 100 : courseConfig.examMax,
-                  };
-                  return updated;
-              });
+              .map(student => finalizeGridRow(student, selectedCourse, targetStatus));
 
           const uploadResult = await bulkUploadResults(
               batchResults,
@@ -1142,6 +1073,22 @@ const ResultsEntry: React.FC = () => {
     showToast(`OSCE scores applied to ${applied} student${applied !== 1 ? 's' : ''}. Review and save.`, 'success');
   };
 
+  // Refresh only result rows for uploaded students. The course loader also
+  // resets the dirty/original snapshots and must not be used after CSV upload.
+  const refreshUploadedResults = async (selectedCourse: CourseOffering, uploadedRows: AcademicResult[]) => {
+      const freshResults = await fetchCourseResults(
+          selectedCourse.course.code, getCourseSemesterId(selectedCourse), selectedCourse.id,
+      );
+      const uploadedIds = new Set(uploadedRows.map(r => r.studentId));
+      const refreshed = freshResults.filter(r =>
+          uploadedIds.has(r.studentId) && resultMatchesCourseMount(r, selectedCourse)
+      );
+      setResults(prev => [
+          ...prev.filter(r => !(uploadedIds.has(r.studentId) && resultMatchesCourseMount(r, selectedCourse))),
+          ...refreshed,
+      ]);
+  };
+
   const handleConfirmUpload = () => {
     if (!selectedFile || !selectedBulkCourseId) return;
     if (tutorCannotEnterSelectedCourse) {
@@ -1161,8 +1108,40 @@ const ResultsEntry: React.FC = () => {
                 courseId: selectedCourse.id, courseCode: selectedCourse.course.code, 
                 academicYear: getAcademicYearLabel(selectedCourse), config: courseConfig, 
                 validStudentIds: new Set(enrolledStudents.map(s => s.studentId || s.id)), 
-                existingResults: results, isTutor: isCaOnlyEntryMode, isSingleScore: usesSingleScore, singleScoreLabel
+                isTutor: isCaOnlyEntryMode, isSingleScore: usesSingleScore, singleScoreLabel
             });
+
+            const eligibleStudentIds = getEligibleStudentIds(selectedCourse, ResultStatus.DRAFT);
+            const returnedIds = new Set(results
+                .filter(r => resultMatchesCourseMount(r, selectedCourse) && r.status === ResultStatus.DEPT_RETURNED)
+                .map(r => r.studentId));
+            const batchResults: AcademicResult[] = [];
+            for (const row of parseResult.data) {
+                const hasScores = !row.quiz.blank || !row.midsem.blank || !row.exam.blank;
+                const visible = !isCaOnlyEntryMode || returnedIds.size === 0 || returnedIds.has(row.studentId);
+                if (!eligibleStudentIds.has(row.studentId) || !visible) {
+                    if (hasScores) parseResult.errors.push(`Row ${row.rowNumber}: ${row.studentId} / ${row.studentName} student is not editable in this view.`);
+                    continue;
+                }
+                const student = enrolledStudents.find(s => (s.studentId || s.id) === row.studentId)!;
+                const studentMeta = enrolledStudentData.find(r => r.studentId === row.studentId);
+                const isTrail = isResitAttempt(studentMeta?.registrationType) || isSelectedResitCourse;
+                if (isCaOnlyEntryMode && isTrail) {
+                    if (hasScores) parseResult.errors.push(`Row ${row.rowNumber}: ${row.studentId} / ${row.studentName} resit scores are entered by the HOD.`);
+                    continue;
+                }
+                if (isTrail && !usesSingleScore && (!row.quiz.blank || !row.midsem.blank)) {
+                    parseResult.errors.push(`Row ${row.rowNumber}: ${row.studentId} / ${row.studentName} resit scores must be entered in the exam column; quiz and midsem must be blank.`);
+                    continue;
+                }
+                const scores: Partial<AcademicResult> = usesSingleScore || isTrail
+                    ? { examScore: row.exam.value }
+                    : {
+                        quizScore: row.quiz.value, midsemScore: row.midsem.value,
+                        ...(!isCaOnlyEntryMode ? { examScore: row.exam.value } : {}),
+                    };
+                batchResults.push(finalizeGridRow(student, selectedCourse, ResultStatus.DRAFT, scores));
+            }
 
             if (parseResult.errors.length > 0) {
                 setUploadErrors(parseResult.errors);
@@ -1171,23 +1150,34 @@ const ResultsEntry: React.FC = () => {
                 return;
             }
 
-            const uploadResult = await bulkUploadResults(
-                parseResult.data,
-                isAssignedTutorMode ? { entryContext: 'ASSIGNED_TUTOR' } : undefined,
-            );
-            if (uploadResult.errors && uploadResult.errors.length > 0) {
-                setUploadErrors(uploadResult.errors);
-                setShowErrorModal(true);
-                showToast('Bulk upload validation failed.', 'error');
-                return;
+            if (batchResults.length > 0) {
+                const uploadResult = await bulkUploadResults(
+                    batchResults,
+                    isAssignedTutorMode ? { entryContext: 'ASSIGNED_TUTOR' } : undefined,
+                );
+                const hasRowErrors = !!uploadResult.errors?.length;
+                try {
+                    await refreshUploadedResults(selectedCourse, batchResults);
+                } catch {
+                    // A refresh failure does not change the upload outcome.
+                    // Only an error-free response makes all built rows trustworthy.
+                    if (!hasRowErrors) {
+                        setResults(prev => {
+                            const map = new Map(prev.map(r => [r.id, r]));
+                            batchResults.forEach(r => map.set(r.id, r));
+                            return Array.from(map.values());
+                        });
+                    }
+                }
+                if (hasRowErrors) {
+                    setUploadErrors(uploadResult.errors!);
+                    setShowErrorModal(true);
+                    showToast('Bulk upload validation failed.', 'error');
+                    return;
+                }
             }
-            setResults(prev => {
-                const map = new Map(prev.map(r => [r.id, r]));
-                parseResult.data.forEach(r => map.set(r.id, r));
-                return Array.from(map.values());
-            });
             setIsDirty(true);
-            showToast(`Import successful. Verified ${parseResult.meta.matchCount} students.`, 'success');
+            showToast(`Import successful. Verified ${batchResults.length} students.`, 'success');
             setSelectedFile(null);
         } catch (error: unknown) {
             showToast(error instanceof Error ? error.message : 'Import failed.', 'error');
