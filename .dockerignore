@@ -10,6 +10,7 @@ test-results
 .pytest_cache
 .mypy_cache
 __pycache__
+docker-volume-backups/
 *.pyc
 *.pyo
 *.sqlite3
