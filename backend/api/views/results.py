@@ -10,12 +10,12 @@ from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from django.db.models import Q
 from django.db.models.signals import post_save
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.contrib.auth.models import User, Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.utils import timezone
@@ -219,7 +219,7 @@ def _bulk_upload_required_permissions(records):
     for rec in records:
         if any(field in rec for field in ('quiz_score', 'midsem_score', 'quiz_max', 'midsem_max')):
             required.add('results.enter_ca')
-        if any(field in rec for field in ('exam_score', 'exam_max')):
+        if not rec.get('mount_id') and 'exam_score' in rec:
             required.add('results.enter_exam')
         if str(rec.get('status') or '').strip().upper() == 'SUBMITTED':
             required.add('results.submit')
@@ -545,6 +545,35 @@ def _changed_number(new_value, old_value) -> bool:
     if old_value in (None, ''):
         return True
     return float(new_value) != float(old_value)
+
+
+_EXAM_UNCHANGED = object()
+
+
+def _requested_exam_state(rec, existing, is_single_score):
+    """Return (requested exam or sentinel, effective change) before row validation.
+
+    Invalid numbers remain the responsibility of the existing numeric error path.
+    Unlike _changed_number, an explicit null is a request to clear the exam.
+    """
+    requested = _EXAM_UNCHANGED
+    if 'exam_score' in rec:
+        requested = rec['exam_score']
+    if is_single_score and requested in (None, '', _EXAM_UNCHANGED) and 'score' in rec:
+        requested = rec['score']
+    if requested is _EXAM_UNCHANGED:
+        return requested, False
+    try:
+        requested = _to_optional_float(requested)
+    except (TypeError, ValueError):
+        return _EXAM_UNCHANGED, False
+    old_exam = existing.exam_score if existing else None
+    return requested, requested != old_exam
+
+
+class _ResultCreateConflict(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = 'This result was changed by someone else while saving. Reload and try again.'
 
 
 class AcademicResultViewSet(viewsets.ModelViewSet):
@@ -1120,6 +1149,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         if len(records) > 500:
             return Response({'detail': 'Maximum 500 records allowed per upload batch to prevent resource exhaustion.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        can_enter_exam = user_has_uniflow_permission(request.user, 'results.enter_exam')
         for codename in sorted(_bulk_upload_required_permissions(records)):
             if not user_has_uniflow_permission(request.user, codename):
                 return Response(
@@ -1257,7 +1287,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                         f'Row {i+1}: {course_code} is not assigned to you for tutor-mode result entry.'
                     )
                     continue
-                if rec.get('exam_score') not in (None, ''):
+                if not mount_id and rec.get('exam_score') not in (None, ''):
                     errors.append(
                         f'{_score_context(i+1, profile, course_code)}: end-of-semester exam scores are not accepted in Assigned Tutor Mode.'
                     )
@@ -1319,6 +1349,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 registration_type = 'RESIT'
                 update_fields['registration_type'] = 'RESIT'
             is_single_score = _is_single_score_offering(offering, registration_type, course_code)
+            if not mount_id and is_single_score and 'score' in rec and not can_enter_exam:
+                raise PermissionDenied('Missing required permission: results.enter_exam')
 
             # Upsert on the same identity that the database now enforces.
             lookup = {
@@ -1334,6 +1366,15 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             update_fields.setdefault('mount_id', str(mount_id or ''))
             update_fields.setdefault('registration_type', registration_type or 'REGULAR')
             existing = AcademicResult.objects.select_for_update().filter(**lookup).first()
+            requested_exam, exam_changed = _requested_exam_state(rec, existing, is_single_score)
+            if mount_id and exam_changed:
+                if not can_enter_exam:
+                    raise PermissionDenied('Missing required permission: results.enter_exam')
+                if assigned_tutor_context:
+                    errors.append(
+                        f'{_score_context(i+1, profile, course_code)}: end-of-semester exam scores are not accepted in Assigned Tutor Mode.'
+                    )
+                    continue
 
             # Resolve max scores. Explicit incoming record wins only while CA
             # denominators are still editable; otherwise preserve existing
@@ -1467,7 +1508,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                         numeric_failed = True
                 if numeric_failed:
                     continue
-                if not _in_group(request.user, 'Admin', 'HOD', 'Registrar') and (update_fields.get('exam_score') or 0) > 0:
+                if not _in_group(request.user, 'Admin', 'HOD', 'Registrar') and exam_changed:
                     errors.append(
                         f'{_score_context(i+1, profile, course_code)}: tutors cannot upload end-of-semester exam scores.'
                     )
@@ -1477,10 +1518,13 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             # scores are explicitly non-None.  A null exam_score means the exam
             # has not been entered yet; score and grade must not be written.
             if is_single_score:
-                raw_single_score = update_fields.get('exam_score')
-                if raw_single_score is None:
-                    raw_single_score = update_fields.get('score')
-                if raw_single_score is not None:
+                if not exam_changed and existing:
+                    # Model.save() recalculates single-score fields. Exclude these
+                    # from the UPDATE so an unchanged request preserves them exactly.
+                    for field in ('exam_score', 'score', 'grade', 'grade_letter', 'grade_point', 'exam_entered'):
+                        update_fields.pop(field, None)
+                elif requested_exam is not _EXAM_UNCHANGED and requested_exam is not None:
+                    raw_single_score = requested_exam
                     update_fields['quiz_score'] = None
                     update_fields['midsem_score'] = None
                     update_fields['quiz_max'] = 100.0
@@ -1495,6 +1539,11 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     update_fields['grade'] = _calc_grade(update_fields['score'])
                     update_fields['exam_entered'] = True
                 else:
+                    update_fields['exam_score'] = None
+                    update_fields['score'] = None
+                    update_fields['grade'] = ''
+                    update_fields['grade_letter'] = ''
+                    update_fields['grade_point'] = 0
                     update_fields['exam_entered'] = False
             else:
                 exam_for_calc = update_fields.get('exam_score')
@@ -1521,11 +1570,13 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     update_fields['grade_letter'] = ''
                     update_fields['grade_point'] = 0
                     update_fields['exam_entered'] = False
+                if not exam_changed and existing:
+                    update_fields['exam_score'] = existing.exam_score
+                    update_fields['exam_entered'] = existing.exam_entered
 
             # Status guard: tutors cannot overwrite results that are past DRAFT/DEPT_RETURNED.
             # HOD, Admin, and Registrar may edit at any stage.
             if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
-                existing = AcademicResult.objects.filter(**lookup).first()
                 if existing and existing.status not in ('DRAFT', 'DEPT_RETURNED'):
                     errors.append(
                         f'Row {i+1}: {profile.student_id} / {course_code} is locked '
@@ -1533,14 +1584,31 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     )
                     continue
 
-            obj, was_created = AcademicResult.objects.update_or_create(
-                defaults=update_fields,
-                **lookup,
-            )
-            if was_created:
-                created += 1
-            else:
+            if existing:
+                for field, value in update_fields.items():
+                    setattr(existing, field, value)
+                existing.save(update_fields=set(update_fields) | {'updated_at'})
                 updated += 1
+            else:
+                try:
+                    with transaction.atomic():
+                        AcademicResult.objects.create(**{**lookup, **update_fields})
+                except IntegrityError as exc:
+                    # PostgreSQL reports constraint names; SQLite reports columns.
+                    constraint = getattr(getattr(exc.__cause__, 'diag', None), 'constraint_name', None)
+                    identity_columns = (
+                        'api_academicresult.student_id, api_academicresult.mount_id, '
+                        'api_academicresult.registration_type, api_academicresult.attempt_number',
+                        'api_academicresult.student_id, api_academicresult.course_code, '
+                        'api_academicresult.semester_id, api_academicresult.registration_type, '
+                        'api_academicresult.attempt_number',
+                    )
+                    if constraint in {'uniq_result_student_mount_attempt', 'uniq_result_student_course_sem_attempt'} or any(
+                        str(exc) == f'UNIQUE constraint failed: {columns}' for columns in identity_columns
+                    ):
+                        raise _ResultCreateConflict() from exc
+                    raise
+                created += 1
 
         return Response({
             'created': created,
