@@ -2,7 +2,7 @@
 UniFlow SIS — Results domain models.
 """
 
-from django.db import models
+from django.db import models, router, transaction
 from django.contrib.auth.models import User
 
 
@@ -145,6 +145,26 @@ class AcademicResult(models.Model):
     ]
 
     def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields", args[3] if len(args) > 3 else None)
+        if self.status == "PUBLISHED" and update_fields is not None:
+            # Django accepts any iterable here, including a one-shot generator.
+            update_fields = frozenset(update_fields)
+            if len(args) > 3 and "update_fields" not in kwargs:
+                args = (*args[:3], update_fields, *args[4:])
+            else:
+                kwargs["update_fields"] = update_fields
+        publishing = self.status == "PUBLISHED" and (update_fields is None or "status" in update_fields)
+        if publishing and self.student_id is not None:
+            from api.models.students import StudentProfile
+
+            using = kwargs.get("using", args[2] if len(args) > 2 else None)
+            using = using or router.db_for_write(type(self), instance=self)
+            with transaction.atomic(using=using):
+                StudentProfile.objects.using(using).select_for_update().get(pk=self.student_id)
+                return self._save_result(*args, **kwargs)
+        return self._save_result(*args, **kwargs)
+
+    def _save_result(self, *args, **kwargs):
         if self._state.adding and self.status == 'PUBLISHED':
             prior_count = AcademicResult.objects.filter(
                 student=self.student,
@@ -231,8 +251,9 @@ def capture_old_status(sender, instance, **kwargs):
 
 @receiver(post_save, sender=AcademicResult)
 def update_attempt_tracking(sender, instance, created, **kwargs):
-    # The signal must only act when the status transitions TO PUBLISHED for the first time.
-    if instance.status != 'PUBLISHED':
+    # A status transition requires a save that actually writes the status field.
+    update_fields = kwargs.get("update_fields")
+    if instance.status != 'PUBLISHED' or (update_fields is not None and "status" not in update_fields):
         return
         
     old_status = getattr(instance, '_old_status', None)

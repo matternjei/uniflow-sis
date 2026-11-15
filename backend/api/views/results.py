@@ -15,7 +15,6 @@ from rest_framework.exceptions import APIException, PermissionDenied, Validation
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from django.db.models import Q
-from django.db.models.signals import post_save
 from django.db import IntegrityError, transaction
 from django.contrib.auth.models import User, Group, Permission
 from django.contrib.contenttypes.models import ContentType
@@ -794,6 +793,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         semester_id = derived_semester_id
         registration_type = 'RESIT' if offering.semester_type == 'RESIT' else registration.registration_type
 
+        # Match publication and GPA refresh: lock the student before result or snapshot writes.
+        student = StudentProfile.objects.select_for_update().get(pk=student.pk)
         existing_results = (
             AcademicResult.objects.select_for_update()
             .filter(student=student, course_code=offering.course.code, semester_id=semester_id)
@@ -1074,6 +1075,12 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         ids = [int(i) for i in request.data.get('ids', []) if str(i).isdigit()]
         if not ids:
             return Response({'detail': 'No result IDs provided.'}, status=status.HTTP_400_BAD_REQUEST)
+        cfg = AcademicConfig.objects.order_by('-updated_at').first()
+        auto_publish = bool(cfg and cfg.auto_publish_on_final_approval)
+        if auto_publish:
+            from api.services import ResultService
+
+            ResultService.lock_students_for_results(ids)
         eligible_qs = AcademicResult.objects.filter(id__in=ids, status='DEPT_APPROVED')
         approved_ids = list(eligible_qs.values_list('id', flat=True))
         count = eligible_qs.update(status='PRINCIPAL_APPROVED')
@@ -1089,27 +1096,23 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         # the existing two-step approve→publish workflow is unchanged unless
         # an admin explicitly enabled it via the AutomationSettings toggle.
         auto_published_ids: list[int] = []
-        if approved_ids:
-            from api.models.academics import AcademicConfig
-            from api.services import ResultService
+        if approved_ids and auto_publish:
             from api.services.automation_service import audit_system
 
-            cfg = AcademicConfig.objects.order_by('-updated_at').first()
-            if cfg and cfg.auto_publish_on_final_approval:
-                outcome = ResultService().bulk_publish_results(approved_ids)
-                auto_published_ids = outcome.get('published', [])
-                if auto_published_ids:
-                    audit_system(
-                        action='AUTO_PUBLISH_ON_FINAL_APPROVAL',
-                        task_name='auto_publish_on_final_approval',
-                        entity_name='academic_results',
-                        entity_id=','.join(str(i) for i in auto_published_ids),
-                        details=(
-                            f'Auto-published {len(auto_published_ids)} result(s) '
-                            f'immediately after principal approval.'
-                        ),
-                        new_value={'published': auto_published_ids},
-                    )
+            outcome = ResultService().bulk_publish_results(approved_ids)
+            auto_published_ids = outcome.get('published', [])
+            if auto_published_ids:
+                audit_system(
+                    action='AUTO_PUBLISH_ON_FINAL_APPROVAL',
+                    task_name='auto_publish_on_final_approval',
+                    entity_name='academic_results',
+                    entity_id=','.join(str(i) for i in auto_published_ids),
+                    details=(
+                        f'Auto-published {len(auto_published_ids)} result(s) '
+                        f'immediately after principal approval.'
+                    ),
+                    new_value={'published': auto_published_ids},
+                )
 
         return Response({
             'approved': count,
@@ -2039,70 +2042,73 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         student_cache = {}
         affected = {}
 
-        from api.models.results import update_attempt_tracking
-        was_connected = post_save.disconnect(update_attempt_tracking, sender=AcademicResult)
-        try:
-            for row in valid_rows:
-                profile, was_profile_created = self._get_or_create_historical_profile(row, mode, student_cache)
-                if was_profile_created:
-                    profiles_created += 1
+        for row in valid_rows:
+            profile, was_profile_created = self._get_or_create_historical_profile(row, mode, student_cache)
+            if was_profile_created:
+                profiles_created += 1
 
-                if mode == 'ALUMNI_SERVICE_ONLY':
-                    continue
+        if mode != 'ALUMNI_SERVICE_ONLY':
+            # Hold all student locks before this batch writes any results.
+            list(StudentProfile.objects.select_for_update().filter(
+                pk__in={profile.pk for profile in student_cache.values()}
+            ).order_by('pk').values_list('pk', flat=True))
 
-                if AcademicResult.objects.filter(
+        scored_rows = valid_rows if mode != 'ALUMNI_SERVICE_ONLY' else ()
+        for row in scored_rows:
+            profile = student_cache[row['student_id']]
+            if AcademicResult.objects.filter(
+                student=profile,
+                course_code=row['course_code'],
+                semester_id=row['semester_id'],
+                registration_type=row['registration_type'],
+                attempt_number=row['attempt_number'],
+            ).exists():
+                results_skipped += 1
+                continue
+
+            offering = None
+            if mode == 'CURRENT_STUDENT':
+                offering, was_offering_created = self._offering_for_historical_row(row)
+                if was_offering_created:
+                    offerings_created += 1
+                _registration, was_registered = CourseRegistration.objects.get_or_create(
                     student=profile,
-                    course_code=row['course_code'],
-                    semester_id=row['semester_id'],
-                    registration_type=row['registration_type'],
-                    attempt_number=row['attempt_number'],
-                ).exists():
-                    results_skipped += 1
-                    continue
-
-                offering = None
-                if mode == 'CURRENT_STUDENT':
-                    offering, was_offering_created = self._offering_for_historical_row(row)
-                    if was_offering_created:
-                        offerings_created += 1
-                    _registration, was_registered = CourseRegistration.objects.get_or_create(
-                        student=profile,
-                        offering=offering,
-                        defaults={'registration_type': 'REGULAR'},
-                    )
-                    if was_registered:
-                        registrations_created += 1
-                    else:
-                        registrations_skipped += 1
-
-                result = AcademicResult.objects.create(
-                    student=profile,
-                    course_code=row['course_code'],
-                    exam_score=None,
-                    score=row['total_score'],
-                    grade='',
-                    historical_course_title='' if mode == 'CURRENT_STUDENT' else row['course_title'],
-                    historical_credit_hours=None if mode == 'CURRENT_STUDENT' else row['credit_hours'],
-                    historical_total_score_only=True,
-                    status='DRAFT',
-                    semester_id=row['semester_id'],
-                    mount_id=str(offering.id) if offering else '',
-                    registration_type=row['registration_type'],
-                    attempt_number=row['attempt_number'],
-                    is_viewed=False,
+                    offering=offering,
+                    defaults={'registration_type': 'REGULAR'},
                 )
-                AcademicResult.objects.filter(pk=result.pk).update(status='PUBLISHED')
-                result.status = 'PUBLISHED'
-                self._apply_historical_result_tracking(result, row['attempt_number'])
-                affected[(profile.pk, row['semester_id'])] = (profile, row['semester_id'])
-                results_created += 1
-        finally:
-            if was_connected:
-                post_save.connect(update_attempt_tracking, sender=AcademicResult)
+                if was_registered:
+                    registrations_created += 1
+                else:
+                    registrations_skipped += 1
+
+            result = AcademicResult.objects.create(
+                student=profile,
+                course_code=row['course_code'],
+                exam_score=None,
+                score=row['total_score'],
+                grade='',
+                historical_course_title='' if mode == 'CURRENT_STUDENT' else row['course_title'],
+                historical_credit_hours=None if mode == 'CURRENT_STUDENT' else row['credit_hours'],
+                historical_total_score_only=True,
+                status='DRAFT',
+                semester_id=row['semester_id'],
+                mount_id=str(offering.id) if offering else '',
+                registration_type=row['registration_type'],
+                attempt_number=row['attempt_number'],
+                is_viewed=False,
+            )
+            AcademicResult.objects.filter(pk=result.pk).update(status='PUBLISHED')
+            result.status = 'PUBLISHED'
+            self._apply_historical_result_tracking(result, row['attempt_number'])
+            affected[(profile.pk, row['semester_id'])] = (profile, row['semester_id'])
+            results_created += 1
 
         from api.services.gpa_service import GPAService
         gpa_service = GPAService()
-        for profile, semester_id in affected.values():
+        period_sort_key = gpa_service.completion_service.semester_sort_key
+        for profile, semester_id in sorted(
+            affected.values(), key=lambda entry: (entry[0].pk, period_sort_key(entry[1])),
+        ):
             gpa_service.update_student_gpa(profile, semester_id)
 
         AuditLog.objects.create(
