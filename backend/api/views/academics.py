@@ -697,6 +697,14 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         return [IsAdminOrHOD()]
 
+    def perform_update(self, serializer):
+        registration = serializer.instance
+        for field in ("student", "offering"):
+            related = serializer.validated_data.get(field)
+            if related is not None and related.pk != getattr(registration, f"{field}_id"):
+                raise ValidationError({field: "Registration identity cannot be changed."})
+        serializer.save()
+
     def destroy(self, request, *args, **kwargs):
         """Drop a registration. Non-staff students may only drop their own,
         and may not drop a registration whose course has any AcademicResult

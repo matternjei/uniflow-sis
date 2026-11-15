@@ -27,6 +27,7 @@ from rest_framework.response import Response
 
 from api.models import StudentProfile
 from api.services import MountingService, PromotionService, ResitWorkflowService
+from api.services.resit_scope import resolve_hod_scope
 
 from .permissions import IsAdminGroup, IsAdminOrHOD, require_uniflow_permission, user_has_uniflow_permission, _in_group
 
@@ -93,7 +94,9 @@ def mounting_clone_resit(request):
     regular_id = _require_int(data, "regular_semester_id")
     resit_id = _require_int(data, "resit_semester_id")
     try:
-        result = MountingService().clone_resit_offerings(regular_id, resit_id)
+        result = MountingService().clone_resit_offerings(
+            regular_id, resit_id, scope_department=resolve_hod_scope(request.user),
+        )
     except ValueError as exc:
         raise ValidationError(str(exc))
     return Response(result)
@@ -130,11 +133,7 @@ def mounting_clone_semester(request):
 def resit_workflow_setup(request):
     data = request.data or {}
     regular_id = _require_int(data, "regular_semester_id")
-    scope_department = None
-    if _in_group(request.user, "HOD") and not _in_group(request.user, "Admin"):
-        scope_department = _hod_department_name(request.user)
-        if not scope_department:
-            raise ValidationError("HOD account has no department assigned.")
+    scope_department = resolve_hod_scope(request.user)
     try:
         result = ResitWorkflowService().setup_resit(
             regular_semester_id=regular_id,

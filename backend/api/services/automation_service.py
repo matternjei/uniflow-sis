@@ -20,7 +20,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count
 
 from datetime import date as _date
 
@@ -32,11 +32,12 @@ from api.models.clinical import ClinicalAttendance
 from api.models.finance import StudentBill
 from api.models.governance import ClearanceItem, ClearanceRecord, Hold
 from api.models.notifications import AppNotification
-from api.models.results import AcademicResult, ResitMount, ResitRegistration
+from api.models.results import ResitMount, ResitRegistration
 from api.models.students import StudentProfile
 from api.models.system import AuditLog
 
 from .base import BaseService
+from .resit_scope import failed_results_for_resit, plan_trail_registrations
 from .registration_completeness_service import RegistrationCompletenessService
 
 SYSTEM_ACTOR_PREFIX = 'system'
@@ -196,6 +197,7 @@ class AutomationService(BaseService):
         target_semester_date: Optional[_date] = None,
         target_venue: str = 'TBD',
         dry_run: bool = False,
+        scope_department: str | None = None,
     ) -> dict:
         """Auto-create ResitMounts + ResitRegistrations for failed students.
 
@@ -222,59 +224,10 @@ class AutomationService(BaseService):
             target_semester_id, resit=True
         )
 
-        failed = (
-            AcademicResult.objects
-            .filter(
-                semester_id=source_result_semester_id,
-                status='PUBLISHED',
-            )
-            .filter(Q(score__lt=50) | Q(grade__in=['E', 'F']) | Q(grade_letter__in=['E', 'F']))
-            .select_related('student__user')
-        )
-
-        # Cache existing target-semester mounts by course_code (active only).
-        existing_mounts = {
-            m.course_code: m
-            for m in ResitMount.objects.filter(
-                semester_id=target_resit_semester_id, is_active=True,
-            )
-        }
-        existing_regs: set[tuple[int, int]] = set(
-            ResitRegistration.objects.filter(
-                resit_mount__semester_id=target_resit_semester_id,
-            ).values_list('student_id', 'resit_mount_id')
-        )
-
-        plan_mounts: dict[str, dict] = {}
-        plan_registrations: list[dict] = []
-        for result in failed:
-            mount_existing = result.course_code in existing_mounts
-            plan_mounts.setdefault(
-                result.course_code,
-                {
-                    'course_code': result.course_code,
-                    'course_title': '',  # Pulled from Course catalog at commit time.
-                    'mount_existing': mount_existing,
-                },
-            )
-            plan_registrations.append({
-                'student_id': result.student.student_id,
-                'student_pk': result.student_id,
-                'notification_user_id': (
-                    result.student.user.username
-                    if result.student.user_id and result.student.user
-                    else result.student.student_id
-                ),
-                'course_code': result.course_code,
-                'original_result_id': result.id,
-                'registration_existing': (
-                    mount_existing
-                    and (
-                        result.student_id,
-                        existing_mounts[result.course_code].id,
-                    ) in existing_regs
-                ),
-            })
+        failed = failed_results_for_resit(source_result_semester_id, scope_department)
+        plan = plan_trail_registrations(failed, target_resit_semester_id)
+        existing_mounts, existing_regs = plan.existing_mounts, plan.existing_regs
+        plan_mounts, plan_registrations = plan.mounts, plan.registrations
 
         summary: dict = {
             'source_semester_id': source_result_semester_id,

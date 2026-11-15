@@ -16,8 +16,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from api.services.automation_service import AutomationService
+from api.services.resit_scope import resolve_hod_scope
 
-from .permissions import IsAdminGroup, IsAdminOrHOD
+from .permissions import IsAdminGroup, IsAdminOrHOD, require_uniflow_permission
 
 
 @api_view(["POST"])
@@ -31,7 +32,7 @@ def automation_apply_debarment(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, IsAdminOrHOD])
+@permission_classes([IsAuthenticated, require_uniflow_permission('academics.manage_mounting'), IsAdminOrHOD])
 def automation_generate_trails(request):
     """POST /api/v1/automation/generate-trails/
 
@@ -60,6 +61,7 @@ def automation_generate_trails(request):
         target_semester_date=target_date,
         target_venue=str(data.get("target_venue") or "TBD"),
         dry_run=bool(data.get("dry_run", False)),
+        scope_department=resolve_hod_scope(request.user),
     )
     return Response(result)
 
