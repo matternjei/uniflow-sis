@@ -13,8 +13,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-COPY credentials/ /app/credentials/
-
 EXPOSE 8080
 
 # Collect static files for admin panel

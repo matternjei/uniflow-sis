@@ -3,13 +3,13 @@ services:
     image: postgres:15-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: "${POSTGRES_DB:?Set POSTGRES_DB in the environment or use --env-file .env.prod}"
+      POSTGRES_USER: "${POSTGRES_USER:?Set POSTGRES_USER in the environment or use --env-file .env.prod}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the environment or use --env-file .env.prod}"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?Set POSTGRES_USER in the environment or use --env-file .env.prod} -d ${POSTGRES_DB:?Set POSTGRES_DB in the environment or use --env-file .env.prod}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -34,26 +34,16 @@ services:
     environment:
       ENVIRONMENT: production
       DJANGO_DEBUG: "false"
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
-      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS},localhost,127.0.0.1,backend
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
-      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS}
+      DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:?Set DJANGO_ALLOWED_HOSTS in the environment or use --env-file .env.prod},localhost,127.0.0.1,backend"
       DB_HOST: db
-      DB_NAME: ${POSTGRES_DB}
-      DB_USER: ${POSTGRES_USER}
-      DB_PASS: ${POSTGRES_PASSWORD}
+      DB_NAME: ${POSTGRES_DB:?Set POSTGRES_DB in the environment or use --env-file .env.prod}
+      DB_USER: ${POSTGRES_USER:?Set POSTGRES_USER in the environment or use --env-file .env.prod}
+      DB_PASS: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the environment or use --env-file .env.prod}
       DB_PORT: "5432"
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
-      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID}
-      GOOGLE_APPLICATION_CREDENTIALS: /app/credentials/gen-lang-client-0681402585-firebase-adminsdk-fbsvc-bdd62376f6.json
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-service-account.json
       FRONTEND_BASE_URL: https://ntcbolga.edu.gh
-      EMAIL_BACKEND: ${EMAIL_BACKEND}
-      EMAIL_HOST: ${EMAIL_HOST}
-      EMAIL_PORT: ${EMAIL_PORT}
-      EMAIL_HOST_USER: ${EMAIL_HOST_USER}
-      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD}
-      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL}
       ALLOW_PROD_RESET: "false"
     depends_on:
       db:
@@ -62,6 +52,12 @@ services:
         condition: service_healthy
     volumes:
       - static_files:/app/staticfiles
+      - type: bind
+        source: "${FIREBASE_CREDENTIALS_HOST_PATH:?Set FIREBASE_CREDENTIALS_HOST_PATH in the environment or use --env-file .env.prod}"
+        target: /run/secrets/firebase-service-account.json
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8080/api/v1/health/ || exit 1"]
       interval: 15s
@@ -79,22 +75,21 @@ services:
     command: celery -A uniflow worker --loglevel=info --concurrency=2
     environment:
       ENVIRONMENT: production
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
       DB_HOST: db
-      DB_NAME: ${POSTGRES_DB}
-      DB_USER: ${POSTGRES_USER}
-      DB_PASS: ${POSTGRES_PASSWORD}
+      DB_NAME: ${POSTGRES_DB:?Set POSTGRES_DB in the environment or use --env-file .env.prod}
+      DB_USER: ${POSTGRES_USER:?Set POSTGRES_USER in the environment or use --env-file .env.prod}
+      DB_PASS: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the environment or use --env-file .env.prod}
       DB_PORT: "5432"
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
-      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID}
-      GOOGLE_APPLICATION_CREDENTIALS: /app/credentials/gen-lang-client-0681402585-firebase-adminsdk-fbsvc-bdd62376f6.json
-      EMAIL_BACKEND: ${EMAIL_BACKEND}
-      EMAIL_HOST: ${EMAIL_HOST}
-      EMAIL_PORT: ${EMAIL_PORT}
-      EMAIL_HOST_USER: ${EMAIL_HOST_USER}
-      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD}
-      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL}
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-service-account.json
+    volumes:
+      - type: bind
+        source: "${FIREBASE_CREDENTIALS_HOST_PATH:?Set FIREBASE_CREDENTIALS_HOST_PATH in the environment or use --env-file .env.prod}"
+        target: /run/secrets/firebase-service-account.json
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       db:
         condition: service_healthy
@@ -110,16 +105,21 @@ services:
     command: celery -A uniflow beat --loglevel=info --scheduler django_celery_beat.schedulers:DatabaseScheduler
     environment:
       ENVIRONMENT: production
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
       DB_HOST: db
-      DB_NAME: ${POSTGRES_DB}
-      DB_USER: ${POSTGRES_USER}
-      DB_PASS: ${POSTGRES_PASSWORD}
+      DB_NAME: ${POSTGRES_DB:?Set POSTGRES_DB in the environment or use --env-file .env.prod}
+      DB_USER: ${POSTGRES_USER:?Set POSTGRES_USER in the environment or use --env-file .env.prod}
+      DB_PASS: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the environment or use --env-file .env.prod}
       DB_PORT: "5432"
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
-      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID}
-      GOOGLE_APPLICATION_CREDENTIALS: /app/credentials/gen-lang-client-0681402585-firebase-adminsdk-fbsvc-bdd62376f6.json
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-service-account.json
+    volumes:
+      - type: bind
+        source: "${FIREBASE_CREDENTIALS_HOST_PATH:?Set FIREBASE_CREDENTIALS_HOST_PATH in the environment or use --env-file .env.prod}"
+        target: /run/secrets/firebase-service-account.json
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       db:
         condition: service_healthy
@@ -133,13 +133,27 @@ services:
       args:
         VITE_API_BASE_URL: /api/v1
         VITE_USE_DJANGO_BACKEND: "true"
-        VITE_FIREBASE_API_KEY: ${VITE_FIREBASE_API_KEY}
-        VITE_FIREBASE_AUTH_DOMAIN: ${VITE_FIREBASE_AUTH_DOMAIN}
-        VITE_FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID}
-        VITE_FIREBASE_STORAGE_BUCKET: ${VITE_FIREBASE_STORAGE_BUCKET}
-        VITE_FIREBASE_MESSAGING_SENDER_ID: ${VITE_FIREBASE_MESSAGING_SENDER_ID}
-        VITE_FIREBASE_APP_ID: ${VITE_FIREBASE_APP_ID}
+        VITE_FIREBASE_API_KEY: "${VITE_FIREBASE_API_KEY:?Set VITE_FIREBASE_API_KEY in the environment or use --env-file .env.prod}"
+        VITE_FIREBASE_AUTH_DOMAIN: "${VITE_FIREBASE_AUTH_DOMAIN:?Set VITE_FIREBASE_AUTH_DOMAIN in the environment or use --env-file .env.prod}"
+        VITE_FIREBASE_PROJECT_ID: "${VITE_FIREBASE_PROJECT_ID:?Set VITE_FIREBASE_PROJECT_ID in the environment or use --env-file .env.prod}"
+        VITE_FIREBASE_STORAGE_BUCKET: "${VITE_FIREBASE_STORAGE_BUCKET:?Set VITE_FIREBASE_STORAGE_BUCKET in the environment or use --env-file .env.prod}"
+        VITE_FIREBASE_MESSAGING_SENDER_ID: "${VITE_FIREBASE_MESSAGING_SENDER_ID:?Set VITE_FIREBASE_MESSAGING_SENDER_ID in the environment or use --env-file .env.prod}"
+        VITE_FIREBASE_APP_ID: "${VITE_FIREBASE_APP_ID:?Set VITE_FIREBASE_APP_ID in the environment or use --env-file .env.prod}"
         VITE_FIREBASE_MEASUREMENT_ID: ${VITE_FIREBASE_MEASUREMENT_ID}
+        VITE_RECAPTCHA_SITE_KEY: ${VITE_RECAPTCHA_SITE_KEY:-}
+        VITE_FN_BOOTSTRAP_AUTH_MAP: ${VITE_FN_BOOTSTRAP_AUTH_MAP:-}
+        VITE_FN_GEMINI_PROXY: ${VITE_FN_GEMINI_PROXY:-}
+        VITE_FN_WEBAUTHN_GENERATE_REG_OPTIONS: ${VITE_FN_WEBAUTHN_GENERATE_REG_OPTIONS:-}
+        VITE_FN_WEBAUTHN_VERIFY_REGISTRATION: ${VITE_FN_WEBAUTHN_VERIFY_REGISTRATION:-}
+        VITE_FN_WEBAUTHN_GENERATE_AUTH_OPTIONS: ${VITE_FN_WEBAUTHN_GENERATE_AUTH_OPTIONS:-}
+        VITE_FN_WEBAUTHN_VERIFY_AUTHENTICATION: ${VITE_FN_WEBAUTHN_VERIFY_AUTHENTICATION:-}
+        VITE_FN_WEBAUTHN_LIST_CREDENTIALS: ${VITE_FN_WEBAUTHN_LIST_CREDENTIALS:-}
+        VITE_FN_WEBAUTHN_REMOVE_CREDENTIAL: ${VITE_FN_WEBAUTHN_REMOVE_CREDENTIAL:-}
+        VITE_FN_RESOLVE_USER_EMAIL: ${VITE_FN_RESOLVE_USER_EMAIL:-}
+        VITE_FN_ADMIN_RESET_PASSWORD: ${VITE_FN_ADMIN_RESET_PASSWORD:-}
+        VITE_FN_SEND_PASSWORD_RESET: ${VITE_FN_SEND_PASSWORD_RESET:-}
+        VITE_PAYSTACK_PUBLIC_KEY: ${VITE_PAYSTACK_PUBLIC_KEY:-}
+        VITE_EMAIL_SERVICE_ENABLED: ${VITE_EMAIL_SERVICE_ENABLED:-}
     restart: unless-stopped
     ports:
       - "80:80"
