@@ -150,10 +150,11 @@ describe('WP1b serialized handler requests', () => {
     const parsed = await parseSecureCSV(await csv('wp1,WP1,,0,'), context);
     expect(parsed.data[0]).toMatchObject({ studentId: 'WP1', rowNumber: 7, quiz: { value: 0, blank: true }, midsem: { value: 0, blank: false }, exam: { value: 0, blank: true } });
   });
-  it('12 SAFEGUARD blanks zero, assigned HOD context, direct upload and messages', async () => {
-    const h = harness({ isCaOnlyEntryMode: true, isAssignedTutorMode: true }); await h.upload(await csv('WP1,WP1,,,'));
+  it('WP1c 4 SAFEGUARD partial blanks zero with assigned-tutor context', async () => {
+    const h = harness({ isCaOnlyEntryMode: true, isAssignedTutorMode: true });
+    await h.upload(await csv('WP1,WP1,9,,'));
     expect(h.requests).toHaveLength(1);
-    expect(h.requests[0]).toMatchObject({ entry_context: 'ASSIGNED_TUTOR', records: [{ quiz_score: 0, midsem_score: 0 }] });
+    expect(h.requests[0]).toMatchObject({ entry_context: 'ASSIGNED_TUTOR', records: [{ quiz_score: 9, midsem_score: 0 }] });
     expect(h.scope.showToast).toHaveBeenLastCalledWith('Import successful. Verified 1 students.', 'success');
     expect(h.scope.validateComponentWeights).not.toHaveBeenCalled();
     expect(h.scope.saveCourseConfig).not.toHaveBeenCalled();
@@ -252,5 +253,46 @@ describe('WP1b refresh and unsaved edits', () => {
       expect(h.results.find((r: any) => r.studentId === 'WP1').quizScore).toBe(15);
       expect(h.scope.showToast).toHaveBeenLastCalledWith('Import successful. Verified 1 students.', 'success');
     }
+  });
+});
+
+describe('WP1c eligible blank rows', () => {
+  it('WP1c 1 FAILING-FIRST tutor sends only the filled row', async () => {
+    const students = [student(), student('WP2')];
+    const untouched = row({ id: 'untouched', studentId: 'WP2', quizScore: 12, midsemScore: 20 });
+    const h = harness({
+      enrolledStudents: students,
+      enrolledStudentData: students,
+      results: [untouched],
+      user: { role: 'TUTOR' },
+      isHODOrAdmin: false,
+      isCaOnlyEntryMode: true,
+    });
+    await h.upload(await csv('WP1,WP1,15,25,\nWP2,WP2,,,'));
+    expect(h.requests).toHaveLength(1);
+    expect(h.requests[0].records).toMatchObject([{ student_id: 'WP1', quiz_score: 15, midsem_score: 25 }]);
+    expect(h.results.find((result: any) => result.studentId === 'WP2')).toBe(untouched);
+  });
+
+  it.each([
+    { role: 'HOD', registrationType: 'RESIT', item: 2 },
+    { role: 'ADMIN', registrationType: 'REGULAR', item: 3 },
+  ])('WP1c $item FAILING-FIRST $role skips eligible blank rows', async ({ role, registrationType }) => {
+    const h = harness({ user: { role }, enrolledStudentData: [student('WP1', registrationType)] });
+    await h.upload(await csv('WP1,WP1,,,'));
+    expect(h.requests).toHaveLength(0);
+    expect(h.scope.setUploadErrors).not.toHaveBeenCalled();
+    expect(h.scope.showToast).toHaveBeenCalledWith('Import successful. Verified 0 students.', 'success');
+  });
+
+  it('WP1c 5 SAFEGUARD an eligible all-blank file follows the empty-batch path', async () => {
+    const students = [student(), student('WP2')];
+    const h = harness({ enrolledStudents: students, enrolledStudentData: students });
+    await h.upload(await csv('WP1,WP1,,,\nWP2,WP2,,,'));
+    expect(h.requests).toHaveLength(0);
+    expect(h.dirty).toBe(true);
+    expect(h.scope.showToast).toHaveBeenCalledWith('Import successful. Verified 0 students.', 'success');
+    expect(h.scope.setSelectedFile).toHaveBeenCalledWith(null);
+    expect(h.scope.csvInputRef.current.value).toBe('');
   });
 });

@@ -1134,6 +1134,8 @@ const ResultsEntry: React.FC = () => {
                     parseResult.errors.push(`Row ${row.rowNumber}: ${row.studentId} / ${row.studentName} resit scores must be entered in the exam column; quiz and midsem must be blank.`);
                     continue;
                 }
+                if (!hasScores) continue;
+
                 const scores: Partial<AcademicResult> = usesSingleScore || isTrail
                     ? { examScore: row.exam.value }
                     : {
