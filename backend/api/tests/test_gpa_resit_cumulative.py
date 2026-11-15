@@ -227,8 +227,8 @@ class ResitCumulativeGpaTests(TestCase):
         service = GPAService()
         compute = service._compute_period
 
-        def compute_then_fail(student, period):
-            value = compute(student, period)
+        def compute_then_fail(student, period, inputs):
+            value = compute(student, period, inputs)
             if period == self.second:
                 raise RuntimeError("refresh failed after writing later snapshot")
             return value
@@ -444,7 +444,7 @@ class ResitCumulativeGpaTests(TestCase):
             "Student ID,Student Name,Programme Code,Level,Current Programme Year,Academic Year,Semester,"
             "Course Code,Course Title,Credit Hours,Total Score"
         )
-        recompute = GPAService.update_student_gpa
+        recompute = GPAService._compute_period
 
         def import_periods(student, periods):
             rows = [
@@ -453,7 +453,7 @@ class ResitCumulativeGpaTests(TestCase):
                 for period, score in periods
             ]
             csv = SimpleUploadedFile("historical.csv", "\n".join([header, *rows]).encode(), content_type="text/csv")
-            with patch.object(GPAService, "update_student_gpa", autospec=True, side_effect=recompute) as calls:
+            with patch.object(GPAService, "_compute_period", autospec=True, side_effect=recompute) as calls:
                 response = self.client.post(
                     "/api/v1/results/historical-import/", {"mode": "ALUMNI_WITH_SCORES", "file": csv},
                     format="multipart",

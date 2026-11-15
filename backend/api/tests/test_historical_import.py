@@ -303,7 +303,7 @@ class HistoricalImportTests(TestCase):
         self.assertEqual(second.data['created'], 0)
         self.assertEqual(second.data['skipped'], 1)
 
-    def test_gpa_recalculation_is_once_per_student_semester(self):
+    def test_gpa_recalculation_is_batched_per_student(self):
         rows = []
         for idx in range(10):
             student_id = 'GPA001' if idx < 5 else 'GPA002'
@@ -311,12 +311,16 @@ class HistoricalImportTests(TestCase):
                 f'{student_id},GPA Student {idx},gpa{idx}@example.com,Legacy,400,4,2020/2021,1,OLD{idx},Old Course {idx},3,72,REGULAR,1'
             )
 
-        with patch('api.services.gpa_service.GPAService.update_student_gpa') as update_gpa:
+        with patch.object(GPAService, 'update_historical_gpas') as update_gpa:
             response = self.post_import('ALUMNI_WITH_SCORES', self.score_csv(rows))
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['created'], 10)
         self.assertEqual(update_gpa.call_count, 2)
+        self.assertEqual(
+            [(call.args[0].student_id, call.args[1]) for call in update_gpa.call_args_list],
+            [('GPA001', {'2020_2021_1'}), ('GPA002', {'2020_2021_1'})],
+        )
 
     def test_alumni_legacy_title_and_credits_feed_transcript_and_gpa(self):
         response = self.post_import('ALUMNI_WITH_SCORES', self.score_csv([

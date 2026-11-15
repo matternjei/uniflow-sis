@@ -6,6 +6,7 @@ import csv
 import io
 import math
 import re
+from collections import defaultdict
 
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
@@ -38,6 +39,7 @@ WEIGHT_EXAM   = 60
 MAX_HISTORICAL_CSV_SIZE_BYTES = 10 * 1024 * 1024
 HISTORICAL_IMPORT_MODES = {'CURRENT_STUDENT', 'ALUMNI_WITH_SCORES', 'ALUMNI_SERVICE_ONLY'}
 HISTORICAL_REGISTRATION_TYPES = {'REGULAR', 'RESIT', 'TRAIL'}
+HISTORICAL_ATTEMPT_TYPE_ORDER = {'REGULAR': 0, 'TRAIL': 1, 'RESIT': 2}
 
 HISTORICAL_HEADER_ALIASES = {
     'studentid': 'student_id',
@@ -1952,14 +1954,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             defaults={'capacity': 0, 'enrolled': 0, 'type': 'CORE', 'is_registration_open': False},
         )
 
-    def _apply_historical_result_tracking(self, result, attempt_number):
-        prior_results = AcademicResult.objects.filter(
-            student=result.student,
-            course_code=result.course_code,
-            status='PUBLISHED',
-        ).exclude(pk=result.pk).order_by('created_at')
-        prior_results.update(is_active_for_gpa=False)
-
+    def _stamp_historical_result(self, result):
         co = None
         if result.mount_id:
             if str(result.mount_id).isdigit():
@@ -1976,8 +1971,6 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             grade_letter, grade_point = '', Decimal('0.0')
 
         AcademicResult.objects.filter(pk=result.pk).update(
-            is_active_for_gpa=True,
-            attempt_number=attempt_number,
             grade=grade_letter,
             grade_letter=grade_letter,
             grade_point=grade_point,
@@ -1988,6 +1981,48 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 course_code=result.course_code,
                 is_carried_forward=True,
             ).exclude(pk=result.pk).update(is_carried_forward=False)
+
+    def _reconcile_historical_attempts(self, student, course_codes, period_sort_key):
+        attempts_by_course = defaultdict(list)
+        attempts = AcademicResult.objects.filter(
+            student=student, course_code__in=course_codes, status='PUBLISHED',
+        ).values(
+            'pk', 'course_code', 'semester_id', 'registration_type', 'attempt_number',
+            'is_active_for_gpa', 'historical_total_score_only',
+        )
+        for attempt in attempts:
+            attempts_by_course[attempt['course_code']].append(attempt)
+
+        changed_periods = set()
+        cross_period_courses = set()
+        deactivate = []
+        activate = []
+        cross_period_types = {'TRAIL', 'RESIT'}
+        for course_code, course_attempts in attempts_by_course.items():
+            # Live publication owns the active flags once a course has an app-origin attempt.
+            if any(not row['historical_total_score_only'] for row in course_attempts):
+                continue
+            # PK is the stable fallback for persisted attempts with identical chronology.
+            winner = max(course_attempts, key=lambda row: (
+                period_sort_key(row['semester_id']),
+                HISTORICAL_ATTEMPT_TYPE_ORDER.get(row['registration_type'], 0),
+                row['attempt_number'],
+                row['pk'],
+            ))
+            had_cross_period_result = any(
+                row['is_active_for_gpa'] and row['registration_type'] in cross_period_types
+                for row in course_attempts
+            )
+            if had_cross_period_result != (winner['registration_type'] in cross_period_types):
+                cross_period_courses.add(course_code)
+            for row in course_attempts:
+                should_be_active = row is winner
+                if row['is_active_for_gpa'] != should_be_active:
+                    changed_periods.add(row['semester_id'])
+                    (activate if should_be_active else deactivate).append(row['pk'])
+        AcademicResult.objects.filter(pk__in=deactivate).update(is_active_for_gpa=False)
+        AcademicResult.objects.filter(pk__in=activate).update(is_active_for_gpa=True)
+        return changed_periods, cross_period_courses
 
     def _historical_import_payload(self, request):
         file_obj, mode, error_response = self._historical_file_and_mode(request)
@@ -2040,7 +2075,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         registrations_created = 0
         registrations_skipped = 0
         student_cache = {}
-        affected = {}
+        imported_periods = defaultdict(set)
+        affected_courses = defaultdict(set)
 
         for row in valid_rows:
             profile, was_profile_created = self._get_or_create_historical_profile(row, mode, student_cache)
@@ -2095,21 +2131,28 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 mount_id=str(offering.id) if offering else '',
                 registration_type=row['registration_type'],
                 attempt_number=row['attempt_number'],
+                is_active_for_gpa=False,
                 is_viewed=False,
             )
             AcademicResult.objects.filter(pk=result.pk).update(status='PUBLISHED')
-            result.status = 'PUBLISHED'
-            self._apply_historical_result_tracking(result, row['attempt_number'])
-            affected[(profile.pk, row['semester_id'])] = (profile, row['semester_id'])
+            self._stamp_historical_result(result)
+            imported_periods[profile].add(row['semester_id'])
+            affected_courses[profile].add(row['course_code'])
             results_created += 1
 
         from api.services.gpa_service import GPAService
         gpa_service = GPAService()
-        period_sort_key = gpa_service.completion_service.semester_sort_key
-        for profile, semester_id in sorted(
-            affected.values(), key=lambda entry: (entry[0].pk, period_sort_key(entry[1])),
-        ):
-            gpa_service.update_student_gpa(profile, semester_id)
+        completion = gpa_service.completion_service
+        for profile in sorted(imported_periods, key=lambda student: student.pk):
+            changed_periods, cross_period_courses = self._reconcile_historical_attempts(
+                profile, affected_courses[profile], completion.semester_sort_key,
+            )
+            touched_periods = imported_periods[profile] | changed_periods
+            if cross_period_courses:
+                touched_periods.update(completion.registered_semester_ids(
+                    profile, course_codes=cross_period_courses,
+                ))
+            gpa_service.update_historical_gpas(profile, touched_periods)
 
         AuditLog.objects.create(
             user_id=request.user.username,

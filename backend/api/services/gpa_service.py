@@ -8,7 +8,10 @@ periods have been processed. Historical credit hours override catalogue credits.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
+from functools import cache, partial
 
 from django.db import transaction
 
@@ -16,11 +19,22 @@ from api.models.academics import Course
 from api.models.results import AcademicResult, GpaSnapshot
 from api.models.students import StudentProfile
 
-from .academic_completion_service import AcademicCompletionService
+from .academic_completion_service import AcademicCompletionService, SemesterCompletion
 from .base import BaseService
 
 
-CANONICAL_RESIT = re.compile(r"[0-9]{4}_[0-9]{4}_[1-9][0-9]*_RESIT")
+NUMERIC_PERIOD = r"[0-9]{4}_[0-9]{4}_[1-9][0-9]*"
+HISTORICAL_PERIOD = re.compile(NUMERIC_PERIOD)
+CANONICAL_RESIT = re.compile(NUMERIC_PERIOD + r"_RESIT")
+
+
+@dataclass(frozen=True)
+class _StudentGpaInputs:
+    completion_for_period: Callable[[str], SemesterCompletion]
+    completed_registered: set[str]
+    historical_only: set[str]
+    canonical_resits: set[str]
+    credit_map: dict[str, int]
 
 
 class GPAService(BaseService):
@@ -31,27 +45,37 @@ class GPAService(BaseService):
 
     def update_student_gpa(self, student: StudentProfile, semester_id: str) -> None:
         """Refresh result-backed snapshots and align to the latest eligible one."""
+        self._refresh_student_gpas(student, {semester_id}, include_missing_snapshots=False)
+
+    def update_historical_gpas(self, student: StudentProfile, touched_periods: set[str]) -> None:
+        """Refresh touched periods and subsequent published periods after an import."""
+        if touched_periods:
+            self._refresh_student_gpas(student, touched_periods, include_missing_snapshots=True)
+
+    def _refresh_student_gpas(
+        self, student: StudentProfile, touched_periods: set[str], *, include_missing_snapshots: bool,
+    ) -> None:
         with transaction.atomic():
             locked_student = StudentProfile.objects.select_for_update().get(pk=student.pk)
-            self._compute_period(locked_student, semester_id)
-
             sort_key = self.completion_service.semester_sort_key
-            cutoff = sort_key(semester_id)
+            cutoff = min(map(sort_key, touched_periods))
             published_periods = self._published_periods(locked_student)
-            snapshots = GpaSnapshot.objects.filter(student=locked_student).values_list("semester_id", flat=True)
-            later_periods = sorted(
-                (period for period in snapshots if period in published_periods and sort_key(period) > cutoff),
-                key=sort_key,
+            if not include_missing_snapshots:
+                snapshots = GpaSnapshot.objects.filter(student=locked_student).values_list("semester_id", flat=True)
+                published_periods.intersection_update(snapshots)
+            later_periods = {period for period in published_periods if sort_key(period) > cutoff}
+            inputs = self._gpa_inputs(locked_student)
+            for period in sorted(touched_periods | later_periods, key=sort_key):
+                self._compute_period(locked_student, period, inputs)
+
+            self._align_profile_to_latest_completed_snapshot(
+                locked_student, revalidate=True, completion_for_period=inputs.completion_for_period,
             )
-            for period in later_periods:
-                self._compute_period(locked_student, period)
 
-            self._align_profile_to_latest_completed_snapshot(locked_student, revalidate=True)
-
-    def _compute_period(self, student: StudentProfile, semester_id: str) -> str:
+    def _compute_period(self, student: StudentProfile, semester_id: str, inputs: _StudentGpaInputs) -> str:
         is_resit_semester = "RESIT" in (semester_id or "").upper()
         if not is_resit_semester:
-            completion = self.completion_service.semester_completion(student, semester_id)
+            completion = inputs.completion_for_period(semester_id)
             if not completion.is_complete:
                 self.log_warning(
                     f"{student.student_id}: semester {semester_id} incomplete; "
@@ -59,25 +83,19 @@ class GPAService(BaseService):
                 )
                 return "skipped"
 
-        published = AcademicResult.objects.filter(
+        completed_results = list(AcademicResult.objects.filter(
             student=student,
             status="PUBLISHED",
             is_active_for_gpa=True,
-            semester_id__in=self._cumulative_semester_ids(student, semester_id),
-        )
+            semester_id__in=self._cumulative_semester_ids(inputs, semester_id),
+        ))
 
-        if not published.exists():
+        if not completed_results:
             self.log_warning(
                 f"No published results for {student.student_id}; skipping GPA update."
             )
             return "skipped"
 
-        credit_map = self._credit_map([r.course_code for r in published])
-
-        semester_gpa = self._compute_gpa(
-            [r for r in published if r.semester_id == semester_id], credit_map
-        )
-        completed_results = list(published)
         semester_results = [r for r in completed_results if r.semester_id == semester_id]
         if not semester_results:
             self.log_warning(
@@ -86,13 +104,14 @@ class GPAService(BaseService):
             )
             return "skipped"
 
+        semester_gpa = self._compute_gpa(semester_results, inputs.credit_map)
         cgpa_results = [
             r
             for r in completed_results
             if self.completion_service.semester_sort_key(r.semester_id)
             <= self.completion_service.semester_sort_key(semester_id)
         ]
-        cgpa, credits_earned = self._compute_gpa_with_credits(cgpa_results, credit_map)
+        cgpa, credits_earned = self._compute_gpa_with_credits(cgpa_results, inputs.credit_map)
 
         academic_year, semester_token = self._parse_semester_id(semester_id)
 
@@ -124,11 +143,10 @@ class GPAService(BaseService):
             return parts[0], parts[1]
         return semester_id or "", ""
 
-    def _credit_map(self, course_codes: list[str]) -> dict[str, int]:
-        codes = {c for c in course_codes if c}
+    def _credit_map(self, course_codes: set[str]) -> dict[str, int]:
         return {
             c.code: c.credits
-            for c in Course.objects.filter(code__in=codes).only("code", "credits")
+            for c in Course.objects.filter(code__in=course_codes).only("code", "credits")
         }
 
     def _compute_gpa(self, results, credit_map: dict[str, int]) -> Decimal:
@@ -156,23 +174,39 @@ class GPAService(BaseService):
         )
         return gpa, total_credits
 
-    def _cumulative_semester_ids(self, student: StudentProfile, semester_id: str) -> set[str]:
-        completed = set(self.completion_service.completed_semester_ids(student))
-        sort_key = self.completion_service.semester_sort_key
-        resit_periods = (
+    def _gpa_inputs(self, student: StudentProfile) -> _StudentGpaInputs:
+        @cache
+        def completion_for_period(period: str) -> SemesterCompletion:
+            return self.completion_service.semester_completion(student, period)
+
+        registered = set(self.completion_service.registered_semester_ids(student))
+        completed = {period for period in registered if completion_for_period(period).is_complete}
+        active_rows = (
             AcademicResult.objects.filter(student=student, status="PUBLISHED", is_active_for_gpa=True)
-            .filter(semester_id__endswith="_RESIT")
-            .order_by()
-            .values_list("semester_id", flat=True)
-            .distinct()
+            .order_by().values_list("semester_id", "historical_total_score_only", "course_code").distinct()
         )
-        earlier_resits = {
-            period for period in resit_periods
-            if CANONICAL_RESIT.fullmatch(period)
-            and period.removesuffix("_RESIT") in completed
-            and sort_key(period) <= sort_key(semester_id)
+        historical_only = set()
+        canonical_resits = set()
+        course_codes = set()
+        for period, historical, course_code in active_rows:
+            # Historical CSV rows use numeric period IDs for every registration type.
+            if historical and HISTORICAL_PERIOD.fullmatch(period) and period not in registered:
+                historical_only.add(period)
+            if CANONICAL_RESIT.fullmatch(period) and period.removesuffix("_RESIT") in completed:
+                canonical_resits.add(period)
+            if course_code:
+                course_codes.add(course_code)
+        return _StudentGpaInputs(
+            completion_for_period, completed, historical_only, canonical_resits, self._credit_map(course_codes),
+        )
+
+    def _cumulative_semester_ids(self, inputs: _StudentGpaInputs, semester_id: str) -> set[str]:
+        sort_key = self.completion_service.semester_sort_key
+        cutoff = sort_key(semester_id)
+        cumulative_extras = {
+            period for period in inputs.canonical_resits | inputs.historical_only if sort_key(period) <= cutoff
         }
-        return completed | earlier_resits | {semester_id}
+        return inputs.completed_registered | cumulative_extras | {semester_id}
 
     @staticmethod
     def _published_periods(student: StudentProfile, *, active_only: bool = False) -> set[str]:
@@ -182,13 +216,15 @@ class GPAService(BaseService):
         return set(results.order_by().values_list("semester_id", flat=True).distinct())
 
     def _align_profile_to_latest_completed_snapshot(
-        self, student: StudentProfile, *, revalidate: bool = False
+        self, student: StudentProfile, *, revalidate: bool = False,
+        completion_for_period: Callable[[str], SemesterCompletion] | None = None,
     ) -> None:
         snapshots = list(GpaSnapshot.objects.filter(student=student))
         sort_key = self.completion_service.semester_sort_key
         if revalidate:
             published = self._published_periods(student)
             active = self._published_periods(student, active_only=True)
+            completion = completion_for_period or partial(self.completion_service.semester_completion, student)
             snapshots = [
                 snapshot for snapshot in snapshots
                 if snapshot.semester_id not in published
@@ -196,7 +232,7 @@ class GPAService(BaseService):
                     snapshot.semester_id in active
                     and (
                         "RESIT" in snapshot.semester_id.upper()
-                        or self.completion_service.semester_completion(student, snapshot.semester_id).is_complete
+                        or completion(snapshot.semester_id).is_complete
                     )
                 )
             ]
