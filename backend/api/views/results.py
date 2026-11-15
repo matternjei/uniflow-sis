@@ -4,6 +4,7 @@ UniFlow SIS — Results domain views.
 
 import csv
 import io
+import math
 import re
 
 from rest_framework import viewsets, status, filters
@@ -25,6 +26,8 @@ from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
 from api.serializers.transcript import TranscriptResponseSerializer
 from api.grade_service import compute_grade, compute_semester_gpa, compute_cgpa_at_semester
+from api.services.promotion_rules import resolve_programme_for_student
+from api.services.promotion_service import PromotionService
 from .permissions import HasUniFlowPermission, IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrPrincipal, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, require_uniflow_permission, user_has_uniflow_permission, _in_group, _student_profile_for_user
 
 
@@ -149,14 +152,19 @@ def _historical_float(row, field, errors, *, min_val=0, max_val=100):
     except ValueError:
         errors.append({'row': row_number, 'message': f'{field} value "{raw}" is not a valid number'})
         return None
+    if not math.isfinite(value):
+        errors.append({'row': row_number, 'message': f'{field} value "{raw}" is not a valid number'})
+        return None
     if value < min_val or value > max_val:
         errors.append({'row': row_number, 'message': f'{field} value {value} is outside range {min_val}-{max_val}'})
         return None
     return value
 
 
-def _historical_int(row, field, errors, *, min_val=1):
-    raw = str(row.get(field, '')).strip() or '1'
+def _historical_int(row, field, errors, *, min_val=1, max_val=None, default=None):
+    raw = str(row.get(field, '')).strip()
+    if not raw:
+        return default
     row_number = row.get('_row_number')
     try:
         value = int(raw)
@@ -165,6 +173,9 @@ def _historical_int(row, field, errors, *, min_val=1):
         return None
     if value < min_val:
         errors.append({'row': row_number, 'message': f'{field} value {value} is below {min_val}'})
+        return None
+    if max_val is not None and value > max_val:
+        errors.append({'row': row_number, 'message': f'{field} value {value} is above {max_val}'})
         return None
     return value
 
@@ -1635,22 +1646,50 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             )
         return file_obj, mode, None
 
-    def _historical_programme_cache(self):
+    @staticmethod
+    def _historical_programme_aliases(programme):
+        return (
+            str(programme.pk), programme.name, programme.legacy_firestore_id,
+            getattr(programme.department, 'code', ''),
+        )
+
+    def _historical_programme_cache(self, programmes):
         cache = {}
-        for programme in Programme.objects.select_related('department').all():
-            for raw in (str(programme.id), programme.name, getattr(programme.department, 'code', ''), programme.legacy_firestore_id):
-                value = str(raw or '').strip()
-                if value:
-                    cache[value] = programme
-                    cache[value.casefold()] = programme
+        for programme in programmes.values():
+            for alias in self._historical_programme_aliases(programme):
+                key = (alias or '').strip().casefold()
+                if key:
+                    cache.setdefault(key, set()).add(programme.pk)
         return cache
 
-    def _historical_resolve_programme(self, row, existing_profile, programme_cache):
-        for raw in (row.get('programme_code', ''), getattr(existing_profile, 'program', '')):
-            raw = str(raw or '').strip()
-            for key in (raw, raw.casefold()):
-                if key and key in programme_cache:
-                    return programme_cache[key]
+    def _historical_ambiguous_programme_message(self, raw, matches, programmes, aliases):
+        labels = []
+        for programme in sorted((programmes[pk] for pk in matches), key=lambda p: (p.name, p.pk)):
+            label = f'{programme.name} (id {programme.pk})'
+            for alias in self._historical_programme_aliases(programme):
+                if alias and aliases.get(alias.strip().casefold()) == {programme.pk}:
+                    label += f' — use "{alias.strip()}"'
+                    break
+            labels.append(label)
+        return f'programme_code "{raw}" matches several programmes: {", ".join(labels)}'
+
+    @staticmethod
+    def _historical_programme_storage(programme, promotion, duration_cache):
+        max_length = StudentProfile._meta.get_field('program').max_length
+        for value in (programme.name, str(programme.pk)):
+            if len(value) > max_length:
+                continue
+            candidate = StudentProfile(program=value)
+            try:
+                resolved = resolve_programme_for_student(candidate)
+            except ValueError:
+                # isdigit() also accepts characters that int() cannot parse.
+                continue
+            if (
+                resolved is not None and resolved.pk == programme.pk
+                and promotion._duration_for(candidate, duration_cache) == programme.duration_years
+            ):
+                return value
         return None
 
     def _historical_programme_course(self, programme, course_code, semester):
@@ -1669,7 +1708,15 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         duplicate_count = 0
         affected_students = set()
         affected_years = set()
-        programme_cache = self._historical_programme_cache()
+        programmes = {}
+        programme_aliases = {}
+        accepted_programmes = {}
+        programme_storage = {}
+        if mode == 'CURRENT_STUDENT':
+            programmes = {p.pk: p for p in Programme.objects.select_related('department')}
+            programme_aliases = self._historical_programme_cache(programmes)
+            promotion = PromotionService()
+            duration_cache = promotion._programme_duration_cache()
 
         for row in rows:
             row_errors = []
@@ -1705,7 +1752,12 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             registration_type = _historical_registration_type(row.get('registration_type'))
             if not registration_type:
                 row_errors.append({'row': row_number, 'message': f'registration_type value "{row.get("registration_type")}" is invalid'})
-            attempt_number = _historical_int(row, 'attempt_number', row_errors)
+            attempt_number = _historical_int(row, 'attempt_number', row_errors, default=1)
+            default_level = 400 if mode == 'ALUMNI_WITH_SCORES' else 100
+            level = _historical_int(row, 'level', row_errors, default=default_level)
+            if level is not None and level not in (100, 200, 300, 400):
+                row_errors.append({'row': row_number, 'message': 'level must be one of 100, 200, 300, 400'})
+            programme_year = _historical_int(row, 'current_programme_year', row_errors, max_val=4)
             max_credit_hours = 60 if mode == 'ALUMNI_WITH_SCORES' else 30
             credit_hours = _historical_float(row, 'credit_hours', row_errors, min_val=0, max_val=max_credit_hours)
             total_score = _historical_float(row, 'total_score', row_errors)
@@ -1715,13 +1767,60 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 row_errors.append({'row': row_number, 'message': 'course_code is empty'})
             if not course_title:
                 row_errors.append({'row': row_number, 'message': 'course_title is empty'})
+            existing_profile = StudentProfile.objects.filter(student_id=student_id).first()
+            programme = None
             programme_course = None
+            stored_programme = programme_code
             if mode == 'CURRENT_STUDENT' and not row_errors:
-                existing_profile = StudentProfile.objects.filter(student_id=student_id).first()
-                programme = self._historical_resolve_programme(row, existing_profile, programme_cache)
-                if programme is None:
-                    row_errors.append({'row': row_number, 'message': f'Could not resolve programme for {student_id}'})
+                matches = programme_aliases.get(programme_code.casefold(), set())
+                if not matches:
+                    row_errors.append({
+                        'row': row_number,
+                        'message': f'Could not resolve programme "{programme_code}" for {student_id}',
+                    })
+                elif len(matches) > 1:
+                    row_errors.append({
+                        'row': row_number,
+                        'message': self._historical_ambiguous_programme_message(
+                            programme_code, matches, programmes, programme_aliases,
+                        ),
+                    })
                 else:
+                    programme = programmes[next(iter(matches))]
+                    if existing_profile is not None:
+                        stored_alias = (existing_profile.program or '').strip().casefold()
+                        stored_matches = programme_aliases.get(stored_alias, set())
+                        if len(stored_matches) == 1 and programme.pk not in stored_matches:
+                            stored = programmes[next(iter(stored_matches))]
+                            row_errors.append({
+                                'row': row_number,
+                                'message': f"programme {programme.name} does not match the student's programme {stored.name}",
+                            })
+                    accepted_pk = accepted_programmes.get(student_id)
+                    if accepted_pk is not None and accepted_pk != programme.pk:
+                        row_errors.append({
+                            'row': row_number,
+                            'message': (
+                                f'programme {programme.name} conflicts with programme '
+                                f'{programmes[accepted_pk].name} in an earlier row for {student_id}'
+                            ),
+                        })
+                    if existing_profile is None and not row_errors:
+                        if programme.pk not in programme_storage:
+                            programme_storage[programme.pk] = self._historical_programme_storage(
+                                programme, promotion, duration_cache,
+                            )
+                        stored_programme = programme_storage[programme.pk]
+                        if stored_programme is None:
+                            row_errors.append({
+                                'row': row_number,
+                                'message': (
+                                    f'programme {programme.name} (id {programme.pk}) cannot be stored '
+                                    'unambiguously for promotion; fix the programme catalogue'
+                                ),
+                            })
+
+                if programme is not None and not row_errors:
                     programme_course = self._historical_programme_course(programme, course_code, semester)
                     if programme_course is None:
                         row_errors.append({
@@ -1744,7 +1843,6 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 row_errors.append({'row': row_number, 'message': 'Duplicate row in uploaded CSV'})
             seen_keys.add(identity_key)
 
-            existing_profile = StudentProfile.objects.filter(student_id=student_id).first()
             if existing_profile and sem_id and AcademicResult.objects.filter(
                 student=existing_profile,
                 course_code=course_code,
@@ -1758,6 +1856,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 errors.extend(row_errors)
                 continue
 
+            if programme is not None:
+                accepted_programmes[student_id] = programme.pk
             affected_students.add(student_id)
             affected_years.add(academic_year)
             valid_rows.append({
@@ -1766,8 +1866,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 'student_name': student_name,
                 'programme_code': programme_code,
                 'email': str(row.get('email', '')).strip(),
-                'level': _historical_int(row, 'level', [], min_val=1) or (400 if mode == 'ALUMNI_WITH_SCORES' else 100),
-                'current_programme_year': _historical_int(row, 'current_programme_year', [], min_val=1) or 1,
+                'level': level,
+                'current_programme_year': programme_year,
                 'course_code': course_code,
                 'course_title': programme_course.course.title if programme_course else course_title,
                 'credit_hours': programme_course.course.credits if programme_course else credit_hours,
@@ -1778,6 +1878,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 'registration_type': registration_type,
                 'attempt_number': attempt_number,
                 'programme_course': programme_course,
+                'stored_programme': stored_programme,
             })
 
         return {
@@ -1802,7 +1903,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             'status': status_value,
             'level': level,
             'current_programme_year': programme_year,
-            'program': row.get('programme_code', ''),
+            'program': row.get('stored_programme', row.get('programme_code', '')),
         }
 
     def _get_or_create_historical_profile(self, row, mode, student_cache):
