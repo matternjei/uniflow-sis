@@ -16,6 +16,7 @@ import {
     fetchProgrammes,
 } from '../../services/dataService';
 import { adminResetUserPassword } from '../../services/firebaseService';
+import type { CreatedUserCredential } from '../../services/tempPassword';
 import { useToast } from '../../components/Toast';
 import { Card, Button, Input, Select, Modal, ConfirmDialog } from '../../components/ui';
 import { extractErrorMessage } from '../../utils/errorMessages';
@@ -29,12 +30,6 @@ import { PurgeConfirmModal } from './PurgeConfirmModal';
 import { ImportPreviewModal } from './ImportPreviewModal';
 import { UserFormModal } from './UserFormModal';
 import { UserTabHeader } from './UserTabHeader';
-
-type CreatedUserCredential = {
-  id: string;
-  email: string;
-  tempPassword: string;
-};
 
 const TemporaryCredentialsModal: React.FC<{
   credentials: CreatedUserCredential[];
@@ -334,7 +329,7 @@ const UserManagement: React.FC = () => {
             setUsers(prev => [createdUser, ...prev]);
             if (result.credentials.length > 0) {
               setCreatedCredentials(result.credentials);
-              showToast(`User ${createdUser.name} created successfully with ID: ${createdUser.id}. Temporary password: ${result.credentials[0].tempPassword}`, 'success');
+              showToast(`User ${createdUser.name} created successfully with ID: ${createdUser.id}. Temporary password shown in the dialog.`, 'success');
             } else {
               showToast(`User ${createdUser.name} created successfully with ID: ${createdUser.id}. Existing auth account was not changed.`, 'success');
             }

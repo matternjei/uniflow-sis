@@ -186,6 +186,7 @@ class RegistrationService(BaseService):
     def register_courses(
         self, student: StudentProfile, offering_ids: list[int], semester_id: str
     ) -> list:
+        self.validate_registration_clearance(student, semester_id, "REGULAR")
         self.validate_registration_eligibility(student, semester_id)
         registrations = []
 
