@@ -499,10 +499,13 @@ function ResitSetupCard({
             {error && <p className="text-sm text-red-600">{error}</p>}
 
             {commitResult && (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+                <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
                     Set up complete: cloned {(commitResult.offeringsCloned ?? []).length} offering(s), created{' '}
                     {(commitResult.mountsCreated ?? []).length} resit mount(s), and created{' '}
                     {(commitResult.registrationsCreated ?? []).length} registration(s).
+                    {commitResult.unverifiedServiceSources > 0 && (
+                        <p className="mt-2">{`${commitResult.unverifiedServiceSources} failed result(s) had no verified service-course source.`}</p>
+                    )}
                     <a href="/resit-management" className="ml-2 font-bold underline">Open Resit Management</a>
                 </div>
             )}
@@ -544,6 +547,9 @@ function ResitSetupCard({
                             <p className="mt-1 text-xs text-slate-500">
                                 {preview.failedCourseCount} failed course(s) found. Existing offerings and registrations are skipped.
                             </p>
+                            {preview.unverifiedServiceSources > 0 && (
+                                <p className="mt-2 text-sm">{`${preview.unverifiedServiceSources} failed result(s) had no verified service-course source.`}</p>
+                            )}
                         </div>
 
                         {preview.students.length === 0 ? (

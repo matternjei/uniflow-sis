@@ -343,11 +343,18 @@ const StudentResults: React.FC = () => {
         if (!sessions[key]) sessions[key] = [];
 
         const hydratedSemesterId = semesterIdFor(hydrated.academicYear, hydrated.semester, regType);
-        const result = allResults.find(r =>
-            r.courseCode === reg.course.code &&
-            (r.registrationType || RegistrationType.REGULAR) === regType &&
-            (hydratedSemesterId ? r.semesterId === hydratedSemesterId : !r.semesterId)
-        );
+        const hasDatabaseMount = /^\d+$/.test(String(reg.mountId || ''));
+        const mountResults = hasDatabaseMount
+            ? allResults.filter(r => String(r.mountId) === String(reg.mountId))
+            : [];
+        const result = mountResults.find(r => isResitRegistration(r.registrationType) === isResitRegistration(regType))
+            || mountResults[0]
+            || allResults.find(r => {
+                if (hasDatabaseMount && /^\d+$/.test(String(r.mountId || ''))) return false;
+                return r.courseCode === reg.course.code &&
+                    isResitRegistration(r.registrationType) === isResitRegistration(regType) &&
+                    (hydratedSemesterId ? r.semesterId === hydratedSemesterId : !r.semesterId);
+            });
         if (result?.id) includedResultIds.add(String(result.id));
         const isCurrent = year === activeConfig?.academicYear && sem === activeConfig?.semester;
 

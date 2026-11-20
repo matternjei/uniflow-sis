@@ -5541,6 +5541,50 @@ export interface components {
          * @enum {string}
          */
         ReasonEnum: "login_kept_shared_profile" | "auth_delete_failed" | "no_login_found";
+
+        HistoricalImportRequest: {
+            /** Format: binary */
+            file: string;
+            /** @default CURRENT_STUDENT */
+            mode: components["schemas"]["ModeEnum"];
+        };
+
+        /**
+         * @description * `CURRENT_STUDENT` - CURRENT_STUDENT
+         *     * `ALUMNI_WITH_SCORES` - ALUMNI_WITH_SCORES
+         *     * `ALUMNI_SERVICE_ONLY` - ALUMNI_SERVICE_ONLY
+         * @enum {string}
+         */
+        ModeEnum: "CURRENT_STUDENT" | "ALUMNI_WITH_SCORES" | "ALUMNI_SERVICE_ONLY";
+
+        HistoricalImportResponse: {
+            mode: string;
+            created: number;
+            skipped: number;
+            inactive_attempts: number;
+            offerings_created: number;
+            registrations_created: number;
+            registrations_skipped: number;
+            profiles_created: number;
+            students_created: number;
+            errors: components["schemas"]["HistoricalImportError"][];
+            validation_summary: components["schemas"]["HistoricalImportSummary"];
+        };
+
+        HistoricalImportError: {
+            row: number | null;
+            message: string;
+        };
+
+        HistoricalImportSummary: {
+            total_rows: number;
+            valid_rows: number;
+            rejected_rows: number;
+            affected_students: number;
+            affected_academic_years: string[];
+            duplicates_found: number;
+            errors: components["schemas"]["HistoricalImportError"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -12689,9 +12733,8 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AcademicResult"];
-                "application/x-www-form-urlencoded": components["schemas"]["AcademicResult"];
-                "multipart/form-data": components["schemas"]["AcademicResult"];
+                "multipart/form-data": components["schemas"]["HistoricalImportRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["HistoricalImportRequest"];
             };
         };
         responses: {
@@ -12700,7 +12743,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AcademicResult"];
+                    "application/json": components["schemas"]["HistoricalImportResponse"];
                 };
             };
         };

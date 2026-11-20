@@ -388,6 +388,7 @@ export interface HistoricalImportResult {
     mode: HistoricalImportMode;
     created: number;
     skipped: number;
+    inactiveAttempts: number;
     offeringsCreated: number;
     registrationsCreated: number;
     registrationsSkipped: number;

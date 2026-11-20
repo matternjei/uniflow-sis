@@ -101,6 +101,7 @@ export interface ResitWorkflowSetupResponse {
     offeringsAlreadyExistCount: number;
     studentsWithFailures: number;
     failedCourseCount: number;
+    unverifiedServiceSources: number;
     students: ResitWorkflowStudent[];
     registrationsToCreate: number;
     registrationsAlreadyExist: number;

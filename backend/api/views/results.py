@@ -25,6 +25,8 @@ from decimal import Decimal
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
 from api.serializers.transcript import TranscriptResponseSerializer
+from api.serializers.historical_import import HistoricalImportRequestSerializer, HistoricalImportResponseSerializer
+from drf_spectacular.utils import extend_schema
 from api.grade_service import compute_grade, compute_semester_gpa, compute_cgpa_at_semester
 from api.services.promotion_rules import resolve_programme_for_student
 from api.services.promotion_service import PromotionService
@@ -2055,6 +2057,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             return error_response
         return Response({'mode': mode, **summary})
 
+    @extend_schema(request=HistoricalImportRequestSerializer, responses={200: HistoricalImportResponseSerializer})
     @action(
         detail=False,
         methods=['post'],
@@ -2069,6 +2072,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             return error_response
 
         results_created = 0
+        created_result_ids = []
         results_skipped = 0
         profiles_created = 0
         offerings_created = 0
@@ -2139,6 +2143,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             imported_periods[profile].add(row['semester_id'])
             affected_courses[profile].add(row['course_code'])
             results_created += 1
+            created_result_ids.append(result.pk)
 
         from api.services.gpa_service import GPAService
         gpa_service = GPAService()
@@ -2153,6 +2158,10 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     profile, course_codes=cross_period_courses,
                 ))
             gpa_service.update_historical_gpas(profile, touched_periods)
+
+        inactive_attempts = AcademicResult.objects.filter(
+            pk__in=created_result_ids, is_active_for_gpa=False,
+        ).count()
 
         AuditLog.objects.create(
             user_id=request.user.username,
@@ -2173,6 +2182,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         return Response({
             'mode': mode,
             'created': results_created,
+            'inactive_attempts': inactive_attempts,
             'skipped': results_skipped,
             'offerings_created': offerings_created,
             'registrations_created': registrations_created,

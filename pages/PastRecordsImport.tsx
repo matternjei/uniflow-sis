@@ -288,15 +288,19 @@ const PastRecordsImport: React.FC = () => {
           )}
 
           {importResult && (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-800 dark:bg-emerald-900/10">
+            <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-800 dark:bg-emerald-900/10">
               <h3 className="mb-3 text-sm font-bold text-emerald-800 dark:text-emerald-300">Import Complete</h3>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
                 <Stat label="Results" value={importResult.created} tone="text-emerald-700 dark:text-emerald-300" />
                 <Stat label="Skipped" value={importResult.skipped} />
+                <Stat label="Kept inactive" value={importResult.inactiveAttempts} />
                 <Stat label="Profiles" value={importResult.studentsCreated} />
                 <Stat label="Offerings" value={importResult.offeringsCreated} />
                 <Stat label="Registrations" value={importResult.registrationsCreated} />
               </div>
+              {importResult.inactiveAttempts > 0 && (
+                <p className="mt-3 text-sm text-emerald-800 dark:text-emerald-300">Another attempt for the same course counts for GPA instead.</p>
+              )}
             </div>
           )}
 
