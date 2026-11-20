@@ -1534,6 +1534,7 @@ const ResultsEntry: React.FC = () => {
                                                    <div className="mt-1.5 flex items-center justify-center gap-1.5 group font-medium">
                                                        <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight whitespace-nowrap">Max:</span>
                                                        <input
+                                                           aria-label={`${comp.label} maximum score`}
                                                            type="text"
                                                            inputMode="decimal"
                                                            disabled={!canEditComponentMax(comp)}
@@ -1583,6 +1584,7 @@ const ResultsEntry: React.FC = () => {
                                            {usesSingleScore ? (
                                                <td className="px-4 py-4 text-center bg-amber-50/20">
                                                    <input
+                                                       aria-label={`${singleScoreLabel} for ${student.name} (${student.studentId || student.id})`}
                                                        disabled={isLocked || !isHODOrAdmin}
                                                        className="w-20 p-1.5 text-center border rounded bg-white dark:bg-slate-900 border-amber-300 dark:border-amber-700 font-bold"
                                                        value={result.examScore ?? ''}
@@ -1597,6 +1599,7 @@ const ResultsEntry: React.FC = () => {
                                                visibleAssessmentComponents.map(comp => (
                                                    <td key={comp.id} className={`px-4 py-4 text-center ${comp.isExamOnly ? 'bg-purple-50/20' : 'bg-blue-50/20'}`}>
                                                        <input
+                                                           aria-label={`${comp.label} for ${student.name} (${student.studentId || student.id})`}
                                                            disabled={isLocked || (isCaOnlyEntryMode && !!comp.isExamOnly)}
                                                            className={`w-16 p-1.5 text-center border rounded bg-white dark:bg-slate-900 transition-colors ${
                                                                (getScoreForComponent(result, comp.id) ?? 0) > (comp.maxScore || 100)

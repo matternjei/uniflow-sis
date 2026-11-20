@@ -35,7 +35,7 @@ const sizeClasses: Record<ButtonSize, string> = {
   lg: 'px-6 py-3 text-base gap-2.5 min-h-[44px]',
 };
 
-const Button: React.FC<ButtonProps> = ({
+const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   variant = 'primary',
   size = 'md',
   loading = false,
@@ -46,11 +46,12 @@ const Button: React.FC<ButtonProps> = ({
   className = '',
   children,
   ...props
-}) => {
+}, ref) => {
   const isDisabled = disabled || loading;
 
   return (
     <button
+      ref={ref}
       className={`
         inline-flex items-center justify-center font-medium rounded-xl border
         transition-all duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-offset-1
@@ -73,6 +74,7 @@ const Button: React.FC<ButtonProps> = ({
       {iconRight && !loading && (typeof iconRight === 'string' ? <i className={iconRight} /> : iconRight)}
     </button>
   );
-};
+});
+Button.displayName = 'Button';
 
 export default Button;

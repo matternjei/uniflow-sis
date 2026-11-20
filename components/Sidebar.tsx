@@ -1,3 +1,4 @@
+import InitialsAvatar from './ui/InitialsAvatar';
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { UserRole, Student } from '../types';
@@ -509,11 +510,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
           </div>
           <div className="p-4 border-t border-[#bec9c5]/60 dark:border-slate-800 bg-[#f1f8f7] dark:bg-slate-900">
             <div className="flex items-center p-3 space-x-3 rounded-2xl bg-white dark:bg-slate-800 mb-3 border border-[#bec9c5]/70 dark:border-slate-700 shadow-sm">
-              <img 
-                src={user?.avatarUrl || `https://ui-avatars.com/api/?name=${user?.name}`} 
-                alt="User" 
-                className="w-10 h-10 rounded-2xl bg-slate-200 object-cover border border-[#bec9c5]/70 dark:border-slate-700"
-              />
+              <InitialsAvatar src={user?.avatarUrl} name={user?.name} className="w-10 h-10 rounded-2xl bg-slate-200 object-cover border border-[#bec9c5]/70 dark:border-slate-700" />
               <div className="overflow-hidden">
                 <p className="text-sm font-bold text-brand-900 dark:text-white truncate">
                   {user?.name}

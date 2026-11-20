@@ -84,7 +84,6 @@ const Layout: React.FC = () => {
 
           <main
             id="main-content"
-            tabIndex={-1}
             className={`${isDashboard ? 'p-2 sm:p-3 lg:p-4' : 'p-3 sm:p-5 lg:p-7'} min-w-0 flex-1 pb-24 lg:pb-8 overflow-y-auto print:p-0 print:overflow-visible outline-none`}
           >
             <div className={`${isDashboard ? 'w-full min-w-0 max-w-none' : 'w-full min-w-0 max-w-7xl mx-auto'} print:max-w-none`}>

@@ -1,3 +1,4 @@
+import InitialsAvatar from '../components/ui/InitialsAvatar';
 import React, { useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -173,13 +174,7 @@ const GenerateTranscript: React.FC = () => {
                     className="w-full p-4 rounded-xl border border-slate-100 dark:border-slate-800 flex items-center gap-4 hover:bg-brand-50/50 dark:hover:bg-brand-900/10 hover:border-brand-200 dark:hover:border-brand-800 transition-all text-left group"
                   >
                     <div className="w-12 h-12 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-700 border-2 border-white dark:border-slate-800 shadow-soft">
-                      {student.avatarUrl ? (
-                        <img src={student.avatarUrl} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-slate-400">
-                          <i className="fa-solid fa-user text-lg"></i>
-                        </div>
-                      )}
+                      <InitialsAvatar src={student.avatarUrl} name={student.name} className="w-full h-full object-cover" />
                     </div>
                     <div className="flex-1">
                       <p className="font-bold text-slate-800 dark:text-slate-100 group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors">{student.name || 'No Name'}</p>

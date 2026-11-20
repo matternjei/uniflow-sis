@@ -6,6 +6,7 @@ type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'full';
 interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onAfterClose?: () => void;
   title?: string;
   size?: ModalSize;
   closeOnBackdrop?: boolean;
@@ -25,6 +26,7 @@ const sizeClasses: Record<ModalSize, string> = {
 const Modal: React.FC<ModalProps> = ({
   isOpen,
   onClose,
+  onAfterClose,
   title,
   size = 'md',
   closeOnBackdrop = false,
@@ -39,10 +41,16 @@ const Modal: React.FC<ModalProps> = ({
   const [visible, setVisible] = useState(false);
   const [closing, setClosing] = useState(false);
   const titleId = useId();
+  const wasOpenRef = useRef(false);
+  const closeCompletedRef = useRef(false);
+  const onAfterCloseRef = useRef(onAfterClose);
+  onAfterCloseRef.current = onAfterClose;
 
   const handleClose = useCallback(() => {
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
     setClosing(true);
     closeTimerRef.current = setTimeout(() => {
+      closeCompletedRef.current = true;
       setClosing(false);
       setVisible(false);
       onClose();
@@ -50,6 +58,7 @@ const Modal: React.FC<ModalProps> = ({
   }, [onClose]);
 
   const handleDirectClose = useCallback(() => {
+    closeCompletedRef.current = true;
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
     closeTimerRef.current = null;
     setClosing(false);
@@ -94,15 +103,16 @@ const Modal: React.FC<ModalProps> = ({
   );
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
       setVisible(true);
       setClosing(false);
       didFocusRef.current = false;
       previouslyFocusedRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    } else if (visible && !closing) {
+    } else if (!isOpen && visible && !closing) {
       handleClose();
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, visible, closing, handleClose]);
 
   const handleEscapeRef = useRef(handleEscape);
@@ -130,6 +140,10 @@ const Modal: React.FC<ModalProps> = ({
       document.removeEventListener('keydown', listener);
       document.body.style.overflow = '';
       previouslyFocusedRef.current?.focus();
+      if (closeCompletedRef.current) {
+        closeCompletedRef.current = false;
+        onAfterCloseRef.current?.();
+      }
     };
   }, [getFocusableElements, visible]);
 

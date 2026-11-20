@@ -1,3 +1,4 @@
+import InitialsAvatar from '../components/ui/InitialsAvatar';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -833,7 +834,7 @@ const Dashboard: React.FC = () => {
               <span className="block text-base font-semibold text-[#1b1c1c] dark:text-white">{user.name}</span>
               <span className="block text-sm text-[#3e4946] dark:text-slate-400">{isStudent ? `${studentLevel} ${studentProgramme}` : displayRole}</span>
             </span>
-            <img src={user.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name || 'User')}`} alt="" className="h-14 w-14 rounded-full object-cover ring-2 ring-[#00695c]" />
+            <InitialsAvatar src={user?.avatarUrl} name={user?.name} className="h-14 w-14 rounded-full object-cover ring-2 ring-[#00695c]" />
           </button>
         </div>
 

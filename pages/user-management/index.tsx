@@ -34,7 +34,8 @@ import { UserTabHeader } from './UserTabHeader';
 const TemporaryCredentialsModal: React.FC<{
   credentials: CreatedUserCredential[];
   onClose: () => void;
-}> = ({ credentials, onClose }) => {
+  onAfterClose?: () => void;
+}> = ({ credentials, onClose, onAfterClose }) => {
   const copyAll = async () => {
     const text = credentials
       .map(item => `${item.id}\t${item.email}\t${item.tempPassword}`)
@@ -46,6 +47,7 @@ const TemporaryCredentialsModal: React.FC<{
     <Modal
       isOpen={credentials.length > 0}
       onClose={onClose}
+      onAfterClose={onAfterClose}
       title="Temporary Passwords"
       size="xl"
       footer={(
@@ -105,6 +107,8 @@ const UserManagement: React.FC = () => {
 
   // Bulk Upload State
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const addUserButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreAddUserFocus = () => addUserButtonRef.current?.focus();
   const [isProcessing, setIsProcessing] = useState(false);
   const [importStep, setImportStep] = useState<'IDLE' | 'PREVIEW' | 'COMMITTING'>('IDLE');
   const [importPreview, setImportPreview] = useState<User[]>([]);
@@ -333,7 +337,7 @@ const UserManagement: React.FC = () => {
           role: formData.role, department: departmentString, program: formData.program,
           sex: formData.sex,
           dateOfBirth: formData.dateOfBirth,
-          avatarUrl: `https://ui-avatars.com/api/?name=${formData.name.replace(' ', '+')}&background=random`,
+          avatarUrl: '',
           mustChangePassword: true
         };
         if (formData.role === UserRole.STUDENT) {
@@ -592,7 +596,7 @@ const UserManagement: React.FC = () => {
                 ...((idxSponsor !== -1 && parts[idxSponsor]) && { sponsorType: parts[idxSponsor].toUpperCase() }),
                 ...((idxAdmYear !== -1 && parts[idxAdmYear]) && { admissionYear: parseInt(parts[idxAdmYear]) || undefined }),
                 ...((idxNmc !== -1 && parts[idxNmc]) && { nmcIndexNumber: parts[idxNmc] }),
-                avatarUrl: `https://ui-avatars.com/api/?name=${rawName.replace(' ', '+')}&background=random`,
+                avatarUrl: '',
                 mustChangePassword: true
             };
             if (role === UserRole.STUDENT) {
@@ -707,6 +711,7 @@ const UserManagement: React.FC = () => {
       <TemporaryCredentialsModal
         credentials={createdCredentials}
         onClose={() => setCreatedCredentials([])}
+        onAfterClose={restoreAddUserFocus}
       />
 
       {user?.role === UserRole.ADMIN && importStep === 'IDLE' && (
@@ -730,6 +735,7 @@ const UserManagement: React.FC = () => {
       )}
 
       <UserTabHeader
+        addUserButtonRef={addUserButtonRef}
         user={user!}
         activeTab={activeTab}
         onTabChange={setActiveTab}
@@ -788,6 +794,7 @@ const UserManagement: React.FC = () => {
 
       {/* Modals */}
       <UserFormModal
+        onAfterClose={() => { if (createdCredentials.length === 0) restoreAddUserFocus(); }}
         isOpen={showModal}
         onClose={() => setShowModal(false)}
         isEditing={isEditing}

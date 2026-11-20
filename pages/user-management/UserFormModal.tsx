@@ -5,6 +5,7 @@ import { Modal, Button, Input, Select } from '../../components/ui';
 export interface UserFormModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onAfterClose?: () => void;
   isEditing: boolean;
   editingOriginalUser: User | null;
   activeTab: 'STUDENTS' | 'STAFF';
@@ -28,6 +29,7 @@ export interface UserFormModalProps {
 export const UserFormModal: React.FC<UserFormModalProps> = ({
   isOpen,
   onClose,
+  onAfterClose,
   isEditing,
   editingOriginalUser,
   activeTab,
@@ -46,6 +48,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
+      onAfterClose={onAfterClose}
       title={isEditing ? 'Edit User' : 'Add New User'}
       size="lg"
       footer={

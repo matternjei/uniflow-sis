@@ -1,3 +1,4 @@
+import InitialsAvatar from '../../components/ui/InitialsAvatar';
 import React from 'react';
 import { User, UserRole, Student } from '../../types';
 import { Card, Badge, Button, EmptyState } from '../../components/ui';
@@ -90,7 +91,7 @@ export const UserDataTable: React.FC<UserDataTableProps> = ({
                         <td className="px-6 py-4 font-mono font-bold text-slate-700 dark:text-slate-300">{u.id}</td>
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
-                            <img src={u.avatarUrl || `https://ui-avatars.com/api/?name=${u.name}`} alt="" className="w-8 h-8 rounded-full bg-slate-200" />
+                            <InitialsAvatar src={u.avatarUrl} name={u.name} className="w-8 h-8 rounded-full bg-slate-200" />
                             <div className="flex flex-col">
                               <span className="font-bold text-slate-900 dark:text-white">{u.name}</span>
                               <span className="text-xs text-slate-500">{u.email}</span>
@@ -115,7 +116,7 @@ export const UserDataTable: React.FC<UserDataTableProps> = ({
                       <>
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
-                            <img src={u.avatarUrl || `https://ui-avatars.com/api/?name=${u.name}`} alt="" className="w-8 h-8 rounded-full bg-slate-200" />
+                            <InitialsAvatar src={u.avatarUrl} name={u.name} className="w-8 h-8 rounded-full bg-slate-200" />
                             <div>
                               <p className="text-sm font-bold text-slate-900 dark:text-white">{u.name}</p>
                               <p className="text-xs text-slate-500">{u.email}</p>

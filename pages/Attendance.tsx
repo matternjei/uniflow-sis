@@ -1,3 +1,4 @@
+import InitialsAvatar from '../components/ui/InitialsAvatar';
 import React, { useState, useEffect } from 'react';
 import { Student, CourseOffering, AttendanceStatus, UserRole } from '../types';
 import {
@@ -497,7 +498,7 @@ const Attendance: React.FC = () => {
               students.map(student => (
                 <div key={student.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
                   <div className="flex items-center gap-3">
-                    <img src={student.avatarUrl || `https://ui-avatars.com/api/?name=${student.name}`} alt={student.name} className="w-10 h-10 rounded-full bg-slate-200 object-cover" />
+                    <InitialsAvatar src={student.avatarUrl} name={student.name} className="w-10 h-10 rounded-full bg-slate-200 object-cover" />
                     <div>
                       <p className="font-medium text-slate-900 dark:text-white">{student.name}</p>
                       <p className="text-xs text-slate-500">{student.id}</p>

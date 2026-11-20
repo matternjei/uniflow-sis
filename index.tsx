@@ -1,6 +1,9 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { installSkipLinkFocus } from './utils/skipLink';
+
+installSkipLinkFocus();
 
 const recoverFromStaleAssets = async () => {
   const recoveryKey = 'stale-asset-recovery-attempted';

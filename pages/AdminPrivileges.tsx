@@ -1,3 +1,4 @@
+import InitialsAvatar from '../components/ui/InitialsAvatar';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, User } from '../types';
@@ -401,11 +402,7 @@ const AdminPrivileges: React.FC = () => {
                       selectedUserId === u.id ? 'bg-brand-50 dark:bg-brand-900/20 border-l-4 border-brand-500' : ''
                     }`}
                   >
-                    <img
-                      src={u.avatarUrl || `https://ui-avatars.com/api/?name=${u.name}&size=32`}
-                      alt=""
-                      className="w-8 h-8 rounded-full bg-slate-100 object-cover"
-                    />
+                    <InitialsAvatar src={u.avatarUrl} name={u.name} className="w-8 h-8 rounded-full bg-slate-100 object-cover" />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{u.name}</p>
                       <p className="text-xs text-slate-500 truncate">{u.email}</p>
@@ -471,11 +468,7 @@ const AdminPrivileges: React.FC = () => {
               <Card variant="panel">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
-                    <img
-                      src={selectedUser?.avatarUrl || `https://ui-avatars.com/api/?name=${selectedUser?.name}&size=40`}
-                      alt=""
-                      className="w-10 h-10 rounded-full bg-slate-100 object-cover"
-                    />
+                    <InitialsAvatar src={selectedUser?.avatarUrl} name={selectedUser?.name} className="w-10 h-10 rounded-full bg-slate-100 object-cover" />
                     <div>
                       <h3 className="font-bold text-slate-900 dark:text-white">{selectedUser?.name}</h3>
                       <p className="text-xs text-slate-500">{selectedUser?.email} &middot; {selectedUser?.id}</p>
