@@ -2,6 +2,9 @@
 UniFlow SIS — Students domain views.
 """
 
+from api.services.account_service import bulk_accounts, destroy_account
+from drf_spectacular.utils import extend_schema
+from api.serializers.accounts import BulkAccountRequestSerializer, BulkAccountResponseSerializer, DeleteAccountResponseSerializer
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -205,9 +208,17 @@ class StudentViewSet(viewsets.ModelViewSet):
         )
         return Response(StudentProfileSerializer(student).data)
 
+    @extend_schema(request=BulkAccountRequestSerializer, responses=BulkAccountResponseSerializer)
     @action(detail=False, methods=['post'], url_path='bulk-create', permission_classes=[IsAdminGroup])
     @transaction.atomic
     def bulk_create(self, request):
+        return bulk_accounts(request, 'students', self._create_account_rows)
+
+    @extend_schema(responses={200: DeleteAccountResponseSerializer})
+    def destroy(self, request, *args, **kwargs):
+        return destroy_account(request, self.get_object())
+
+    def _create_account_rows(self, request):
         """Bulk create students from a list.
 
         Accepts either { students: [...] } or { users: [...] } for frontend compat.
@@ -472,7 +483,7 @@ class GuardianViewSet(viewsets.ModelViewSet):
                 'outstanding_fees': float(outstanding),
                 'holds': list(holds),
                 'academic_standing': ward.academic_standing,
-                'semester_gpa': latest_gpa.gpa if latest_gpa else None,
+                'semester_gpa': latest_gpa.semester_gpa if latest_gpa else None,
             })
 
         return Response({

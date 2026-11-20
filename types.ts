@@ -5,6 +5,7 @@ export enum UserRole {
   PRINCIPAL = 'PRINCIPAL',
   ADMIN = 'ADMIN',
   GUARDIAN = 'GUARDIAN',
+  REGISTRAR = 'REGISTRAR',
 }
 
 export enum AcademicStanding {

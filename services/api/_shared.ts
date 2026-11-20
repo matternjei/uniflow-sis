@@ -437,6 +437,7 @@ export function mapCourseOffering(raw: Record<string, unknown>): CourseOffering 
 export function mapStaffUser(raw: Record<string, unknown>): User {
     return {
         ...raw,
+        role: raw.role === 'PARENT' ? 'GUARDIAN' : raw.role,
         id: String(raw.id || raw.firebaseUid || ''),
     } as User;
 }

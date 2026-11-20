@@ -7,6 +7,34 @@ export interface CreatedUserCredential {
 export interface BulkCreateUsersResult {
     created: number;
     credentials: CreatedUserCredential[];
+    results?: BulkUserRowResult[];
+    skipped?: { row: number; id: string; reason: string }[];
+    orphanLogins?: string[];
+    unknownLogins?: string[];
+}
+
+export interface BulkUserRowResult {
+    row: number;
+    inputId: string;
+    status: 'accepted' | 'created' | 'skipped' | 'unknown';
+    reason: string;
+    profilePk?: number | null;
+    firebaseUid?: string;
+}
+
+export interface BulkCreateUsersOutcome extends BulkCreateUsersResult {
+    results: BulkUserRowResult[];
+    skipped: { row: number; id: string; reason: string }[];
+    orphanLogins: string[];
+    unknownLogins: string[];
+}
+
+export interface DeleteAccountResult {
+    deleted: boolean;
+    authAccountRemoved: boolean;
+    accountDeactivated?: boolean;
+    firebaseUid?: string;
+    reason?: 'login_kept_shared_profile' | 'auth_delete_failed' | 'no_login_found';
 }
 
 const PASSWORD_GROUPS = [

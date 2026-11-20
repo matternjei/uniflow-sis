@@ -73,53 +73,87 @@ export async function updateUserProfile(userId: string, updates: Partial<User>):
     await apiFetch(`/staff-profiles/${userId}/`, { method: 'PATCH', body: JSON.stringify(updates) });
 }
 
-export async function bulkCreateUsers(users: Partial<User>[]): Promise<BulkCreateUsersResult> {
+export async function bulkCreateUsers(users: Partial<User>[]): Promise<import('../tempPassword').BulkCreateUsersOutcome> {
     const { createUserWithEmailAndPassword } = await import('firebase/auth');
     const { secondaryAuth } = await import('../../firebaseConfig');
-
-    // Create Firebase Auth accounts first (so users can log in)
-    const enriched = [];
-    const credentials: CreatedUserCredential[] = [];
-    for (const u of users) {
-        let firebaseUid = '';
-        if (u.email) {
+    const results = new Map<number, import('../tempPassword').BulkUserRowResult>();
+    const credentials = new Map<number, CreatedUserCredential>();
+    const orphanLogins: string[] = [];
+    const unknownLogins: string[] = [];
+    const rows = users.map((u, index) => ({ ...u, client_row: index + 1 }));
+    const groups = [
+        { endpoint: '/students/bulk-create/', rows: rows.filter(u => !u.role || u.role === 'STUDENT') },
+        { endpoint: '/staff-profiles/bulk-create/', rows: rows.filter(u => u.role && u.role !== 'STUDENT') },
+    ];
+    type Response = { created: number; results: import('../tempPassword').BulkUserRowResult[] };
+    for (const group of groups) {
+        if (!group.rows.length) continue;
+        try {
+            const preview = await apiFetch<Response>(group.endpoint, {
+                method: 'POST', body: JSON.stringify({ users: group.rows, dry_run: true }),
+            });
+            if (!Array.isArray(preview.results)) throw new Error('Invalid validation response');
+            for (const row of group.rows) {
+                const outcome = preview.results.find(r => r.row === row.client_row);
+                results.set(row.client_row, outcome || { row: row.client_row, inputId: String(row.id || ''), status: 'skipped', reason: 'Validation outcome missing' });
+            }
+        } catch {
+            for (const row of group.rows) results.set(row.client_row, { row: row.client_row, inputId: String(row.id || ''), status: 'skipped', reason: 'Validation unavailable; no login created' });
+        }
+    }
+    for (const group of groups) {
+        const ready: Array<Partial<User> & { client_row: number; firebase_uid: string }> = [];
+        for (const row of group.rows) {
+            if (results.get(row.client_row)?.status !== 'accepted') continue;
             const tempPassword = generateTemporaryPassword();
             try {
-                const cred = await createUserWithEmailAndPassword(secondaryAuth, u.email, tempPassword);
-                firebaseUid = cred.user.uid;
-                credentials.push({
-                    id: String(u.id || ''),
-                    email: u.email,
-                    tempPassword,
-                });
-            } catch (e: unknown) {
-                const code = e && typeof e === 'object' && 'code' in e ? (e as { code: string }).code : '';
-                if (code !== 'auth/email-already-in-use') {
-                    console.warn(`Firebase Auth creation failed for ${u.email}:`, code);
-                }
+                if (!row.email) throw new Error('Email required');
+                const account = await createUserWithEmailAndPassword(secondaryAuth, row.email, tempPassword);
+                ready.push({ ...row, firebase_uid: account.user.uid });
+                credentials.set(row.client_row, { id: String(row.id || ''), email: row.email, tempPassword });
+            } catch (error: unknown) {
+                const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
+                results.set(row.client_row, { row: row.client_row, inputId: String(row.id || ''), status: 'skipped', reason: code === 'auth/email-already-in-use' ? 'login already exists; no new profile created; contact administration' : 'login could not be created' });
             }
         }
-        enriched.push({ ...u, firebase_uid: firebaseUid || u.id || '' });
+        if (!ready.length) continue;
+        let response: Response | null = null;
+        try {
+            response = await apiFetch<Response>(group.endpoint, { method: 'POST', body: JSON.stringify({ users: ready }) });
+        } catch { /* A transport failure does not establish whether the server committed. */ }
+        for (const row of ready) {
+            const outcome = response?.results?.find(r => r.row === row.client_row);
+            if (outcome && (outcome.status === 'created' || outcome.status === 'skipped')) {
+                results.set(row.client_row, outcome);
+                if (outcome.status === 'skipped' && row.email) orphanLogins.push(row.email);
+            } else {
+                results.set(row.client_row, { row: row.client_row, inputId: String(row.id || ''), status: 'unknown', reason: 'outcome unknown, reload to check', firebaseUid: row.firebase_uid });
+                if (row.email) unknownLogins.push(row.email);
+            }
+        }
     }
+    const final = [...results.values()].sort((a, b) => a.row - b.row);
+    return {
+        created: final.filter(r => r.status === 'created').length,
+        credentials: final.filter(r => r.status === 'created').flatMap(r => credentials.has(r.row) ? [credentials.get(r.row)!] : []),
+        results: final,
+        skipped: final.filter(r => r.status === 'skipped').map(r => ({ row: r.row, id: r.inputId, reason: r.reason })),
+        orphanLogins, unknownLogins,
+    };
+}
 
-    // Route students and staff to their respective endpoints
-    const students = enriched.filter(u => !u.role || u.role === 'STUDENT');
-    const staff = enriched.filter(u => u.role && u.role !== 'STUDENT');
-
-    let totalCreated = 0;
-    if (students.length > 0) {
-        const res = await apiFetch<{ created: number }>('/students/bulk-create/', {
-            method: 'POST', body: JSON.stringify({ users: students }),
-        });
-        totalCreated += res.created;
+export async function deleteUserFullProfile(user: Pick<User, 'id' | 'role'>): Promise<import('../tempPassword').DeleteAccountResult> {
+    let pk: string | number = user.id;
+    let endpoint = 'staff-profiles';
+    if (user.role === 'STUDENT') {
+        endpoint = 'students';
+        const students = await getStudents({ search: user.id });
+        const match = students.find(s => s.studentId === user.id);
+        if (!match) throw new Error('Student profile not found; reload to check.');
+        pk = Number((match as unknown as { djangoPk: number }).djangoPk);
+        if (!pk) throw new Error('Student profile identity unavailable; reload to check.');
     }
-    if (staff.length > 0) {
-        const res = await apiFetch<{ created: number }>('/staff-profiles/bulk-create/', {
-            method: 'POST', body: JSON.stringify({ users: staff }),
-        });
-        totalCreated += res.created;
-    }
-    return { created: totalCreated, credentials };
+    return apiFetch<import('../tempPassword').DeleteAccountResult>(`/${endpoint}/${pk}/`, { method: 'DELETE' });
 }
 
 export async function getFeatureFlags(): Promise<Record<string, boolean>> {
@@ -1024,14 +1058,8 @@ export const SystemIntegrity = {
         });
         return result.deletedCount;
     },
-    deleteStudentFullProfile: async (studentId: string) => {
-        // Delete the student profile — Django cascades related records
-        const students = await getStudents({ search: studentId });
-        const match = students.find(s => s.studentId === studentId);
-        if (match) {
-            await apiFetch(`/students/${(match as any).pk || match.id}/`, { method: 'DELETE' });
-        }
-    },
+    deleteUserFullProfile,
+    deleteStudentFullProfile: async (studentId: string) => deleteUserFullProfile({ id: studentId, role: 'STUDENT' as User['role'] }),
 };
 
 export async function seedDepartmentsToFirestore(): Promise<void> {

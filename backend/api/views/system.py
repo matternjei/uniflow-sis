@@ -4,6 +4,9 @@ UniFlow SIS — System domain views.
 
 from collections import defaultdict
 
+from api.services.account_service import bulk_accounts, destroy_account
+from drf_spectacular.utils import extend_schema
+from api.serializers.accounts import BulkAccountRequestSerializer, BulkAccountResponseSerializer, DeleteAccountResponseSerializer
 from rest_framework import viewsets, status, filters
 from django.http import JsonResponse
 from rest_framework.decorators import action, api_view, permission_classes, throttle_classes
@@ -613,9 +616,17 @@ class StaffProfileViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         return [IsAdminGroup()]
 
+    @extend_schema(request=BulkAccountRequestSerializer, responses=BulkAccountResponseSerializer)
     @action(detail=False, methods=['post'], url_path='bulk-create', permission_classes=[IsAdminGroup])
     @transaction.atomic
     def bulk_create(self, request):
+        return bulk_accounts(request, 'staff-profiles', self._create_account_rows)
+
+    @extend_schema(responses={200: DeleteAccountResponseSerializer})
+    def destroy(self, request, *args, **kwargs):
+        return destroy_account(request, self.get_object())
+
+    def _create_account_rows(self, request):
         """Bulk create staff users (tutors, HODs) from a list.
 
         Accepts { users: [...] } where each record has:
@@ -1482,6 +1493,8 @@ def get_current_user(request):
         fallback_role = 'REGISTRAR'
     elif 'Tutor' in group_names:
         fallback_role = 'TUTOR'
+    elif 'Parent' in group_names:
+        fallback_role = 'PARENT'
     else:
         fallback_role = 'STUDENT'
     return Response(_inject_permissions({
@@ -1609,6 +1622,10 @@ def local_password_login(request):
         log_failed('unknown_identifier')
         return Response({'detail': 'Authentication failed.'}, status=status.HTTP_401_UNAUTHORIZED)
 
+    if not user.is_active:
+        log_failed('inactive_account')
+        return Response({'detail': 'Authentication failed.'}, status=status.HTTP_401_UNAUTHORIZED)
+
     password_ok = user.check_password(password)
     if not password_ok:
         log_failed('bad_password')
@@ -1618,7 +1635,7 @@ def local_password_login(request):
         (auth_map.role if auth_map and auth_map.role else '')
         or _resolve_role_from_db(user.username, user.email or '', user, 'STUDENT')
     ).upper()
-    _assign_role(user, role)
+    _assign_role(user, role, sync_claims=False)
     token = make_local_dev_token(user, role)
 
     return Response({

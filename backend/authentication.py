@@ -93,6 +93,9 @@ class FirebaseAuthentication(BaseAuthentication):
             },
         )
 
+        if not user.is_active:
+            raise AuthenticationFailed('Account is inactive.')
+
         if created:
             # Firebase is the single auth source — Django passwords must never be
             # used directly.  set_unusable_password prevents accidental login via
@@ -173,8 +176,11 @@ class LocalDevTokenAuthentication(BaseAuthentication):
         except User.DoesNotExist:
             raise AuthenticationFailed('Local session user no longer exists.')
 
+        if not user.is_active:
+            raise AuthenticationFailed('Account is inactive.')
+
         role = data.get('role') or _resolve_role_from_db(username, user.email or '', user, 'STUDENT')
-        _assign_role(user, role)
+        _assign_role(user, role, sync_claims=False)
         return (user, {'local': True, 'role': role})
 
 
@@ -240,7 +246,7 @@ def _extract_role(decoded: dict, user: User | None = None) -> str:
     return 'STUDENT'
 
 
-def _assign_role(user: User, role: str) -> None:
+def _assign_role(user: User, role: str, sync_claims: bool = True) -> None:
     """
     Idempotently sync the user's Django group and privilege flags to match the
     given UniFlow role.
@@ -276,6 +282,9 @@ def _assign_role(user: User, role: str) -> None:
     current_group_names = set(user.groups.values_list('name', flat=True))
     if current_group_names != {group_name}:
         user.groups.set([group])
+
+    if not sync_claims:
+        return
 
     # Sync Firebase custom claims so Storage rules can check role without
     # querying Firestore (storage rules lack document-read capability).

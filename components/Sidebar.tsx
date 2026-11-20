@@ -342,6 +342,10 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
               </>
             )}
 
+            {user?.role === UserRole.REGISTRAR && (
+              <NavItem to="/registration-status" icon="fa-solid fa-list-check" label="Registration Status" isActive={isActive('/registration-status')} onClose={onClose} />
+            )}
+
             {/* GUARDIAN MENU */}
             {isGuardian && (
               <>

@@ -207,7 +207,7 @@ const AppRoutes = () => {
           <Route path="settings/promotion-rules" element={<RoleRoute allowed={[UserRole.ADMIN]} permissions={['academics.promotion_rules']}><PromotionRulesSettings /></RoleRoute>} />
           <Route path="admin/transcript/generate" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><GenerateTranscript /></RoleRoute>} />
           <Route path="academic-setup" element={<RoleRoute allowed={[UserRole.ADMIN]} permissions={['academics.manage_sessions', 'academics.manage_config']}><AcademicSetup /></RoleRoute>} />
-          <Route path="registration-status" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><RegistrationStatus /></RoleRoute>} />
+          <Route path="registration-status" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.REGISTRAR]}><RegistrationStatus /></RoleRoute>} />
           <Route path="exam-register" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><ExamRegister /></RoleRoute>} />
           <Route path="student-directory" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><StudentDirectory /></RoleRoute>} />
           <Route path="student-analytics" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><StudentAnalytics /></RoleRoute>} />
@@ -253,7 +253,7 @@ const AppRoutes = () => {
           <Route path="past-records" element={<RoleRoute allowed={[UserRole.ADMIN]}><PastRecordsImport /></RoleRoute>} />
           {/* Phase 4 — Onboarding, Guardian, Hostel */}
           <Route path="onboarding" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><StudentOnboarding /></RoleRoute>} />
-          <Route path="guardian" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD]}><GuardianDashboard /></RoleRoute>} />
+          <Route path="guardian" element={<RoleRoute allowed={[UserRole.ADMIN, UserRole.HOD, UserRole.GUARDIAN]}><GuardianDashboard /></RoleRoute>} />
           <Route path="hostels" element={<RoleRoute allowed={[UserRole.ADMIN]} permissions={['accommodation.manage_hostels', 'accommodation.manage_rooms', 'accommodation.manage_allocations']}><HostelManagement /></RoleRoute>} />
           {/* Phase 5 — GDPR Privacy */}
           <Route path="privacy" element={<PrivacySettings />} />

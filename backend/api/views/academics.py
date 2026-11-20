@@ -686,6 +686,8 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
         return qs.filter(student=profile)
 
     def get_permissions(self):
+        if self.action == 'completeness':
+            return [IsAdminOrHODOrRegistrar()]
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
         if self.action in ('create', 'finalize'):

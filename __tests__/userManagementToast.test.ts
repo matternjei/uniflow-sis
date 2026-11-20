@@ -21,12 +21,12 @@ function toasts(node: ts.Node) {
   return findNodes(node, ts.isCallExpression).filter((call) => call.expression.getText(source) === 'showToast');
 }
 
-function credentialsBranch() {
-  const branches = findNodes(source, ts.isIfStatement).filter(
-    (node) => node.expression.getText(source) === 'result.credentials.length > 0' && node.elseStatement,
+function creationReporter() {
+  const declaration = findNodes(source, ts.isVariableDeclaration).find(
+    node => node.name.getText(source) === 'reportCreationResult',
   );
-  expect(branches).toHaveLength(1);
-  return branches[0];
+  expect(declaration).toBeDefined();
+  return declaration!;
 }
 
 describe('admin user management cleanup', () => {
@@ -38,23 +38,16 @@ describe('admin user management cleanup', () => {
     expect(readdirSync(join(root, 'pages'))).not.toContain('UserManagement.tsx');
   });
 
-  it('uses a credential-free success toast at the actual single-user call site', () => {
-    const calls = toasts(credentialsBranch().thenStatement);
+  it('uses credential-free outcome counts in the shared toast', () => {
+    const calls = toasts(creationReporter());
     expect(calls).toHaveLength(1);
-    expect(calls[0].arguments.map((arg) => arg.getText(source))).toEqual([
-      '`User ${createdUser.name} created successfully with ID: ${createdUser.id}. Temporary password shown in the dialog.`',
-      "'success'",
-    ]);
-    expect(toasts(source).map((call) => call.getText(source)).join('\n')).not.toMatch(/\btempPassword\b/);
+    expect(calls[0].getText(source)).toContain('result.created');
+    expect(calls[0].getText(source)).toContain('skipped.length');
+    expect(toasts(source).map(call => call.getText(source)).join(' ')).not.toMatch(/\btempPassword\b/);
   });
 
-  it('preserves the existing-account message and the credential dialog wiring', () => {
-    const branch = credentialsBranch();
-    const calls = toasts(branch.elseStatement!);
-    expect(calls).toHaveLength(1);
-    expect(calls[0].getText(source)).toContain('Existing auth account was not changed.');
-    expect(branch.thenStatement.getText(source)).toContain('setCreatedCredentials(result.credentials)');
-
+  it('keeps confirmed credentials in the separate credential dialog', () => {
+    expect(creationReporter().getText(source)).toContain('setCreatedCredentials(result.credentials)');
     const modal = findNodes(source, ts.isJsxSelfClosingElement).find(
       (node) => node.tagName.getText(source) === 'TemporaryCredentialsModal',
     );

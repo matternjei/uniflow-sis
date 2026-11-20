@@ -16,7 +16,7 @@ import {
     fetchProgrammes,
 } from '../../services/dataService';
 import { adminResetUserPassword } from '../../services/firebaseService';
-import type { CreatedUserCredential } from '../../services/tempPassword';
+import type { CreatedUserCredential, BulkCreateUsersResult } from '../../services/tempPassword';
 import { useToast } from '../../components/Toast';
 import { Card, Button, Input, Select, Modal, ConfirmDialog } from '../../components/ui';
 import { extractErrorMessage } from '../../utils/errorMessages';
@@ -154,6 +154,25 @@ const UserManagement: React.FC = () => {
   if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD) {
     return <Navigate to="/" replace />;
   }
+
+  const reloadUsers = async () => {
+    const [students, staff] = await Promise.all([fetchStudents(), fetchStaffUsers()]);
+    const all = [...students, ...staff];
+    if (user && !all.some(u => u.id === user.id && u.role === user.role)) all.push(user);
+    setUsers(all);
+  };
+
+  const reportCreationResult = (result: BulkCreateUsersResult) => {
+    if (result.credentials.length > 0) setCreatedCredentials(result.credentials);
+    const skipped = result.skipped || [];
+    const unknown = (result.results || []).filter(r => r.status === 'unknown');
+    const details = skipped.map(r => `Row ${r.row}: ${r.reason}`);
+    if (result.orphanLogins?.length) details.push(`Login created but profile refused: ${result.orphanLogins.join(', ')}. Contact administration to remove the unused login.`);
+    if (unknown.length) details.push(`${unknown.length} outcome(s) unknown, reload to check.`);
+    if (result.unknownLogins?.length) details.push(`Login created, profile status unknown: ${result.unknownLogins.join(', ')}.`);
+    showToast(`${result.created} created, ${skipped.length} skipped. ${details.join(' ')}${result.credentials.length ? ' Temporary passwords shown in the dialog.' : ''}`,
+      unknown.length || (result.created > 0 && skipped.length > 0) ? 'warning' : result.created > 0 ? 'success' : 'error');
+  };
 
   // Handle incoming registration filter state
   useEffect(() => {
@@ -305,7 +324,7 @@ const UserManagement: React.FC = () => {
              const prefix = formData.role === UserRole.STUDENT ? 'S' : 'U';
              uniqueId = `${prefix}${Date.now().toString().slice(-6)}${Math.floor(Math.random() * 99)}`;
         }
-        if (users.some(u => u.id === uniqueId)) {
+        if (formData.role === UserRole.STUDENT && users.some(u => u.role === UserRole.STUDENT && u.id === uniqueId)) {
             showToast("Error: User ID already exists.", 'error');
             return;
         }
@@ -326,13 +345,11 @@ const UserManagement: React.FC = () => {
         }
         try {
             const result = await bulkCreateUsers([createdUser]);
-            setUsers(prev => [createdUser, ...prev]);
-            if (result.credentials.length > 0) {
-              setCreatedCredentials(result.credentials);
-              showToast(`User ${createdUser.name} created successfully with ID: ${createdUser.id}. Temporary password shown in the dialog.`, 'success');
-            } else {
-              showToast(`User ${createdUser.name} created successfully with ID: ${createdUser.id}. Existing auth account was not changed.`, 'success');
+            reportCreationResult(result);
+            try { await reloadUsers(); } catch {
+              showToast('Confirmed accounts are saved. User list could not be reloaded; reload before deleting.', 'warning');
             }
+            if (result.created === 0) return;
         } catch (err: unknown) {
             console.error('Failed to create user:', err);
             showToast(extractErrorMessage(err, 'Failed to create user. Please contact IT support.'), 'error');
@@ -383,9 +400,20 @@ const UserManagement: React.FC = () => {
         const delId = targetId || target?.id;
         if (!delId) return;
         try {
-          await SystemIntegrity.deleteStudentFullProfile(delId);
-          setUsers(prev => prev.filter(u => u.id !== delId));
-          showToast("User profile and all associated data deleted successfully.", 'success');
+          if (!target) throw new Error('User identity unavailable; reload before deleting.');
+          const result = await SystemIntegrity.deleteUserFullProfile(target);
+          setUsers(prev => prev.filter(u => !(u.id === target.id && u.role === target.role)));
+          if (result.reason === 'login_kept_shared_profile') {
+            showToast('Profile deleted. Login retained because another profile still uses it.', 'info');
+          } else if (result.reason === 'no_login_found') {
+            showToast('Profile deleted. No sign-in account was linked to it; if this person had a login, remove it in the Firebase console.', 'warning');
+          } else if (!result.authAccountRemoved) {
+            showToast(`Profile deleted. Login could not be removed; contact administration with UID ${result.firebaseUid || ''}.`, 'warning');
+          } else if (result.accountDeactivated) {
+            showToast('Staff member removed and login deleted. Their past records and course assignments are kept; reassign their courses.', 'success');
+          } else {
+            showToast('User profile and login deleted successfully.', 'success');
+          }
         } catch (error) {
           console.error('Delete failed:', error);
           showToast(extractErrorMessage(error, 'Failed to remove user. Please contact IT support.'), 'error');
@@ -592,11 +620,10 @@ const UserManagement: React.FC = () => {
       setIsProcessing(true);
       try {
           const result = await bulkCreateUsers(importPreview);
-          setUsers(prev => [...importPreview, ...prev]);
-          if (result.credentials.length > 0) {
-              setCreatedCredentials(result.credentials);
+          reportCreationResult(result);
+          try { await reloadUsers(); } catch {
+            showToast('Confirmed accounts are saved. User list could not be reloaded; reload before deleting.', 'warning');
           }
-          showToast(`Successfully imported ${importPreview.length} users. Temporary passwords generated for ${result.credentials.length} new auth accounts.`, 'success');
           setImportStep('IDLE');
           setImportPreview([]);
           setImportErrors([]);

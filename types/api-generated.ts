@@ -2887,7 +2887,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-}
+
+    "/api/v1/staff-profiles/bulk-create/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Staff profiles (tutors, HODs, admins). Admin CRUD, staff read own. */
+        post: operations["v1_staff_profiles_bulk_create_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
@@ -5468,6 +5486,61 @@ export interface components {
             readonly created_at: string;
             legacy_firestore_id?: string | null;
         };
+
+        BulkAccountRequest: {
+            users?: {
+                [key: string]: unknown;
+            }[];
+            students?: {
+                [key: string]: unknown;
+            }[];
+            staff?: {
+                [key: string]: unknown;
+            }[];
+            /** @default false */
+            dry_run: boolean;
+        };
+        BulkAccountResponse: {
+            created: number;
+            results: components["schemas"]["AccountRowResult"][];
+            skipped: components["schemas"]["AccountSkipped"][];
+            accepted: string[];
+        };
+        AccountRowResult: {
+            row: number;
+            input_id: string;
+            status: components["schemas"]["AccountRowResultStatusEnum"];
+            reason: string;
+            profile_pk: number | null;
+            firebase_uid: string;
+        };
+        /**
+         * @description * `accepted` - accepted
+         *     * `created` - created
+         *     * `skipped` - skipped
+         * @enum {string}
+         */
+        AccountRowResultStatusEnum: "accepted" | "created" | "skipped";
+        AccountSkipped: {
+            student_id?: string;
+            id: string;
+            row: number;
+            reason: string;
+        };
+        DeleteAccountResponse: {
+            deleted: boolean;
+            auth_account_removed: boolean;
+            account_deactivated?: boolean;
+            firebase_uid: string;
+            reason?: components["schemas"]["ReasonEnum"];
+        };
+        /**
+         * @description * `login_kept_shared_profile` - login_kept_shared_profile
+         *     * `auth_delete_failed` - auth_delete_failed
+         *     * `no_login_found` - no_login_found
+         * @enum {string}
+         */
+        ReasonEnum: "login_kept_shared_profile" | "auth_delete_failed" | "no_login_found";
     };
     responses: never;
     parameters: never;
@@ -13375,12 +13448,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No response body */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DeleteAccountResponse"];
+                };
             };
         };
     };
@@ -13546,12 +13620,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No response body */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DeleteAccountResponse"];
+                };
             };
         };
     };
@@ -13646,11 +13721,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": components["schemas"]["StudentProfile"];
-                "application/x-www-form-urlencoded": components["schemas"]["StudentProfile"];
-                "multipart/form-data": components["schemas"]["StudentProfile"];
+                "application/json": components["schemas"]["BulkAccountRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["BulkAccountRequest"];
+                "multipart/form-data": components["schemas"]["BulkAccountRequest"];
             };
         };
         responses: {
@@ -13659,7 +13734,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StudentProfile"];
+                    "application/json": components["schemas"]["BulkAccountResponse"];
                 };
             };
         };
@@ -14021,4 +14096,30 @@ export interface operations {
             };
         };
     };
-}
+
+    v1_staff_profiles_bulk_create_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BulkAccountRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["BulkAccountRequest"];
+                "multipart/form-data": components["schemas"]["BulkAccountRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkAccountResponse"];
+                };
+            };
+        };
+    };
+    }
