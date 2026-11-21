@@ -62,14 +62,19 @@ def test_audit_id_list_http(kind, large):
             status='SUBMITTED' if kind == 'dept' else 'PRINCIPAL_APPROVED' if kind == 'publish' else 'DEPT_APPROVED')
         ids.append(row.pk)
     requested = [str(pk) for pk in ids] if kind == 'dept' else ids
-    writer_ids = requested if kind == 'dept' else list(AcademicResult.objects.filter(pk__in=ids).values_list('pk', flat=True))
+    if kind == 'dept':
+        writer_ids = requested
+    else:
+        candidates = AcademicResult.objects.filter(id__in=ids)
+        candidates = (candidates.filter(status__in=['PRINCIPAL_APPROVED', 'APPROVED'])
+            if kind == 'publish' else candidates.filter(status='DEPT_APPROVED'))
+        writer_ids = list(candidates.order_by(*AcademicResult._meta.ordering).values_list('id', flat=True))
     route = 'dept-approve' if kind == 'dept' else 'publish' if kind == 'publish' else 'principal-approve'
     response = post(user, route, {'ids': requested})
     assert response.status_code == 200, response.data
     assert response.data['approved' if kind != 'publish' else 'published'] == len(ids)
     if kind in ('principal', 'auto'):
-        writer_ids = response.data['approved_ids']
-        assert set(writer_ids) == set(ids)
+        assert response.data['approved_ids'] == writer_ids
     action = 'RESULT_DEPT_APPROVED' if kind == 'dept' else 'RESULT_PUBLISHED' if kind == 'publish' else 'RESULT_PRINCIPAL_APPROVED'
     audit = AuditLog.objects.get(action=action)
     assert len(audit.entity_id) <= limit

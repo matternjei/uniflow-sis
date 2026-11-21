@@ -463,7 +463,8 @@ class TestPostgresConcurrency(TransactionTestCase):
         students, rows = self.cohort(60, self.offerings)
         expected = self.sequential_reference()
         publish_order = list(AcademicResult.objects.filter(id__in=[row.pk for row in rows],
-            status__in=['PRINCIPAL_APPROVED', 'APPROVED']).values_list('id', flat=True))
+            status__in=['PRINCIPAL_APPROVED', 'APPROVED'])
+            .order_by(*AcademicResult._meta.ordering).values_list('id', flat=True))
         calls = []
         original = GPAService.update_student_gpa
         def counted(service, *args, **kwargs):

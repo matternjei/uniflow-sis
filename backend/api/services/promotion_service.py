@@ -92,6 +92,7 @@ class PromotionService(BaseService):
         with transaction.atomic():
             locked = {student.pk: student for student in ResultService.lock_students(
                 pks=[row['student'].pk for row in plan if row['action'] in ('promote', 'standing')])}
+            duration_cache = self._programme_duration_cache()
             for row in plan:
                 student = row["student"]
                 if row['action'] in ('promote', 'standing'):
@@ -99,7 +100,7 @@ class PromotionService(BaseService):
                         skipped.append(student.student_id)
                         continue
                     student = locked[student.pk]
-                    row = self._student_plan_row(student, session)
+                    row = self._student_plan_row(student, session, duration_cache)
                 if row["action"] == "standing":
                     self._apply_standing(student, row)
                     skipped.append(student.student_id)
@@ -298,7 +299,8 @@ class PromotionService(BaseService):
         }
 
     def promote_student(
-        self, student: StudentProfile, academic_session_id: int
+        self, student: StudentProfile, academic_session_id: int, *,
+        duration_cache: dict[str, int] | None = None,
     ) -> dict:
         """Promote one student using the same rules as the batch service."""
         session = AcademicSession.objects.get(id=academic_session_id)
@@ -311,7 +313,7 @@ class PromotionService(BaseService):
                 .select_related("user")
                 .get(pk=student.pk)
             )
-            row = self._student_plan_row(locked, session)
+            row = self._student_plan_row(locked, session, duration_cache)
             if row["action"] == "standing":
                 self._apply_standing(locked, row)
                 row["student"] = locked
@@ -376,11 +378,12 @@ class PromotionService(BaseService):
         skipped: list[dict] = []
         candidates = list(qs.order_by('student_id'))
         locked = {student.pk: student for student in ResultService.lock_students(pks=[s.pk for s in candidates])}
+        duration_cache = self._programme_duration_cache()
         for candidate in candidates:
             if candidate.pk not in locked:
                 continue
             student = locked[candidate.pk]
-            row = self._student_plan_row(student, session)
+            row = self._student_plan_row(student, session, duration_cache)
             if row["action"] == "promote" and row.get("new_level") != to_level:
                 row = {
                     "student": student,
@@ -394,7 +397,7 @@ class PromotionService(BaseService):
                 skipped.append(self._public_skip(row))
                 continue
 
-            result = self.promote_student(student, academic_session_id)
+            result = self.promote_student(student, academic_session_id, duration_cache=duration_cache)
             if result["action"] == "promote":
                 promoted.append(student.student_id)
             else:
@@ -686,7 +689,8 @@ class PromotionService(BaseService):
         session: AcademicSession,
         duration_cache: dict[str, int] | None = None,
     ) -> dict:
-        duration_cache = duration_cache or self._programme_duration_cache()
+        if duration_cache is None:
+            duration_cache = self._programme_duration_cache()
         if student.status != "Active":
             return {
                 "student": student,
