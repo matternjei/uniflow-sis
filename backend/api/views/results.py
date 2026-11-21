@@ -3121,33 +3121,69 @@ class StudentTranscriptView(APIView):
                 'sort_key': (sequence, 1 if is_resit else 0),
             }
 
-        year_sem_results = defaultdict(lambda: defaultdict(list))
+        session_sem_results = defaultdict(lambda: defaultdict(list))
+        undated_results = []
         for result in student.published_results:
-            sem_id  = result.semester_id or ''
-            # Infer prog_year from history session match in sem_id (e.g., "2024_2025" in "2024_2025_1")
-            prog_year = 1
-            for h in student.history_list:
-                sess_prefix = f"{h.academic_session.start_year}_{h.academic_session.start_year + 1}"
-                if sess_prefix in sem_id:
-                    prog_year = h.programme_year
-                    break
-            year_sem_results[prog_year][sem_id].append(result)
+            sem_id = result.semester_id or ''
+            parts = str(sem_id).split('_')
+            session_start = None
+            if len(parts) >= 2 and re.fullmatch(r'\d{4}', parts[0], re.ASCII):
+                try:
+                    candidate = int(parts[0])
+                    if int(parts[1]) == candidate + 1:
+                        session_start = candidate
+                except ValueError:
+                    pass
+            if session_start is None:
+                undated_results.append(result)
+            else:
+                session_sem_results[session_start][sem_id].append(result)
+
+        dated_starts = sorted(session_sem_results)
+        if undated_results:
+            first_start = dated_starts[0] if dated_starts else None
+            for result in undated_results:
+                session_sem_results[first_start][result.semester_id or ''].append(result)
+
+        history_by_start = {h.academic_session.start_year: h for h in student.history_list}
+        anchors = {start: h.programme_year for start, h in history_by_start.items()}
+        if dated_starts:
+            last_start = dated_starts[-1]
+            if (last_start not in anchors and student.current_programme_year
+                    and not any(start > last_start for start in history_by_start)):
+                # The last published session is inferred to use the current year.
+                # Imported records may stop earlier; explicit history always wins.
+                anchors[last_start] = student.current_programme_year
+        anchor_starts = sorted(anchors)
+
+        def programme_year_for(start):
+            if start is None:
+                return 1
+            if start in anchors:
+                return anchors[start]
+            previous = next((year for year in reversed(anchor_starts) if year < start), None)
+            following = next((year for year in anchor_starts if year > start), None)
+            if previous is not None and following is not None:
+                before, after = anchors[previous], anchors[following]
+                # Hold the earlier year until the row recording a demotion.
+                return before if before > after else min(before + start - previous, after)
+            if following is not None:
+                return max(1, anchors[following] - (following - start))
+            if previous is not None:
+                return anchors[previous] + start - previous
+            return 1 + start - dated_starts[0]
 
         years_data = []
         cumulative_credits        = Decimal('0.0000')
         cumulative_gp_sum         = Decimal('0.0000')
         cumulative_credits_active = Decimal('0.0000')
 
-        for prog_year in sorted(year_sem_results.keys()):
-            sem_dict = year_sem_results[prog_year]
-            
-            # Find session label for this programme year
-            session_label_for_year = 'Unknown Session'
-            for h in student.history_list:
-                if h.programme_year == prog_year:
-                    session_label_for_year = h.academic_session.label
-                    break
-            if session_label_for_year == 'Unknown Session':
+        for start in dated_starts if dated_starts else session_sem_results:
+            sem_dict = session_sem_results[start]
+            prog_year = programme_year_for(start)
+            session_history = history_by_start.get(start)
+            session_label_for_year = session_history.academic_session.label if session_history else 'Unknown Session'
+            if session_label_for_year == 'Unknown Session' and start is not None:
                 for sem_id in sem_dict.keys():
                     parsed = parse_semester_id(sem_id)
                     if parsed['session_label'] != 'Unknown Session':

@@ -105,7 +105,7 @@ class PromotionService(BaseService):
                 _, created = StudentProgrammeYearHistory.objects.get_or_create(
                     student=student,
                     academic_session=session,
-                    defaults={"programme_year": new_year},
+                    defaults={"programme_year": student.current_programme_year},
                 )
                 if not created:
                     skipped.append(student.student_id)
@@ -315,7 +315,7 @@ class PromotionService(BaseService):
             _, created = StudentProgrammeYearHistory.objects.get_or_create(
                 student=locked,
                 academic_session=session,
-                defaults={"programme_year": new_year},
+                defaults={"programme_year": locked.current_programme_year},
             )
             if not created:
                 return self._public_plan_row({

@@ -68,7 +68,7 @@ function filterTranscript(
     ];
   }
 
-  return orderTranscript({ ...transcript, years: filteredYears }, { normalizeProgrammeYears: false });
+  return orderTranscript({ ...transcript, years: filteredYears });
 }
 
 // ── Component ────────────────────────────────────────────────────────────────
@@ -127,12 +127,13 @@ const ViewResult: React.FC = () => {
 
   const handleSaveCopy = async () => {
     if (!orderedTranscript) return;
-    const [yearNum] = selectedYearKey !== ALL ? selectedYearKey.split('|') : [];
+    const [yearNum, sessionLabel] = selectedYearKey !== ALL ? selectedYearKey.split('|') : [];
     await downloadResultSlip(
       orderedTranscript,
       orderedTranscript.studentName,
       yearNum ? Number(yearNum) : undefined,
       selectedSemester !== ALL ? selectedSemester : undefined,
+      sessionLabel,
     );
   };
 

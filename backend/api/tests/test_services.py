@@ -683,10 +683,10 @@ class PromotionServiceTests(TestCase):
 
         # History rows written.
         self.assertTrue(StudentProgrammeYearHistory.objects.filter(
-            student=self.s1, academic_session=self.session, programme_year=2
+            student=self.s1, academic_session=self.session, programme_year=1
         ).exists())
         self.assertTrue(StudentProgrammeYearHistory.objects.filter(
-            student=self.s2, academic_session=self.session, programme_year=3
+            student=self.s2, academic_session=self.session, programme_year=2
         ).exists())
 
         # Year-3 student already at programme cap (default 3) — excluded.

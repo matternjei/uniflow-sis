@@ -57,6 +57,7 @@ export async function downloadResultSlip(
     studentName: string,
     filteredYear?: number,
     filteredSemesterId?: string,
+    filteredSessionLabel?: string,
 ): Promise<void> {
     const { StudentResultSlipPDF } = await import('../components/pdf/StudentResultSlipPDF');
     const { auth } = await import('../firebaseConfig');
@@ -80,6 +81,7 @@ export async function downloadResultSlip(
             transcript,
             filteredYear: filteredYear ?? null,
             filteredSemesterId: filteredSemesterId ?? null,
+            filteredSessionLabel: filteredSessionLabel ?? null,
         }),
         filename,
     );
