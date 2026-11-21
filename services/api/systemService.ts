@@ -35,6 +35,7 @@ import type {
     AssessmentQuestion,
     AssessmentComponent,
     TutorAssessment,
+    TutorAssessmentRead,
     AcademicConfig,
     Announcement,
     AppNotification,
@@ -259,16 +260,16 @@ export async function submitTutorAssessment(assessment: Partial<TutorAssessment>
     return apiFetch<TutorAssessment>('/tutor-assessments/', { method: 'POST', body: JSON.stringify(assessment) });
 }
 
-export async function getStudentAssessments(studentId: string): Promise<TutorAssessment[]> {
-    return fetchList<TutorAssessment>(`/tutor-assessments/${qs({ student: studentId })}`);
+export async function getStudentAssessments(studentId: string): Promise<TutorAssessmentRead[]> {
+    return fetchList<TutorAssessmentRead>(`/tutor-assessments/${qs({ student: studentId })}`);
 }
 
-export async function getAllAssessments(): Promise<TutorAssessment[]> {
-    return fetchList<TutorAssessment>('/tutor-assessments/');
+export async function getAllAssessments(): Promise<TutorAssessmentRead[]> {
+    return fetchList<TutorAssessmentRead>('/tutor-assessments/');
 }
 
-export async function getAssessmentsForTutor(tutorId: string): Promise<TutorAssessment[]> {
-    return fetchList<TutorAssessment>(`/tutor-assessments/${qs({ tutor: tutorId })}`);
+export async function getAssessmentsForTutor(tutorId: string): Promise<TutorAssessmentRead[]> {
+    return fetchList<TutorAssessmentRead>(`/tutor-assessments/${qs({ tutor: tutorId })}`);
 }
 
 // ─── Departments ─────────────────────────────────────────────────────────────

@@ -1,12 +1,13 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { UserRole, TutorAssessment, AssessmentQuestion, User } from '../types';
+import { UserRole, TutorAssessmentRead, AssessmentQuestion, User } from '../types';
 import { fetchAllAssessments, fetchAssessmentsForTutor, fetchAssessmentConfig, fetchStaffUsers } from '../services/dataService';
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer, Tooltip as RechartsTooltip, Legend } from 'recharts';
 import { generateAssistantResponse } from '../services/geminiService';
 import { Navigate } from 'react-router-dom';
 import { PageHeader, Card, Badge } from '../components/ui';
+import { staffIdentityValues } from '../utils/staffIdentity';
 
 // Data Structures for Analysis
 interface TutorStats {
@@ -19,26 +20,11 @@ interface TutorStats {
     overallAverage: number;
 }
 
-const staffIdentityValues = (staff?: Partial<User> | null): string[] => {
-    if (!staff) return [];
-    return [
-        staff.id,
-        staff.authUid,
-        (staff as any).firebaseUid,
-        (staff as any).firebase_uid,
-        (staff as any).userId,
-        (staff as any).user_id,
-    ]
-        .map(value => value == null ? '' : String(value))
-        .flatMap(value => value.startsWith('local:') ? [value, value.slice(6)] : [value])
-        .filter(Boolean);
-};
-
 const TutorAnalytics: React.FC = () => {
     const { user } = useAuth();
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
-    const [assessments, setAssessments] = useState<TutorAssessment[]>([]);
+    const [assessments, setAssessments] = useState<TutorAssessmentRead[]>([]);
     const [questions, setQuestions] = useState<AssessmentQuestion[]>([]);
     const [currentSemester, setCurrentSemester] = useState<string>('1');
     const [stats, setStats] = useState<TutorStats[]>([]);

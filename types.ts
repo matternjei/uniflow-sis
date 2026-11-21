@@ -623,6 +623,19 @@ export interface TutorAssessment {
 }
 
 // Helper interface for the fixed star rating form (deprecated/legacy usage)
+export interface AnonymousTutorAssessment {
+  courseId: string;
+  tutorId: string;
+  semester: string;
+  year: number;
+  responses: Record<string, number | string>;
+  questionComments: Record<string, string>;
+  comments: string;
+  timestamp: string; // YYYY-MM-DD for teaching-staff reads
+}
+
+export type TutorAssessmentRead = TutorAssessment | AnonymousTutorAssessment;
+
 export interface TutorAssessmentRating {
   [key: string]: number;
 }

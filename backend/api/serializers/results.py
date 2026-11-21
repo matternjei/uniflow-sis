@@ -5,6 +5,9 @@ UniFlow SIS — Results domain serializers.
 from rest_framework import serializers
 from api.models import *  # noqa: F403
 from django.contrib.auth.models import User
+from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
 
 
 # ─── Academic Results ─────────────────────────────────────────────────────────
@@ -184,6 +187,29 @@ class TutorAssessmentSerializer(serializers.ModelSerializer):
         extra_kwargs = {
             'student': {'required': False},
         }
+
+
+class AnonymousTutorAssessmentSerializer(serializers.Serializer):
+    course_id = serializers.CharField(read_only=True)
+    tutor_id = serializers.CharField(read_only=True)
+    semester = serializers.CharField(read_only=True)
+    year = serializers.IntegerField(read_only=True)
+    responses = serializers.JSONField(read_only=True)
+    question_comments = serializers.JSONField(read_only=True)
+    comments = serializers.CharField(read_only=True)
+    timestamp = serializers.SerializerMethodField()
+
+    @extend_schema_field(OpenApiTypes.DATE)
+    def get_timestamp(self, obj):
+        return timezone.localdate(obj.timestamp).isoformat()
+
+
+class IdentifiedTutorAssessmentPageSerializer(serializers.Serializer):
+    """Schema for the unchanged Admin/student paginated representation."""
+    count = serializers.IntegerField()
+    next = serializers.URLField(allow_null=True)
+    previous = serializers.URLField(allow_null=True)
+    results = TutorAssessmentSerializer(many=True)
 
 
 

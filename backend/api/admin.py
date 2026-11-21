@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.apps import apps
 from django.utils.translation import gettext_lazy as _
-from api.models import StudentProfile, CourseRegistration, AcademicResult
+from api.models import StudentProfile, CourseRegistration, AcademicResult, TutorAssessment
 
 # 1. Custom Setup for Students
 @admin.register(StudentProfile)
@@ -43,6 +43,28 @@ class AcademicResultAdmin(admin.ModelAdmin):
     list_display = ('student', 'course_code', 'score', 'grade', 'status')
     list_filter = (ScoreRangeFilter, 'status', 'registration_type')
     search_fields = ('student__user__last_name', 'student__nmc_index_number', 'course_code')
+
+@admin.register(TutorAssessment)
+class TutorAssessmentAdmin(admin.ModelAdmin):
+    """Identified evaluation oversight is restricted to administrators."""
+    def _administrator(self, request):
+        return request.user.is_superuser or request.user.groups.filter(name='Admin').exists()
+
+    def has_module_permission(self, request):
+        return self._administrator(request) and super().has_module_permission(request)
+
+    def has_view_permission(self, request, obj=None):
+        return self._administrator(request) and super().has_view_permission(request, obj)
+
+    def has_change_permission(self, request, obj=None):
+        return self._administrator(request) and super().has_change_permission(request, obj)
+
+    def has_add_permission(self, request):
+        return self._administrator(request) and super().has_add_permission(request)
+
+    def has_delete_permission(self, request, obj=None):
+        return self._administrator(request) and super().has_delete_permission(request, obj)
+
 
 # 5. Auto-Register the rest of the tables
 for model in apps.get_models():

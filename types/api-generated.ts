@@ -5585,6 +5585,30 @@ export interface components {
             duplicates_found: number;
             errors: components["schemas"]["HistoricalImportError"][];
         };
+
+        TutorAssessmentListResponse: components["schemas"]["AnonymousTutorAssessment"][] | components["schemas"]["IdentifiedTutorAssessmentPage"];
+
+        AnonymousTutorAssessment: {
+            readonly course_id: string;
+            readonly tutor_id: string;
+            readonly semester: string;
+            readonly year: number;
+            readonly responses: unknown;
+            readonly question_comments: unknown;
+            readonly comments: string;
+            /** Format: date */
+            readonly timestamp: string;
+        };
+
+        /** @description Schema for the unchanged Admin/student paginated representation. */
+        IdentifiedTutorAssessmentPage: {
+            count: number;
+            /** Format: uri */
+            next: string | null;
+            /** Format: uri */
+            previous: string | null;
+            results: components["schemas"]["TutorAssessment"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -13826,7 +13850,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PaginatedTutorAssessmentList"];
+                    "application/json": components["schemas"]["TutorAssessmentListResponse"];
                 };
             };
         };

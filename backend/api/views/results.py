@@ -6,13 +6,16 @@ import csv
 import io
 import math
 import re
+import hashlib
+import hmac
+from django.conf import settings
 from collections import defaultdict
 
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
-from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError, NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from django.db.models import Q
@@ -26,7 +29,8 @@ from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
 from api.serializers.transcript import TranscriptResponseSerializer
 from api.serializers.historical_import import HistoricalImportRequestSerializer, HistoricalImportResponseSerializer
-from drf_spectacular.utils import extend_schema
+from api.serializers.results import AnonymousTutorAssessmentSerializer, IdentifiedTutorAssessmentPageSerializer
+from drf_spectacular.utils import extend_schema, PolymorphicProxySerializer
 from api.grade_service import compute_grade, compute_semester_gpa, compute_cgpa_at_semester
 from api.services.promotion_rules import resolve_programme_for_student
 from api.services.promotion_service import PromotionService
@@ -2606,6 +2610,42 @@ class TutorAssessmentViewSet(viewsets.ModelViewSet):
     """Student evaluations of tutors. Students create; admin reads all."""
     serializer_class = TutorAssessmentSerializer
 
+    def _is_anonymous_staff(self):
+        user = self.request.user
+        return _in_group(user, 'Tutor', 'HOD') and not _in_group(user, 'Admin')
+
+    def get_serializer_class(self):
+        if self.action == 'list' and self._is_anonymous_staff():
+            return AnonymousTutorAssessmentSerializer
+        return TutorAssessmentSerializer
+
+    @extend_schema(responses={200: PolymorphicProxySerializer(
+        component_name='TutorAssessmentListResponse',
+        serializers=[AnonymousTutorAssessmentSerializer(many=True), IdentifiedTutorAssessmentPageSerializer],
+        resource_type_field_name=None,
+        many=False,
+    )})
+    def list(self, request, *args, **kwargs):
+        if not self._is_anonymous_staff():
+            return super().list(request, *args, **kwargs)
+        # One materialized query, no author JOIN/deferred-field N+1, and no
+        # cross-request page boundaries. Consumers already fetch the full set.
+        queryset = self.filter_queryset(self.get_queryset()).select_related(None).only(
+            'id', 'course_id', 'tutor_id', 'semester', 'year',
+            'responses', 'question_comments', 'comments', 'timestamp',
+        )
+        secret = settings.SECRET_KEY.encode('utf-8')
+        records = sorted(queryset, key=lambda record: hmac.new(
+            secret, f'tutor-assessment:{record.pk}'.encode('utf-8'), hashlib.sha256,
+        ).digest())
+        return Response(self.get_serializer(records, many=True).data)
+
+    @extend_schema(responses=TutorAssessmentSerializer)
+    def retrieve(self, request, *args, **kwargs):
+        if self._is_anonymous_staff():
+            raise NotFound()
+        return super().retrieve(request, *args, **kwargs)
+
     def get_queryset(self):
         user = self.request.user
         queryset = TutorAssessment.objects.select_related('student')
@@ -2614,7 +2654,7 @@ class TutorAssessmentViewSet(viewsets.ModelViewSet):
             if tutor:
                 queryset = queryset.filter(tutor_id=tutor)
             student = self.request.query_params.get('student')
-            if student:
+            if student and _in_group(user, 'Admin'):
                 student_filter = (
                     Q(student__student_id__iexact=student) |
                     Q(student__firebase_uid__iexact=student)
@@ -2649,7 +2689,7 @@ class TutorAssessmentViewSet(viewsets.ModelViewSet):
             frontend gate matcher and the backend stay in sync.
         """
         user = self.request.user
-        is_staff_seed = _in_group(user, 'Admin', 'HOD')
+        is_staff_seed = _in_group(user, 'Admin')
 
         # 1. Window open?
         cfg = AssessmentConfig.objects.filter(is_active=True).order_by('-updated_at').first()
