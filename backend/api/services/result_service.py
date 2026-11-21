@@ -18,6 +18,7 @@ own `AuditLog` writes — we do not duplicate that here.
 from __future__ import annotations
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from api.models.results import AcademicResult
@@ -33,6 +34,11 @@ class ResultService(BaseService):
 
     def __init__(self):
         self.gpa_service = GPAService()
+
+    @staticmethod
+    def lock_students(*, pks=(), student_ids=()):
+        return list(StudentProfile.objects.select_for_update()
+                    .filter(Q(pk__in=pks) | Q(student_id__in=student_ids)).order_by('pk'))
 
     @staticmethod
     def lock_students_for_results(result_ids):

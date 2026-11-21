@@ -500,7 +500,13 @@ class GraduationRecordViewSet(viewsets.ModelViewSet):
         except (TypeError, ValueError):
             return Response({'detail': 'preview_student_ids must contain numeric student ids.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        students_by_pk = {student.pk: student for student in scoped.filter(pk__in=preview_ids)}
+        from api.services.result_service import ResultService
+        candidate_pks = list(scoped.filter(pk__in=preview_ids).values_list('pk', flat=True))
+        locked = ResultService.lock_students(pks=candidate_pks)
+        # Scope may change before a candidate lock is acquired. Once locked,
+        # recheck only this frozen set; never bring in an unlocked student.
+        allowed_pks = set(scoped.filter(pk__in=[student.pk for student in locked]).values_list('pk', flat=True))
+        students_by_pk = {student.pk: student for student in locked if student.pk in allowed_pks}
         for student_pk in preview_ids:
             student = students_by_pk.get(student_pk)
             if student is None:

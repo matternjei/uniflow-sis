@@ -30,6 +30,7 @@ from .automation_service import audit_system
 from .academic_completion_service import AcademicCompletionService
 from .base import BaseService
 from .email_service import send_promotion_email_task
+from .result_service import ResultService
 from .promotion_rules import (
     get_resolved_promotion_rules,
     get_resolved_promotion_rules_with_sources,
@@ -89,8 +90,16 @@ class PromotionService(BaseService):
         email_tasks: list[tuple[str, str, int]] = []
 
         with transaction.atomic():
+            locked = {student.pk: student for student in ResultService.lock_students(
+                pks=[row['student'].pk for row in plan if row['action'] in ('promote', 'standing')])}
             for row in plan:
                 student = row["student"]
+                if row['action'] in ('promote', 'standing'):
+                    if student.pk not in locked:
+                        skipped.append(student.student_id)
+                        continue
+                    student = locked[student.pk]
+                    row = self._student_plan_row(student, session)
                 if row["action"] == "standing":
                     self._apply_standing(student, row)
                     skipped.append(student.student_id)
@@ -349,6 +358,7 @@ class PromotionService(BaseService):
             )
         return self._public_plan_row(row)
 
+    @transaction.atomic
     def bulk_promote_filtered(
         self,
         academic_session_id: int,
@@ -364,7 +374,12 @@ class PromotionService(BaseService):
 
         promoted: list[str] = []
         skipped: list[dict] = []
-        for student in qs.order_by("student_id"):
+        candidates = list(qs.order_by('student_id'))
+        locked = {student.pk: student for student in ResultService.lock_students(pks=[s.pk for s in candidates])}
+        for candidate in candidates:
+            if candidate.pk not in locked:
+                continue
+            student = locked[candidate.pk]
             row = self._student_plan_row(student, session)
             if row["action"] == "promote" and row.get("new_level") != to_level:
                 row = {

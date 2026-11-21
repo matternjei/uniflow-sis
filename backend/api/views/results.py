@@ -232,6 +232,13 @@ BULK_UPLOAD_STATUS_ALLOWLIST = {
 }
 
 
+def _audit_id_list(ids):
+    values = [str(value) for value in ids]
+    joined = ','.join(values)
+    limit = AuditLog._meta.get_field('entity_id').max_length
+    return (joined, None) if len(joined) <= limit else ('batch', {'ids': values})
+
+
 def _bulk_upload_required_permissions(records):
     required = set()
     for rec in records:
@@ -1034,9 +1041,10 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         count = AcademicResult.objects.filter(
             id__in=ids, status='SUBMITTED'
         ).update(status='DEPT_APPROVED')
+        audit_entity, audit_extra = _audit_id_list(ids)
         AuditLog.objects.create(
             user_id=request.user.username, action='RESULT_DEPT_APPROVED',
-            entity_name='academic_results', entity_id=','.join(str(i) for i in ids),
+            entity_name='academic_results', entity_id=audit_entity, new_value=audit_extra,
             details=(
                 f'Dept approved {count} results'
                 + (f'; edited {edited} scores' if edited else '')
@@ -1093,10 +1101,11 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         approved_ids = list(eligible_qs.values_list('id', flat=True))
         count = eligible_qs.update(status='PRINCIPAL_APPROVED')
         skipped_ids = [i for i in ids if i not in set(approved_ids)]
+        audit_entity, audit_extra = _audit_id_list(approved_ids)
         AuditLog.objects.create(
             user_id=request.user.username, action='RESULT_PRINCIPAL_APPROVED',
             entity_name='academic_results',
-            entity_id=','.join(str(i) for i in approved_ids),
+            entity_id=audit_entity, new_value=audit_extra,
             details=f'Principal approved {count} results; skipped {len(skipped_ids)}',
         )
 
@@ -1114,7 +1123,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     action='AUTO_PUBLISH_ON_FINAL_APPROVAL',
                     task_name='auto_publish_on_final_approval',
                     entity_name='academic_results',
-                    entity_id=','.join(str(i) for i in auto_published_ids),
+                    entity_id=_audit_id_list(auto_published_ids)[0],
                     details=(
                         f'Auto-published {len(auto_published_ids)} result(s) '
                         f'immediately after principal approval.'
@@ -1152,10 +1161,11 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         published_ids = outcome['published']
         count = len(published_ids)
 
+        audit_entity, audit_extra = _audit_id_list(published_ids)
         AuditLog.objects.create(
             user_id=request.user.username, action='RESULT_PUBLISHED',
             entity_name='academic_results',
-            entity_id=','.join(str(i) for i in published_ids),
+            entity_id=audit_entity, new_value=audit_extra,
             details=f'Published {count} results',
         )
         return Response({'published': count, 'failed': outcome['failed']})
@@ -1217,6 +1227,24 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         updated = 0
         errors = []
 
+        from api.services.result_service import ResultService
+        pk_field = StudentProfile._meta.pk
+        id_field = StudentProfile._meta.get_field('student_id')
+        candidate_pks, candidate_ids = set(), set()
+        for rec in records:
+            if rec.get('student'):
+                try:
+                    candidate_pks.add(pk_field.get_prep_value(rec['student']))
+                except (ValueError, TypeError, OverflowError):
+                    # Per-record conversion below retains the existing error.
+                    pass
+            student_id_number = rec.get('student_id') or rec.get('student_id_number')
+            if student_id_number:
+                candidate_ids.add(id_field.get_prep_value(student_id_number))
+        locked_students = ResultService.lock_students(pks=candidate_pks, student_ids=candidate_ids)
+        students_by_pk = {student.pk: student for student in locked_students}
+        students_by_id = {student.student_id: student for student in locked_students}
+
         for i, rec in enumerate(records):
             # Resolve student: accept either PK (integer) or student_id (index string)
             student_pk = rec.get('student')
@@ -1224,13 +1252,10 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
 
             profile = None
             if student_pk:
-                try:
-                    profile = StudentProfile.objects.get(pk=student_pk)
-                except StudentProfile.DoesNotExist:
-                    pass
+                profile = students_by_pk.get(pk_field.get_prep_value(student_pk))
 
             if not profile and student_id_number:
-                profile = StudentProfile.objects.filter(student_id=student_id_number).first()
+                profile = students_by_id.get(id_field.get_prep_value(student_id_number))
 
             if not profile:
                 errors.append(f'Row {i+1}: Student not found (pk={student_pk}, id={student_id_number})')
