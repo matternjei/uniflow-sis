@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getFunctions, httpsCallableFromURL } from 'firebase/functions';
 import { functionUrls } from '../firebaseConfig';
-import { SCHOOL_ASSETS } from '../services/mockData';
+import { SCHOOL_ASSETS } from '../services/schoolBranding';
 
 const ForgotPassword: React.FC = () => {
   const [identifier, setIdentifier] = useState('');

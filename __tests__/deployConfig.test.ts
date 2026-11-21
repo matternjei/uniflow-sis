@@ -169,7 +169,10 @@ function checkFrontendMapping(
       requiredInterpolation(buildArgs[name], name);
     } else {
       const expression = '$' + '{' + name;
-      expect([expression + '}', expression + ':-}'], name).toContain(buildArgs[name]);
+      const supported = name === 'VITE_SCHOOL_STRICT'
+        ? [expression + ':-${UNIFLOW_SCHOOL_STRICT:-}}']
+        : [expression + '}', expression + ':-}'];
+      expect(supported, name).toContain(buildArgs[name]);
     }
   }
 }
@@ -269,8 +272,9 @@ describe('WP5 image and deployment configuration', () => {
       });
     }
     expect(compose.backend.environment).toMatchObject({
-      DJANGO_DEBUG: 'false', ALLOW_PROD_RESET: 'false', FRONTEND_BASE_URL: expect.stringMatching(/^https:\/\//),
+      DJANGO_DEBUG: 'false', ALLOW_PROD_RESET: 'false',
     });
+    requiredInterpolation(compose.backend.environment.FRONTEND_BASE_URL, 'FRONTEND_BASE_URL');
     for (const input of Object.values(databaseInputs)) requiredInterpolation(compose.db.environment[input], input);
     const internalHosts = ',localhost,127.0.0.1,backend';
     requiredInterpolation(compose.backend.environment.DJANGO_ALLOWED_HOSTS, 'DJANGO_ALLOWED_HOSTS', internalHosts);
@@ -292,8 +296,11 @@ describe('WP5 image and deployment configuration', () => {
     expect(names.size).toBe(23);
     expect(required.size).toBe(6);
     checkFrontendMapping(read('Dockerfile'), compose.frontend.build.args ?? {}, names, required);
+    const schoolNames = new Set(['NAME','SHORT_NAME','DISPLAY_NAME','SIGNOFF_NAME','FOOTER_NAME','SUBTITLE',
+      'ADDRESS','CONTACT','WEBSITE','EMAIL','HEAD','ACCOUNT_EMAIL_DOMAIN','STRICT'].map(key=>'VITE_SCHOOL_'+key));
+    checkFrontendMapping(read('Dockerfile'), compose.frontend.build.args ?? {}, schoolNames, new Set());
     const sample = new Set([...read('.env.prod.example').matchAll(/^([A-Z_]+)=/gm)].map((match) => match[1]));
-    for (const name of names) {
+    for (const name of new Set([...names,...schoolNames])) {
       if (!Object.hasOwn(literalFrontend, name)) expect(sample.has(name), name).toBe(true);
     }
   });
@@ -316,7 +323,13 @@ describe('WP5 image and deployment configuration', () => {
 
   it('sets body size in each serving nginx block and timeout in its API location', () => {
     checkNginx(read('nginx.conf'), '80');
-    checkNginx(read('nginx.conf.production'), '443 ssl');
+    const tlsTemplate = read('nginx.conf.production.template');
+    // Restrict substitution to the deployment domain; nginx variables stay literal.
+    const tls = tlsTemplate.replaceAll('${UNIFLOW_DOMAIN}', 'school.example');
+    expect(tls).toContain('$host');
+    expect(tls).toContain('$request_uri');
+    expect(tls).not.toContain('${UNIFLOW_DOMAIN}');
+    checkNginx(tls, '443 ssl');
     const fixture = 'server { listen 443 ssl; client_max_body_size 12M; location /api/ { proxy_read_timeout 120s; } }';
     expect(() => checkNginx(fixture, '443 ssl')).not.toThrow();
     expect(() => checkNginx(fixture.replace('location /api/', 'location /'), '443 ssl')).toThrow();

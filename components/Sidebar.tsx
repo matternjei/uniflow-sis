@@ -1,9 +1,10 @@
+import { useInstitution } from '../services/api/institutionService';
 import InitialsAvatar from './ui/InitialsAvatar';
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { UserRole, Student } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { SCHOOL_ASSETS } from '../services/mockData';
+import { SCHOOL_ASSETS } from '../services/schoolBranding';
 import { fetchActiveCoursesForEntry, formatActiveSession, subscribeToUnreadResultsCount } from '../services/dataService';
 import { Badge, HelpHint } from './ui';
 import FeatureGuard from './FeatureGuard';
@@ -92,6 +93,7 @@ const NavGroup: React.FC<NavGroupProps> = ({ title, icon, isExpanded, onToggle, 
 };
 
 const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, onDesktopCollapse }) => {
+  const branding = useInstitution();
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -247,7 +249,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
                className="w-11 h-11 object-contain"
              />
             <span className="text-2xl font-black leading-none tracking-tight text-brand-900 dark:text-white">
-              {SCHOOL_ASSETS.name}
+              {branding.shortName}
             </span>
             <button
               type="button"

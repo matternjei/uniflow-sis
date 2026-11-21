@@ -5,6 +5,16 @@ UniFlow SIS — System domain models.
 from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
+from django.conf import settings
+
+
+# Historical migrations import these names. Never rename or delete them.
+def school_name(): return settings.SCHOOL['NAME']
+def school_address(): return settings.SCHOOL['ADDRESS']
+def school_contact(): return settings.SCHOOL['CONTACT']
+def school_website(): return settings.SCHOOL['WEBSITE']
+def school_email(): return settings.SCHOOL['EMAIL']
+def school_head(): return settings.SCHOOL['HEAD']
 
 
 
@@ -115,14 +125,14 @@ class SystemFeatureFlag(models.Model):
 class InstitutionSettings(models.Model):
     """Singleton institution details used on official documents."""
 
-    name = models.CharField(max_length=200, default='NURSING TRAINING COLLEGE')
-    address = models.CharField(max_length=255, default='Bolgatanga')
-    contact = models.CharField(max_length=100, default='+233382097440')
-    website = models.CharField(max_length=150, default='ntcbolga.com')
-    email = models.EmailField(default='info@ntcbolga.com')
+    name = models.CharField(max_length=200, default=school_name)
+    address = models.CharField(max_length=255, default=school_address)
+    contact = models.CharField(max_length=100, default=school_contact)
+    website = models.CharField(max_length=150, default=school_website)
+    email = models.EmailField(default=school_email)
     head_of_institution = models.CharField(
         max_length=200,
-        default='MRS. WINIFRED PORSAA WONDONG',
+        default=school_head,
     )
     updated_at = models.DateTimeField(auto_now=True)
 

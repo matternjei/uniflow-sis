@@ -1,8 +1,2 @@
-
-// School branding configuration — not mock data
-export const SCHOOL_ASSETS = {
-  logoUrl: '/logo.jpeg',
-  logoFallback: '/logo.jpeg',
-  name: 'Bolga NTC',
-  schoolName: 'Nursing Training College, Bolgatanga'
-};
+// Compatibility export for school assets.
+export { SCHOOL_ASSETS } from './schoolBranding';

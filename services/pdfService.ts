@@ -2,6 +2,14 @@ import React from 'react';
 import type { TranscriptResponse } from '../types';
 import { AuditAction } from '../types';
 import { logAudit } from './auditService';
+import { getInstitution } from './api/institutionService';
+
+export async function renderInstitutionPDF(documentElement: React.ReactElement) {
+    const institution = await getInstitution();
+    const { pdf } = await import('@react-pdf/renderer');
+    const branded = React.cloneElement(documentElement as React.ReactElement<{institution: typeof institution}>, {institution});
+    return pdf(branded as React.ReactElement<import('@react-pdf/renderer').DocumentProps>).toBlob();
+}
 
 /**
  * Renders a @react-pdf/renderer Document element to a Blob and triggers
@@ -11,8 +19,7 @@ export async function downloadPDF(
     documentElement: React.ReactElement,
     filename: string,
 ): Promise<void> {
-    const { pdf } = await import('@react-pdf/renderer');
-    const blob = await pdf(documentElement).toBlob();
+    const blob = await renderInstitutionPDF(documentElement);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

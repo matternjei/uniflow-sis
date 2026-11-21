@@ -59,6 +59,7 @@ import { GRADE_POINTS, apiFetch, checkDjangoBackendHealth, fetchList, mapStaffUs
 import { getAcademicConfig, getCourseOfferings } from './academicService';
 import { getStudents } from './studentService';
 import { generateTemporaryPassword, type CreatedUserCredential, type BulkCreateUsersResult } from '../tempPassword';
+import { invalidateInstitution } from './institutionService';
 
 export { generateTemporaryPassword } from '../tempPassword';
 export type { CreatedUserCredential, BulkCreateUsersResult } from '../tempPassword';
@@ -192,10 +193,12 @@ export async function saveInstitutionSettings(
     settings: Partial<InstitutionSettings>,
 ): Promise<InstitutionSettings> {
     const current = await getInstitutionSettings();
-    return apiFetch<InstitutionSettings>(`/institution-settings/${current.id ?? 1}/`, {
+    const saved = await apiFetch<InstitutionSettings>(`/institution-settings/${current.id ?? 1}/`, {
         method: 'PATCH',
         body: JSON.stringify(settings),
     });
+    invalidateInstitution();
+    return saved;
 }
 
 export async function performActivityReset(): Promise<{ message: string }> {

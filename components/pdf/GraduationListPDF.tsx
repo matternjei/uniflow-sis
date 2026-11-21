@@ -1,3 +1,5 @@
+import type { InstitutionSettings } from '../../types';
+import { defaultInstitution } from '../../services/schoolBranding';
 import React from 'react';
 import {
     Document,
@@ -170,11 +172,12 @@ const styles = StyleSheet.create({
 });
 
 interface GraduationListPDFProps {
+    institution?: InstitutionSettings;
     records: GraduationRecord[];
     ceremonyYear?: number;
 }
 
-const GraduationListPDF: React.FC<GraduationListPDFProps> = ({ records, ceremonyYear }) => {
+const GraduationListPDF: React.FC<GraduationListPDFProps> = ({ records, ceremonyYear, institution = defaultInstitution }) => {
     const awardCounts = {
         Distinction: records.filter(r => r.award === 'Distinction').length,
         Merit: records.filter(r => r.award === 'Merit').length,
@@ -183,12 +186,12 @@ const GraduationListPDF: React.FC<GraduationListPDFProps> = ({ records, ceremony
     };
 
     return (
-        <Document title="Graduation List" author="Bolga NTC">
+        <Document title="Graduation List" author={institution.shortName}>
             <Page size="A4" style={styles.page}>
                 {/* Header */}
                 <View style={styles.header}>
-                    <Text style={styles.universityName}>Bolga NTC</Text>
-                    <Text style={styles.schoolName}>School of Nursing and Midwifery</Text>
+                    <Text style={styles.universityName}>{institution.shortName}</Text>
+                    <Text style={styles.schoolName}>{institution.subtitle}</Text>
                     <Text style={styles.docTitle}>Graduation List</Text>
                     {ceremonyYear && (
                         <Text style={styles.ceremony}>{ceremonyYear} Convocation Ceremony</Text>
@@ -259,7 +262,7 @@ const GraduationListPDF: React.FC<GraduationListPDFProps> = ({ records, ceremony
 
                 {/* Footer */}
                 <View style={styles.footer} fixed>
-                    <Text style={styles.footerText}>Bolga NTC — Graduation List</Text>
+                    <Text style={styles.footerText}>{institution.shortName} — Graduation List</Text>
                     <Text style={styles.footerText}>Generated: {new Date().toLocaleDateString('en-GB')}</Text>
                 </View>
             </Page>

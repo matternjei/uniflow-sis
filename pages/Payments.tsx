@@ -1,3 +1,5 @@
+import { useInstitution } from '../services/api/institutionService';
+import { renderInstitutionPDF } from '../services/pdfService';
 import React, { useState, useEffect, useCallback } from 'react';
 import PaystackPop from '@paystack/inline-js';
 import { useAuth } from '../context/AuthContext';
@@ -14,7 +16,6 @@ import {
     updateBillPayment,
 } from '../services/dataService';
 import { PaymentRecord, StudentBill, StudentBillItem, UserRole, SessionConfig, Student } from '../types';
-import { SCHOOL_ASSETS } from '../services/mockData';
 
 const PAYSTACK_KEY = import.meta.env.VITE_PAYSTACK_PUBLIC_KEY as string;
 const paystackMisconfigured = !PAYSTACK_KEY || PAYSTACK_KEY === 'your_key_here';
@@ -39,6 +40,7 @@ function formatTimestamp(ts: any): string {
 }
 
 const Payments: React.FC = () => {
+  const branding = useInstitution();
     const { user } = useAuth();
     const [transactions, setTransactions] = useState<PaymentRecord[]>([]);
     const [loadingTx, setLoadingTx] = useState(true);
@@ -422,13 +424,12 @@ const Payments: React.FC = () => {
                                         onClick={async (e) => {
                                             e.stopPropagation();
                                             const stu = user as Student;
-                                            const [{ pdf }, { default: PaymentReceiptPDF }] = await Promise.all([
-                                                import('@react-pdf/renderer'),
+                                            const [{ default: PaymentReceiptPDF }] = await Promise.all([
                                                 import('../components/pdf/PaymentReceiptPDF'),
                                             ]);
-                                            const blob = await pdf(
+                                            const blob = await renderInstitutionPDF(
                                                 <PaymentReceiptPDF
-                                                    schoolName={SCHOOL_ASSETS.schoolName}
+                                                    schoolName={branding.displayName || branding.name}
                                                     studentName={user?.name || ''}
                                                     studentId={stu?.studentId || user?.id || ''}
                                                     programme={(stu as any)?.programme || stu?.program}
@@ -439,7 +440,7 @@ const Payments: React.FC = () => {
                                                     description={tx.description}
                                                     method={tx.method}
                                                 />
-                                            ).toBlob();
+                                            );
                                             const url = URL.createObjectURL(blob);
                                             const a = document.createElement('a');
                                             a.href = url;

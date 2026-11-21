@@ -1,0 +1,20 @@
+import {it,expect,vi,afterEach} from 'vitest';
+import React from 'react';
+const mocks=vi.hoisted(()=>({fetch:vi.fn(),pdf:vi.fn((_document: React.ReactElement<any>)=>({toBlob:async()=>new Blob(['PDF'])}))}));
+vi.mock('../services/api/_shared',()=>({fetchList:mocks.fetch}));
+vi.mock('@react-pdf/renderer',()=>({pdf:mocks.pdf}));
+import {downloadPDF} from '../services/pdfService';
+afterEach(()=>{vi.unstubAllGlobals();vi.clearAllMocks();});
+it('shared download waits for institution and forwards resolved branding',async()=>{
+  let resolve!:(value:any)=>void;
+  mocks.fetch.mockReturnValue(new Promise(r=>{resolve=r;}));
+  const anchor={click:vi.fn(),href:'',download:''};
+  vi.stubGlobal('document',{createElement:()=>anchor,body:{appendChild:vi.fn(),removeChild:vi.fn()}});
+  vi.stubGlobal('URL',{createObjectURL:()=>'/pdf',revokeObjectURL:vi.fn()});
+  const pending=downloadPDF(React.createElement('test-document'),'test.pdf');
+  await new Promise(r=>setTimeout(r,20));
+  expect(mocks.pdf).not.toHaveBeenCalled();
+  resolve([{name:'Resolved School',shortName:'Resolved School'}]);
+  await pending;
+  expect(mocks.pdf.mock.calls[0][0].props.institution.name).toBe('Resolved School');
+});

@@ -1,4 +1,6 @@
 """Account lifecycle shared by student and staff administration."""
+from django.conf import settings as school_settings
+
 import logging
 from types import SimpleNamespace
 from uuid import uuid4
@@ -39,7 +41,7 @@ def bulk_accounts(request, kind, create_rows):
         row = rec.get('client_row', index)
         if not isinstance(row, int) or isinstance(row, bool) or row < 1:
             row = index
-        email = str(rec.get('email', input_id+'@ntcbolga.edu') or '').strip()
+        email = str(rec.get('email', input_id+'@'+school_settings.SCHOOL['ACCOUNT_EMAIL_DOMAIN']) or '').strip()
         uid = str(rec.get('firebase_uid') or rec.get('firebaseUid') or '').strip()
         outcome = dict(row=row, input_id=input_id, status='skipped', reason='', profile_pk=None, firebase_uid=uid)
         reason = ''

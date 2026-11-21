@@ -1,3 +1,4 @@
+import { useInstitution } from '../services/api/institutionService';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Navigate } from 'react-router-dom';
 import DOMPurify from 'dompurify';
@@ -103,6 +104,7 @@ const getCategoryColor = (cat: string): string => {
 // ============================================================================
 
 const NotificationLog: React.FC = () => {
+  const branding = useInstitution();
     const { user } = useAuth();
 
     if (user?.role !== UserRole.ADMIN) return <Navigate to="/" replace />;
@@ -592,7 +594,7 @@ const NotificationLog: React.FC = () => {
                                         type="email"
                                         value={compose.recipientEmail}
                                         onChange={e => setCompose(prev => ({ ...prev, recipientEmail: e.target.value }))}
-                                        placeholder="student@ntcbolga.edu"
+                                        placeholder={`student@${branding.accountEmailDomain}`}
                                     />
                                 )}
                                 {compose.recipientType === 'role' && (

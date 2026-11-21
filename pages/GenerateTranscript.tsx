@@ -1,3 +1,4 @@
+import { useInstitution } from '../services/api/institutionService';
 import InitialsAvatar from '../components/ui/InitialsAvatar';
 import React, { useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
@@ -17,6 +18,7 @@ import type { Student } from '../types';
  * and perform administrative actions like demotion.
  */
 const GenerateTranscript: React.FC = () => {
+  const branding = useInstitution();
   const { user } = useAuth();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
@@ -64,7 +66,10 @@ const GenerateTranscript: React.FC = () => {
     if (!orderedTranscript) return;
     setIsDownloading(true);
     try {
-      await downloadOfficialTranscript(orderedTranscript, orderedTranscript.studentName);
+      const latest = await refetchTranscript();
+      if (latest.error || !latest.data) throw latest.error ?? new Error('Transcript unavailable');
+      const freshTranscript = orderTranscript(latest.data);
+      await downloadOfficialTranscript(freshTranscript, freshTranscript.studentName);
     } catch (err) {
       showToast('Failed to generate PDF. Please try again.', 'error');
     } finally {
@@ -195,7 +200,7 @@ const GenerateTranscript: React.FC = () => {
                 <i className="fa-solid fa-file-export"></i>
                 <i className="fa-solid fa-shield-halved"></i>
              </div>
-             <p className="text-sm">Secure academic record portal governed by Bolga NTC regulations.</p>
+             <p className="text-sm">Secure academic record portal governed by {branding.shortName} regulations.</p>
           </div>
         </div>
       ) : isLoadingTranscript || !orderedTranscript ? (

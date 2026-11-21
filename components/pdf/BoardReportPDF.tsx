@@ -1,3 +1,5 @@
+import type { InstitutionSettings } from '../../types';
+import { defaultInstitution } from '../../services/schoolBranding';
 import React from 'react';
 import {
     Document,
@@ -206,15 +208,16 @@ function recomColor(r: string): string {
 }
 
 interface BoardReportPDFProps {
+    institution?: InstitutionSettings;
     report: AcademicBoardReport;
 }
 
-const BoardReportPDF: React.FC<BoardReportPDFProps> = ({ report }) => (
-    <Document title="Academic Board Report" author="Bolga NTC">
+const BoardReportPDF: React.FC<BoardReportPDFProps> = ({ report, institution = defaultInstitution }) => (
+    <Document title="Academic Board Report" author={institution.shortName}>
         <Page size="A4" orientation="landscape" style={styles.page}>
             {/* Header */}
             <View style={styles.titleBlock}>
-                <Text style={styles.universityName}>Bolga NTC — School of Nursing and Midwifery</Text>
+                <Text style={styles.universityName}>{institution.shortName} — {institution.subtitle}</Text>
                 <Text style={styles.docTitle}>Academic Board Report</Text>
                 <View style={styles.metaRow}>
                     <View>
@@ -323,7 +326,7 @@ const BoardReportPDF: React.FC<BoardReportPDFProps> = ({ report }) => (
 
             {/* Footer */}
             <View style={styles.footer} fixed>
-                <Text style={styles.footerText}>Bolga NTC — Academic Board Report</Text>
+                <Text style={styles.footerText}>{institution.shortName} — Academic Board Report</Text>
                 <Text style={styles.footerText}>
                     Generated: {new Date().toLocaleDateString('en-GB')} · CONFIDENTIAL
                 </Text>

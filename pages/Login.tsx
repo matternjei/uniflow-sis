@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
-import { SCHOOL_ASSETS } from '../services/mockData';
+import { SCHOOL_ASSETS } from '../services/schoolBranding';
 import { loginUser } from '../services/dataService';
 import { isWebAuthnSupported, authenticateWithPasskey } from '../services/webauthnService';
 import { useToast } from '../components/Toast';

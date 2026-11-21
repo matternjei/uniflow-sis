@@ -2,6 +2,8 @@
 Fee reminders: notify students with outstanding balances.
 Run weekly via cron: python manage.py fee_reminders
 """
+from django.conf import settings as school_settings
+
 
 from django.core.management.base import BaseCommand
 from django.utils import timezone
@@ -42,7 +44,7 @@ class Command(BaseCommand):
                         send_sms(
                             student.phone,
                             f'Dear {name}, you have an outstanding fee balance of GHS {amount:.2f}. '
-                            f'Please make payment to avoid holds on your account. — NTC Bolga'
+                            f'Please make payment to avoid holds on your account. — {school_settings.SCHOOL["SIGNOFF_NAME"]}'
                         )
                 count += 1
 

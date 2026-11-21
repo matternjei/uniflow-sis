@@ -1,3 +1,4 @@
+import { renderInstitutionPDF } from '../services/pdfService';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { UserRole, CourseOffering, AcademicResult, RegistrationType, SessionConfig, ResitMountRecord } from '../types';
@@ -646,11 +647,10 @@ const CourseRegistration: React.FC = () => {
       registrationType: RegistrationType.REGULAR | RegistrationType.TRAIL | RegistrationType.RESIT,
       filename: string,
   ) => {
-      const [{ pdf }, { default: CourseRegistrationPDF }] = await Promise.all([
-          import('@react-pdf/renderer'),
+      const [{ default: CourseRegistrationPDF }] = await Promise.all([
           import('../components/pdf/CourseRegistrationPDF'),
       ]);
-      const blob = await pdf(
+      const blob = await renderInstitutionPDF(
           <CourseRegistrationPDF
               studentName={user?.name || ''}
               studentId={user?.id || ''}
@@ -662,7 +662,7 @@ const CourseRegistration: React.FC = () => {
               registrationType={registrationType}
               date={new Date().toLocaleDateString('en-GB')}
           />
-      ).toBlob();
+      );
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

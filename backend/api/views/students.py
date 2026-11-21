@@ -1,6 +1,8 @@
 """
 UniFlow SIS — Students domain views.
 """
+from django.conf import settings as school_settings
+
 
 from api.services.account_service import bulk_accounts, destroy_account
 from drf_spectacular.utils import extend_schema
@@ -237,7 +239,7 @@ class StudentViewSet(viewsets.ModelViewSet):
             student_id = rec.get('student_id', '') or rec.get('studentId', '') or rec.get('id', '')
             if not student_id:
                 continue
-            email = rec.get('email', f'{student_id}@ntcbolga.edu')
+            email = rec.get('email', f'{student_id}@{school_settings.SCHOOL["ACCOUNT_EMAIL_DOMAIN"]}')
             name = rec.get('name', student_id)
             parts = name.split(' ', 1)
             first_name = parts[0]

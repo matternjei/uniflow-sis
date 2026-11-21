@@ -1933,7 +1933,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         level = int(row.get('level') or (400 if status_value == 'Alumni' else 100))
         programme_year = int(row.get('current_programme_year') or max(1, min(4, level // 100 if level >= 100 else 1)))
         return {
-            'email': (row.get('email') or f"{row['student_id'].lower()}@ntcbolga.edu").lower(),
+            'email': (row.get('email') or f"{row['student_id'].lower()}@{settings.SCHOOL['ACCOUNT_EMAIL_DOMAIN']}").lower(),
             'first_name': parts[0],
             'last_name': parts[1] if len(parts) > 1 else '',
             'status': status_value,

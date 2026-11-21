@@ -1,6 +1,8 @@
 """
 UniFlow SIS — System domain views.
 """
+from django.conf import settings as school_settings
+
 
 from collections import defaultdict
 
@@ -688,7 +690,7 @@ class StaffProfileViewSet(viewsets.ModelViewSet):
                 if department.hod_id:
                     skipped.append({'row': i + 1, 'id': staff_id, 'reason': f'{department.name} already has an HOD'})
                     continue
-            email = rec.get('email', f'{staff_id}@ntcbolga.edu')
+            email = rec.get('email', f'{staff_id}@{school_settings.SCHOOL["ACCOUNT_EMAIL_DOMAIN"]}')
             name = rec.get('name', staff_id)
             parts = name.split(' ', 1)
             first_name = parts[0]

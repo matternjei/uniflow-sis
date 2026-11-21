@@ -1,7 +1,7 @@
 # Redirect HTTP to HTTPS
 server {
     listen 80;
-    server_name ntcbolga.edu.gh;
+    server_name ${UNIFLOW_DOMAIN};
 
     # Let's Encrypt challenge
     location /.well-known/acme-challenge/ {
@@ -16,10 +16,10 @@ server {
 # HTTPS server
 server {
     listen 443 ssl;
-    server_name ntcbolga.edu.gh;
+    server_name ${UNIFLOW_DOMAIN};
 
-    ssl_certificate /etc/letsencrypt/live/ntcbolga.edu.gh/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/ntcbolga.edu.gh/privkey.pem;
+    ssl_certificate /etc/letsencrypt/live/${UNIFLOW_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${UNIFLOW_DOMAIN}/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_ciphers HIGH:!aNULL:!MD5;
 

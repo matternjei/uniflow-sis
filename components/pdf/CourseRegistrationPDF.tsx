@@ -1,3 +1,5 @@
+import type { InstitutionSettings } from '../../types';
+import { defaultInstitution } from '../../services/schoolBranding';
 import React from 'react';
 import {
     Document,
@@ -199,6 +201,7 @@ interface RegisteredCourse {
 }
 
 interface CourseRegistrationPDFProps {
+    institution?: InstitutionSettings;
     studentName: string;
     studentId: string;
     programme: string;
@@ -211,6 +214,7 @@ interface CourseRegistrationPDFProps {
 }
 
 const CourseRegistrationPDF: React.FC<CourseRegistrationPDFProps> = ({
+    institution = defaultInstitution,
     studentName,
     studentId,
     programme,
@@ -269,7 +273,7 @@ const CourseRegistrationPDF: React.FC<CourseRegistrationPDFProps> = ({
             <Page size="A4" style={styles.page}>
                 {/* Header */}
                 <View style={styles.header}>
-                    <Text style={styles.universityName}>Nursing Training College, Bolgatanga</Text>
+                    <Text style={styles.universityName}>{institution.displayName}</Text>
                     <Text style={styles.headerSubtitle}>Ministry of Health — Ghana Health Service</Text>
                     <Text style={styles.docTitle}>Course Registration Form</Text>
                 </View>
@@ -360,7 +364,7 @@ const CourseRegistrationPDF: React.FC<CourseRegistrationPDFProps> = ({
                 {/* Footer */}
                 <View style={styles.footer} fixed>
                     <Text style={styles.footerText}>Generated: {date}</Text>
-                    <Text style={styles.footerText}>NTC Bolgatanga — Student Information System</Text>
+                    <Text style={styles.footerText}>{institution.footerName} — Student Information System</Text>
                 </View>
             </Page>
         </Document>

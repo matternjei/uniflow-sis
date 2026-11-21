@@ -4,7 +4,7 @@ Hubtel SMS Gateway integration for Ghana.
 Configuration via environment variables:
   HUBTEL_CLIENT_ID     — Hubtel API client ID
   HUBTEL_CLIENT_SECRET — Hubtel API client secret
-  HUBTEL_SENDER_ID     — Sender name shown to recipients (e.g. "NTC Bolga")
+  HUBTEL_SENDER_ID     — Sender name shown to recipients (e.g. the school's short name)
 
 Set SMS_ENABLED=true to activate sending. When disabled, messages are logged but not sent.
 """
@@ -27,7 +27,7 @@ def _get_credentials() -> tuple[str, str, str]:
     return (
         getattr(settings, 'HUBTEL_CLIENT_ID', ''),
         getattr(settings, 'HUBTEL_CLIENT_SECRET', ''),
-        getattr(settings, 'HUBTEL_SENDER_ID', 'NTC Bolga'),
+        settings.HUBTEL_SENDER_ID,
     )
 
 

@@ -94,7 +94,8 @@ describe('WP7d real page download wiring', () => {
     const transcript=fixture([block(1,'2024/2025'),block(1,'2025/2026'),block(2,'2026/2027')]);
     const orderedTranscript=new Function('transcript','orderTranscript',pageFunction('GenerateTranscript.tsx','orderedTranscript'))(transcript,orderTranscript)();
     const downloadOfficialTranscript=vi.fn().mockResolvedValue(undefined);
-    const deps={orderedTranscript,setIsDownloading:vi.fn(),downloadOfficialTranscript,showToast:vi.fn()};
+    const refetchTranscript=vi.fn().mockResolvedValue({data:transcript,error:null});
+    const deps={orderedTranscript,refetchTranscript,orderTranscript,setIsDownloading:vi.fn(),downloadOfficialTranscript,showToast:vi.fn()};
     await new Function(...Object.keys(deps),pageFunction('GenerateTranscript.tsx','handleDownload'))(...Object.values(deps))();
     expect(downloadOfficialTranscript).toHaveBeenCalledOnce();
     expect(downloadOfficialTranscript.mock.calls[0][0].years.map((y:TranscriptYear)=>y.programmeYear)).toEqual([1,1,2]);

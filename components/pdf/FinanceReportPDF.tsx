@@ -1,3 +1,5 @@
+import type { InstitutionSettings } from '../../types';
+import { defaultInstitution } from '../../services/schoolBranding';
 import React from 'react';
 import {
     Document,
@@ -177,17 +179,18 @@ const styles = StyleSheet.create({
 });
 
 interface FinanceReportPDFProps {
+    institution?: InstitutionSettings;
     semesterId: string;
     summary: PaymentCollectionSummary | null;
     balances: OutstandingBalanceRow[];
 }
 
-const FinanceReportPDF: React.FC<FinanceReportPDFProps> = ({ semesterId, summary, balances }) => (
-    <Document title="Finance Collection Report" author="Bolga NTC">
+const FinanceReportPDF: React.FC<FinanceReportPDFProps> = ({ semesterId, summary, balances, institution = defaultInstitution }) => (
+    <Document title="Finance Collection Report" author={institution.shortName}>
         <Page size="A4" style={styles.page}>
             {/* Header */}
             <View style={styles.header}>
-                <Text style={styles.universityName}>Bolga NTC — Finance Office</Text>
+                <Text style={styles.universityName}>{institution.shortName} — Finance Office</Text>
                 <Text style={styles.docTitle}>Finance Collection Report</Text>
                 <View style={styles.metaRow}>
                     <View>
@@ -284,7 +287,7 @@ const FinanceReportPDF: React.FC<FinanceReportPDFProps> = ({ semesterId, summary
 
             {/* Footer */}
             <View style={styles.footer} fixed>
-                <Text style={styles.footerText}>Bolga NTC — Finance Report · CONFIDENTIAL</Text>
+                <Text style={styles.footerText}>{institution.shortName} — Finance Report · CONFIDENTIAL</Text>
                 <Text style={styles.footerText}>Generated: {new Date().toLocaleDateString('en-GB')}</Text>
             </View>
         </Page>

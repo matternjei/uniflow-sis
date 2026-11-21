@@ -1,3 +1,4 @@
+import { useInstitution } from '../../services/api/institutionService';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { User, UserRole, Student, Department, Programme } from '../../types';
 import { useAuth } from '../../context/AuthContext';
@@ -82,6 +83,7 @@ const TemporaryCredentialsModal: React.FC<{
 };
 
 const UserManagement: React.FC = () => {
+  const branding = useInstitution();
   const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -481,15 +483,15 @@ const UserManagement: React.FC = () => {
             return;
         }
         headers = "Name,Email,Index Number,Role,Department,Program,Date_of_Birth (YYYY-MM-DD),Admission Number,National ID,Sex (MALE/FEMALE),Address,Sponsor Type,Admission Year,NMC Index Number";
-        sampleRow = `"Doe, John",john.doe@ntcbolga.edu,2024001,STUDENT,Nursing,"${selectedProgramForTemplate}",2000-01-31,ADM/2024/001,,FEMALE,,GOVERNMENT,2024,`;
+        sampleRow = `"Doe, John",john.doe@${branding.accountEmailDomain},2024001,STUDENT,Nursing,"${selectedProgramForTemplate}",2000-01-31,ADM/2024/001,,FEMALE,,GOVERNMENT,2024,`;
         break;
       case 'TUTOR':
         headers = "Name,Email,Staff ID,Role,Department,Sex (MALE/FEMALE)";
-        sampleRow = `"Smith, Jane",jane.smith@ntcbolga.edu,,TUTOR,Midwifery,FEMALE`;
+        sampleRow = `"Smith, Jane",jane.smith@${branding.accountEmailDomain},,TUTOR,Midwifery,FEMALE`;
         break;
       case 'HOD':
         headers = "Name,Email,Staff ID,Role,Department,Sex (MALE/FEMALE)";
-        sampleRow = `"Grant, Alan",alan.grant@ntcbolga.edu,,HOD,Public Health,MALE`;
+        sampleRow = `"Grant, Alan",alan.grant@${branding.accountEmailDomain},,HOD,Public Health,MALE`;
         break;
     }
     const csvContent = `data:text/csv;charset=utf-8,${headers}\n${sampleRow}`;

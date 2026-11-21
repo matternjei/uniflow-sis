@@ -21,13 +21,13 @@ class EmailService(BaseService):
         course_name: str,
         grade: str,
     ) -> None:
-        subject = "Your Result Has Been Published — NTC Bolga"
+        subject = f"Your Result Has Been Published — {settings.SCHOOL['SIGNOFF_NAME']}"
         message = (
             f"Dear {student_name},\n\n"
             f"Your result for {course_name} has been published.\n"
             f"Grade: {grade}\n\n"
             f"Log in to view your full result: {settings.FRONTEND_BASE_URL}\n\n"
-            f"NTC Bolga Academic Office"
+            f"{settings.SCHOOL['SIGNOFF_NAME']} Academic Office"
         )
         try:
             send_mail(
@@ -50,13 +50,13 @@ class EmailService(BaseService):
         student_name: str,
         new_level: int,
     ) -> None:
-        subject = "Academic Promotion — NTC Bolga"
+        subject = f"Academic Promotion — {settings.SCHOOL['SIGNOFF_NAME']}"
         message = (
             f"Dear {student_name},\n\n"
             f"Congratulations. You have been promoted to Level {new_level}.\n\n"
             f"Log in to register for your new semester: "
             f"{settings.FRONTEND_BASE_URL}\n\n"
-            f"NTC Bolga Academic Office"
+            f"{settings.SCHOOL['SIGNOFF_NAME']} Academic Office"
         )
         try:
             send_mail(

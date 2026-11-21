@@ -1305,6 +1305,12 @@ export interface GradeScaleRow {
 }
 
 export interface InstitutionSettings {
+  shortName?: string;
+  displayName?: string;
+  signoffName?: string;
+  footerName?: string;
+  subtitle?: string;
+  accountEmailDomain?: string;
   id?: number;
   name: string;
   address: string;
