@@ -42,6 +42,181 @@ export interface paths {
         patch: operations["v1_academic_config_partial_update"];
         trace?: never;
     };
+    "/api/v1/academic-config/{id}/late-registration-mode/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Academic year/semester settings. Admin writes, all read. */
+        post: operations["v1_academic_config_late_registration_mode_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/academic-config/current/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Return the single active AcademicConfig. */
+        get: operations["v1_academic_config_current_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/academic-config/latest/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Return the most recent AcademicConfig regardless of is_open state. */
+        get: operations["v1_academic_config_latest_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/academic-sessions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description /api/v1/academic-sessions/
+         *
+         *     GET (list + retrieve) — any authenticated user. Used by SessionSelect.
+         *     POST (create) — admin only. P2a Academic Years card surfaces this for
+         *     in-app session creation; HODs see the list but cannot add new years.
+         *
+         *     PUT / PATCH / DELETE are intentionally disabled — edit-by-label is
+         *     risky given downstream Semester foreign keys, and delete would cascade
+         *     catastrophically. Sessions are append-only from the SIS app's
+         *     perspective; legacy-fixup edits still go through Django admin.
+         */
+        get: operations["v1_academic_sessions_list"];
+        put?: never;
+        /**
+         * @description /api/v1/academic-sessions/
+         *
+         *     GET (list + retrieve) — any authenticated user. Used by SessionSelect.
+         *     POST (create) — admin only. P2a Academic Years card surfaces this for
+         *     in-app session creation; HODs see the list but cannot add new years.
+         *
+         *     PUT / PATCH / DELETE are intentionally disabled — edit-by-label is
+         *     risky given downstream Semester foreign keys, and delete would cascade
+         *     catastrophically. Sessions are append-only from the SIS app's
+         *     perspective; legacy-fixup edits still go through Django admin.
+         */
+        post: operations["v1_academic_sessions_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/academic-sessions/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description /api/v1/academic-sessions/
+         *
+         *     GET (list + retrieve) — any authenticated user. Used by SessionSelect.
+         *     POST (create) — admin only. P2a Academic Years card surfaces this for
+         *     in-app session creation; HODs see the list but cannot add new years.
+         *
+         *     PUT / PATCH / DELETE are intentionally disabled — edit-by-label is
+         *     risky given downstream Semester foreign keys, and delete would cascade
+         *     catastrophically. Sessions are append-only from the SIS app's
+         *     perspective; legacy-fixup edits still go through Django admin.
+         */
+        get: operations["v1_academic_sessions_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/academic-sessions/{id}/bypass-attendance-check/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description /api/v1/academic-sessions/
+         *
+         *     GET (list + retrieve) — any authenticated user. Used by SessionSelect.
+         *     POST (create) — admin only. P2a Academic Years card surfaces this for
+         *     in-app session creation; HODs see the list but cannot add new years.
+         *
+         *     PUT / PATCH / DELETE are intentionally disabled — edit-by-label is
+         *     risky given downstream Semester foreign keys, and delete would cascade
+         *     catastrophically. Sessions are append-only from the SIS app's
+         *     perspective; legacy-fixup edits still go through Django admin.
+         */
+        post: operations["v1_academic_sessions_bypass_attendance_check_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/academic-sessions/{id}/resit-window/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description /api/v1/academic-sessions/
+         *
+         *     GET (list + retrieve) — any authenticated user. Used by SessionSelect.
+         *     POST (create) — admin only. P2a Academic Years card surfaces this for
+         *     in-app session creation; HODs see the list but cannot add new years.
+         *
+         *     PUT / PATCH / DELETE are intentionally disabled — edit-by-label is
+         *     risky given downstream Semester foreign keys, and delete would cascade
+         *     catastrophically. Sessions are append-only from the SIS app's
+         *     perspective; legacy-fixup edits still go through Django admin.
+         */
+        post: operations["v1_academic_sessions_resit_window_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/announcements/": {
         parameters: {
             query?: never;
@@ -81,10 +256,24 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Flexible assessment components per mount. Admin/HOD write, tutor+ read. */
+        /**
+         * @description Flexible assessment components per mount.
+         *
+         *     Read: any authenticated user.
+         *     Write: Admin/HOD unrestricted; Tutor only for mounts they are assigned to
+         *     (so the tutor-side result-entry page can persist quiz/midsem/exam maxes
+         *     alongside the scores).
+         */
         get: operations["v1_assessment_components_list"];
         put?: never;
-        /** @description Flexible assessment components per mount. Admin/HOD write, tutor+ read. */
+        /**
+         * @description Flexible assessment components per mount.
+         *
+         *     Read: any authenticated user.
+         *     Write: Admin/HOD unrestricted; Tutor only for mounts they are assigned to
+         *     (so the tutor-side result-entry page can persist quiz/midsem/exam maxes
+         *     alongside the scores).
+         */
         post: operations["v1_assessment_components_create"];
         delete?: never;
         options?: never;
@@ -99,16 +288,44 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Flexible assessment components per mount. Admin/HOD write, tutor+ read. */
+        /**
+         * @description Flexible assessment components per mount.
+         *
+         *     Read: any authenticated user.
+         *     Write: Admin/HOD unrestricted; Tutor only for mounts they are assigned to
+         *     (so the tutor-side result-entry page can persist quiz/midsem/exam maxes
+         *     alongside the scores).
+         */
         get: operations["v1_assessment_components_retrieve"];
-        /** @description Flexible assessment components per mount. Admin/HOD write, tutor+ read. */
+        /**
+         * @description Flexible assessment components per mount.
+         *
+         *     Read: any authenticated user.
+         *     Write: Admin/HOD unrestricted; Tutor only for mounts they are assigned to
+         *     (so the tutor-side result-entry page can persist quiz/midsem/exam maxes
+         *     alongside the scores).
+         */
         put: operations["v1_assessment_components_update"];
         post?: never;
-        /** @description Flexible assessment components per mount. Admin/HOD write, tutor+ read. */
+        /**
+         * @description Flexible assessment components per mount.
+         *
+         *     Read: any authenticated user.
+         *     Write: Admin/HOD unrestricted; Tutor only for mounts they are assigned to
+         *     (so the tutor-side result-entry page can persist quiz/midsem/exam maxes
+         *     alongside the scores).
+         */
         delete: operations["v1_assessment_components_destroy"];
         options?: never;
         head?: never;
-        /** @description Flexible assessment components per mount. Admin/HOD write, tutor+ read. */
+        /**
+         * @description Flexible assessment components per mount.
+         *
+         *     Read: any authenticated user.
+         *     Write: Admin/HOD unrestricted; Tutor only for mounts they are assigned to
+         *     (so the tutor-side result-entry page can persist quiz/midsem/exam maxes
+         *     alongside the scores).
+         */
         patch: operations["v1_assessment_components_partial_update"];
         trace?: never;
     };
@@ -119,10 +336,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Tutor assessment configuration per semester. Admin writes, all read. */
+        /** @description Tutor assessment configuration per semester. Admin/HOD write, all read. */
         get: operations["v1_assessment_config_list"];
         put?: never;
-        /** @description Tutor assessment configuration per semester. Admin writes, all read. */
+        /** @description Tutor assessment configuration per semester. Admin/HOD write, all read. */
         post: operations["v1_assessment_config_create"];
         delete?: never;
         options?: never;
@@ -137,16 +354,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Tutor assessment configuration per semester. Admin writes, all read. */
+        /** @description Tutor assessment configuration per semester. Admin/HOD write, all read. */
         get: operations["v1_assessment_config_retrieve"];
-        /** @description Tutor assessment configuration per semester. Admin writes, all read. */
+        /** @description Tutor assessment configuration per semester. Admin/HOD write, all read. */
         put: operations["v1_assessment_config_update"];
         post?: never;
-        /** @description Tutor assessment configuration per semester. Admin writes, all read. */
+        /** @description Tutor assessment configuration per semester. Admin/HOD write, all read. */
         delete: operations["v1_assessment_config_destroy"];
         options?: never;
         head?: never;
-        /** @description Tutor assessment configuration per semester. Admin writes, all read. */
+        /** @description Tutor assessment configuration per semester. Admin/HOD write, all read. */
         patch: operations["v1_assessment_config_partial_update"];
         trace?: never;
     };
@@ -157,11 +374,83 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Class attendance records. Students read own; tutor+ CRUD. */
+        /** @description Class attendance records. Students read own; staff create today's rows only. */
         get: operations["v1_attendance_list"];
         put?: never;
-        /** @description Class attendance records. Students read own; tutor+ CRUD. */
+        /** @description Class attendance records. Students read own; staff create today's rows only. */
         post: operations["v1_attendance_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attendance-corrections/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Correction requests for immutable attendance records. */
+        get: operations["v1_attendance_corrections_list"];
+        put?: never;
+        /** @description Correction requests for immutable attendance records. */
+        post: operations["v1_attendance_corrections_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attendance-corrections/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Correction requests for immutable attendance records. */
+        get: operations["v1_attendance_corrections_retrieve"];
+        /** @description Correction requests for immutable attendance records. */
+        put: operations["v1_attendance_corrections_update"];
+        post?: never;
+        /** @description Correction requests for immutable attendance records. */
+        delete: operations["v1_attendance_corrections_destroy"];
+        options?: never;
+        head?: never;
+        /** @description Correction requests for immutable attendance records. */
+        patch: operations["v1_attendance_corrections_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/attendance-corrections/{id}/approve/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Correction requests for immutable attendance records. */
+        post: operations["v1_attendance_corrections_approve_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attendance-corrections/{id}/reject/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Correction requests for immutable attendance records. */
+        post: operations["v1_attendance_corrections_reject_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -175,16 +464,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Class attendance records. Students read own; tutor+ CRUD. */
+        /** @description Class attendance records. Students read own; staff create today's rows only. */
         get: operations["v1_attendance_retrieve"];
-        /** @description Class attendance records. Students read own; tutor+ CRUD. */
+        /** @description Class attendance records. Students read own; staff create today's rows only. */
         put: operations["v1_attendance_update"];
         post?: never;
-        /** @description Class attendance records. Students read own; tutor+ CRUD. */
+        /** @description Class attendance records. Students read own; staff create today's rows only. */
         delete: operations["v1_attendance_destroy"];
         options?: never;
         head?: never;
-        /** @description Class attendance records. Students read own; tutor+ CRUD. */
+        /** @description Class attendance records. Students read own; staff create today's rows only. */
         patch: operations["v1_attendance_partial_update"];
         trace?: never;
     };
@@ -214,7 +503,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description POST /api/attendance/debarment-check/ — check and apply debarments. */
+        /**
+         * @description POST /api/attendance/debarment-check/ — check and apply debarments.
+         *
+         *     Codex round-5 F22: tutors may only debar on their own offerings.
+         */
         post: operations["v1_attendance_debarment_check_create"];
         delete?: never;
         options?: never;
@@ -229,8 +522,31 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description GET /api/attendance/summary/?course=<id> — per-student totals. */
+        /**
+         * @description GET /api/attendance/summary/?course=<id> — per-student totals.
+         *
+         *     Codex round-5 F21: restricted to staff. Students must not enumerate
+         *     cohort-wide attendance aggregates; their own attendance is already
+         *     visible through list/retrieve.
+         */
         get: operations["v1_attendance_summary_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attendance/today/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Class attendance records. Students read own; staff create today's rows only. */
+        get: operations["v1_attendance_today_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -265,6 +581,139 @@ export interface paths {
         get: operations["v1_audit_logs_retrieve"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/local-login/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Local-only password bridge for browser E2E when Firebase Auth is offline.
+         *     Disabled in production and unless LOCAL_PASSWORD_AUTH_ENABLED is true.
+         */
+        post: operations["v1_auth_local_login_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/resolve-email/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description GET /api/v1/auth/resolve-email/?identifier=<id>
+         *     Unauthenticated endpoint used during login to map a short identifier
+         *     (student_id, staff user_doc_id) to an email address.
+         *     Returns {"email": "..."} on success or 404.
+         *
+         *     Only student_id / user_doc_id are accepted. The prior email-lookup branch
+         *     was removed because it let any caller confirm whether an arbitrary email
+         *     was registered, which is an enumeration oracle. A caller who already has
+         *     the email can use Firebase sign-in directly.
+         */
+        get: operations["v1_auth_resolve_email_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automation/apply-debarment/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description POST /api/v1/automation/apply-debarment/  body: {dry_run?: bool}. */
+        post: operations["v1_automation_apply_debarment_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automation/bulk-clearance/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description POST /api/v1/automation/bulk-clearance/   body: {dry_run?: bool}.
+         *
+         *     Initiates clearance for every active, final-year student that doesn't
+         *     already have a ClearanceRecord, and pre-clears offices the student has
+         *     no outstanding blocker for (no hold / no unpaid bill).
+         */
+        post: operations["v1_automation_bulk_clearance_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automation/generate-trails/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description POST /api/v1/automation/generate-trails/
+         *
+         *     Body: {source_semester_id, target_semester_id, target_venue?, target_date?, dry_run?}
+         *     Identifies PUBLISHED failed results in the source semester and creates
+         *     ResitMount + ResitRegistration rows for each in the target semester.
+         */
+        post: operations["v1_automation_generate_trails_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automation/recalc-gpa/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description POST /api/v1/automation/recalc-gpa/  body: {semester_id, student_ids?: [str]}.
+         *
+         *     Recomputes per-student GPA + GpaSnapshot for the given semester. If
+         *     ``student_ids`` is omitted, every active student with results in that
+         *     semester is recalculated.
+         */
+        post: operations["v1_automation_recalc_gpa_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -781,8 +1230,15 @@ export interface paths {
         get: operations["v1_course_offerings_list"];
         put?: never;
         /**
-         * @description /api/course-offerings/
-         *     Mounted course offerings per semester.
+         * @description Upsert: if (course, semester, year, level) already exists, update it.
+         *
+         *     HOD department scoping (Admins bypass) is enforced before any write.
+         *     Every create/update emits an AuditLog row and the response carries a
+         *     ``mount_meta`` block so the frontend can distinguish overwrites.
+         *
+         *     Race-safe: concurrent POSTs for the same key land on the unique
+         *     constraint, the loser catches IntegrityError and falls through to the
+         *     update branch instead of surfacing a 500.
          */
         post: operations["v1_course_offerings_create"];
         delete?: never;
@@ -909,6 +1365,102 @@ export interface paths {
          *     Course catalog CRUD.
          */
         patch: operations["v1_courses_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/dashboard/earlier-completion/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_dashboard_earlier_completion_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/graduation-eligible/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_dashboard_graduation_eligible_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/level-counts/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_dashboard_level_counts_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/programme-counts/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_dashboard_programme_counts_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/student-analytics/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_dashboard_student_analytics_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/student-analytics/export/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_dashboard_student_analytics_export_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/departments/": {
@@ -1189,7 +1741,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Adjust amounts for multiple fee items at once. */
+        /**
+         * @description Adjust amounts for multiple fee items at once.
+         *
+         *     Each adjustment is validated up-front; a single bad row aborts the
+         *     entire batch via the atomic wrapper so partial application cannot
+         *     leave the fee catalogue inconsistent.
+         */
         post: operations["v1_fees_bulk_adjust_create"];
         delete?: never;
         options?: never;
@@ -1238,7 +1796,16 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Save a GPA snapshot and update the student's GPA/CGPA. */
+        /**
+         * @description Save a GPA snapshot and update the student's GPA/CGPA.
+         *
+         *     Codex round-5 finding F26 — hardened:
+         *     - select_for_update on the StudentProfile row to serialize concurrent
+         *       snapshot writes (folds F10 for this endpoint).
+         *     - Sanity bounds: semester_gpa and cgpa clamped to [0, 4]. credits
+         *       bounded to [0, 999] to catch accidental negatives.
+         *     - AuditLog entry recording before/after GPA/CGPA + actor.
+         */
         post: operations["v1_gpa_snapshots_save_snapshot_create"];
         delete?: never;
         options?: never;
@@ -1276,6 +1843,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["v1_graduation_records_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/graduation-records/bulk-graduate/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["v1_graduation_records_bulk_graduate_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/graduation-records/check-eligibility/": {
@@ -1374,8 +1957,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Heartbeat endpoint for the frontend to verify connectivity. */
+        /** @description Public liveness endpoint. Detailed diagnostics are kept off this route. */
         get: operations["v1_health_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/health/diagnostics/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Authenticated operational diagnostics for database, Redis, and SMTP. */
+        get: operations["v1_health_diagnostics_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1440,7 +2040,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Check if a student has holds blocking a specific action. */
+        /**
+         * @description Check if a student has holds blocking a specific action.
+         *
+         *     Non-staff callers may only query their own student_id — otherwise any
+         *     authenticated student could enumerate holds (and their reasons) for
+         *     other students.
+         */
         get: operations["v1_holds_check_actions_retrieve"];
         put?: never;
         post?: never;
@@ -1457,10 +2063,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description CRUD for hostels. */
+        /**
+         * @description CRUD for hostels.
+         *
+         *     Codex round-5 F18: restricted from IsAdminOrReadOnly (which leaked the
+         *     full hostel list to every authenticated user) to staff-only.
+         */
         get: operations["v1_hostels_list"];
         put?: never;
-        /** @description CRUD for hostels. */
+        /**
+         * @description CRUD for hostels.
+         *
+         *     Codex round-5 F18: restricted from IsAdminOrReadOnly (which leaked the
+         *     full hostel list to every authenticated user) to staff-only.
+         */
         post: operations["v1_hostels_create"];
         delete?: never;
         options?: never;
@@ -1475,17 +2091,75 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description CRUD for hostels. */
+        /**
+         * @description CRUD for hostels.
+         *
+         *     Codex round-5 F18: restricted from IsAdminOrReadOnly (which leaked the
+         *     full hostel list to every authenticated user) to staff-only.
+         */
         get: operations["v1_hostels_retrieve"];
-        /** @description CRUD for hostels. */
+        /**
+         * @description CRUD for hostels.
+         *
+         *     Codex round-5 F18: restricted from IsAdminOrReadOnly (which leaked the
+         *     full hostel list to every authenticated user) to staff-only.
+         */
         put: operations["v1_hostels_update"];
         post?: never;
-        /** @description CRUD for hostels. */
+        /**
+         * @description CRUD for hostels.
+         *
+         *     Codex round-5 F18: restricted from IsAdminOrReadOnly (which leaked the
+         *     full hostel list to every authenticated user) to staff-only.
+         */
         delete: operations["v1_hostels_destroy"];
         options?: never;
         head?: never;
-        /** @description CRUD for hostels. */
+        /**
+         * @description CRUD for hostels.
+         *
+         *     Codex round-5 F18: restricted from IsAdminOrReadOnly (which leaked the
+         *     full hostel list to every authenticated user) to staff-only.
+         */
         patch: operations["v1_hostels_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/institution-settings/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Singleton institution details. Authenticated users read, Admin writes. */
+        get: operations["v1_institution_settings_list"];
+        put?: never;
+        /** @description Singleton institution details. Authenticated users read, Admin writes. */
+        post: operations["v1_institution_settings_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/institution-settings/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Singleton institution details. Authenticated users read, Admin writes. */
+        get: operations["v1_institution_settings_retrieve"];
+        /** @description Singleton institution details. Authenticated users read, Admin writes. */
+        put: operations["v1_institution_settings_update"];
+        post?: never;
+        /** @description Singleton institution details. Authenticated users read, Admin writes. */
+        delete: operations["v1_institution_settings_destroy"];
+        options?: never;
+        head?: never;
+        /** @description Singleton institution details. Authenticated users read, Admin writes. */
+        patch: operations["v1_institution_settings_partial_update"];
         trace?: never;
     };
     "/api/v1/job-logs/": {
@@ -1533,6 +2207,76 @@ export interface paths {
         get: operations["v1_me_retrieve"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mounting/bulk-mount/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["v1_mounting_bulk_mount_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mounting/clone-resit/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["v1_mounting_clone_resit_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mounting/clone-semester/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description POST /api/v1/mounting/clone-semester/
+         *
+         *     Body: {source_semester_id, target_semester_id, include_offerings?,
+         *            include_fees?, include_config?, dry_run?}
+         */
+        post: operations["v1_mounting_clone_semester_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mounting/preview/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["v1_mounting_preview_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1825,7 +2569,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description GET /api/payments/collection-summary/?start_date=&end_date= */
+        /** @description GET /api/payments/collection-summary/?semester_id=2025_2026_1 */
         get: operations["v1_payments_collection_summary_retrieve"];
         put?: never;
         post?: never;
@@ -1850,6 +2594,138 @@ export interface paths {
         get: operations["v1_permissions_tree_retrieve"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/privacy/consents/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_privacy_consents_list"];
+        put?: never;
+        post: operations["v1_privacy_consents_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/privacy/consents/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_privacy_consents_retrieve"];
+        put: operations["v1_privacy_consents_update"];
+        post?: never;
+        delete: operations["v1_privacy_consents_destroy"];
+        options?: never;
+        head?: never;
+        patch: operations["v1_privacy_consents_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/privacy/consents/{id}/revoke/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Revoke a previously granted consent. */
+        post: operations["v1_privacy_consents_revoke_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/privacy/export-requests/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_privacy_export_requests_list"];
+        put?: never;
+        post: operations["v1_privacy_export_requests_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/privacy/export-requests/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_privacy_export_requests_retrieve"];
+        put: operations["v1_privacy_export_requests_update"];
+        post?: never;
+        delete: operations["v1_privacy_export_requests_destroy"];
+        options?: never;
+        head?: never;
+        patch: operations["v1_privacy_export_requests_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/privacy/export-requests/{id}/anonymize/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Right to erasure — anonymize all PII for the student. Admin only. */
+        post: operations["v1_privacy_export_requests_anonymize_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/privacy/export-requests/{id}/download/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Download the exported data as JSON. */
+        get: operations["v1_privacy_export_requests_download_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/privacy/export-requests/{id}/process/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Process a pending export request — collects data and marks ready. */
+        post: operations["v1_privacy_export_requests_process_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1920,6 +2796,198 @@ export interface paths {
         patch: operations["v1_programmes_partial_update"];
         trace?: never;
     };
+    "/api/v1/promotion-rules/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_promotion_rules_list"];
+        put?: never;
+        post: operations["v1_promotion_rules_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/promotion-rules/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_promotion_rules_retrieve"];
+        put: operations["v1_promotion_rules_update"];
+        post?: never;
+        delete: operations["v1_promotion_rules_destroy"];
+        options?: never;
+        head?: never;
+        patch: operations["v1_promotion_rules_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/promotion-rules/resolved/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_promotion_rules_resolved_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/promotion/bulk-promote-all/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["v1_promotion_bulk_promote_all_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/promotion/card-status/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_promotion_card_status_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/promotion/preview/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["v1_promotion_preview_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/promotion/promote/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["v1_promotion_promote_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registration-clearances/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_registration_clearances_list"];
+        put?: never;
+        post: operations["v1_registration_clearances_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registration-clearances/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_registration_clearances_retrieve"];
+        put: operations["v1_registration_clearances_update"];
+        post?: never;
+        delete: operations["v1_registration_clearances_destroy"];
+        options?: never;
+        head?: never;
+        patch: operations["v1_registration_clearances_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/registration-clearances/bulk/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["v1_registration_clearances_bulk_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registration-clearances/effective/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_registration_clearances_effective_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registration-clearances/pending/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_registration_clearances_pending_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/registrations/": {
         parameters: {
             query?: never;
@@ -1938,7 +3006,7 @@ export interface paths {
         get: operations["v1_registrations_list"];
         put?: never;
         /**
-         * @description Enforce fee-cleared check before registering a course.
+         * @description Enforce registration gate + fee-cleared check before registering a course.
          *     Uses transaction.atomic to prevent partial writes.
          */
         post: operations["v1_registrations_create"];
@@ -1975,12 +3043,10 @@ export interface paths {
         put: operations["v1_registrations_update"];
         post?: never;
         /**
-         * @description /api/registrations/
-         *     Student course registrations.
-         *
-         *     Business Rule: POST is blocked with HTTP 400 if the student's StudentBill
-         *     for the relevant semester is not status='PAID'.  The whole operation runs
-         *     inside transaction.atomic to ensure atomicity.
+         * @description Drop a registration. Non-staff students may only drop their own,
+         *     and may not drop a registration whose course has any AcademicResult
+         *     that has left DRAFT status (would orphan a submitted/approved/published
+         *     grade). Admin may override.
          */
         delete: operations["v1_registrations_destroy"];
         options?: never;
@@ -1994,6 +3060,78 @@ export interface paths {
          *     inside transaction.atomic to ensure atomicity.
          */
         patch: operations["v1_registrations_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/registrations/completeness/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description /api/registrations/
+         *     Student course registrations.
+         *
+         *     Business Rule: POST is blocked with HTTP 400 if the student's StudentBill
+         *     for the relevant semester is not status='PAID'.  The whole operation runs
+         *     inside transaction.atomic to ensure atomicity.
+         */
+        get: operations["v1_registrations_completeness_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registrations/exam-register/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description /api/registrations/
+         *     Student course registrations.
+         *
+         *     Business Rule: POST is blocked with HTTP 400 if the student's StudentBill
+         *     for the relevant semester is not status='PAID'.  The whole operation runs
+         *     inside transaction.atomic to ensure atomicity.
+         */
+        get: operations["v1_registrations_exam_register_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registrations/finalize/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description /api/registrations/
+         *     Student course registrations.
+         *
+         *     Business Rule: POST is blocked with HTTP 400 if the student's StudentBill
+         *     for the relevant semester is not status='PAID'.  The whole operation runs
+         *     inside transaction.atomic to ensure atomicity.
+         */
+        post: operations["v1_registrations_finalize_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/request-types/": {
@@ -2068,6 +3206,22 @@ export interface paths {
         get: operations["v1_resit_registrations_retrieve"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resit-workflow/setup/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["v1_resit_workflow_setup_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2166,7 +3320,7 @@ export interface paths {
          *       1. The resit session must be active (is_active=True).
          *       2. The student must have a published (PUBLISHED or BOARD_APPROVED)
          *          AcademicResult for the same course_code.
-         *       3. That result must be failing (score < 50).
+         *       3. That result must be failing (score < 50 or legacy failing grade).
          *       4. The student must not already be registered for this resit.
          */
         post: operations["v1_resits_register_create"];
@@ -2264,8 +3418,30 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Bulk upload results from CSV-like payload. */
+        /** @description Bulk upload / upsert results from the frontend grading sheet. */
         post: operations["v1_results_bulk_upload_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/correct/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Admin/HOD student-directory correction flow.
+         *
+         *     Corrections always land back in SUBMITTED so normal department,
+         *     principal, and publish approvals must happen again.
+         */
+        post: operations["v1_results_correct_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2281,7 +3457,23 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description HOD approves results at department level. */
+        /**
+         * @description HOD approves results at department level.
+         *
+         *     Optional body field ``edits`` allows score corrections to be persisted
+         *     in the same transaction as the status flip — preventing the
+         *     save-then-approve split on the frontend from leaving orphaned edits if
+         *     the second call never fires.
+         *
+         *     Body:
+         *         {
+         *           "ids": [17, 18, 19],
+         *           "edits": [  # optional
+         *             {"id": 17, "quiz_score": 12, "midsem_score": 18, "exam_score": 48},
+         *             ...
+         *           ]
+         *         }
+         */
         post: operations["v1_results_dept_approve_create"];
         delete?: never;
         options?: never;
@@ -2316,12 +3508,32 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * @description Import historical results with auto-creation of student profiles.
-         *     Accepts student index numbers — creates StudentProfile if not found.
-         *     Results are imported as PUBLISHED (visible in transcripts).
-         *     Admin only.
+         * @description /api/results/
+         *     Academic results with status and semester filtering.
+         *     Query params (staff only): ?status=SUBMITTED&semester_id=2024_2025_1
          */
         post: operations["v1_results_historical_import_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/historical-import-validate/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description /api/results/
+         *     Academic results with status and semester filtering.
+         *     Query params (staff only): ?status=SUBMITTED&semester_id=2024_2025_1
+         */
+        post: operations["v1_results_historical_import_validate_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2354,7 +3566,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Principal/Admin final approval. */
+        /**
+         * @description Principal/Admin final approval.
+         *
+         *     Response exposes ``approved_ids`` and ``skipped_ids`` so the client can
+         *     reconcile partial successes — otherwise a silent mismatch (row in the
+         *     wrong status, deleted between batch build and submit) leaves the UI
+         *     out of sync with the database.
+         */
         post: operations["v1_results_principal_approve_create"];
         delete?: never;
         options?: never;
@@ -2371,8 +3590,32 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Publish approved results — makes them visible to students. */
+        /**
+         * @description Publish approved results — makes them visible to students.
+         *
+         *     Delegates status flip, GPA/CGPA recompute, and email notification to
+         *     ResultService (Phase 2). Only results already in PRINCIPAL_APPROVED or
+         *     legacy APPROVED may advance to PUBLISHED — the guard lives here rather
+         *     than in the service so the service stays reusable for back-office fixes.
+         */
         post: operations["v1_results_publish_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/published-summary/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Course-level published-result register summary for a semester. */
+        get: operations["v1_results_published_summary_retrieve"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2407,10 +3650,24 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Room allocations — assign students to rooms. */
+        /**
+         * @description Room allocations — assign students to rooms.
+         *
+         *     Codex round-5 F18:
+         *     - Staff read: Admin/HOD/Registrar see the full roster.
+         *     - Student read: a student may only see their own allocation.
+         *     - Writes: Admin/HOD only (plus the existing checkout/transfer actions).
+         */
         get: operations["v1_room_allocations_list"];
         put?: never;
-        /** @description Room allocations — assign students to rooms. */
+        /**
+         * @description Room allocations — assign students to rooms.
+         *
+         *     Codex round-5 F18:
+         *     - Staff read: Admin/HOD/Registrar see the full roster.
+         *     - Student read: a student may only see their own allocation.
+         *     - Writes: Admin/HOD only (plus the existing checkout/transfer actions).
+         */
         post: operations["v1_room_allocations_create"];
         delete?: never;
         options?: never;
@@ -2425,16 +3682,44 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Room allocations — assign students to rooms. */
+        /**
+         * @description Room allocations — assign students to rooms.
+         *
+         *     Codex round-5 F18:
+         *     - Staff read: Admin/HOD/Registrar see the full roster.
+         *     - Student read: a student may only see their own allocation.
+         *     - Writes: Admin/HOD only (plus the existing checkout/transfer actions).
+         */
         get: operations["v1_room_allocations_retrieve"];
-        /** @description Room allocations — assign students to rooms. */
+        /**
+         * @description Room allocations — assign students to rooms.
+         *
+         *     Codex round-5 F18:
+         *     - Staff read: Admin/HOD/Registrar see the full roster.
+         *     - Student read: a student may only see their own allocation.
+         *     - Writes: Admin/HOD only (plus the existing checkout/transfer actions).
+         */
         put: operations["v1_room_allocations_update"];
         post?: never;
-        /** @description Room allocations — assign students to rooms. */
+        /**
+         * @description Room allocations — assign students to rooms.
+         *
+         *     Codex round-5 F18:
+         *     - Staff read: Admin/HOD/Registrar see the full roster.
+         *     - Student read: a student may only see their own allocation.
+         *     - Writes: Admin/HOD only (plus the existing checkout/transfer actions).
+         */
         delete: operations["v1_room_allocations_destroy"];
         options?: never;
         head?: never;
-        /** @description Room allocations — assign students to rooms. */
+        /**
+         * @description Room allocations — assign students to rooms.
+         *
+         *     Codex round-5 F18:
+         *     - Staff read: Admin/HOD/Registrar see the full roster.
+         *     - Student read: a student may only see their own allocation.
+         *     - Writes: Admin/HOD only (plus the existing checkout/transfer actions).
+         */
         patch: operations["v1_room_allocations_partial_update"];
         trace?: never;
     };
@@ -2479,10 +3764,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description CRUD for rooms within hostels. */
+        /**
+         * @description CRUD for rooms within hostels.
+         *
+         *     Codex round-5 F18: restricted so that students can no longer enumerate
+         *     every occupied room in the school.
+         */
         get: operations["v1_rooms_list"];
         put?: never;
-        /** @description CRUD for rooms within hostels. */
+        /**
+         * @description CRUD for rooms within hostels.
+         *
+         *     Codex round-5 F18: restricted so that students can no longer enumerate
+         *     every occupied room in the school.
+         */
         post: operations["v1_rooms_create"];
         delete?: never;
         options?: never;
@@ -2497,17 +3792,93 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description CRUD for rooms within hostels. */
+        /**
+         * @description CRUD for rooms within hostels.
+         *
+         *     Codex round-5 F18: restricted so that students can no longer enumerate
+         *     every occupied room in the school.
+         */
         get: operations["v1_rooms_retrieve"];
-        /** @description CRUD for rooms within hostels. */
+        /**
+         * @description CRUD for rooms within hostels.
+         *
+         *     Codex round-5 F18: restricted so that students can no longer enumerate
+         *     every occupied room in the school.
+         */
         put: operations["v1_rooms_update"];
         post?: never;
-        /** @description CRUD for rooms within hostels. */
+        /**
+         * @description CRUD for rooms within hostels.
+         *
+         *     Codex round-5 F18: restricted so that students can no longer enumerate
+         *     every occupied room in the school.
+         */
         delete: operations["v1_rooms_destroy"];
         options?: never;
         head?: never;
-        /** @description CRUD for rooms within hostels. */
+        /**
+         * @description CRUD for rooms within hostels.
+         *
+         *     Codex round-5 F18: restricted so that students can no longer enumerate
+         *     every occupied room in the school.
+         */
         patch: operations["v1_rooms_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/semesters/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description /api/v1/semesters/
+         *     CRUD for Semester records. Admin/HOD may write; authenticated users may read.
+         */
+        get: operations["v1_semesters_list"];
+        put?: never;
+        /**
+         * @description /api/v1/semesters/
+         *     CRUD for Semester records. Admin/HOD may write; authenticated users may read.
+         */
+        post: operations["v1_semesters_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/semesters/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description /api/v1/semesters/
+         *     CRUD for Semester records. Admin/HOD may write; authenticated users may read.
+         */
+        get: operations["v1_semesters_retrieve"];
+        /**
+         * @description /api/v1/semesters/
+         *     CRUD for Semester records. Admin/HOD may write; authenticated users may read.
+         */
+        put: operations["v1_semesters_update"];
+        post?: never;
+        /**
+         * @description /api/v1/semesters/
+         *     CRUD for Semester records. Admin/HOD may write; authenticated users may read.
+         */
+        delete: operations["v1_semesters_destroy"];
+        options?: never;
+        head?: never;
+        /**
+         * @description /api/v1/semesters/
+         *     CRUD for Semester records. Admin/HOD may write; authenticated users may read.
+         */
+        patch: operations["v1_semesters_partial_update"];
         trace?: never;
     };
     "/api/v1/service-requests/": {
@@ -2549,7 +3920,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Read-only SMS delivery log. */
+        /**
+         * @description Read-only SMS delivery log. Restricted to Admin/HOD because log rows
+         *     contain recipient phone numbers and may embed PII (grades, fees) in the
+         *     message body — tutors must not enumerate them.
+         */
         get: operations["v1_sms_logs_list"];
         put?: never;
         post?: never;
@@ -2566,7 +3941,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Read-only SMS delivery log. */
+        /**
+         * @description Read-only SMS delivery log. Restricted to Admin/HOD because log rows
+         *     contain recipient phone numbers and may embed PII (grades, fees) in the
+         *     message body — tutors must not enumerate them.
+         */
         get: operations["v1_sms_logs_retrieve"];
         put?: never;
         post?: never;
@@ -2614,17 +3993,17 @@ export interface paths {
         patch: operations["v1_staff_profiles_partial_update"];
         trace?: never;
     };
-    "/api/v1/staff/{staff_id}/": {
+    "/api/v1/staff-profiles/bulk-create/": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** @description Staff profile endpoint (legacy stub — replace with full UserViewSet later). */
-        get: operations["v1_staff_retrieve"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** @description Staff profiles (tutors, HODs, admins). Admin CRUD, staff read own. */
+        post: operations["v1_staff_profiles_bulk_create_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2642,7 +4021,7 @@ export interface paths {
          * @description /api/students/
          *     CRUD for student profiles.
          *     - ADMIN: full CRUD
-         *     - HOD / REGISTRAR / TUTOR: read-only (all students)
+         *     - HOD / PRINCIPAL / REGISTRAR / TUTOR: read-only
          *     - STUDENT: own profile only (read-only)
          */
         get: operations["v1_students_list"];
@@ -2651,7 +4030,7 @@ export interface paths {
          * @description /api/students/
          *     CRUD for student profiles.
          *     - ADMIN: full CRUD
-         *     - HOD / REGISTRAR / TUTOR: read-only (all students)
+         *     - HOD / PRINCIPAL / REGISTRAR / TUTOR: read-only
          *     - STUDENT: own profile only (read-only)
          */
         post: operations["v1_students_create"];
@@ -2672,7 +4051,7 @@ export interface paths {
          * @description /api/students/
          *     CRUD for student profiles.
          *     - ADMIN: full CRUD
-         *     - HOD / REGISTRAR / TUTOR: read-only (all students)
+         *     - HOD / PRINCIPAL / REGISTRAR / TUTOR: read-only
          *     - STUDENT: own profile only (read-only)
          */
         get: operations["v1_students_retrieve"];
@@ -2680,7 +4059,7 @@ export interface paths {
          * @description /api/students/
          *     CRUD for student profiles.
          *     - ADMIN: full CRUD
-         *     - HOD / REGISTRAR / TUTOR: read-only (all students)
+         *     - HOD / PRINCIPAL / REGISTRAR / TUTOR: read-only
          *     - STUDENT: own profile only (read-only)
          */
         put: operations["v1_students_update"];
@@ -2689,7 +4068,7 @@ export interface paths {
          * @description /api/students/
          *     CRUD for student profiles.
          *     - ADMIN: full CRUD
-         *     - HOD / REGISTRAR / TUTOR: read-only (all students)
+         *     - HOD / PRINCIPAL / REGISTRAR / TUTOR: read-only
          *     - STUDENT: own profile only (read-only)
          */
         delete: operations["v1_students_destroy"];
@@ -2699,7 +4078,7 @@ export interface paths {
          * @description /api/students/
          *     CRUD for student profiles.
          *     - ADMIN: full CRUD
-         *     - HOD / REGISTRAR / TUTOR: read-only (all students)
+         *     - HOD / PRINCIPAL / REGISTRAR / TUTOR: read-only
          *     - STUDENT: own profile only (read-only)
          */
         patch: operations["v1_students_partial_update"];
@@ -2739,6 +4118,79 @@ export interface paths {
         patch: operations["v1_students_standing_partial_update"];
         trace?: never;
     };
+    "/api/v1/students/{student_id}/demote/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description POST /api/v1/students/{student_id}/demote/
+         *     Administratively demote a student to a previous programme year.
+         *     Updates current_programme_year and registers the history entry for the active session.
+         */
+        post: operations["v1_students_demote_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{student_id}/official-transcript/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Staff-only official transcript payload used before PDF generation.
+         *     Student-owner result viewing remains on StudentTranscriptView.
+         */
+        get: operations["v1_students_official_transcript_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{student_id}/transcript/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description GET /api/v1/students/<student_id>/transcript/
+         *
+         *     Returns a fully structured transcript payload for the given student.
+         *
+         *     Access:
+         *       - Admin / HOD / Registrar: unrestricted
+         *       - Student (owner): own transcript only
+         *       - Others: 403
+         *
+         *     Constraints (from Phase 2 plan):
+         *       - CGPA uses only is_active_for_gpa=True rows.
+         *       - CC = running cumulative total across all prior semesters including current.
+         *       - Programme year grouping uses StudentProgrammeYearHistory records.
+         *       - Response includes grading_scales (all three) and glossary.
+         */
+        get: operations["v1_students_transcript_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/students/bulk-create/": {
         parameters: {
             query?: never;
@@ -2748,7 +4200,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Bulk create students from a list. */
+        /**
+         * @description /api/students/
+         *     CRUD for student profiles.
+         *     - ADMIN: full CRUD
+         *     - HOD / PRINCIPAL / REGISTRAR / TUTOR: read-only
+         *     - STUDENT: own profile only (read-only)
+         */
         post: operations["v1_students_bulk_create_create"];
         delete?: never;
         options?: never;
@@ -2767,6 +4225,70 @@ export interface paths {
         put?: never;
         /** @description Promote active students from one level to the next. */
         post: operations["v1_students_bulk_promote_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/integrity/purge/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["v1_system_integrity_purge_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/integrity/scan/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["v1_system_integrity_scan_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/reset/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description POST /api/v1/system/reset/
+         *     Body: {
+         *         "action": "clear_registrations" | "reset_assessments" | "full_reset",
+         *         "confirm_token": "<sha256(username|YYYY-MM-DD|SECRET_KEY)>"
+         *     }
+         *
+         *     Deletes transactional data for iterative testing. Keeps user accounts,
+         *     course catalog, and system configuration intact.
+         *
+         *     Codex round-5 F24: production resets are disabled unconditionally.
+         *     In non-production the
+         *     UI is already authenticated as an Admin group member and wraps the
+         *     action in a double-confirm dialog, so the token is optional; when
+         *     present it must still validate so a wrong token never silently passes.
+         */
+        post: operations["v1_system_reset_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2887,30 +4409,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-
-    "/api/v1/staff-profiles/bulk-create/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Staff profiles (tutors, HODs, admins). Admin CRUD, staff read own. */
-        post: operations["v1_staff_profiles_bulk_create_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    }
+}
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         AcademicConfig: {
             readonly id: number;
+            readonly late_registration_enabled_by_name: string;
             academic_year: string;
             semester: string;
             is_open?: boolean;
@@ -2918,10 +4423,23 @@ export interface components {
             registration_close_date?: string | null;
             /** Format: date */
             fee_deadline?: string | null;
+            /** Format: int64 */
             absence_debarment_threshold?: number;
+            /** @description When False, registration is blocked for this semester regardless of the student's bill status. Set to True once fee structures are finalised and bills have been issued. */
+            fee_gate_open?: boolean;
+            /** Format: date-time */
+            registration_open_at?: string | null;
+            /** Format: date-time */
+            registration_close_at?: string | null;
+            auto_gate_enabled?: boolean;
+            late_registration_mode?: boolean;
+            /** Format: date-time */
+            readonly late_registration_enabled_at: string | null;
+            auto_publish_on_final_approval?: boolean;
             /** Format: date-time */
             readonly updated_at: string;
             legacy_firestore_id?: string | null;
+            readonly late_registration_enabled_by: number | null;
         };
         AcademicResult: {
             readonly id: number;
@@ -2929,6 +4447,7 @@ export interface components {
             readonly student_id_number: string;
             readonly student_name: string;
             course_code: string;
+            readonly course_department: string;
             /** Format: double */
             quiz_score?: number | null;
             /** Format: double */
@@ -2942,17 +4461,35 @@ export interface components {
             /** Format: double */
             exam_max?: number | null;
             /** Format: double */
-            score?: number;
+            score?: number | null;
             grade?: string;
-            status?: components["schemas"]["AcademicResultStatusEnum"];
-            registration_type?: components["schemas"]["AcademicResultRegistrationTypeEnum"];
-            semester_id?: string;
-            mount_id?: string;
-            is_ca_published?: boolean;
+            historical_course_title?: string;
+            /** Format: decimal */
+            historical_credit_hours?: string | null;
+            historical_total_score_only?: boolean;
+            readonly status: components["schemas"]["AcademicResultStatusEnum"];
+            /** @default REGULAR */
+            registration_type: components["schemas"]["AcademicResultRegistrationTypeEnum"];
+            semester_id: string;
+            mount_id: string;
+            /**
+             * Format: int64
+             * @default 1
+             */
+            attempt_number: number;
+            /** @description True only for the most recent attempt per student+course_code. */
+            is_active_for_gpa?: boolean;
+            /** @description True when a referred failed course has been carried into the next level. */
+            is_carried_forward?: boolean;
+            readonly weighted_quiz_score: string;
+            readonly weighted_midsem_score: string;
+            readonly is_ca_published: boolean;
             is_viewed?: boolean;
             readonly is_fail: boolean;
             /** Format: date-time */
             submitted_at?: string | null;
+            /** Format: date-time */
+            published_at?: string | null;
             submitted_by?: string;
             return_reason?: string;
             /** Format: date-time */
@@ -2976,6 +4513,7 @@ export interface components {
          *     * `SUBMITTED` - Submitted
          *     * `DEPT_APPROVED` - Dept Approved
          *     * `DEPT_RETURNED` - Dept Returned
+         *     * `PRINCIPAL_APPROVED` - Principal Approved
          *     * `EXAMS_APPROVED` - Exams Approved
          *     * `EXAMS_RETURNED` - Exams Returned
          *     * `BOARD_APPROVED` - Board Approved
@@ -2984,7 +4522,20 @@ export interface components {
          *     * `ARCHIVED` - Archived
          * @enum {string}
          */
-        AcademicResultStatusEnum: "DRAFT" | "SUBMITTED" | "DEPT_APPROVED" | "DEPT_RETURNED" | "EXAMS_APPROVED" | "EXAMS_RETURNED" | "BOARD_APPROVED" | "APPROVED" | "PUBLISHED" | "ARCHIVED";
+        AcademicResultStatusEnum: "DRAFT" | "SUBMITTED" | "DEPT_APPROVED" | "DEPT_RETURNED" | "PRINCIPAL_APPROVED" | "EXAMS_APPROVED" | "EXAMS_RETURNED" | "BOARD_APPROVED" | "APPROVED" | "PUBLISHED" | "ARCHIVED";
+        /**
+         * @description Projection used by SessionSelect (read) and the Academic Years card
+         *     (admin-only create). `start_year` and `label` are unique on the model, so
+         *     DRF's auto-generated UniqueValidator returns clean 400 errors on dup.
+         */
+        AcademicSession: {
+            readonly id: number;
+            /** Format: int64 */
+            start_year: number;
+            label: string;
+            resit_window_closed?: boolean;
+            bypass_attendance_check?: boolean;
+        };
         /**
          * @description * `GOOD_STANDING` - Good Standing
          *     * `PROBATION` - Probation
@@ -2997,12 +4548,33 @@ export interface components {
          * @enum {string}
          */
         AcademicStandingEnum: "GOOD_STANDING" | "PROBATION" | "REPEAT" | "WITHDRAWN" | "BARRED_EXAM" | "DEFERRED" | "SUSPENDED" | "GRADUATED";
+        AccountRowResult: {
+            row: number;
+            input_id: string;
+            status: components["schemas"]["AccountRowResultStatusEnum"];
+            reason: string;
+            profile_pk: number | null;
+            firebase_uid: string;
+        };
+        /**
+         * @description * `accepted` - accepted
+         *     * `created` - created
+         *     * `skipped` - skipped
+         * @enum {string}
+         */
+        AccountRowResultStatusEnum: "accepted" | "created" | "skipped";
+        AccountSkipped: {
+            student_id?: string;
+            id: string;
+            row: number;
+            reason: string;
+        };
         Announcement: {
             readonly id: number;
             title: string;
             content: string;
-            author_name: string;
-            author_role: string;
+            readonly author_name: string;
+            readonly author_role: string;
             /** Format: date-time */
             readonly date_posted: string;
             priority?: components["schemas"]["PriorityEnum"];
@@ -3013,6 +4585,17 @@ export interface components {
             /** Format: uri */
             attachment_url?: string;
             legacy_firestore_id?: string | null;
+        };
+        AnonymousTutorAssessment: {
+            readonly course_id: string;
+            readonly tutor_id: string;
+            readonly semester: string;
+            readonly year: number;
+            readonly responses: unknown;
+            readonly question_comments: unknown;
+            readonly comments: string;
+            /** Format: date */
+            readonly timestamp: string;
         };
         AppNotification: {
             readonly id: number;
@@ -3044,6 +4627,7 @@ export interface components {
             /** Format: double */
             max_score: number;
             is_exam_only?: boolean;
+            /** Format: int64 */
             order?: number;
             legacy_firestore_id?: string | null;
         };
@@ -3055,28 +4639,54 @@ export interface components {
             /** Format: date-time */
             readonly updated_at: string;
             updated_by?: string;
-            legacy_firestore_id?: string | null;
         };
+        AttendanceCorrection: {
+            readonly id: number;
+            readonly student_id_number: string;
+            readonly student_name: string;
+            readonly course_code: string;
+            readonly course_title: string;
+            readonly original_status: string;
+            readonly requested_by_name: string;
+            readonly approved_by_name: string;
+            reason: string;
+            new_status: components["schemas"]["NewStatusEnum"];
+            readonly status: components["schemas"]["AttendanceCorrectionStatusEnum"];
+            /** Format: date-time */
+            readonly requested_at: string;
+            /** Format: date-time */
+            readonly approved_at: string | null;
+            original_attendance: number;
+            readonly requested_by: number | null;
+            readonly approved_by: number | null;
+        };
+        /**
+         * @description * `PENDING` - Pending
+         *     * `APPROVED` - Approved
+         *     * `REJECTED` - Rejected
+         * @enum {string}
+         */
+        AttendanceCorrectionStatusEnum: "PENDING" | "APPROVED" | "REJECTED";
         AttendanceRecord: {
             readonly id: number;
             readonly student_id_number: string;
+            readonly student_name: string;
+            readonly course_code: string;
+            readonly course_title: string;
+            readonly effective_status: string;
             /** Format: date */
             date: string;
-            status: components["schemas"]["AttendanceRecordStatusEnum"];
+            status: components["schemas"]["StatusD0aEnum"];
+            /** Format: date-time */
+            readonly marked_at: string;
+            readonly ip_address: string | null;
             /** Format: date-time */
             readonly created_at: string;
             legacy_firestore_id?: string | null;
             student: number;
             offering: number;
-            recorded_by?: number | null;
+            readonly recorded_by: number | null;
         };
-        /**
-         * @description * `PRESENT` - Present
-         *     * `ABSENT` - Absent
-         *     * `LATE` - Late
-         * @enum {string}
-         */
-        AttendanceRecordStatusEnum: "PRESENT" | "ABSENT" | "LATE";
         /**
          * @description * `ALL` - All
          *     * `STUDENTS` - Students
@@ -3123,6 +4733,25 @@ export interface components {
         AwardTypeEnum: "DIPLOMA" | "BSC" | "CERTIFICATE";
         /** @enum {unknown} */
         BlankEnum: "";
+        BulkAccountRequest: {
+            users?: {
+                [key: string]: unknown;
+            }[];
+            students?: {
+                [key: string]: unknown;
+            }[];
+            staff?: {
+                [key: string]: unknown;
+            }[];
+            /** @default false */
+            dry_run: boolean;
+        };
+        BulkAccountResponse: {
+            created: number;
+            results: components["schemas"]["AccountRowResult"][];
+            skipped: components["schemas"]["AccountSkipped"][];
+            accepted: string[];
+        };
         CalendarEvent: {
             readonly id: number;
             title: string;
@@ -3180,6 +4809,8 @@ export interface components {
         ClearanceItemStatusEnum: "PENDING" | "CLEARED" | "BLOCKED";
         ClearanceRecord: {
             readonly id: number;
+            readonly items: components["schemas"]["ClearanceItem"][];
+            readonly student_id: string;
             student_name?: string;
             is_fully_cleared?: boolean;
             /** Format: date-time */
@@ -3286,6 +4917,7 @@ export interface components {
             name: string;
             category: string;
             description?: string;
+            /** Format: int64 */
             min_performances?: number;
             is_active?: boolean;
             /** Format: date-time */
@@ -3309,10 +4941,19 @@ export interface components {
             skill: number;
             posting: number;
         };
+        /**
+         * @description * `DATA_PROCESSING` - Data Processing
+         *     * `MARKETING` - Marketing
+         *     * `ANALYTICS` - Analytics
+         *     * `THIRD_PARTY` - Third Party Sharing
+         * @enum {string}
+         */
+        ConsentTypeEnum: "DATA_PROCESSING" | "MARKETING" | "ANALYTICS" | "THIRD_PARTY";
         Course: {
             readonly id: number;
             code: string;
             title: string;
+            /** Format: int64 */
             credits?: number;
             department: string;
             description?: string;
@@ -3323,14 +4964,28 @@ export interface components {
             readonly course_code: string;
             readonly course_title: string;
             readonly course_credits: number;
+            readonly course_department: string;
             tutor?: number | null;
             readonly tutor_name: string;
+            readonly tutor_firebase_uid: string;
             semester: string;
+            /** Format: int64 */
             year: number;
+            /** Format: int64 */
             enrolled?: number;
+            /** Format: int64 */
             capacity?: number;
             type?: components["schemas"]["CourseOfferingTypeEnum"];
+            /** Format: int64 */
+            level?: number;
             programme_id?: string;
+            readonly programme_name: string;
+            is_registration_open?: boolean;
+            /** Format: date-time */
+            registration_deadline?: string | null;
+            grading_type?: components["schemas"]["GradingTypeEnum"];
+            semester_type?: components["schemas"]["SemesterTypeEnum"];
+            readonly trail_count: string;
         };
         /**
          * @description * `CORE` - Core
@@ -3351,6 +5006,9 @@ export interface components {
             offering: number;
             readonly offering_detail: components["schemas"]["CourseOffering"];
             registration_type?: components["schemas"]["CourseRegistrationRegistrationTypeEnum"];
+            readonly registration_status: string;
+            readonly student_name: string;
+            readonly student_id_number: string;
             /** Format: date-time */
             readonly registered_at: string;
             /**
@@ -3365,6 +5023,35 @@ export interface components {
          * @enum {string}
          */
         CourseRegistrationRegistrationTypeEnum: "REGULAR" | "TRAIL";
+        DataExportRequest: {
+            readonly id: number;
+            status?: components["schemas"]["DataExportRequestStatusEnum"];
+            readonly file_path: string;
+            /** Format: date-time */
+            readonly requested_at: string;
+            /** Format: date-time */
+            readonly completed_at: string | null;
+            /** Format: date-time */
+            readonly expires_at: string | null;
+            readonly download_count: number;
+            user: number;
+        };
+        /**
+         * @description * `PENDING` - Pending
+         *     * `PROCESSING` - Processing
+         *     * `READY` - Ready
+         *     * `DOWNLOADED` - Downloaded
+         *     * `EXPIRED` - Expired
+         * @enum {string}
+         */
+        DataExportRequestStatusEnum: "PENDING" | "PROCESSING" | "READY" | "DOWNLOADED" | "EXPIRED";
+        DeleteAccountResponse: {
+            deleted: boolean;
+            auth_account_removed: boolean;
+            account_deactivated?: boolean;
+            firebase_uid: string;
+            reason?: components["schemas"]["ReasonEnum"];
+        };
         Department: {
             readonly id: number;
             name: string;
@@ -3378,7 +5065,9 @@ export interface components {
             gpa_warning?: number;
             /** Format: double */
             gpa_critical?: number;
+            /** Format: int64 */
             attendance_warning?: number;
+            /** Format: int64 */
             attendance_critical?: number;
             /** Format: date-time */
             readonly updated_at: string;
@@ -3425,6 +5114,7 @@ export interface components {
             /** Format: time */
             end_time: string;
             venue: string;
+            /** Format: int64 */
             level?: number | null;
             semester_id?: string;
             invigilators?: unknown;
@@ -3470,24 +5160,35 @@ export interface components {
             semester_gpa: number;
             /** Format: double */
             cgpa: number;
+            /** Format: int64 */
             credits_attempted?: number;
             /** Format: date-time */
             readonly timestamp: string;
             legacy_firestore_id?: string | null;
             student: number;
         };
+        /**
+         * @description * `STANDARD` - Standard Academic
+         *     * `VACATION_PRACTICAL` - Vacation Practical
+         *     * `PATIENT_FAMILY_CARE` - Patient/Family Care Study
+         * @enum {string}
+         */
+        GradingTypeEnum: "STANDARD" | "VACATION_PRACTICAL" | "PATIENT_FAMILY_CARE";
         GraduationRecord: {
             readonly id: number;
+            readonly student_id: string;
             student_name: string;
             /** Format: double */
             cgpa: number;
             award: components["schemas"]["AwardEnum"];
             program_name?: string;
+            /** Format: int64 */
             graduation_year: number;
             graduation_semester?: string;
             graduated_by: string;
             /** Format: date-time */
             readonly graduated_at: string;
+            /** Format: int64 */
             credits_earned?: number | null;
             legacy_firestore_id?: string | null;
             student: number;
@@ -3501,6 +5202,38 @@ export interface components {
             phone?: string;
             relationship?: components["schemas"]["RelationshipEnum"];
             ward_ids?: number[];
+        };
+        HistoricalImportError: {
+            row: number | null;
+            message: string;
+        };
+        HistoricalImportRequest: {
+            /** Format: binary */
+            file: string;
+            /** @default CURRENT_STUDENT */
+            mode: components["schemas"]["ModeEnum"];
+        };
+        HistoricalImportResponse: {
+            mode: string;
+            created: number;
+            skipped: number;
+            inactive_attempts: number;
+            offerings_created: number;
+            registrations_created: number;
+            registrations_skipped: number;
+            profiles_created: number;
+            students_created: number;
+            errors: components["schemas"]["HistoricalImportError"][];
+            validation_summary: components["schemas"]["HistoricalImportSummary"];
+        };
+        HistoricalImportSummary: {
+            total_rows: number;
+            valid_rows: number;
+            rejected_rows: number;
+            affected_students: number;
+            affected_academic_years: string[];
+            duplicates_found: number;
+            errors: components["schemas"]["HistoricalImportError"][];
         };
         Hold: {
             readonly id: number;
@@ -3534,10 +5267,38 @@ export interface components {
             name: string;
             code: string;
             gender?: components["schemas"]["GenderEnum"];
+            /** Format: int64 */
             capacity?: number;
             address?: string;
             is_active?: boolean;
             readonly occupancy: number;
+        };
+        /** @description Schema for the unchanged Admin/student paginated representation. */
+        IdentifiedTutorAssessmentPage: {
+            count: number;
+            /** Format: uri */
+            next: string | null;
+            /** Format: uri */
+            previous: string | null;
+            results: components["schemas"]["TutorAssessment"][];
+        };
+        InstitutionSettings: {
+            readonly id: number;
+            name?: string;
+            address?: string;
+            contact?: string;
+            website?: string;
+            /** Format: email */
+            email?: string;
+            head_of_institution?: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+            readonly short_name: string;
+            readonly display_name: string;
+            readonly signoff_name: string;
+            readonly footer_name: string;
+            readonly subtitle: string;
+            readonly account_email_domain: string;
         };
         JobRunLog: {
             readonly id: number;
@@ -3547,6 +5308,7 @@ export interface components {
             /** Format: date-time */
             finished_at?: string | null;
             status?: components["schemas"]["JobRunLogStatusEnum"];
+            /** Format: int64 */
             records_affected?: number;
             output?: string;
         };
@@ -3557,6 +5319,20 @@ export interface components {
          * @enum {string}
          */
         JobRunLogStatusEnum: "RUNNING" | "SUCCESS" | "FAILED";
+        /**
+         * @description * `CURRENT_STUDENT` - CURRENT_STUDENT
+         *     * `ALUMNI_WITH_SCORES` - ALUMNI_WITH_SCORES
+         *     * `ALUMNI_SERVICE_ONLY` - ALUMNI_SERVICE_ONLY
+         * @enum {string}
+         */
+        ModeEnum: "CURRENT_STUDENT" | "ALUMNI_WITH_SCORES" | "ALUMNI_SERVICE_ONLY";
+        /**
+         * @description * `PRESENT` - Present
+         *     * `ABSENT` - Absent
+         *     * `LATE` - Late
+         * @enum {string}
+         */
+        NewStatusEnum: "PRESENT" | "ABSENT" | "LATE";
         NmcRecord: {
             readonly id: number;
             student_name: string;
@@ -3603,7 +5379,7 @@ export interface components {
             readonly id: number;
             /** Format: double */
             score?: number;
-            max_score?: number;
+            readonly max_score: number;
             examiner_name?: string;
             mount_id?: string;
             semester_id?: string;
@@ -3617,6 +5393,7 @@ export interface components {
             readonly id: number;
             name: string;
             description?: string;
+            /** Format: int64 */
             max_score?: number;
             mount_id?: string;
             semester_id?: string;
@@ -3654,6 +5431,21 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["AcademicResult"][];
+        };
+        PaginatedAcademicSessionList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["AcademicSession"][];
         };
         PaginatedAnnouncementList: {
             /** @example 123 */
@@ -3714,6 +5506,21 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["AssessmentConfig"][];
+        };
+        PaginatedAttendanceCorrectionList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["AttendanceCorrection"][];
         };
         PaginatedAttendanceRecordList: {
             /** @example 123 */
@@ -3955,6 +5762,21 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["CourseRegistration"][];
         };
+        PaginatedDataExportRequestList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["DataExportRequest"][];
+        };
         PaginatedDepartmentList: {
             /** @example 123 */
             count: number;
@@ -4105,6 +5927,21 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["Hostel"][];
         };
+        PaginatedInstitutionSettingsList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["InstitutionSettings"][];
+        };
         PaginatedJobRunLogList: {
             /** @example 123 */
             count: number;
@@ -4195,6 +6032,21 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["PaymentRecord"][];
         };
+        PaginatedPrivacyConsentList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["PrivacyConsent"][];
+        };
         PaginatedProgrammeCourseList: {
             /** @example 123 */
             count: number;
@@ -4224,6 +6076,36 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["Programme"][];
+        };
+        PaginatedPromotionRuleConfigList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["PromotionRuleConfig"][];
+        };
+        PaginatedRegistrationClearanceList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["RegistrationClearance"][];
         };
         PaginatedRequestTypeConfigList: {
             /** @example 123 */
@@ -4299,6 +6181,21 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["Room"][];
+        };
+        PaginatedSemesterList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["Semester"][];
         };
         PaginatedServiceRequestList: {
             /** @example 123 */
@@ -4405,21 +6302,6 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["SystemFeatureFlag"][];
         };
-        PaginatedTutorAssessmentList: {
-            /** @example 123 */
-            count: number;
-            /**
-             * Format: uri
-             * @example http://api.example.org/accounts/?page=4
-             */
-            next?: string | null;
-            /**
-             * Format: uri
-             * @example http://api.example.org/accounts/?page=2
-             */
-            previous?: string | null;
-            results: components["schemas"]["TutorAssessment"][];
-        };
         PaginatedUserAuthMapList: {
             /** @example 123 */
             count: number;
@@ -4437,6 +6319,7 @@ export interface components {
         };
         PatchedAcademicConfig: {
             readonly id?: number;
+            readonly late_registration_enabled_by_name?: string;
             academic_year?: string;
             semester?: string;
             is_open?: boolean;
@@ -4444,10 +6327,23 @@ export interface components {
             registration_close_date?: string | null;
             /** Format: date */
             fee_deadline?: string | null;
+            /** Format: int64 */
             absence_debarment_threshold?: number;
+            /** @description When False, registration is blocked for this semester regardless of the student's bill status. Set to True once fee structures are finalised and bills have been issued. */
+            fee_gate_open?: boolean;
+            /** Format: date-time */
+            registration_open_at?: string | null;
+            /** Format: date-time */
+            registration_close_at?: string | null;
+            auto_gate_enabled?: boolean;
+            late_registration_mode?: boolean;
+            /** Format: date-time */
+            readonly late_registration_enabled_at?: string | null;
+            auto_publish_on_final_approval?: boolean;
             /** Format: date-time */
             readonly updated_at?: string;
             legacy_firestore_id?: string | null;
+            readonly late_registration_enabled_by?: number | null;
         };
         PatchedAcademicResult: {
             readonly id?: number;
@@ -4455,6 +6351,7 @@ export interface components {
             readonly student_id_number?: string;
             readonly student_name?: string;
             course_code?: string;
+            readonly course_department?: string;
             /** Format: double */
             quiz_score?: number | null;
             /** Format: double */
@@ -4468,17 +6365,35 @@ export interface components {
             /** Format: double */
             exam_max?: number | null;
             /** Format: double */
-            score?: number;
+            score?: number | null;
             grade?: string;
-            status?: components["schemas"]["AcademicResultStatusEnum"];
-            registration_type?: components["schemas"]["AcademicResultRegistrationTypeEnum"];
+            historical_course_title?: string;
+            /** Format: decimal */
+            historical_credit_hours?: string | null;
+            historical_total_score_only?: boolean;
+            readonly status?: components["schemas"]["AcademicResultStatusEnum"];
+            /** @default REGULAR */
+            registration_type: components["schemas"]["AcademicResultRegistrationTypeEnum"];
             semester_id?: string;
             mount_id?: string;
-            is_ca_published?: boolean;
+            /**
+             * Format: int64
+             * @default 1
+             */
+            attempt_number: number;
+            /** @description True only for the most recent attempt per student+course_code. */
+            is_active_for_gpa?: boolean;
+            /** @description True when a referred failed course has been carried into the next level. */
+            is_carried_forward?: boolean;
+            readonly weighted_quiz_score?: string;
+            readonly weighted_midsem_score?: string;
+            readonly is_ca_published?: boolean;
             is_viewed?: boolean;
             readonly is_fail?: boolean;
             /** Format: date-time */
             submitted_at?: string | null;
+            /** Format: date-time */
+            published_at?: string | null;
             submitted_by?: string;
             return_reason?: string;
             /** Format: date-time */
@@ -4494,8 +6409,8 @@ export interface components {
             readonly id?: number;
             title?: string;
             content?: string;
-            author_name?: string;
-            author_role?: string;
+            readonly author_name?: string;
+            readonly author_role?: string;
             /** Format: date-time */
             readonly date_posted?: string;
             priority?: components["schemas"]["PriorityEnum"];
@@ -4529,6 +6444,7 @@ export interface components {
             /** Format: double */
             max_score?: number;
             is_exam_only?: boolean;
+            /** Format: int64 */
             order?: number;
             legacy_firestore_id?: string | null;
         };
@@ -4540,20 +6456,46 @@ export interface components {
             /** Format: date-time */
             readonly updated_at?: string;
             updated_by?: string;
-            legacy_firestore_id?: string | null;
+        };
+        PatchedAttendanceCorrection: {
+            readonly id?: number;
+            readonly student_id_number?: string;
+            readonly student_name?: string;
+            readonly course_code?: string;
+            readonly course_title?: string;
+            readonly original_status?: string;
+            readonly requested_by_name?: string;
+            readonly approved_by_name?: string;
+            reason?: string;
+            new_status?: components["schemas"]["NewStatusEnum"];
+            readonly status?: components["schemas"]["AttendanceCorrectionStatusEnum"];
+            /** Format: date-time */
+            readonly requested_at?: string;
+            /** Format: date-time */
+            readonly approved_at?: string | null;
+            original_attendance?: number;
+            readonly requested_by?: number | null;
+            readonly approved_by?: number | null;
         };
         PatchedAttendanceRecord: {
             readonly id?: number;
             readonly student_id_number?: string;
+            readonly student_name?: string;
+            readonly course_code?: string;
+            readonly course_title?: string;
+            readonly effective_status?: string;
             /** Format: date */
             date?: string;
-            status?: components["schemas"]["AttendanceRecordStatusEnum"];
+            status?: components["schemas"]["StatusD0aEnum"];
+            /** Format: date-time */
+            readonly marked_at?: string;
+            readonly ip_address?: string | null;
             /** Format: date-time */
             readonly created_at?: string;
             legacy_firestore_id?: string | null;
             student?: number;
             offering?: number;
-            recorded_by?: number | null;
+            readonly recorded_by?: number | null;
         };
         PatchedCalendarEvent: {
             readonly id?: number;
@@ -4597,6 +6539,8 @@ export interface components {
         };
         PatchedClearanceRecord: {
             readonly id?: number;
+            readonly items?: components["schemas"]["ClearanceItem"][];
+            readonly student_id?: string;
             student_name?: string;
             is_fully_cleared?: boolean;
             /** Format: date-time */
@@ -4672,6 +6616,7 @@ export interface components {
             name?: string;
             category?: string;
             description?: string;
+            /** Format: int64 */
             min_performances?: number;
             is_active?: boolean;
             /** Format: date-time */
@@ -4699,6 +6644,7 @@ export interface components {
             readonly id?: number;
             code?: string;
             title?: string;
+            /** Format: int64 */
             credits?: number;
             department?: string;
             description?: string;
@@ -4709,14 +6655,28 @@ export interface components {
             readonly course_code?: string;
             readonly course_title?: string;
             readonly course_credits?: number;
+            readonly course_department?: string;
             tutor?: number | null;
             readonly tutor_name?: string;
+            readonly tutor_firebase_uid?: string;
             semester?: string;
+            /** Format: int64 */
             year?: number;
+            /** Format: int64 */
             enrolled?: number;
+            /** Format: int64 */
             capacity?: number;
             type?: components["schemas"]["CourseOfferingTypeEnum"];
+            /** Format: int64 */
+            level?: number;
             programme_id?: string;
+            readonly programme_name?: string;
+            is_registration_open?: boolean;
+            /** Format: date-time */
+            registration_deadline?: string | null;
+            grading_type?: components["schemas"]["GradingTypeEnum"];
+            semester_type?: components["schemas"]["SemesterTypeEnum"];
+            readonly trail_count?: string;
         };
         PatchedCoursePrerequisite: {
             readonly id?: number;
@@ -4731,6 +6691,9 @@ export interface components {
             offering?: number;
             readonly offering_detail?: components["schemas"]["CourseOffering"];
             registration_type?: components["schemas"]["CourseRegistrationRegistrationTypeEnum"];
+            readonly registration_status?: string;
+            readonly student_name?: string;
+            readonly student_id_number?: string;
             /** Format: date-time */
             readonly registered_at?: string;
             /**
@@ -4738,6 +6701,19 @@ export interface components {
              * @default
              */
             semester_id: string;
+        };
+        PatchedDataExportRequest: {
+            readonly id?: number;
+            status?: components["schemas"]["DataExportRequestStatusEnum"];
+            readonly file_path?: string;
+            /** Format: date-time */
+            readonly requested_at?: string;
+            /** Format: date-time */
+            readonly completed_at?: string | null;
+            /** Format: date-time */
+            readonly expires_at?: string | null;
+            readonly download_count?: number;
+            user?: number;
         };
         PatchedDepartment: {
             readonly id?: number;
@@ -4752,7 +6728,9 @@ export interface components {
             gpa_warning?: number;
             /** Format: double */
             gpa_critical?: number;
+            /** Format: int64 */
             attendance_warning?: number;
+            /** Format: int64 */
             attendance_critical?: number;
             /** Format: date-time */
             readonly updated_at?: string;
@@ -4786,6 +6764,7 @@ export interface components {
             /** Format: time */
             end_time?: string;
             venue?: string;
+            /** Format: int64 */
             level?: number | null;
             semester_id?: string;
             invigilators?: unknown;
@@ -4815,6 +6794,7 @@ export interface components {
             semester_gpa?: number;
             /** Format: double */
             cgpa?: number;
+            /** Format: int64 */
             credits_attempted?: number;
             /** Format: date-time */
             readonly timestamp?: string;
@@ -4823,16 +6803,19 @@ export interface components {
         };
         PatchedGraduationRecord: {
             readonly id?: number;
+            readonly student_id?: string;
             student_name?: string;
             /** Format: double */
             cgpa?: number;
             award?: components["schemas"]["AwardEnum"];
             program_name?: string;
+            /** Format: int64 */
             graduation_year?: number;
             graduation_semester?: string;
             graduated_by?: string;
             /** Format: date-time */
             readonly graduated_at?: string;
+            /** Format: int64 */
             credits_earned?: number | null;
             legacy_firestore_id?: string | null;
             student?: number;
@@ -4870,10 +6853,29 @@ export interface components {
             name?: string;
             code?: string;
             gender?: components["schemas"]["GenderEnum"];
+            /** Format: int64 */
             capacity?: number;
             address?: string;
             is_active?: boolean;
             readonly occupancy?: number;
+        };
+        PatchedInstitutionSettings: {
+            readonly id?: number;
+            name?: string;
+            address?: string;
+            contact?: string;
+            website?: string;
+            /** Format: email */
+            email?: string;
+            head_of_institution?: string;
+            /** Format: date-time */
+            readonly updated_at?: string;
+            readonly short_name?: string;
+            readonly display_name?: string;
+            readonly signoff_name?: string;
+            readonly footer_name?: string;
+            readonly subtitle?: string;
+            readonly account_email_domain?: string;
         };
         PatchedNmcRecord: {
             readonly id?: number;
@@ -4912,7 +6914,7 @@ export interface components {
             readonly id?: number;
             /** Format: double */
             score?: number;
-            max_score?: number;
+            readonly max_score?: number;
             examiner_name?: string;
             mount_id?: string;
             semester_id?: string;
@@ -4926,6 +6928,7 @@ export interface components {
             readonly id?: number;
             name?: string;
             description?: string;
+            /** Format: int64 */
             max_score?: number;
             mount_id?: string;
             semester_id?: string;
@@ -4949,11 +6952,24 @@ export interface components {
             readonly timestamp?: string;
             recorded_by?: number | null;
         };
+        PatchedPrivacyConsent: {
+            readonly id?: number;
+            consent_type?: components["schemas"]["ConsentTypeEnum"];
+            granted?: boolean;
+            /** Format: date-time */
+            readonly granted_at?: string;
+            /** Format: date-time */
+            revoked_at?: string | null;
+            ip_address?: string | null;
+            user?: number;
+        };
         PatchedProgramme: {
             readonly id?: number;
             name?: string;
             award_type?: components["schemas"]["AwardTypeEnum"];
+            /** Format: int64 */
             duration_years?: number;
+            /** Format: int64 */
             total_credits_required?: number;
             /** Format: double */
             min_cgpa_for_graduation?: number;
@@ -4962,12 +6978,65 @@ export interface components {
         };
         PatchedProgrammeCourse: {
             readonly id?: number;
+            /** Format: int64 */
             level_id?: number;
+            /** Format: int64 */
             semester_number?: number;
             is_compulsory?: boolean;
             legacy_firestore_id?: string | null;
             programme?: number;
             course?: number;
+        };
+        PatchedPromotionRuleConfig: {
+            readonly id?: number;
+            scope?: components["schemas"]["ScopeEnum"];
+            programme?: number | null;
+            readonly programme_name?: string;
+            academic_session?: number | null;
+            readonly academic_session_label?: string;
+            /** Format: decimal */
+            cgpa_withdrawal?: string | null;
+            /** Format: decimal */
+            cgpa_repeat?: string | null;
+            /** Format: decimal */
+            cgpa_promotion?: string | null;
+            /** Format: decimal */
+            cgpa_graduation?: string | null;
+            /** Format: int64 */
+            failed_courses_repeat?: number | null;
+            /** Format: int64 */
+            failed_courses_withdrawal?: number | null;
+            /** Format: int64 */
+            carry_forward_limit?: number | null;
+            /** Format: int64 */
+            attendance_days_limit?: number | null;
+            /** Format: date-time */
+            readonly created_at?: string;
+            /** Format: date-time */
+            readonly updated_at?: string;
+            readonly updated_by?: number | null;
+            readonly updated_by_name?: string;
+        };
+        PatchedRegistrationClearance: {
+            readonly id?: number;
+            student?: number;
+            readonly student_id_number?: string;
+            readonly student_name?: string;
+            readonly student_department?: string;
+            readonly student_program?: string;
+            readonly student_level?: number;
+            academic_config?: number;
+            readonly academic_year?: string;
+            readonly semester?: string;
+            registration_type?: components["schemas"]["RegistrationClearanceRegistrationTypeEnum"];
+            status?: components["schemas"]["RegistrationClearanceStatusEnum"];
+            reason?: string;
+            readonly granted_by?: number | null;
+            readonly granted_by_name?: string;
+            /** Format: date-time */
+            readonly created_at?: string;
+            /** Format: date-time */
+            readonly updated_at?: string;
         };
         PatchedRequestTypeConfig: {
             readonly id?: number;
@@ -5001,7 +7070,9 @@ export interface components {
             hostel?: number;
             readonly hostel_name?: string;
             room_number?: string;
+            /** Format: int64 */
             floor?: number;
+            /** Format: int64 */
             capacity?: number;
             room_type?: components["schemas"]["RoomTypeEnum"];
             is_available?: boolean;
@@ -5024,23 +7095,46 @@ export interface components {
             /** Format: date-time */
             readonly created_at?: string;
         };
+        PatchedSemester: {
+            readonly id?: number;
+            academic_session?: number;
+            readonly academic_session_label?: string;
+            label?: string;
+            semester_type?: components["schemas"]["SemesterTypeEnum"];
+            /**
+             * Format: int64
+             * @description Ordering within an AcademicSession. Lower = earlier. Used for transcript ordering.
+             */
+            sequence?: number;
+            /** Format: int64 */
+            semester_number?: number;
+            /** @description For RESIT semesters: the REGULAR semester this resit is based on. */
+            parent_semester?: number | null;
+        };
         PatchedServiceRequest: {
             readonly id?: number;
+            readonly student_id?: string;
+            readonly student_name?: string;
+            readonly department?: string;
+            readonly student_status?: string;
             type?: components["schemas"]["ServiceRequestTypeEnum"];
-            status?: components["schemas"]["ServiceRequestStatusEnum"];
+            /** @default PENDING */
+            readonly status: components["schemas"]["ServiceRequestStatusEnum"];
             /** Format: date-time */
             readonly date_requested?: string;
             notes?: string;
+            readonly rejection_reason?: string;
             /** Format: uri */
-            document_url?: string;
+            readonly document_url?: string;
             /** Format: date-time */
-            uploaded_at?: string | null;
+            readonly uploaded_at?: string | null;
             is_alumni_request?: boolean;
             legacy_firestore_id?: string | null;
-            student?: number;
+            readonly student?: number;
         };
         PatchedStaffProfile: {
             readonly id?: number;
+            readonly user_id?: number;
             readonly firebase_uid?: string;
             role?: components["schemas"]["RoleEnum"];
             /** Format: email */
@@ -5048,6 +7142,7 @@ export interface components {
             readonly name?: string;
             department?: string;
             program?: string;
+            sex?: components["schemas"]["SexEnum"] | components["schemas"]["BlankEnum"];
             /** Format: uri */
             avatar_url?: string;
             must_change_password?: boolean;
@@ -5060,10 +7155,10 @@ export interface components {
             /** Format: decimal */
             total_amount?: string;
             /** Format: decimal */
-            paid_amount?: string;
+            readonly paid_amount?: string;
             /** Format: decimal */
-            outstanding_amount?: string;
-            status?: components["schemas"]["StudentBillStatusEnum"];
+            readonly outstanding_amount?: string;
+            readonly status?: components["schemas"]["StudentBillStatusEnum"];
             /** Format: date */
             due_date?: string | null;
             /** Format: date-time */
@@ -5091,20 +7186,26 @@ export interface components {
             /** Format: email */
             readonly email?: string;
             readonly name?: string;
+            /** Format: int64 */
             level?: number;
             /** Format: double */
             gpa?: number;
             /** Format: double */
             cgpa?: number;
+            /** Format: int64 */
             credits_earned?: number;
             status?: components["schemas"]["StudentProfileStatusEnum"];
             academic_standing?: components["schemas"]["AcademicStandingEnum"];
+            /** Format: int64 */
             attendance_days_missed?: number;
+            /** Format: int64 */
             failed_courses_count?: number;
             is_deferred?: boolean;
+            /** Format: int64 */
             repeat_count?: number;
             department?: string;
             program?: string;
+            /** Format: int64 */
             admission_year?: number | null;
             /** Format: date */
             date_of_birth?: string | null;
@@ -5132,10 +7233,12 @@ export interface components {
         };
         PatchedTutorAssessment: {
             readonly id?: number;
+            student?: number;
             readonly student_id_number?: string;
             course_id?: string;
             tutor_id?: string;
             semester?: string;
+            /** Format: int64 */
             year?: number;
             responses?: unknown;
             question_comments?: unknown;
@@ -5143,7 +7246,6 @@ export interface components {
             /** Format: date-time */
             readonly timestamp?: string;
             legacy_firestore_id?: string | null;
-            student?: number;
         };
         PatchedUserAuthMap: {
             readonly id?: number;
@@ -5155,16 +7257,17 @@ export interface components {
             /** Format: date-time */
             readonly created_at?: string;
             legacy_firestore_id?: string | null;
+            user?: number | null;
         };
         PaymentRecord: {
             readonly id: number;
-            student: number;
+            student?: number;
             readonly student_id_number: string;
             student_bill?: number | null;
             /** Format: decimal */
             amount: string;
-            reference: string;
-            description: string;
+            reference?: string;
+            description?: string;
             channel?: components["schemas"]["ChannelEnum"];
             semester_id?: string;
             /** Format: date-time */
@@ -5178,11 +7281,24 @@ export interface components {
          * @enum {string}
          */
         PriorityEnum: "NORMAL" | "HIGH" | "URGENT";
+        PrivacyConsent: {
+            readonly id: number;
+            consent_type: components["schemas"]["ConsentTypeEnum"];
+            granted?: boolean;
+            /** Format: date-time */
+            readonly granted_at: string;
+            /** Format: date-time */
+            revoked_at?: string | null;
+            ip_address?: string | null;
+            user: number;
+        };
         Programme: {
             readonly id: number;
             name: string;
             award_type: components["schemas"]["AwardTypeEnum"];
+            /** Format: int64 */
             duration_years?: number;
+            /** Format: int64 */
             total_credits_required?: number;
             /** Format: double */
             min_cgpa_for_graduation?: number;
@@ -5191,13 +7307,85 @@ export interface components {
         };
         ProgrammeCourse: {
             readonly id: number;
+            /** Format: int64 */
             level_id: number;
+            /** Format: int64 */
             semester_number: number;
             is_compulsory?: boolean;
             legacy_firestore_id?: string | null;
             programme: number;
             course: number;
         };
+        PromotionRuleConfig: {
+            readonly id: number;
+            scope: components["schemas"]["ScopeEnum"];
+            programme?: number | null;
+            readonly programme_name: string;
+            academic_session?: number | null;
+            readonly academic_session_label: string;
+            /** Format: decimal */
+            cgpa_withdrawal?: string | null;
+            /** Format: decimal */
+            cgpa_repeat?: string | null;
+            /** Format: decimal */
+            cgpa_promotion?: string | null;
+            /** Format: decimal */
+            cgpa_graduation?: string | null;
+            /** Format: int64 */
+            failed_courses_repeat?: number | null;
+            /** Format: int64 */
+            failed_courses_withdrawal?: number | null;
+            /** Format: int64 */
+            carry_forward_limit?: number | null;
+            /** Format: int64 */
+            attendance_days_limit?: number | null;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+            readonly updated_by: number | null;
+            readonly updated_by_name: string;
+        };
+        /**
+         * @description * `login_kept_shared_profile` - login_kept_shared_profile
+         *     * `auth_delete_failed` - auth_delete_failed
+         *     * `no_login_found` - no_login_found
+         * @enum {string}
+         */
+        ReasonEnum: "login_kept_shared_profile" | "auth_delete_failed" | "no_login_found";
+        RegistrationClearance: {
+            readonly id: number;
+            student: number;
+            readonly student_id_number: string;
+            readonly student_name: string;
+            readonly student_department: string;
+            readonly student_program: string;
+            readonly student_level: number;
+            academic_config: number;
+            readonly academic_year: string;
+            readonly semester: string;
+            registration_type?: components["schemas"]["RegistrationClearanceRegistrationTypeEnum"];
+            status: components["schemas"]["RegistrationClearanceStatusEnum"];
+            reason?: string;
+            readonly granted_by: number | null;
+            readonly granted_by_name: string;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        /**
+         * @description * `REGULAR` - Regular
+         *     * `TRAIL` - Trail/Resit
+         * @enum {string}
+         */
+        RegistrationClearanceRegistrationTypeEnum: "REGULAR" | "TRAIL";
+        /**
+         * @description * `CLEARED` - Cleared
+         *     * `DENIED` - Denied
+         * @enum {string}
+         */
+        RegistrationClearanceStatusEnum: "CLEARED" | "DENIED";
         /**
          * @description * `FATHER` - Father
          *     * `MOTHER` - Mother
@@ -5242,20 +7430,32 @@ export interface components {
             original_result: number;
             /** Format: date-time */
             readonly registered_at: string;
+            readonly student_name: string;
+            readonly student_id_number: string;
+            readonly original_course_code: string;
+            /** Format: double */
+            readonly original_score: number;
+            readonly original_grade: string;
+            readonly original_status: string;
+            readonly original_mount_id: string;
+            readonly original_semester_id: string;
         };
         /**
          * @description * `TUTOR` - Tutor
          *     * `HOD` - Head of Department
+         *     * `PRINCIPAL` - Principal
          *     * `ADMIN` - Administrator
          * @enum {string}
          */
-        RoleEnum: "TUTOR" | "HOD" | "ADMIN";
+        RoleEnum: "TUTOR" | "HOD" | "PRINCIPAL" | "ADMIN";
         Room: {
             readonly id: number;
             hostel: number;
             readonly hostel_name: string;
             room_number: string;
+            /** Format: int64 */
             floor?: number;
+            /** Format: int64 */
             capacity?: number;
             room_type?: components["schemas"]["RoomTypeEnum"];
             is_available?: boolean;
@@ -5292,20 +7492,55 @@ export interface components {
          * @enum {string}
          */
         RoomTypeEnum: "SINGLE" | "DOUBLE" | "DORMITORY";
+        /**
+         * @description * `SYSTEM` - System Default
+         *     * `PROGRAMME` - Programme Override
+         *     * `SESSION` - Session Override
+         * @enum {string}
+         */
+        ScopeEnum: "SYSTEM" | "PROGRAMME" | "SESSION";
+        Semester: {
+            readonly id: number;
+            academic_session: number;
+            readonly academic_session_label: string;
+            label?: string;
+            semester_type?: components["schemas"]["SemesterTypeEnum"];
+            /**
+             * Format: int64
+             * @description Ordering within an AcademicSession. Lower = earlier. Used for transcript ordering.
+             */
+            sequence: number;
+            /** Format: int64 */
+            semester_number?: number;
+            /** @description For RESIT semesters: the REGULAR semester this resit is based on. */
+            parent_semester?: number | null;
+        };
+        /**
+         * @description * `REGULAR` - Regular
+         *     * `RESIT` - Resit
+         * @enum {string}
+         */
+        SemesterTypeEnum: "REGULAR" | "RESIT";
         ServiceRequest: {
             readonly id: number;
+            readonly student_id: string;
+            readonly student_name: string;
+            readonly department: string;
+            readonly student_status: string;
             type: components["schemas"]["ServiceRequestTypeEnum"];
-            status?: components["schemas"]["ServiceRequestStatusEnum"];
+            /** @default PENDING */
+            readonly status: components["schemas"]["ServiceRequestStatusEnum"];
             /** Format: date-time */
             readonly date_requested: string;
             notes?: string;
+            readonly rejection_reason: string;
             /** Format: uri */
-            document_url?: string;
+            readonly document_url: string;
             /** Format: date-time */
-            uploaded_at?: string | null;
+            readonly uploaded_at: string | null;
             is_alumni_request?: boolean;
             legacy_firestore_id?: string | null;
-            student: number;
+            readonly student: number;
         };
         /**
          * @description * `PENDING` - Pending
@@ -5316,12 +7551,13 @@ export interface components {
          */
         ServiceRequestStatusEnum: "PENDING" | "PROCESSING" | "READY" | "REJECTED";
         /**
-         * @description * `TRANSCRIPT` - Transcript
+         * @description * `INTERNATIONAL_TRANSCRIPT` - International Transcript
+         *     * `LOCAL_TRANSCRIPT` - Local Transcript
          *     * `RECOMMENDATION` - Recommendation
          *     * `ENGLISH_PROFICIENCY` - English Proficiency
          * @enum {string}
          */
-        ServiceRequestTypeEnum: "TRANSCRIPT" | "RECOMMENDATION" | "ENGLISH_PROFICIENCY";
+        ServiceRequestTypeEnum: "INTERNATIONAL_TRANSCRIPT" | "LOCAL_TRANSCRIPT" | "RECOMMENDATION" | "ENGLISH_PROFICIENCY";
         /**
          * @description * `MALE` - Male
          *     * `FEMALE` - Female
@@ -5356,6 +7592,7 @@ export interface components {
         SponsorTypeEnum: "GOVERNMENT" | "PRIVATE" | "FOREIGN" | "SELF";
         StaffProfile: {
             readonly id: number;
+            readonly user_id: number;
             readonly firebase_uid: string;
             role: components["schemas"]["RoleEnum"];
             /** Format: email */
@@ -5363,10 +7600,18 @@ export interface components {
             readonly name: string;
             department?: string;
             program?: string;
+            sex?: components["schemas"]["SexEnum"] | components["schemas"]["BlankEnum"];
             /** Format: uri */
             avatar_url?: string;
             must_change_password?: boolean;
         };
+        /**
+         * @description * `PRESENT` - Present
+         *     * `ABSENT` - Absent
+         *     * `LATE` - Late
+         * @enum {string}
+         */
+        StatusD0aEnum: "PRESENT" | "ABSENT" | "LATE";
         StudentBill: {
             readonly id: number;
             student: number;
@@ -5375,10 +7620,10 @@ export interface components {
             /** Format: decimal */
             total_amount: string;
             /** Format: decimal */
-            paid_amount?: string;
+            readonly paid_amount: string;
             /** Format: decimal */
-            outstanding_amount: string;
-            status?: components["schemas"]["StudentBillStatusEnum"];
+            readonly outstanding_amount: string;
+            readonly status: components["schemas"]["StudentBillStatusEnum"];
             /** Format: date */
             due_date?: string | null;
             /** Format: date-time */
@@ -5413,20 +7658,26 @@ export interface components {
             /** Format: email */
             readonly email: string;
             readonly name: string;
+            /** Format: int64 */
             level?: number;
             /** Format: double */
             gpa?: number;
             /** Format: double */
             cgpa?: number;
+            /** Format: int64 */
             credits_earned?: number;
             status?: components["schemas"]["StudentProfileStatusEnum"];
             academic_standing?: components["schemas"]["AcademicStandingEnum"];
+            /** Format: int64 */
             attendance_days_missed?: number;
+            /** Format: int64 */
             failed_courses_count?: number;
             is_deferred?: boolean;
+            /** Format: int64 */
             repeat_count?: number;
             department?: string;
             program?: string;
+            /** Format: int64 */
             admission_year?: number | null;
             /** Format: date */
             date_of_birth?: string | null;
@@ -5462,10 +7713,12 @@ export interface components {
         };
         TutorAssessment: {
             readonly id: number;
+            student?: number;
             readonly student_id_number: string;
             course_id: string;
             tutor_id: string;
             semester: string;
+            /** Format: int64 */
             year: number;
             responses?: unknown;
             question_comments?: unknown;
@@ -5473,141 +7726,19 @@ export interface components {
             /** Format: date-time */
             readonly timestamp: string;
             legacy_firestore_id?: string | null;
-            student: number;
         };
+        TutorAssessmentListResponse: components["schemas"]["AnonymousTutorAssessment"][] | components["schemas"]["IdentifiedTutorAssessmentPage"];
         UserAuthMap: {
             readonly id: number;
             firebase_uid: string;
-            user_doc_id: string;
+            user_doc_id?: string;
             role: string;
             /** Format: email */
             email?: string;
             /** Format: date-time */
             readonly created_at: string;
             legacy_firestore_id?: string | null;
-        };
-
-        BulkAccountRequest: {
-            users?: {
-                [key: string]: unknown;
-            }[];
-            students?: {
-                [key: string]: unknown;
-            }[];
-            staff?: {
-                [key: string]: unknown;
-            }[];
-            /** @default false */
-            dry_run: boolean;
-        };
-        BulkAccountResponse: {
-            created: number;
-            results: components["schemas"]["AccountRowResult"][];
-            skipped: components["schemas"]["AccountSkipped"][];
-            accepted: string[];
-        };
-        AccountRowResult: {
-            row: number;
-            input_id: string;
-            status: components["schemas"]["AccountRowResultStatusEnum"];
-            reason: string;
-            profile_pk: number | null;
-            firebase_uid: string;
-        };
-        /**
-         * @description * `accepted` - accepted
-         *     * `created` - created
-         *     * `skipped` - skipped
-         * @enum {string}
-         */
-        AccountRowResultStatusEnum: "accepted" | "created" | "skipped";
-        AccountSkipped: {
-            student_id?: string;
-            id: string;
-            row: number;
-            reason: string;
-        };
-        DeleteAccountResponse: {
-            deleted: boolean;
-            auth_account_removed: boolean;
-            account_deactivated?: boolean;
-            firebase_uid: string;
-            reason?: components["schemas"]["ReasonEnum"];
-        };
-        /**
-         * @description * `login_kept_shared_profile` - login_kept_shared_profile
-         *     * `auth_delete_failed` - auth_delete_failed
-         *     * `no_login_found` - no_login_found
-         * @enum {string}
-         */
-        ReasonEnum: "login_kept_shared_profile" | "auth_delete_failed" | "no_login_found";
-
-        HistoricalImportRequest: {
-            /** Format: binary */
-            file: string;
-            /** @default CURRENT_STUDENT */
-            mode: components["schemas"]["ModeEnum"];
-        };
-
-        /**
-         * @description * `CURRENT_STUDENT` - CURRENT_STUDENT
-         *     * `ALUMNI_WITH_SCORES` - ALUMNI_WITH_SCORES
-         *     * `ALUMNI_SERVICE_ONLY` - ALUMNI_SERVICE_ONLY
-         * @enum {string}
-         */
-        ModeEnum: "CURRENT_STUDENT" | "ALUMNI_WITH_SCORES" | "ALUMNI_SERVICE_ONLY";
-
-        HistoricalImportResponse: {
-            mode: string;
-            created: number;
-            skipped: number;
-            inactive_attempts: number;
-            offerings_created: number;
-            registrations_created: number;
-            registrations_skipped: number;
-            profiles_created: number;
-            students_created: number;
-            errors: components["schemas"]["HistoricalImportError"][];
-            validation_summary: components["schemas"]["HistoricalImportSummary"];
-        };
-
-        HistoricalImportError: {
-            row: number | null;
-            message: string;
-        };
-
-        HistoricalImportSummary: {
-            total_rows: number;
-            valid_rows: number;
-            rejected_rows: number;
-            affected_students: number;
-            affected_academic_years: string[];
-            duplicates_found: number;
-            errors: components["schemas"]["HistoricalImportError"][];
-        };
-
-        TutorAssessmentListResponse: components["schemas"]["AnonymousTutorAssessment"][] | components["schemas"]["IdentifiedTutorAssessmentPage"];
-
-        AnonymousTutorAssessment: {
-            readonly course_id: string;
-            readonly tutor_id: string;
-            readonly semester: string;
-            readonly year: number;
-            readonly responses: unknown;
-            readonly question_comments: unknown;
-            readonly comments: string;
-            /** Format: date */
-            readonly timestamp: string;
-        };
-
-        /** @description Schema for the unchanged Admin/student paginated representation. */
-        IdentifiedTutorAssessmentPage: {
-            count: number;
-            /** Format: uri */
-            next: string | null;
-            /** Format: uri */
-            previous: string | null;
-            results: components["schemas"]["TutorAssessment"][];
+            user?: number | null;
         };
     };
     responses: never;
@@ -5762,6 +7893,199 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AcademicConfig"];
+                };
+            };
+        };
+    };
+    v1_academic_config_late_registration_mode_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this academic config. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcademicConfig"];
+                "application/x-www-form-urlencoded": components["schemas"]["AcademicConfig"];
+                "multipart/form-data": components["schemas"]["AcademicConfig"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcademicConfig"];
+                };
+            };
+        };
+    };
+    v1_academic_config_current_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcademicConfig"];
+                };
+            };
+        };
+    };
+    v1_academic_config_latest_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcademicConfig"];
+                };
+            };
+        };
+    };
+    v1_academic_sessions_list: {
+        parameters: {
+            query?: {
+                /** @description A page number within the paginated result set. */
+                page?: number;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedAcademicSessionList"];
+                };
+            };
+        };
+    };
+    v1_academic_sessions_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcademicSession"];
+                "application/x-www-form-urlencoded": components["schemas"]["AcademicSession"];
+                "multipart/form-data": components["schemas"]["AcademicSession"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcademicSession"];
+                };
+            };
+        };
+    };
+    v1_academic_sessions_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this academic session. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcademicSession"];
+                };
+            };
+        };
+    };
+    v1_academic_sessions_bypass_attendance_check_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this academic session. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcademicSession"];
+                "application/x-www-form-urlencoded": components["schemas"]["AcademicSession"];
+                "multipart/form-data": components["schemas"]["AcademicSession"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcademicSession"];
+                };
+            };
+        };
+    };
+    v1_academic_sessions_resit_window_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this academic session. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcademicSession"];
+                "application/x-www-form-urlencoded": components["schemas"]["AcademicSession"];
+                "multipart/form-data": components["schemas"]["AcademicSession"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcademicSession"];
                 };
             };
         };
@@ -6259,12 +8583,217 @@ export interface operations {
             };
         };
     };
+    v1_attendance_corrections_list: {
+        parameters: {
+            query?: {
+                /** @description A page number within the paginated result set. */
+                page?: number;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedAttendanceCorrectionList"];
+                };
+            };
+        };
+    };
+    v1_attendance_corrections_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttendanceCorrection"];
+                "application/x-www-form-urlencoded": components["schemas"]["AttendanceCorrection"];
+                "multipart/form-data": components["schemas"]["AttendanceCorrection"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceCorrection"];
+                };
+            };
+        };
+    };
+    v1_attendance_corrections_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this attendance correction. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceCorrection"];
+                };
+            };
+        };
+    };
+    v1_attendance_corrections_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this attendance correction. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttendanceCorrection"];
+                "application/x-www-form-urlencoded": components["schemas"]["AttendanceCorrection"];
+                "multipart/form-data": components["schemas"]["AttendanceCorrection"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceCorrection"];
+                };
+            };
+        };
+    };
+    v1_attendance_corrections_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this attendance correction. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_attendance_corrections_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this attendance correction. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedAttendanceCorrection"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedAttendanceCorrection"];
+                "multipart/form-data": components["schemas"]["PatchedAttendanceCorrection"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceCorrection"];
+                };
+            };
+        };
+    };
+    v1_attendance_corrections_approve_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this attendance correction. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttendanceCorrection"];
+                "application/x-www-form-urlencoded": components["schemas"]["AttendanceCorrection"];
+                "multipart/form-data": components["schemas"]["AttendanceCorrection"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceCorrection"];
+                };
+            };
+        };
+    };
+    v1_attendance_corrections_reject_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this attendance correction. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttendanceCorrection"];
+                "application/x-www-form-urlencoded": components["schemas"]["AttendanceCorrection"];
+                "multipart/form-data": components["schemas"]["AttendanceCorrection"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceCorrection"];
+                };
+            };
+        };
+    };
     v1_attendance_retrieve: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this attendance record. */
+                id: number;
             };
             cookie?: never;
         };
@@ -6285,7 +8814,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this attendance record. */
+                id: number;
             };
             cookie?: never;
         };
@@ -6312,7 +8842,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this attendance record. */
+                id: number;
             };
             cookie?: never;
         };
@@ -6332,7 +8863,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this attendance record. */
+                id: number;
             };
             cookie?: never;
         };
@@ -6423,6 +8955,25 @@ export interface operations {
             };
         };
     };
+    v1_attendance_today_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceRecord"];
+                };
+            };
+        };
+    };
     v1_audit_logs_list: {
         parameters: {
             query?: {
@@ -6466,6 +9017,114 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AuditLog"];
                 };
+            };
+        };
+    };
+    v1_auth_local_login_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_auth_resolve_email_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_automation_apply_debarment_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_automation_bulk_clearance_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_automation_generate_trails_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_automation_recalc_gpa_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -6673,7 +9332,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this student bill. */
+                id: number;
             };
             cookie?: never;
         };
@@ -6694,7 +9354,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this student bill. */
+                id: number;
             };
             cookie?: never;
         };
@@ -6721,7 +9382,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this student bill. */
+                id: number;
             };
             cookie?: never;
         };
@@ -6741,7 +9403,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this student bill. */
+                id: number;
             };
             cookie?: never;
         };
@@ -7613,7 +10276,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this clinical attendance. */
+                id: number;
             };
             cookie?: never;
         };
@@ -7634,7 +10298,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this clinical attendance. */
+                id: number;
             };
             cookie?: never;
         };
@@ -7661,7 +10326,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this clinical attendance. */
+                id: number;
             };
             cookie?: never;
         };
@@ -7681,7 +10347,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this clinical attendance. */
+                id: number;
             };
             cookie?: never;
         };
@@ -8748,6 +11415,114 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Course"];
                 };
+            };
+        };
+    };
+    v1_dashboard_earlier_completion_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_dashboard_graduation_eligible_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_dashboard_level_counts_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_dashboard_programme_counts_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_dashboard_student_analytics_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_dashboard_student_analytics_export_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -10058,6 +12833,31 @@ export interface operations {
             };
         };
     };
+    v1_graduation_records_bulk_graduate_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GraduationRecord"];
+                "application/x-www-form-urlencoded": components["schemas"]["GraduationRecord"];
+                "multipart/form-data": components["schemas"]["GraduationRecord"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraduationRecord"];
+                };
+            };
+        };
+    };
     v1_graduation_records_check_eligibility_retrieve: {
         parameters: {
             query?: never;
@@ -10270,6 +13070,24 @@ export interface operations {
         };
     };
     v1_health_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_health_diagnostics_retrieve: {
         parameters: {
             query?: never;
             header?: never;
@@ -10632,6 +13450,154 @@ export interface operations {
             };
         };
     };
+    v1_institution_settings_list: {
+        parameters: {
+            query?: {
+                /** @description A page number within the paginated result set. */
+                page?: number;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedInstitutionSettingsList"];
+                };
+            };
+        };
+    };
+    v1_institution_settings_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["InstitutionSettings"];
+                "application/x-www-form-urlencoded": components["schemas"]["InstitutionSettings"];
+                "multipart/form-data": components["schemas"]["InstitutionSettings"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstitutionSettings"];
+                };
+            };
+        };
+    };
+    v1_institution_settings_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this Institution settings. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstitutionSettings"];
+                };
+            };
+        };
+    };
+    v1_institution_settings_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this Institution settings. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["InstitutionSettings"];
+                "application/x-www-form-urlencoded": components["schemas"]["InstitutionSettings"];
+                "multipart/form-data": components["schemas"]["InstitutionSettings"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstitutionSettings"];
+                };
+            };
+        };
+    };
+    v1_institution_settings_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this Institution settings. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_institution_settings_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this Institution settings. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedInstitutionSettings"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedInstitutionSettings"];
+                "multipart/form-data": components["schemas"]["PatchedInstitutionSettings"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstitutionSettings"];
+                };
+            };
+        };
+    };
     v1_job_logs_list: {
         parameters: {
             query?: {
@@ -10679,6 +13645,78 @@ export interface operations {
         };
     };
     v1_me_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_mounting_bulk_mount_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_mounting_clone_resit_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_mounting_clone_semester_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_mounting_preview_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -11566,7 +14604,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this payment record. */
+                id: number;
             };
             cookie?: never;
         };
@@ -11587,7 +14626,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this payment record. */
+                id: number;
             };
             cookie?: never;
         };
@@ -11614,7 +14654,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this payment record. */
+                id: number;
             };
             cookie?: never;
         };
@@ -11634,7 +14675,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this payment record. */
+                id: number;
             };
             cookie?: never;
         };
@@ -11690,6 +14732,396 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    v1_privacy_consents_list: {
+        parameters: {
+            query?: {
+                /** @description A page number within the paginated result set. */
+                page?: number;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedPrivacyConsentList"];
+                };
+            };
+        };
+    };
+    v1_privacy_consents_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrivacyConsent"];
+                "application/x-www-form-urlencoded": components["schemas"]["PrivacyConsent"];
+                "multipart/form-data": components["schemas"]["PrivacyConsent"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyConsent"];
+                };
+            };
+        };
+    };
+    v1_privacy_consents_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyConsent"];
+                };
+            };
+        };
+    };
+    v1_privacy_consents_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrivacyConsent"];
+                "application/x-www-form-urlencoded": components["schemas"]["PrivacyConsent"];
+                "multipart/form-data": components["schemas"]["PrivacyConsent"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyConsent"];
+                };
+            };
+        };
+    };
+    v1_privacy_consents_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_privacy_consents_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedPrivacyConsent"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedPrivacyConsent"];
+                "multipart/form-data": components["schemas"]["PatchedPrivacyConsent"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyConsent"];
+                };
+            };
+        };
+    };
+    v1_privacy_consents_revoke_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrivacyConsent"];
+                "application/x-www-form-urlencoded": components["schemas"]["PrivacyConsent"];
+                "multipart/form-data": components["schemas"]["PrivacyConsent"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyConsent"];
+                };
+            };
+        };
+    };
+    v1_privacy_export_requests_list: {
+        parameters: {
+            query?: {
+                /** @description A page number within the paginated result set. */
+                page?: number;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedDataExportRequestList"];
+                };
+            };
+        };
+    };
+    v1_privacy_export_requests_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DataExportRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["DataExportRequest"];
+                "multipart/form-data": components["schemas"]["DataExportRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportRequest"];
+                };
+            };
+        };
+    };
+    v1_privacy_export_requests_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportRequest"];
+                };
+            };
+        };
+    };
+    v1_privacy_export_requests_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DataExportRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["DataExportRequest"];
+                "multipart/form-data": components["schemas"]["DataExportRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportRequest"];
+                };
+            };
+        };
+    };
+    v1_privacy_export_requests_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_privacy_export_requests_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedDataExportRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedDataExportRequest"];
+                "multipart/form-data": components["schemas"]["PatchedDataExportRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportRequest"];
+                };
+            };
+        };
+    };
+    v1_privacy_export_requests_anonymize_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DataExportRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["DataExportRequest"];
+                "multipart/form-data": components["schemas"]["DataExportRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportRequest"];
+                };
+            };
+        };
+    };
+    v1_privacy_export_requests_download_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportRequest"];
+                };
+            };
+        };
+    };
+    v1_privacy_export_requests_process_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DataExportRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["DataExportRequest"];
+                "multipart/form-data": components["schemas"]["DataExportRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportRequest"];
+                };
             };
         };
     };
@@ -11989,6 +15421,460 @@ export interface operations {
             };
         };
     };
+    v1_promotion_rules_list: {
+        parameters: {
+            query?: {
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A page number within the paginated result set. */
+                page?: number;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedPromotionRuleConfigList"];
+                };
+            };
+        };
+    };
+    v1_promotion_rules_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionRuleConfig"];
+                "application/x-www-form-urlencoded": components["schemas"]["PromotionRuleConfig"];
+                "multipart/form-data": components["schemas"]["PromotionRuleConfig"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionRuleConfig"];
+                };
+            };
+        };
+    };
+    v1_promotion_rules_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this promotion rule config. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionRuleConfig"];
+                };
+            };
+        };
+    };
+    v1_promotion_rules_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this promotion rule config. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionRuleConfig"];
+                "application/x-www-form-urlencoded": components["schemas"]["PromotionRuleConfig"];
+                "multipart/form-data": components["schemas"]["PromotionRuleConfig"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionRuleConfig"];
+                };
+            };
+        };
+    };
+    v1_promotion_rules_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this promotion rule config. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_promotion_rules_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this promotion rule config. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedPromotionRuleConfig"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedPromotionRuleConfig"];
+                "multipart/form-data": components["schemas"]["PatchedPromotionRuleConfig"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionRuleConfig"];
+                };
+            };
+        };
+    };
+    v1_promotion_rules_resolved_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionRuleConfig"];
+                };
+            };
+        };
+    };
+    v1_promotion_bulk_promote_all_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_promotion_card_status_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_promotion_preview_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_promotion_promote_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_registration_clearances_list: {
+        parameters: {
+            query?: {
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A page number within the paginated result set. */
+                page?: number;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedRegistrationClearanceList"];
+                };
+            };
+        };
+    };
+    v1_registration_clearances_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistrationClearance"];
+                "application/x-www-form-urlencoded": components["schemas"]["RegistrationClearance"];
+                "multipart/form-data": components["schemas"]["RegistrationClearance"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationClearance"];
+                };
+            };
+        };
+    };
+    v1_registration_clearances_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this registration clearance. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationClearance"];
+                };
+            };
+        };
+    };
+    v1_registration_clearances_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this registration clearance. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistrationClearance"];
+                "application/x-www-form-urlencoded": components["schemas"]["RegistrationClearance"];
+                "multipart/form-data": components["schemas"]["RegistrationClearance"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationClearance"];
+                };
+            };
+        };
+    };
+    v1_registration_clearances_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this registration clearance. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_registration_clearances_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this registration clearance. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedRegistrationClearance"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedRegistrationClearance"];
+                "multipart/form-data": components["schemas"]["PatchedRegistrationClearance"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationClearance"];
+                };
+            };
+        };
+    };
+    v1_registration_clearances_bulk_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistrationClearance"];
+                "application/x-www-form-urlencoded": components["schemas"]["RegistrationClearance"];
+                "multipart/form-data": components["schemas"]["RegistrationClearance"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationClearance"];
+                };
+            };
+        };
+    };
+    v1_registration_clearances_effective_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationClearance"];
+                };
+            };
+        };
+    };
+    v1_registration_clearances_pending_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationClearance"];
+                };
+            };
+        };
+    };
     v1_registrations_list: {
         parameters: {
             query?: {
@@ -12043,7 +15929,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this course registration. */
+                id: number;
             };
             cookie?: never;
         };
@@ -12064,7 +15951,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this course registration. */
+                id: number;
             };
             cookie?: never;
         };
@@ -12091,7 +15979,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this course registration. */
+                id: number;
             };
             cookie?: never;
         };
@@ -12111,7 +16000,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this course registration. */
+                id: number;
             };
             cookie?: never;
         };
@@ -12120,6 +16010,69 @@ export interface operations {
                 "application/json": components["schemas"]["PatchedCourseRegistration"];
                 "application/x-www-form-urlencoded": components["schemas"]["PatchedCourseRegistration"];
                 "multipart/form-data": components["schemas"]["PatchedCourseRegistration"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseRegistration"];
+                };
+            };
+        };
+    };
+    v1_registrations_completeness_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseRegistration"];
+                };
+            };
+        };
+    };
+    v1_registrations_exam_register_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseRegistration"];
+                };
+            };
+        };
+    };
+    v1_registrations_finalize_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CourseRegistration"];
+                "application/x-www-form-urlencoded": components["schemas"]["CourseRegistration"];
+                "multipart/form-data": components["schemas"]["CourseRegistration"];
             };
         };
         responses: {
@@ -12310,7 +16263,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this resit registration. */
+                id: number;
             };
             cookie?: never;
         };
@@ -12323,6 +16277,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ResitRegistration"];
                 };
+            };
+        };
+    };
+    v1_resit_workflow_setup_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -12564,7 +16536,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this academic result. */
+                id: number;
             };
             cookie?: never;
         };
@@ -12585,7 +16558,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this academic result. */
+                id: number;
             };
             cookie?: never;
         };
@@ -12612,7 +16586,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this academic result. */
+                id: number;
             };
             cookie?: never;
         };
@@ -12632,7 +16607,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this academic result. */
+                id: number;
             };
             cookie?: never;
         };
@@ -12674,6 +16650,31 @@ export interface operations {
         };
     };
     v1_results_bulk_upload_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcademicResult"];
+                "application/x-www-form-urlencoded": components["schemas"]["AcademicResult"];
+                "multipart/form-data": components["schemas"]["AcademicResult"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcademicResult"];
+                };
+            };
+        };
+    };
+    v1_results_correct_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -12772,6 +16773,30 @@ export interface operations {
             };
         };
     };
+    v1_results_historical_import_validate_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["AcademicResult"];
+                "application/x-www-form-urlencoded": components["schemas"]["AcademicResult"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcademicResult"];
+                };
+            };
+        };
+    };
     v1_results_mark_viewed_create: {
         parameters: {
             query?: never;
@@ -12836,6 +16861,25 @@ export interface operations {
                 "multipart/form-data": components["schemas"]["AcademicResult"];
             };
         };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcademicResult"];
+                };
+            };
+        };
+    };
+    v1_results_published_summary_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {
@@ -13217,6 +17261,156 @@ export interface operations {
             };
         };
     };
+    v1_semesters_list: {
+        parameters: {
+            query?: {
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A page number within the paginated result set. */
+                page?: number;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedSemesterList"];
+                };
+            };
+        };
+    };
+    v1_semesters_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Semester"];
+                "application/x-www-form-urlencoded": components["schemas"]["Semester"];
+                "multipart/form-data": components["schemas"]["Semester"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Semester"];
+                };
+            };
+        };
+    };
+    v1_semesters_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this semester. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Semester"];
+                };
+            };
+        };
+    };
+    v1_semesters_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this semester. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Semester"];
+                "application/x-www-form-urlencoded": components["schemas"]["Semester"];
+                "multipart/form-data": components["schemas"]["Semester"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Semester"];
+                };
+            };
+        };
+    };
+    v1_semesters_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this semester. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_semesters_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this semester. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedSemester"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedSemester"];
+                "multipart/form-data": components["schemas"]["PatchedSemester"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Semester"];
+                };
+            };
+        };
+    };
     v1_service_requests_list: {
         parameters: {
             query?: {
@@ -13271,7 +17465,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this service request. */
+                id: number;
             };
             cookie?: never;
         };
@@ -13292,7 +17487,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this service request. */
+                id: number;
             };
             cookie?: never;
         };
@@ -13319,7 +17515,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this service request. */
+                id: number;
             };
             cookie?: never;
         };
@@ -13339,7 +17536,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this service request. */
+                id: number;
             };
             cookie?: never;
         };
@@ -13552,23 +17750,28 @@ export interface operations {
             };
         };
     };
-    v1_staff_retrieve: {
+    v1_staff_profiles_bulk_create_create: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                staff_id: string;
-            };
+            path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BulkAccountRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["BulkAccountRequest"];
+                "multipart/form-data": components["schemas"]["BulkAccountRequest"];
+            };
+        };
         responses: {
-            /** @description No response body */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["BulkAccountResponse"];
+                };
             };
         };
     };
@@ -13781,6 +17984,66 @@ export interface operations {
             };
         };
     };
+    v1_students_demote_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_students_official_transcript_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_students_transcript_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     v1_students_bulk_create_create: {
         parameters: {
             query?: never;
@@ -13828,6 +18091,60 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["StudentProfile"];
                 };
+            };
+        };
+    };
+    v1_system_integrity_purge_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_system_integrity_scan_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_system_reset_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -13885,7 +18202,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this tutor assessment. */
+                id: number;
             };
             cookie?: never;
         };
@@ -13906,7 +18224,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this tutor assessment. */
+                id: number;
             };
             cookie?: never;
         };
@@ -13933,7 +18252,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this tutor assessment. */
+                id: number;
             };
             cookie?: never;
         };
@@ -13953,7 +18273,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                /** @description A unique integer value identifying this tutor assessment. */
+                id: number;
             };
             cookie?: never;
         };
@@ -14163,30 +18484,4 @@ export interface operations {
             };
         };
     };
-
-    v1_staff_profiles_bulk_create_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["BulkAccountRequest"];
-                "application/x-www-form-urlencoded": components["schemas"]["BulkAccountRequest"];
-                "multipart/form-data": components["schemas"]["BulkAccountRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BulkAccountResponse"];
-                };
-            };
-        };
-    };
-    }
+}
