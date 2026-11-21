@@ -1230,15 +1230,8 @@ export interface paths {
         get: operations["v1_course_offerings_list"];
         put?: never;
         /**
-         * @description Upsert: if (course, semester, year, level) already exists, update it.
-         *
-         *     HOD department scoping (Admins bypass) is enforced before any write.
-         *     Every create/update emits an AuditLog row and the response carries a
-         *     ``mount_meta`` block so the frontend can distinguish overwrites.
-         *
-         *     Race-safe: concurrent POSTs for the same key land on the unique
-         *     constraint, the loser catches IntegrityError and falls through to the
-         *     update branch instead of surfacing a 500.
+         * @description /api/course-offerings/
+         *     Mounted course offerings per semester.
          */
         post: operations["v1_course_offerings_create"];
         delete?: never;
@@ -1277,6 +1270,46 @@ export interface paths {
          *     Mounted course offerings per semester.
          */
         patch: operations["v1_course_offerings_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/course-offerings/bulk-mount/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description /api/course-offerings/
+         *     Mounted course offerings per semester.
+         */
+        post: operations["v1_course_offerings_bulk_mount_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/course-offerings/bulk-registration/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description /api/course-offerings/
+         *     Mounted course offerings per semester.
+         */
+        post: operations["v1_course_offerings_bulk_registration_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/course-prerequisites/": {
@@ -4752,6 +4785,47 @@ export interface components {
             skipped: components["schemas"]["AccountSkipped"][];
             accepted: string[];
         };
+        BulkMountOfferings: {
+            offerings: {
+                [key: string]: unknown;
+            }[];
+        };
+        BulkMountResult: {
+            readonly id: number;
+            course: number;
+            readonly course_code: string;
+            readonly course_title: string;
+            readonly course_credits: number;
+            readonly course_department: string;
+            tutor?: number | null;
+            readonly tutor_name: string;
+            readonly tutor_firebase_uid: string;
+            semester: string;
+            /** Format: int64 */
+            year: number;
+            /** Format: int64 */
+            enrolled?: number;
+            /** Format: int64 */
+            capacity?: number;
+            type?: components["schemas"]["TypeAd2Enum"];
+            /** Format: int64 */
+            level?: number;
+            programme_id?: string;
+            readonly programme_name: string;
+            is_registration_open?: boolean;
+            /** Format: date-time */
+            registration_deadline?: string | null;
+            grading_type?: components["schemas"]["GradingTypeEnum"];
+            semester_type?: components["schemas"]["SemesterTypeEnum"];
+            readonly trail_count: string;
+            readonly mount_meta: components["schemas"]["MountMeta"];
+        };
+        BulkRegistration: {
+            ids: number[];
+            is_registration_open: boolean;
+            /** Format: date-time */
+            registration_deadline?: string | null;
+        };
         CalendarEvent: {
             readonly id: number;
             title: string;
@@ -4975,7 +5049,7 @@ export interface components {
             enrolled?: number;
             /** Format: int64 */
             capacity?: number;
-            type?: components["schemas"]["CourseOfferingTypeEnum"];
+            type?: components["schemas"]["TypeAd2Enum"];
             /** Format: int64 */
             level?: number;
             programme_id?: string;
@@ -4987,12 +5061,6 @@ export interface components {
             semester_type?: components["schemas"]["SemesterTypeEnum"];
             readonly trail_count: string;
         };
-        /**
-         * @description * `CORE` - Core
-         *     * `ELECTIVE` - Elective
-         * @enum {string}
-         */
-        CourseOfferingTypeEnum: "CORE" | "ELECTIVE";
         CoursePrerequisite: {
             readonly id: number;
             min_grade?: string;
@@ -5326,6 +5394,10 @@ export interface components {
          * @enum {string}
          */
         ModeEnum: "CURRENT_STUDENT" | "ALUMNI_WITH_SCORES" | "ALUMNI_SERVICE_ONLY";
+        MountMeta: {
+            is_update: boolean;
+            previous_tutor_id: number | null;
+        };
         /**
          * @description * `PRESENT` - Present
          *     * `ABSENT` - Absent
@@ -6666,7 +6738,7 @@ export interface components {
             enrolled?: number;
             /** Format: int64 */
             capacity?: number;
-            type?: components["schemas"]["CourseOfferingTypeEnum"];
+            type?: components["schemas"]["TypeAd2Enum"];
             /** Format: int64 */
             level?: number;
             programme_id?: string;
@@ -7728,6 +7800,12 @@ export interface components {
             legacy_firestore_id?: string | null;
         };
         TutorAssessmentListResponse: components["schemas"]["AnonymousTutorAssessment"][] | components["schemas"]["IdentifiedTutorAssessmentPage"];
+        /**
+         * @description * `CORE` - Core
+         *     * `ELECTIVE` - Elective
+         * @enum {string}
+         */
+        TypeAd2Enum: "CORE" | "ELECTIVE";
         UserAuthMap: {
             readonly id: number;
             firebase_uid: string;
@@ -11114,6 +11192,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CourseOffering"];
+                };
+            };
+        };
+    };
+    v1_course_offerings_bulk_mount_create: {
+        parameters: {
+            query?: {
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkMountOfferings"];
+                "application/x-www-form-urlencoded": components["schemas"]["BulkMountOfferings"];
+                "multipart/form-data": components["schemas"]["BulkMountOfferings"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkMountResult"][];
+                };
+            };
+        };
+    };
+    v1_course_offerings_bulk_registration_create: {
+        parameters: {
+            query?: {
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkRegistration"];
+                "application/x-www-form-urlencoded": components["schemas"]["BulkRegistration"];
+                "multipart/form-data": components["schemas"]["BulkRegistration"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseOffering"][];
                 };
             };
         };

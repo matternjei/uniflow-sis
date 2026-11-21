@@ -365,3 +365,33 @@ class PromotionRuleConfigSerializer(serializers.ModelSerializer):
         if duplicate:
             raise serializers.ValidationError('A promotion-rule config already exists for this scope.')
         return attrs
+
+
+class BulkMountOfferingsSerializer(serializers.Serializer):
+    # Item validation belongs to the same upsert path as single POST, including
+    # partial updates of existing mounts. Do not prevalidate as a full create.
+    offerings = serializers.ListField(child=serializers.DictField(), allow_empty=False, max_length=500)
+
+
+class MountMetaSerializer(serializers.Serializer):
+    is_update = serializers.BooleanField()
+    previous_tutor_id = serializers.IntegerField(allow_null=True)
+
+
+class BulkMountResultSerializer(CourseOfferingSerializer):
+    mount_meta = MountMetaSerializer(read_only=True)
+
+    class Meta(CourseOfferingSerializer.Meta):
+        fields = [*CourseOfferingSerializer.Meta.fields, 'mount_meta']
+
+
+class BulkRegistrationSerializer(serializers.Serializer):
+    ids = serializers.ListField(child=serializers.IntegerField(min_value=1), allow_empty=False, max_length=500)
+    is_registration_open = serializers.BooleanField()
+    registration_deadline = serializers.DateTimeField(allow_null=True, required=False, default=None)
+
+    def to_internal_value(self, data):
+        unknown = set(data) - set(self.fields)
+        if unknown:
+            raise serializers.ValidationError({key: 'Unknown field.' for key in sorted(unknown)})
+        return super().to_internal_value(data)

@@ -199,10 +199,10 @@ const AdminSettings: React.FC = () => {
                               {academicConfig.isOpen ? 'OPEN' : 'CLOSED'}
                           </Badge>
                       </div>
-                      {academicConfig.registrationCloseDate && (
+                      {academicConfig.registrationCloseAt && (
                           <div className="flex justify-between items-center p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/60 dark:border-slate-700">
                               <span className="text-xs font-bold text-slate-400 uppercase">Closes On</span>
-                              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{new Date(academicConfig.registrationCloseDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{new Date(academicConfig.registrationCloseAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                           </div>
                       )}
                   </div>

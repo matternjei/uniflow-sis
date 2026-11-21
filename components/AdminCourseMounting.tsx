@@ -1,8 +1,8 @@
+import {bulkMountOfferings,bulkUpdateRegistration} from '../services/api/academicService';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Course, CourseOffering, CourseType, Programme, User, UserRole } from '../types';
-import { fetchCourses, fetchStaffUsers, fetchMountedCourses, fetchAcademicConfig, fetchProgrammes } from '../services/dataService';
-import { mountCourseInstance, assignTutorToMountedCourse, unmountCourseInstance, fetchMountedInstances } from '../services/courseService';
-import { updateCourseOffering } from '../services/api';
+import { fetchCourses, fetchStaffUsers, fetchAcademicConfig, fetchProgrammes } from '../services/dataService';
+import { assignTutorToMountedCourse, unmountCourseInstance, fetchMountedInstances } from '../services/courseService';
 import { Badge, Button, Card, Input, ConfirmDialog, HelpHint } from './ui';
 import SessionSelect from './admin/SessionSelect';
 import SemesterSelect from './admin/SemesterSelect';
@@ -449,20 +449,10 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
     }
     setSaving(true);
     try {
-      const results = [];
-      for (const course of stagedCourses) {
-        results.push(
-          await mountCourseInstance(
-            academicYear,
-            semester,
-            course.courseId,
-            course.type,
-            course.tutorId,
-            programmeId,
-            parseInt(level),
-          ),
-        );
-      }
+      const results = await bulkMountOfferings(stagedCourses.map(course=>({
+        course:course.courseId,semester,year:parseInt(academicYear.replace(/[\/\s\-]/g,'_').split('_')[0],10)||new Date().getFullYear(),
+        type:course.type,tutor:course.tutorId||null,programme_id:programmeId,level:parseInt(level),
+      })));
       const updated = results.filter(r => (r as any)?.mountMeta?.isUpdate).length;
       const created = results.length - updated;
       if (updated > 0) {
@@ -532,14 +522,9 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
     }
     try {
       setProcessing(true);
-      await Promise.all(
-        currentMounted.map(m =>
-          updateCourseOffering(m.id, {
-            isRegistrationOpen: open,
-            registrationDeadline: bulkDeadline ? new Date(bulkDeadline).toISOString() : null
-          })
-        )
-      );
+      await bulkUpdateRegistration(currentMounted.map(m=>m.id), {
+        isRegistrationOpen:open,registrationDeadline:bulkDeadline ? new Date(bulkDeadline).toISOString() : null,
+      });
       const updatedIds = new Set(currentMounted.map(m => m.id));
       setMounted(prev => prev.map(m =>
         updatedIds.has(m.id)

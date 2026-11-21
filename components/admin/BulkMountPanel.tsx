@@ -5,15 +5,11 @@
  * for Resit Workflow, and the clone-semester utility for Admin Tools.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Card, Select, Badge, EmptyState, HelpHint, Modal } from '../ui';
 import SemesterSelect from './SemesterSelect';
 import { getProgrammes, fetchSemesters } from '../../services/api';
-import {
-    generateTrailRegistrations,
-    type TrailGenerationResponse,
-} from '../../services/api/automationService';
 import {
     cloneSemesterSetup,
     type CloneSemesterResponse,
@@ -22,7 +18,6 @@ import {
 import {
     usePreviewBulkMount,
     useBulkMountCourses,
-    useCloneResitOfferings,
     useSetupResitWorkflow,
 } from '../../hooks/queries/useMounting';
 import type {
@@ -39,15 +34,6 @@ const LEVEL_OPTIONS = [
     { value: '400', label: 'Level 400' },
 ];
 
-interface BulkMountPanelProps {
-    includeCloneSemester?: boolean;
-    semesters?: Semester[];
-    academicSessionId?: string;
-    selectedSemesterId?: string;
-    onSemesterChange?: (id: string) => void;
-    onMountComplete?: () => void | Promise<void>;
-}
-
 interface MountByProgrammeLevelCardProps {
     regularSemesters: Semester[];
     selectedSemesterId?: string;
@@ -58,65 +44,6 @@ interface MountByProgrammeLevelCardProps {
 interface ResitWorkflowCardsProps {
     regularSemesters: Semester[];
     resitSemesters: Semester[];
-}
-
-export default function BulkMountPanel({
-    includeCloneSemester = false,
-    semesters: providedSemesters,
-    academicSessionId,
-    selectedSemesterId,
-    onSemesterChange,
-    onMountComplete,
-}: BulkMountPanelProps) {
-    const { activeSession } = useActiveSession();
-    const programmesQ = useQuery({
-        queryKey: ['programmes'],
-        queryFn: () => getProgrammes(),
-        placeholderData: keepPreviousData,
-    });
-    const semestersQ = useQuery({
-        queryKey: ['semesters', 'all'],
-        queryFn: () => fetchSemesters(),
-        enabled: !providedSemesters || providedSemesters.length === 0,
-        placeholderData: keepPreviousData,
-    });
-
-    const allSemesters = providedSemesters?.length ? providedSemesters : semestersQ.data ?? [];
-    const sessionFilterId = academicSessionId || activeSession?.id || '';
-    const semesters = useMemo(
-        () => sessionFilterId
-            ? allSemesters.filter((s) => String(s.academicSession) === String(sessionFilterId))
-            : allSemesters,
-        [sessionFilterId, allSemesters],
-    );
-    const regularSemesters = useMemo(
-        () => semesters.filter((s) => s.semesterType === 'REGULAR'),
-        [semesters],
-    );
-    const resitSemesters = useMemo(
-        () => semesters.filter((s) => s.semesterType === 'RESIT'),
-        [semesters],
-    );
-
-    return (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <MountByProgrammeLevelForm
-                programmes={programmesQ.data ?? []}
-                programmesRefreshing={programmesQ.isFetching}
-                programmesError={programmesQ.isError}
-                onRetryProgrammes={() => programmesQ.refetch()}
-                regularSemesters={regularSemesters}
-                selectedSemesterId={selectedSemesterId}
-                onSemesterChange={onSemesterChange}
-                onMountComplete={onMountComplete}
-            />
-            <ResitSetupCard
-                regularSemesters={regularSemesters}
-                resitSemesters={resitSemesters}
-            />
-            {includeCloneSemester && <CloneSemesterCard semesters={semesters} />}
-        </div>
-    );
 }
 
 export function MountByProgrammeLevelCard({
@@ -609,114 +536,6 @@ function PreviewMetric({ label, value }: { label: string; value: number }) {
     );
 }
 
-function CloneResitCard({
-    regularSemesters,
-    resitSemesters,
-}: {
-    regularSemesters: Semester[];
-    resitSemesters: Semester[];
-}) {
-    const [regularId, setRegularId] = useState('');
-    const [resitId, setResitId] = useState('');
-    const [commitResult, setCommitResult] = useState<MountResult | null>(null);
-    const cloneMut = useCloneResitOfferings();
-
-    const { activeSemester } = useActiveSession();
-
-    // Pre-select active REGULAR + its matching RESIT semester.
-    useEffect(() => {
-        if (regularId && !regularSemesters.some((s) => String(s.id) === String(regularId))) {
-            setRegularId('');
-            setResitId('');
-            return;
-        }
-        if (regularId) return;
-        if (
-            activeSemester
-            && activeSemester.semesterType === 'REGULAR'
-            && regularSemesters.some((s) => String(s.id) === String(activeSemester.id))
-        ) {
-            setRegularId(String(activeSemester.id));
-            return;
-        }
-        if (regularSemesters[0]) setRegularId(String(regularSemesters[0].id));
-    }, [activeSemester, regularId, regularSemesters]);
-
-    useEffect(() => {
-        if (!regularId) {
-            if (resitId) setResitId('');
-            return;
-        }
-        const match = resitSemesters.find((s) => String(s.parentSemester) === String(regularId));
-        if (match && String(match.id) !== resitId) setResitId(String(match.id));
-        if (!match && resitId) setResitId('');
-    }, [regularId, resitId, resitSemesters]);
-
-    const onConfirm = () => {
-        if (!regularId || !resitId) return;
-        setCommitResult(null);
-        cloneMut.mutate(
-            {
-                regularSemesterId: Number(regularId),
-                resitSemesterId: Number(resitId),
-            },
-            { onSuccess: setCommitResult },
-        );
-    };
-
-    return (
-        <Card className="p-6 space-y-4">
-            <div>
-                <h3 className="font-bold text-lg inline-flex items-center gap-2">
-                    Clone Resit Offerings
-                    <HelpHint content="Copy every Regular CourseOffering into the matching Resit semester. Re-running is a no-op (Rule 8)." />
-                </h3>
-                <p className="text-sm text-slate-500">Mirror Regular semester offerings into the corresponding Resit slot.</p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <SemesterSelect
-                    label="Regular semester"
-                    value={regularId}
-                    onChange={setRegularId}
-                    semesters={regularSemesters}
-                    helpHint="Source REGULAR semester whose CourseOffering rows will be cloned."
-                />
-                <SemesterSelect
-                    label="Resit semester"
-                    value={resitId}
-                    onChange={setResitId}
-                    semesters={resitSemesters}
-                    helpHint="Target RESIT semester that will receive the cloned offerings. Pre-selected to the matching child of the chosen Regular semester."
-                />
-            </div>
-
-            <div className="flex gap-2 items-center">
-                <Button
-                    onClick={onConfirm}
-                    disabled={!regularId || !resitId || cloneMut.isPending}
-                >
-                    {cloneMut.isPending ? 'Cloning...' : 'Clone Offerings'}
-                </Button>
-                <HelpHint content="Copies every regular CourseOffering into the matching resit semester. Re-running is a no-op." />
-            </div>
-
-            {cloneMut.error && (
-                <p className="text-sm text-red-600">
-                    {(cloneMut.error as Error).message}
-                </p>
-            )}
-
-            {commitResult && (
-                <div className="text-sm text-green-700">
-                    Cloned {commitResult.created.length} offering(s); skipped{' '}
-                    {commitResult.skipped.length}.
-                </div>
-            )}
-        </Card>
-    );
-}
-
 function CloneSemesterCard({ semesters }: { semesters: Semester[] }) {
     const [sourceId, setSourceId] = useState('');
     const [targetId, setTargetId] = useState('');
@@ -826,158 +645,6 @@ function CloneSemesterCard({ semesters }: { semesters: Semester[] }) {
                 <div className="text-xs text-emerald-700 dark:text-emerald-400 border-t pt-2">
                     Cloned {(commitResult.createdOfferings ?? []).length} offering(s),{' '}
                     {(commitResult.createdFees ?? []).length} fee item(s), config={String(commitResult.createdConfig)}.
-                </div>
-            )}
-        </Card>
-    );
-}
-
-function TrailGenerationCard({
-    regularSemesters,
-    resitSemesters,
-}: {
-    regularSemesters: Semester[];
-    resitSemesters: Semester[];
-}) {
-    const [sourceSemId, setSourceSemId] = useState('');
-    const [targetSemId, setTargetSemId] = useState('');
-    const [venue, setVenue] = useState('TBD');
-    const [preview, setPreview] = useState<TrailGenerationResponse | null>(null);
-    const [commitResult, setCommitResult] = useState<TrailGenerationResponse | null>(null);
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-
-    const { activeSemester } = useActiveSession();
-
-    // Pre-select active REGULAR as source + matching RESIT as target.
-    useEffect(() => {
-        if (sourceSemId && !regularSemesters.some((s) => String(s.id) === String(sourceSemId))) {
-            setSourceSemId('');
-            setTargetSemId('');
-            return;
-        }
-        if (sourceSemId) return;
-        if (
-            activeSemester
-            && activeSemester.semesterType === 'REGULAR'
-            && regularSemesters.some((s) => String(s.id) === String(activeSemester.id))
-        ) {
-            setSourceSemId(String(activeSemester.id));
-            return;
-        }
-        if (regularSemesters[0]) setSourceSemId(String(regularSemesters[0].id));
-    }, [activeSemester, regularSemesters, sourceSemId]);
-
-    useEffect(() => {
-        if (!sourceSemId) {
-            if (targetSemId) setTargetSemId('');
-            return;
-        }
-        const match = resitSemesters.find((s) => String(s.parentSemester) === String(sourceSemId));
-        if (match && String(match.id) !== targetSemId) setTargetSemId(String(match.id));
-        if (!match && targetSemId) setTargetSemId('');
-    }, [sourceSemId, targetSemId, resitSemesters]);
-
-    const canRun = !!sourceSemId.trim() && !!targetSemId.trim();
-
-    const onPreview = async () => {
-        setError(null);
-        setCommitResult(null);
-        setBusy(true);
-        try {
-            const r = await generateTrailRegistrations({
-                sourceSemesterId: sourceSemId.trim(),
-                targetSemesterId: targetSemId.trim(),
-                targetVenue: venue || 'TBD',
-                dryRun: true,
-            });
-            setPreview(r);
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Preview failed.');
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const onConfirm = async () => {
-        if (!preview) return;
-        setBusy(true);
-        try {
-            const r = await generateTrailRegistrations({
-                sourceSemesterId: sourceSemId.trim(),
-                targetSemesterId: targetSemId.trim(),
-                targetVenue: venue || 'TBD',
-                dryRun: false,
-            });
-            setCommitResult(r);
-            setPreview(null);
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Commit failed.');
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    return (
-        <Card className="p-6 space-y-4">
-            <div>
-                <h3 className="font-bold text-lg inline-flex items-center gap-2">
-                    Generate Trail Registrations
-                    <HelpHint content="Identifies PUBLISHED failed results (grade E/F) in the source REGULAR semester and pre-mounts a resit + registers each failing student into the target RESIT semester. Idempotent." />
-                </h3>
-                <p className="text-sm text-slate-500">Auto-enrol students with failed grades into their resit semester.</p>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <SemesterSelect
-                    label="Source (Regular)"
-                    value={sourceSemId}
-                    onChange={setSourceSemId}
-                    semesters={regularSemesters}
-                    helpHint="REGULAR semester whose PUBLISHED failed results will be promoted to trails."
-                />
-                <SemesterSelect
-                    label="Target (Resit)"
-                    value={targetSemId}
-                    onChange={setTargetSemId}
-                    semesters={resitSemesters}
-                    helpHint="RESIT semester that will receive the trail registrations + mounts."
-                />
-                <div>
-                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
-                        <span className="inline-flex items-center gap-1.5">
-                            Venue
-                            <HelpHint content="Free-text venue label stored on each generated trail registration. Defaults to TBD." />
-                        </span>
-                    </label>
-                    <input
-                        value={venue}
-                        onChange={(e) => setVenue(e.target.value)}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-                    />
-                </div>
-            </div>
-            <div className="flex gap-2 items-center">
-                <Button variant="secondary" disabled={!canRun || busy} onClick={onPreview}>
-                    {busy && !preview ? 'Previewing...' : 'Preview'}
-                </Button>
-                <Button disabled={!preview || preview.registrationsToCreate === 0 || busy} onClick={onConfirm}>
-                    {busy && !!preview ? 'Generating...' : `Generate (${preview?.registrationsToCreate ?? 0})`}
-                </Button>
-                <HelpHint content="Preview lists every failed result + the registrations that would be created. Generate writes them -- idempotent on re-run." />
-            </div>
-            {error && <p className="text-sm text-red-600">{error}</p>}
-            {preview && (
-                <div className="text-xs text-slate-600 dark:text-slate-300 border-t pt-2">
-                    Failed results: <span className="font-mono">{preview.failedResultCount}</span> -
-                    Distinct courses: <span className="font-mono">{preview.distinctCourses}</span> -
-                    Mounts to create: <span className="font-mono">{preview.mountsToCreate}</span> -
-                    Registrations to create: <span className="font-mono">{preview.registrationsToCreate}</span>
-                </div>
-            )}
-            {commitResult && (
-                <div className="text-xs text-emerald-700 dark:text-emerald-400 border-t pt-2">
-                    Created {(commitResult.createdMounts ?? []).length} mount(s) and{' '}
-                    {(commitResult.createdRegistrations ?? []).length} registration(s). Audit log entry written.
                 </div>
             )}
         </Card>

@@ -1,10 +1,13 @@
 import React from 'react';
 import { getCurrentAcademicYear } from '../../utils/dateUtils';
+import type {registrationWindow} from '../../utils/registrationWindow';
 
 interface RegistrationStatusProps {
   academicYear: string;
   semester: string;
-  closeDate?: string; // Specific session/course-cycle deadline
+  closeDate?: string | null;
+  window: ReturnType<typeof registrationWindow> & {settled:boolean};
+  now?: number;
   isOpenManual: boolean;
   isRegistered?: boolean;
   showMyCoursesHint?: boolean;
@@ -25,7 +28,10 @@ const RegistrationStatus: React.FC<RegistrationStatusProps> = ({
   isOpenManual,
   isRegistered,
   showMyCoursesHint = true,
+  window,
+  now: currentTime = Date.now(),
 }) => {
+  if (!window.settled) return null;
   // 1. Enrollment Success (Highest Priority)
   // If the student is already registered for this specific session, we show a success message regardless of deadlines.
   if (isRegistered) {
@@ -47,7 +53,7 @@ const RegistrationStatus: React.FC<RegistrationStatusProps> = ({
 
   // 2. Manual Lock (Portal Master Switch)
   // This is an administrative override that can close registration even if the deadline hasn't passed.
-  if (!isOpenManual) {
+  if (!window.allowed && !window.expired && !window.enforced) {
     return (
       <div className="bg-slate-50 dark:bg-slate-800/50 border-l-4 border-slate-400 p-4 rounded-r-lg mb-6 flex items-start gap-4 animate-slide-up shadow-sm">
         <div className="bg-slate-100 dark:bg-slate-700 p-2 rounded-full text-slate-500 dark:text-slate-400 shrink-0">
@@ -65,12 +71,12 @@ const RegistrationStatus: React.FC<RegistrationStatusProps> = ({
 
   // 3. Chronological Deadline Logic
   // If no deadline is set, we assume the portal status is managed purely by the manual switch.
-  if (!closeDate) return null;
+  if (!closeDate && window.allowed && !window.enforced) return null;
 
-  const now = new Date().getTime();
-  const deadline = new Date(closeDate).getTime();
+  const now = currentTime;
+  const deadline = closeDate ? new Date(closeDate).getTime() : Infinity;
   const timeRemaining = deadline - now;
-  const isExpired = timeRemaining <= 0;
+  const isExpired = !window.allowed && (window.expired || window.enforced);
 
   // Identify if we are viewing a historical year for "back-filling" context
   const currentYearStr = getCurrentAcademicYear();
@@ -85,7 +91,7 @@ const RegistrationStatus: React.FC<RegistrationStatusProps> = ({
         <div>
           <h4 className="font-bold text-red-900 dark:text-red-100">Registration Window Closed</h4>
           <p className="text-sm text-red-800 dark:text-red-300 mt-1 leading-relaxed">
-            The registration deadline for <strong>{academicYear} - Semester {semester}</strong> passed on {new Date(closeDate).toLocaleDateString()}. Please contact the Registrar's office for late registration assistance.
+            {window.expired && closeDate ? <>The registration deadline for <strong>{academicYear} - Semester {semester}</strong> passed on {new Date(closeDate).toLocaleDateString()}. Please contact the Registrar's office for late registration assistance.</> : 'Late registration requires clearance. Contact your department.'}
           </p>
         </div>
       </div>
@@ -93,7 +99,7 @@ const RegistrationStatus: React.FC<RegistrationStatusProps> = ({
   }
 
   // 4. Warning for upcoming deadline (< 48 hours)
-  if (timeRemaining < 48 * 60 * 60 * 1000) {
+  if (timeRemaining > 0 && timeRemaining < 48 * 60 * 60 * 1000) {
     const hours = Math.max(0, Math.floor(timeRemaining / (1000 * 60 * 60)));
     const days = Math.floor(hours / 24);
     const countdown = days > 0 ? `${days} day${days > 1 ? 's' : ''}` : `${hours} hour${hours > 1 ? 's' : ''}`;

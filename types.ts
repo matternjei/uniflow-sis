@@ -698,6 +698,8 @@ export interface RegistrationClearancePendingStudent {
 
 export interface SessionConfig {
   isOpen: boolean;
+  registrationCloseAt?: string | null;
+  lateRegistrationMode?: boolean;
   registrationCloseDate?: string; // ISO date string
   feeDeadline?: string;           // ISO date string — fee payment deadline
 }

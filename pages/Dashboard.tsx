@@ -1,3 +1,5 @@
+import {useRegistrationWindow} from '../hooks/useRegistrationWindow';
+import {getStudentRegistrationConfig} from '../services/api/academicService';
 import InitialsAvatar from '../components/ui/InitialsAvatar';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -196,6 +198,9 @@ const Dashboard: React.FC = () => {
   const isHOD = user?.role === UserRole.HOD;
   const isTutor = user?.role === UserRole.TUTOR;
   const isStudent = user?.role === UserRole.STUDENT;
+  const registrationWindow = useRegistrationWindow({id:academicConfig?.id,isOpen:Boolean(sessionConfig?.isOpen ?? academicConfig?.isOpen),
+    closeAt:(sessionConfig?.registrationCloseAt ?? sessionConfig?.registration_close_at ?? academicConfig?.registrationCloseAt),
+    lateMode:academicConfig?.lateRegistrationMode,enabled:isStudent});
   const isPrincipal = roleName === 'PRINCIPAL';
 
   const processScheduleQueue = (schedules: ClassSchedule[]) => {
@@ -252,11 +257,11 @@ const Dashboard: React.FC = () => {
 
     const loadConfigs = async () => {
       try {
-        const config = await fetchAcademicConfig();
+        const config = await (isStudent ? getStudentRegistrationConfig() : fetchAcademicConfig());
         setAcademicConfig(config);
         if (!config) return;
         const sConf = await fetchSessionConfig(config.academicYear, config.semester);
-        setSessionConfig(sConf);
+        setSessionConfig(isStudent ? {...sConf,isOpen:config.isOpen,registrationCloseAt:config.registrationCloseAt} : sConf);
 
         if (isAdmin || isHOD || isPrincipal) {
           const [mountedData, students] = await Promise.all([fetchMountedCourses(), fetchStudents()]);
@@ -299,7 +304,7 @@ const Dashboard: React.FC = () => {
             setStudentProfile(null);
           }
 
-          const config = await fetchAcademicConfig();
+          const config = await getStudentRegistrationConfig();
           if (!config) {
             setIsRegistered(false);
             setShowRegistrationNotice(false);
@@ -519,7 +524,7 @@ const Dashboard: React.FC = () => {
 
   const studentUser = isStudent ? (studentProfile || user as Student) : null;
   const displayRole = roleLabels[roleName] || roleName || 'User';
-  const sessionOpen = Boolean(sessionConfig?.isOpen ?? academicConfig?.isOpen);
+  const sessionOpen = isStudent ? registrationWindow.allowed : Boolean(sessionConfig?.isOpen ?? academicConfig?.isOpen);
   const studentLevel = studentUser?.level ? `Level ${studentUser.level}` : 'Level not set';
   const studentProgramme = studentUser?.program || user.program || 'Programme not set';
   const creditsTarget = Math.max(120, metrics.creditsEarned || 0);
@@ -586,10 +591,10 @@ const Dashboard: React.FC = () => {
           <div className="min-w-0 space-y-4">
         <section>
           <div className="mb-5 flex justify-end">
-            <div className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold ${sessionOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+            {(!isStudent || registrationWindow.settled) && <div className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold ${sessionOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
               <span className={`h-2 w-2 rounded-full ${sessionOpen ? 'bg-emerald-600' : 'bg-amber-600'}`} />
               {academicConfig ? (sessionOpen ? 'Registration open' : 'Registration closed') : 'No active session'}
-            </div>
+            </div>}
           </div>
 
           {isStudent ? (
@@ -599,7 +604,9 @@ const Dashboard: React.FC = () => {
                   <RegistrationStatus
                     academicYear={academicConfig.academicYear}
                     semester={academicConfig.semester}
-                    closeDate={sessionConfig.registrationCloseDate}
+                    closeDate={sessionConfig.registrationCloseAt ?? sessionConfig.registration_close_at}
+                    window={registrationWindow}
+                    now={registrationWindow.now}
                     isOpenManual={sessionConfig.isOpen}
                     isRegistered={isRegistered}
                   />

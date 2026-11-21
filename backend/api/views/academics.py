@@ -5,6 +5,8 @@ UniFlow SIS — Academics domain views.
 from collections import defaultdict
 
 from rest_framework import viewsets, status, filters
+from drf_spectacular.utils import extend_schema
+from api.services.registration_service import RegistrationGateError
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
@@ -17,6 +19,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
+from api.serializers.academics import BulkMountResultSerializer
 from api.services import RegistrationCompletenessService
 from api.services.promotion_rules import get_resolved_promotion_rules_with_sources
 from .permissions import (
@@ -414,6 +417,55 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
         return Response(body, status=code)
 
     def create(self, request, *args, **kwargs):
+        return self._upsert_one(request, request.data)
+
+    @extend_schema(request=BulkMountOfferingsSerializer, responses=BulkMountResultSerializer(many=True))
+    @action(detail=False, methods=['post'], url_path='bulk-mount', pagination_class=None)
+    @transaction.atomic
+    def bulk_mount(self, request):
+        envelope = BulkMountOfferingsSerializer(data=request.data)
+        envelope.is_valid(raise_exception=True)
+        results = []
+        for data in envelope.validated_data['offerings']:
+            response = self._upsert_one(request, data)
+            if not 200 <= response.status_code < 300:
+                transaction.set_rollback(True)
+                return response
+            results.append(response.data)
+        # Successful items have transactional mount audits; refused batches
+        # retain the ordinary middleware HTTP audit.
+        request._request._skip_audit_log = True
+        return Response(results)
+
+    @extend_schema(request=BulkRegistrationSerializer, responses=CourseOfferingSerializer(many=True))
+    @action(detail=False, methods=['post'], url_path='bulk-registration', pagination_class=None)
+    @transaction.atomic
+    def bulk_registration(self, request):
+        envelope = BulkRegistrationSerializer(data=request.data)
+        envelope.is_valid(raise_exception=True)
+        data = envelope.validated_data
+        deadline = data['registration_deadline']
+        if data['is_registration_open']:
+            if deadline is None:
+                raise ValidationError({'detail': 'Please set a registration deadline before opening registration.'})
+            if deadline <= tz.now():
+                raise ValidationError({'detail': 'Registration deadline must be in the future.'})
+        results = []
+        for pk in data['ids']:
+            offering = CourseOffering.objects.select_related('course').filter(pk=pk).first()
+            if offering is None:
+                transaction.set_rollback(True)
+                return Response({'detail': f'Course offering {pk} not found.'}, status=400)
+            self._enforce_hod_department_scope(request, offering.course)
+            serializer = self.get_serializer(offering, data={
+                'is_registration_open': data['is_registration_open'], 'registration_deadline': deadline,
+            }, partial=True)
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+            results.append(serializer.data)
+        return Response(results)
+
+    def _upsert_one(self, request, data):
         """Upsert: if (course, semester, year, level) already exists, update it.
 
         HOD department scoping (Admins bypass) is enforced before any write.
@@ -424,7 +476,6 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
         constraint, the loser catches IntegrityError and falls through to the
         update branch instead of surfacing a 500.
         """
-        data = request.data
         lookup = {
             'course_id': data.get('course'),
             'semester': data.get('semester'),
@@ -461,7 +512,7 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
         except IntegrityError:
             existing = CourseOffering.objects.get(**lookup)
             old_snapshot = self._snapshot(existing)
-            serializer = self.get_serializer(existing, data=request.data, partial=True)
+            serializer = self.get_serializer(existing, data=data, partial=True)
             serializer.is_valid(raise_exception=True)
             saved = serializer.save()
             self._write_mount_audit(request, saved, old_snapshot)
@@ -560,6 +611,17 @@ class SemesterViewSet(viewsets.ModelViewSet):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticated()]
         return [HasUniFlowPermission('academics.manage_semesters'), IsAdminOrHOD()]
+
+
+def _registration_gate_detail(error, *, finalize):
+    if error.code == 'hold':
+        return 'Registration blocked: you have an active hold on your account. Contact administration.'
+    offering = error.offering
+    if error.code == 'closed':
+        return f'Course registration is currently closed for {offering.course.code}.' if finalize else 'Course registration is currently closed for this offering.'
+    if finalize:
+        return f'The registration deadline for {offering.course.code} has passed.'
+    return f'The registration deadline for {offering.course.code} has passed ({offering.registration_deadline.strftime("%Y-%m-%d %H:%M UTC")}).'
 
 
 class CourseRegistrationViewSet(viewsets.ModelViewSet):
@@ -866,37 +928,11 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
         from api.services import RegistrationService
         registration_service = RegistrationService()
         try:
-            clearance_state = registration_service.validate_registration_clearance(
-                profile,
-                semester_id,
-                'REGULAR',
-            )
-            registration_service.validate_registration_eligibility(profile, semester_id)
+            clearance_state = registration_service.check_registration_gates(profile, semester_id, 'REGULAR', offerings)
         except ValidationError as exc:
-            return Response({'detail': _validation_detail(exc)}, status=status.HTTP_400_BAD_REQUEST)
-
-        from api.models.governance import Hold
-        if Hold.objects.filter(student=profile, is_active=True).exists():
-            return Response(
-                {'detail': 'Registration blocked: you have an active hold on your account. Contact administration.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        for offering in offerings:
-            if not offering.is_registration_open:
-                return Response(
-                    {'detail': f'Course registration is currently closed for {offering.course.code}.'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            if (
-                not clearance_state.get('late_mode')
-                and offering.registration_deadline
-                and tz.now() > offering.registration_deadline
-            ):
-                return Response(
-                    {'detail': f'The registration deadline for {offering.course.code} has passed.'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+            return Response({'detail': _validation_detail(exc)}, status=400)
+        except RegistrationGateError as exc:
+            return Response({'detail': _registration_gate_detail(exc, finalize=True)}, status=400)
 
         missing = RegistrationCompletenessService().missing_for_selection(
             student=profile,
@@ -979,45 +1015,11 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
         registration_service = RegistrationService()
         registration_type = serializer.validated_data.get('registration_type') or 'REGULAR'
         try:
-            clearance_state = registration_service.validate_registration_clearance(
-                student,
-                semester_id,
-                registration_type,
-            )
-            registration_service.validate_registration_eligibility(student, semester_id)
+            clearance_state = registration_service.check_registration_gates(student, semester_id, registration_type, [offering])
         except ValidationError as exc:
-            return Response({'detail': _validation_detail(exc)}, status=status.HTTP_400_BAD_REQUEST)
-
-        # ── Active holds gate ────────────────────────────────────────────────
-        from api.models.governance import Hold
-        if Hold.objects.filter(student=student, is_active=True).exists():
-            return Response(
-                {'detail': 'Registration blocked: you have an active hold on your account. Contact administration.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # ── Per-offering gate (deadline + is_registration_open) ──────────────
-        from django.utils import timezone as tz
-        if not offering.is_registration_open:
-            return Response(
-                {'detail': 'Course registration is currently closed for this offering.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        if (
-            not clearance_state.get('late_mode')
-            and offering.registration_deadline
-            and tz.now() > offering.registration_deadline
-        ):
-            return Response(
-                {
-                    'detail': (
-                        f'The registration deadline for {offering.course.code} has passed '
-                        f'({offering.registration_deadline.strftime("%Y-%m-%d %H:%M UTC")}).'
-                    )
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        # ── End per-offering gate ─────────────────────────────────────────────
+            return Response({'detail': _validation_detail(exc)}, status=400)
+        except RegistrationGateError as exc:
+            return Response({'detail': _registration_gate_detail(exc, finalize=False)}, status=400)
 
         # ── Resit/Trail guard ────────────────────────────────────────────────
         if serializer.validated_data.get('registration_type') == 'TRAIL':

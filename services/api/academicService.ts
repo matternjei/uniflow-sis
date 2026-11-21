@@ -296,6 +296,16 @@ export async function getLatestAcademicConfig(): Promise<AcademicConfig | null> 
     }
 }
 
+/** Student pages choose a period first, then show offerings from that same semester. */
+export async function getStudentRegistrationConfig(): Promise<AcademicConfig | null> {
+    const active = await getAcademicConfig();
+    if (active) return active;
+    const configs = (await fetchList<Record<string, unknown>>('/academic-config/')).map(mapAcademicConfig);
+    const late = configs.filter(config => config.lateRegistrationMode)
+        .sort((a, b) => b.academicYear.localeCompare(a.academicYear) || Number(b.semester) - Number(a.semester))[0];
+    return late ?? getLatestAcademicConfig();
+}
+
 export async function saveAcademicConfig(config: Partial<AcademicConfig>): Promise<AcademicConfig> {
     const existing = await getAcademicConfig();
     if (existing) {
@@ -309,6 +319,30 @@ export async function saveAcademicConfig(config: Partial<AcademicConfig>): Promi
 export interface MountMeta {
     isUpdate: boolean;
     previousTutorId: string | number | null;
+}
+
+export interface IndividualMountInput {
+    course: string | number;
+    semester: string;
+    year: number;
+    level?: number;
+    programme_id?: string;
+    tutor?: string | number | null;
+    type?: string;
+}
+
+export async function bulkMountOfferings(items: IndividualMountInput[]): Promise<Array<CourseOffering & {mountMeta?: MountMeta}>> {
+    const rows = await apiFetch<Array<Record<string,unknown>>>('/course-offerings/bulk-mount/', {
+        method:'POST',body:JSON.stringify({offerings:items}),
+    });
+    return rows.map(raw=>({...mapCourseOffering(raw),mountMeta:raw.mountMeta as MountMeta}));
+}
+
+export async function bulkUpdateRegistration(ids: Array<string|number>, changes: {isRegistrationOpen:boolean;registrationDeadline:string|null}): Promise<CourseOffering[]> {
+    const rows = await apiFetch<Array<Record<string,unknown>>>('/course-offerings/bulk-registration/', {
+        method:'POST',body:JSON.stringify({ids,is_registration_open:changes.isRegistrationOpen,registration_deadline:changes.registrationDeadline}),
+    });
+    return rows.map(mapCourseOffering);
 }
 
 export async function createCourseOffering(data: {
