@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { describe, it, expect, vi } from 'vitest';
-import { staffIdentityValues } from '../utils/staffIdentity';
+import { buildStaffIdentityIndex, staffIdentityValues } from '../utils/staffIdentity';
 
 async function aggregate(tutorId: string) {
   const page = ts.createSourceFile('StaffAnalytics.tsx', readFileSync(new URL('../pages/StaffAnalytics.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
@@ -29,6 +29,7 @@ async function aggregate(tutorId: string) {
     fetchStaffUsers: vi.fn().mockResolvedValue([{ id: '7', firebaseUid: 'tutor-login', name: 'Test Tutor' }]),
     ResultStatus: { PUBLISHED: 'PUBLISHED' },
     staffIdentityValues,
+    buildStaffIdentityIndex,
     setLoading: vi.fn(), setStaffUsers: vi.fn(), setTutorStats, setCourseStats: vi.fn(), setSummary: vi.fn(), setLoadError,
   };
   await new Function(...Object.keys(deps), compiled + ';return loadData();')(...Object.values(deps));

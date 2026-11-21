@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import {describe,it,expect,vi} from 'vitest';
-import {staffIdentityValues} from '../utils/staffIdentity';
+import {buildStaffIdentityIndex,staffIdentityValues} from '../utils/staffIdentity';
 
 // Execute the real shared fetchList with its transport isolated.
 const ast=ts.createSourceFile('shared.ts',readFileSync(new URL('../services/api/_shared.ts',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true);
@@ -31,7 +31,7 @@ describe('unchanged TutorAnalytics aggregation with anonymous rows',()=>{
     }visit(page);
     const compiled=ts.transpileModule('const aggregate='+effect+';',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
     const tutor={id:'tutor',name:'Tutor One'},setStats=vi.fn();
-    const deps={staffIdentityValues,assessments:[
+    const deps={buildStaffIdentityIndex,staffIdentityValues,assessments:[
       {tutorId:'tutor',courseId:'10',semester:'1',year:2026,responses:{rating:3,text:'Clear examples.'},questionComments:{rating:'Helpful diagrams.'},comments:'Good course.',timestamp:'2026-11-21'},
       {tutorId:'tutor',courseId:'11',semester:'1',year:2026,responses:{rating:5},questionComments:{},comments:'Useful sessions.',timestamp:'2026-11-21'},
     ],questions:[{id:'rating',type:'RATING_5_STAR',category:'Teaching'},{id:'text',type:'FREE_TEXT',category:'Teaching'}],isHOD,user:tutor,currentSemester:'1',staffUsers:[tutor],selectedTutorId:null,setStats,setSelectedTutorId:vi.fn()};

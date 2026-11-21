@@ -6,7 +6,7 @@ import {
 import StatCard from '../components/StatCard';
 import { PageHeader, Card, Badge, Button, EmptyState } from '../components/ui';
 import { ResultStatus, User } from '../types';
-import { staffIdentityValues } from '../utils/staffIdentity';
+import { buildStaffIdentityIndex } from '../utils/staffIdentity';
 import {
   fetchAllResults, fetchAllAssessments, fetchMountedCourses, fetchStaffUsers
 } from '../services/dataService';
@@ -60,14 +60,16 @@ const StaffAnalytics: React.FC = () => {
       }
 
       // Per-tutor stats
+      const { ownerOf } = buildStaffIdentityIndex(staffData);
       const stats: TutorStat[] = staffData.map(tutor => {
-        const identities = new Set(staffIdentityValues(tutor));
-        const mountIds = new Set([...identities].flatMap(id => tutorMounts[id] || []));
+        const mountIds = new Set(Object.entries(tutorMounts)
+          .filter(([key]) => ownerOf.get(key) === tutor)
+          .flatMap(([, ids]) => ids));
         const tutorResults = published.filter(r => mountIds.has(r.mountId || ''));
         const passCount = tutorResults.filter(r => !['E', 'F'].includes(r.grade)).length;
         const passRate = tutorResults.length > 0 ? Math.round((passCount / tutorResults.length) * 100) : 0;
 
-        const tutorAssessments = assessments.filter(a => identities.has(String(a.tutorId)));
+        const tutorAssessments = assessments.filter(a => ownerOf.get(String(a.tutorId)) === tutor);
         let totalRating = 0, ratingCount = 0;
         tutorAssessments.forEach(a => {
           Object.values(a.responses || {}).forEach(v => {

@@ -7,7 +7,7 @@ import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Responsi
 import { generateAssistantResponse } from '../services/geminiService';
 import { Navigate } from 'react-router-dom';
 import { PageHeader, Card, Badge } from '../components/ui';
-import { staffIdentityValues } from '../utils/staffIdentity';
+import { buildStaffIdentityIndex, staffIdentityValues } from '../utils/staffIdentity';
 
 // Data Structures for Analysis
 interface TutorStats {
@@ -89,15 +89,14 @@ const TutorAnalytics: React.FC = () => {
         const tutorMap = new Map<string, { 
             scores: Record<string, number[]>, 
             comments: string[], 
-            name: string 
+            name: string,
+            totalResponses: number
         }>();
 
-        const staffByIdentifier = new Map<string, User>();
         const staff = isHOD ? staffUsers : [user];
-        staff.forEach(s => {
-            staffIdentityValues(s).forEach(identifier => staffByIdentifier.set(identifier, s));
-            const primaryId = staffIdentityValues(s)[0] || s.id;
-            tutorMap.set(primaryId, { scores: {}, comments: [], name: s.name });
+        const { ownerOf, owners } = buildStaffIdentityIndex(staff);
+        owners.forEach(s => {
+            tutorMap.set(String(s.id), { scores: {}, comments: [], name: s.name, totalResponses: 0 });
         });
 
         let filteredCount = 0;
@@ -116,14 +115,15 @@ const TutorAnalytics: React.FC = () => {
             filteredCount++;
 
             // Get or Init Tutor Record
-            const matchedStaff = staffByIdentifier.get(String(ass.tutorId));
-            const tutorKey = matchedStaff ? (staffIdentityValues(matchedStaff)[0] || String(ass.tutorId)) : String(ass.tutorId);
+            const matchedStaff = ownerOf.get(String(ass.tutorId));
+            const tutorKey = matchedStaff ? String(matchedStaff.id) : String(ass.tutorId);
             let tData = tutorMap.get(tutorKey);
             if (!tData) {
                 const tName = matchedStaff?.name || ass.tutorId;
-                tData = { scores: {}, comments: [], name: tName };
+                tData = { scores: {}, comments: [], name: tName, totalResponses: 0 };
                 tutorMap.set(tutorKey, tData);
             }
+            tData.totalResponses++;
 
             // Process Responses
             Object.entries(ass.responses).forEach(([qId, val]) => {
@@ -160,11 +160,6 @@ const TutorAnalytics: React.FC = () => {
         // Calculate Averages
         const calculatedStats: TutorStats[] = [];
         tutorMap.forEach((data, tId) => {
-            const staffForTutor = staffByIdentifier.get(tId);
-            const tutorIdentifiers = new Set([
-                tId,
-                ...staffIdentityValues(staffForTutor),
-            ]);
             const catAvg: Record<string, number> = {};
             let totalSum = 0;
             let totalCount = 0;
@@ -181,10 +176,7 @@ const TutorAnalytics: React.FC = () => {
             calculatedStats.push({
                 tutorId: tId,
                 tutorName: data.name,
-                totalResponses: assessments.filter(a =>
-                    tutorIdentifiers.has(String(a.tutorId)) &&
-                    a.semester === currentSemester
-                ).length,
+                totalResponses: data.totalResponses,
                 categoryScores: catAvg,
                 rawComments: data.comments,
                 overallAverage: overall
