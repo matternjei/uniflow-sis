@@ -21,9 +21,9 @@ const MODE_COPY: Record<HistoricalImportMode, { title: string; note: string; tem
   CURRENT_STUDENT: {
     title: 'Current Student Joining Portal',
     note: 'Creates active student profiles and imports catalog-mapped historical scores for students joining the portal.',
-    template: `Student ID,Student Name,Email,Programme Code,Level,Current Programme Year,Academic Year,Semester,Course Code,Course Title,Credit Hours,Total Score,Registration Type (REGULAR/RESIT/TRAIL),Attempt Number
-NTCBGRGN250001,John Doe,john@example.com,RGN,200,2,2024/2025,1,HAP 111,Human Anatomy and Physiology,3,77,REGULAR,1
-NTCBGRGN250002,Jane Smith,jane@example.com,RGN,200,2,2024/2025,1,HAP 112,Nursing Foundations,3,63,REGULAR,1`,
+    template: `Student ID,Student Name,Email,Programme Code,Level,Course Level,Current Programme Year,Academic Year,Semester,Course Code,Course Title,Credit Hours,Total Score,Registration Type (REGULAR/RESIT/TRAIL),Attempt Number
+NTCBGRGN250001,John Doe,john@example.com,RGN,200,,2,2024/2025,1,HAP 111,Human Anatomy and Physiology,3,77,REGULAR,1
+NTCBGRGN250002,Jane Smith,jane@example.com,RGN,200,,2,2024/2025,1,HAP 112,Nursing Foundations,3,63,REGULAR,1`,
   },
   ALUMNI_WITH_SCORES: {
     title: 'Alumni With Score Records',
@@ -204,6 +204,9 @@ const PastRecordsImport: React.FC = () => {
               <li>Validate the file and review the summary.</li>
               <li>Import after validation.</li>
             </ol>
+            {mode === 'CURRENT_STUDENT' && (
+              <p className="mt-2 text-xs text-blue-700 dark:text-blue-400">Level is the student's current level; Course Level is only needed when a course is listed at more than one level.</p>
+            )}
             <p className="mt-3 text-xs font-semibold text-blue-600 dark:text-blue-500">
               Current-student course rows must match the course catalog; alumni score rows preserve legacy course codes.
             </p>

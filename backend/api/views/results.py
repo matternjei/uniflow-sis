@@ -63,6 +63,8 @@ HISTORICAL_HEADER_ALIASES = {
     'program_code': 'programme_code',
     'level': 'level',
     'current_level': 'level',
+    'course_level': 'course_level',
+    'course_lvl': 'course_level',
     'current_programme_year': 'current_programme_year',
     'current_program_year': 'current_programme_year',
     'academic_year': 'academic_year',
@@ -113,6 +115,24 @@ def _parse_historical_csv_upload(file_obj, mode):
         return [], ['CSV file is empty or has no header row.']
 
     canonical_headers = {_canonical_historical_header(field) for field in reader.fieldnames if field}
+    read_columns = {'student_id', 'student_name', 'programme_code', 'email'}
+    if mode != 'ALUMNI_SERVICE_ONLY':
+        read_columns |= {
+            'level', 'current_programme_year', 'academic_year', 'semester', 'course_code',
+            'course_title', 'credit_hours', 'total_score', 'registration_type', 'attempt_number',
+        }
+    if mode == 'CURRENT_STUDENT':
+        read_columns.add('course_level')
+    first_headers = {}
+    parse_errors = []
+    for field in reader.fieldnames:
+        canonical = _canonical_historical_header(field)
+        if canonical not in read_columns:
+            continue
+        if canonical in first_headers:
+            parse_errors.append(f'Columns "{first_headers[canonical]}" and "{field}" both mean {canonical}; keep one.')
+        else:
+            first_headers[canonical] = field
     required = {'student_id', 'student_name', 'programme_code'}
     if mode != 'ALUMNI_SERVICE_ONLY':
         required |= {
@@ -125,11 +145,15 @@ def _parse_historical_csv_upload(file_obj, mode):
         }
     missing = required - canonical_headers
     if missing:
-        return [], [f'Missing required columns: {", ".join(sorted(missing))}']
+        parse_errors.append(f'Missing required columns: {", ".join(sorted(missing))}')
+    if parse_errors:
+        return [], parse_errors
 
     rows = []
     for row_number, raw_row in enumerate(reader, start=2):
         row = {'_row_number': row_number}
+        if any(str(value or '').strip() for value in raw_row.get(None, [])):
+            row['_row_errors'] = ['Row has more values than columns.']
         for raw_key, value in raw_row.items():
             if raw_key is None:
                 continue
@@ -146,6 +170,21 @@ def _parse_historical_csv_upload(file_obj, mode):
         rows.append(row)
 
     return rows, []
+
+
+def _historical_parse_detail(errors):
+    def excerpt(match):
+        value = match.group(1)
+        return '"' + (value[:40] + '…' if len(value) > 40 else value) + '"'
+
+    reasons = [re.sub(r'"([^\"]*)"', excerpt, str(reason)) for reason in errors[:3]]
+    suffix = f'; and {len(errors) - 3} more' if len(errors) > 3 else ''
+    prefix = 'CSV parsing failed: '
+    body = '; '.join(reasons)
+    available = 300 - len(prefix) - len(suffix)
+    if len(body) > available:
+        body = body[:available - 1] + '…'
+    return prefix + body + suffix
 
 
 def _historical_float(row, field, errors, *, min_val=0, max_val=100):
@@ -189,8 +228,8 @@ def _historical_int(row, field, errors, *, min_val=1, max_val=None, default=None
 
 def _historical_academic_year(raw, row_number, errors):
     value = str(raw or '').strip().replace('-', '/')
-    parts = value.split('/')
-    if len(parts) != 2:
+    parts = [part.strip() for part in value.split('/')]
+    if len(parts) != 2 or any(re.fullmatch(r'[0-9]{4}', part) is None for part in parts):
         errors.append({'row': row_number, 'message': f'academic_year value "{raw}" must use YYYY/YYYY format'})
         return ''
     try:
@@ -198,6 +237,9 @@ def _historical_academic_year(raw, row_number, errors):
         end = int(parts[1])
     except ValueError:
         errors.append({'row': row_number, 'message': f'academic_year value "{raw}" must use numeric years'})
+        return ''
+    if not (1900 <= start <= 2100 and 1900 <= end <= 2100):
+        errors.append({'row': row_number, 'message': f'academic_year value "{raw}" must use years between 1900 and 2100'})
         return ''
     if end != start + 1:
         errors.append({'row': row_number, 'message': f'academic_year value "{raw}" must cover one academic year'})
@@ -1728,14 +1770,23 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 return value
         return None
 
-    def _historical_programme_course(self, programme, course_code, semester):
-        return (
+    def _historical_programme_course(self, programme, course_code, semester, course_level=''):
+        mappings = list(
             ProgrammeCourse.objects
             .filter(programme=programme, course__code=course_code, semester_number=int(semester))
             .select_related('course')
             .order_by('-level_id')
-            .first()
         )
+        if len(mappings) <= 1:
+            return mappings[0] if mappings else None
+        selected = str(course_level or '').strip()
+        if not selected:
+            raise ValueError(f'Course {course_code} is mapped at more than one level; add a course_level column.')
+        for mapping in mappings:
+            if selected.isascii() and selected.isdigit() and int(selected) == mapping.level_id:
+                return mapping
+        levels = ', '.join(str(value) for value in sorted({mapping.level_id for mapping in mappings}))
+        raise ValueError(f'Course {course_code} has no level {selected} mapping; available: {levels}')
 
     @staticmethod
     def _resolve_historical_profile(student_id, cache=None):
@@ -1760,6 +1811,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         accepted_programmes = {}
         programme_storage = {}
         profile_cache = {}
+        accepted_named_students = set()
         if mode == 'CURRENT_STUDENT':
             programmes = {p.pk: p for p in Programme.objects.select_related('department')}
             programme_aliases = self._historical_programme_cache(programmes)
@@ -1767,16 +1819,14 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             duration_cache = promotion._programme_duration_cache()
 
         for row in rows:
-            row_errors = []
             row_number = row.get('_row_number')
+            row_errors = [{'row': row_number, 'message': message} for message in row.get('_row_errors', [])]
             student_id = str(row.get('student_id', '')).strip().upper()
-            student_name = str(row.get('student_name', '')).strip() or student_id
+            student_name = str(row.get('student_name', '')).strip()
             programme_code = str(row.get('programme_code', '')).strip()
 
             if not student_id:
                 row_errors.append({'row': row_number, 'message': 'student_id is empty'})
-            if not student_name:
-                row_errors.append({'row': row_number, 'message': 'student_name is empty'})
             if not programme_code:
                 row_errors.append({'row': row_number, 'message': 'programme_code is empty'})
 
@@ -1786,6 +1836,9 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     existing_profile = self._resolve_historical_profile(student_id, profile_cache)
                 except ValueError as exc:
                     row_errors.append({'row': row_number, 'message': str(exc)})
+
+            if not student_name and existing_profile is None and student_id not in accepted_named_students:
+                row_errors.append({'row': row_number, 'message': 'student_name is empty'})
 
             if mode == 'ALUMNI_SERVICE_ONLY':
                 if row_errors:
@@ -1800,6 +1853,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     'resolved_profile': existing_profile,
                 })
                 affected_students.add(student_id)
+                if student_name:
+                    accepted_named_students.add(student_id)
                 continue
 
             course_code = str(row.get('course_code', '')).strip().upper().replace('  ', ' ')
@@ -1876,13 +1931,16 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                             })
 
                 if programme is not None and not row_errors:
-                    programme_course = self._historical_programme_course(programme, course_code, semester)
-                    if programme_course is None:
+                    try:
+                        programme_course = self._historical_programme_course(programme, course_code, semester, row.get('course_level', ''))
+                    except ValueError as exc:
+                        row_errors.append({'row': row_number, 'message': str(exc)})
+                    if programme_course is None and not row_errors:
                         row_errors.append({
                             'row': row_number,
                             'message': f'Course {course_code} is not mapped to programme {programme.name} for Semester {semester}',
                         })
-                    elif abs(float(credit_hours) - float(programme_course.course.credits)) > 0.01:
+                    elif programme_course is not None and abs(float(credit_hours) - float(programme_course.course.credits)) > 0.01:
                         row_errors.append({
                             'row': row_number,
                             'message': (
@@ -1896,7 +1954,6 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             if identity_key in seen_keys:
                 duplicate_count += 1
                 row_errors.append({'row': row_number, 'message': 'Duplicate row in uploaded CSV'})
-            seen_keys.add(identity_key)
 
             if existing_profile and sem_id and AcademicResult.objects.filter(
                 student=existing_profile,
@@ -1911,6 +1968,9 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 errors.extend(row_errors)
                 continue
 
+            seen_keys.add(identity_key)
+            if student_name:
+                accepted_named_students.add(student_id)
             if programme is not None:
                 accepted_programmes[student_id] = programme.pk
             affected_students.add(student_id)
@@ -2087,7 +2147,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         rows, parse_errors = _parse_historical_csv_upload(file_obj, mode)
         if parse_errors:
             return None, None, None, Response(
-                {'detail': 'CSV parsing failed.', 'errors': parse_errors},
+                {'detail': _historical_parse_detail(parse_errors), 'errors': parse_errors},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         if len(rows) > 500:
