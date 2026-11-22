@@ -5170,6 +5170,31 @@ export interface components {
          * @enum {string}
          */
         EventTypeEnum: "REGISTRATION_OPEN" | "REGISTRATION_CLOSE" | "FEE_DEADLINE" | "EXAM_START" | "EXAM_END" | "SEMESTER_START" | "SEMESTER_END" | "RESULTS_DEADLINE" | "CUSTOM";
+        ExamRegisterCourse: {
+            code: string;
+            title: string;
+        };
+        ExamRegisterHeldStudent: {
+            student_id: string;
+            student_name: string;
+            hold_type: string;
+        };
+        ExamRegisterResponse: {
+            academic_year: string;
+            semester: string;
+            department: string;
+            courses: components["schemas"]["ExamRegisterCourse"][];
+            students: {
+                [key: string]: unknown;
+            }[];
+            held_off: components["schemas"]["ExamRegisterHeldStudent"][];
+            summary: components["schemas"]["ExamRegisterSummary"];
+        };
+        ExamRegisterSummary: {
+            students: number;
+            courses: number;
+            held_off: number;
+        };
         ExamSlot: {
             readonly id: number;
             course_code: string;
@@ -16194,7 +16219,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CourseRegistration"];
+                    "application/json": components["schemas"]["ExamRegisterResponse"];
                 };
             };
         };
