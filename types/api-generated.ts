@@ -4850,8 +4850,9 @@ export interface components {
         ChannelEnum: "CASH" | "BANK_TRANSFER" | "MOBILE_MONEY" | "PAYSTACK";
         ClassSchedule: {
             readonly id: number;
-            course_code: string;
-            course_title: string;
+            readonly tutor_name: string;
+            readonly course_code: string;
+            readonly course_title: string;
             day_of_week: string;
             /** Format: time */
             start_time: string;
@@ -6610,8 +6611,9 @@ export interface components {
         };
         PatchedClassSchedule: {
             readonly id?: number;
-            course_code?: string;
-            course_title?: string;
+            readonly tutor_name?: string;
+            readonly course_code?: string;
+            readonly course_title?: string;
             day_of_week?: string;
             /** Format: time */
             start_time?: string;
