@@ -40,6 +40,7 @@ export interface User {
   password?: string; // Legacy plaintext — removed from Firestore after Firebase Auth migration
   mustChangePassword?: boolean; // Flag to force password reset on first login
   authUid?: string; // Firebase Auth UID — written after account is created in Firebase Auth
+  userId?: number | string; // Canonical Django User PK supplied by /me and staff profiles
 
   // RBAC — flat array of effective permission codenames (e.g. 'results.approve_dept')
   permissions?: string[];
@@ -138,6 +139,7 @@ export interface CourseOffering {
   level?: number; // 100, 200, 300 — student year level
   programmeId?: string; // Links mount to a specific programme
   // Extended fields from Django mapCourseOffering
+  coursePk?: number;
   courseId?: string;
   courseCode?: string;
   courseDepartment?: string;
@@ -265,6 +267,7 @@ export interface ClassSchedule {
   endTime: string;   // '11:00'
   venue: string;
   tutorId?: string;
+  tutorName?: string;
 }
 
 // Harmonized Result Status — Two-Tier Approval: HOD → Principal/Admin

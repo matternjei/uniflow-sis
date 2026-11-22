@@ -37,10 +37,25 @@ class ExamSlotSerializer(serializers.ModelSerializer):
 
 
 class ClassScheduleSerializer(serializers.ModelSerializer):
+    tutor_name = serializers.SerializerMethodField()
+
+    def get_tutor_name(self, obj) -> str:
+        return (obj.tutor.get_full_name() or obj.tutor.username) if obj.tutor else ''
+
+    def create(self, validated_data):
+        course = validated_data['course']
+        validated_data.update(course_code=course.code, course_title=course.title)
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        course = validated_data.get('course', instance.course)
+        validated_data.update(course_code=course.code, course_title=course.title)
+        return super().update(instance, validated_data)
+
     class Meta:
         model = ClassSchedule
         fields = '__all__'
-        read_only_fields = ['id']
+        read_only_fields = ['id', 'course_code', 'course_title', 'tutor_name']
 
 
 

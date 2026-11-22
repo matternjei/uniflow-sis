@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle
 from django.db.models import Count, Q
-from django.db import transaction
+from django.db import connections, transaction
 from django.contrib.auth.models import User, Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.utils import timezone
@@ -59,6 +59,7 @@ class LocalLoginThrottle(SimpleRateThrottle):
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
 from .permissions import HasUniFlowPermission, IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrTutor, IsAdminOrHODOrRegistrar, IsAdminOrReadOnly, IsOwnerOrStaff, effective_uniflow_permission_codenames, require_uniflow_permission, user_has_uniflow_permission, _in_group, _student_profile_for_user
+from api.services.resit_scope import resolve_hod_scope
 
 
 def _system_integrity_report():
@@ -186,6 +187,48 @@ class ExamSlotViewSet(viewsets.ModelViewSet):
 class ClassScheduleViewSet(viewsets.ModelViewSet):
     queryset = ClassSchedule.objects.select_related('course', 'tutor').all()
     serializer_class = ClassScheduleSerializer
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        staff_read = (
+            user.is_superuser
+            or _in_group(user, 'Admin', 'HOD', 'Principal', 'Registrar', 'Tutor')
+            or StaffProfile.objects.filter(user=user).exists()
+        )
+        if not staff_read:
+            courses = CourseRegistration.objects.filter(student__user=user).values('offering__course_id')
+            qs = qs.filter(course_id__in=courses)
+        if 'course_ids' in self.request.query_params:
+            _, maximum = connections[qs.db].ops.integer_field_range(Course._meta.pk.get_internal_type())
+            maximum = maximum or (2 ** 63 - 1)
+            ids = set()
+            for value in self.request.query_params.get('course_ids', '').split(','):
+                token = value.strip().lstrip('0')
+                if token and token.isascii() and token.isdigit() and len(token) <= len(str(maximum)):
+                    number = int(token)
+                    if 0 < number <= maximum:
+                        ids.add(number)
+            qs = qs.filter(course_id__in=ids)
+        return qs
+
+    def _check_course_scope(self, course):
+        department = resolve_hod_scope(self.request.user)
+        if department is not None and course.department.strip().casefold() != department.casefold():
+            raise PermissionDenied('This course belongs to another department.')
+
+    def perform_create(self, serializer):
+        self._check_course_scope(serializer.validated_data['course'])
+        serializer.save()
+
+    def perform_update(self, serializer):
+        self._check_course_scope(serializer.instance.course)
+        self._check_course_scope(serializer.validated_data.get('course', serializer.instance.course))
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._check_course_scope(instance.course)
+        instance.delete()
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
@@ -1473,6 +1516,7 @@ def get_current_user(request):
         auth_map = UserAuthMap.objects.get(firebase_uid=firebase_uid)
         return Response(_inject_permissions({
             'id': auth_map.user_doc_id,
+            'user_id': user.pk,
             'role': auth_map.role,
             'email': auth_map.email or user.email,
             'name': user.get_full_name() or user.username,
@@ -1501,6 +1545,7 @@ def get_current_user(request):
         fallback_role = 'STUDENT'
     return Response(_inject_permissions({
         'id': firebase_uid,
+        'user_id': user.pk,
         'role': fallback_role,
         'email': user.email,
         'name': user.get_full_name() or user.username,

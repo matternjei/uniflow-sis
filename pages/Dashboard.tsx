@@ -1,5 +1,6 @@
 import {useRegistrationWindow} from '../hooks/useRegistrationWindow';
 import {getStudentRegistrationConfig} from '../services/api/academicService';
+import {isScheduleForTutor} from '../utils/staffIdentity';
 import InitialsAvatar from '../components/ui/InitialsAvatar';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -385,7 +386,7 @@ const Dashboard: React.FC = () => {
       } else {
         try {
           const schedules = isTutor
-            ? (await fetchFullSchedule()).filter(s => s.tutorId === user.id)
+            ? (await fetchFullSchedule()).filter(s => isScheduleForTutor(s.tutorId, user))
             : await fetchFullSchedule();
           processScheduleQueue(schedules);
         } catch (error) {

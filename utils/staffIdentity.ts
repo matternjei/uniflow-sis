@@ -47,3 +47,8 @@ export const staffIdentityValues = (staff?: Partial<User> | null): string[] => {
         .flatMap(value => value.startsWith('local:') ? [value, value.slice(6)] : [value])
         .filter(Boolean);
 };
+/** ClassSchedule tutor keys are Django User PKs, never document/profile aliases. */
+export function isScheduleForTutor(tutorId: string | undefined, user: Pick<User, 'userId'> | null | undefined): boolean {
+    const id = String(user?.userId ?? '');
+    return /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) && tutorId === id;
+}

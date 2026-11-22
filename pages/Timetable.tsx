@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { ClassSchedule, CourseOffering, MountedCourse, UserRole } from '../types';
+import { ClassSchedule, CourseOffering, UserRole } from '../types';
 import {
   fetchFullSchedule, fetchSchedulesForCourses, saveSchedule,
-  deleteSchedule, fetchMountedCourses, fetchCourses, fetchStaffUsers,
-  fetchStudentRegisteredCourseIds, fetchAcademicConfig
+  deleteSchedule, fetchMountedCourses, fetchStudentRegisteredCourseIds
 } from '../services/dataService';
+import { getStudentRegistrationConfig } from '../services/api/academicService';
+import { isScheduleForTutor } from '../utils/staffIdentity';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { PageHeader, Button, Modal, EmptyState, PageLoader } from '../components/ui';
@@ -33,14 +34,13 @@ const Timetable: React.FC = () => {
 
   const [schedules, setSchedules] = useState<ClassSchedule[]>([]);
   const [mountedCourses, setMountedCourses] = useState<CourseOffering[]>([]);
-  const [catalogData, setCatalogData] = useState<CourseOffering[]>([]);
-  const [staffData, setStaffData] = useState<{id: string; name: string}[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Modal state
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<ClassSchedule | null>(null);
   const [form, setForm] = useState<Omit<ClassSchedule, 'id'>>(EMPTY_FORM);
+  const [selectedOfferingId, setSelectedOfferingId] = useState('');
   const [saving, setSaving] = useState(false);
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
 
@@ -58,37 +58,20 @@ const Timetable: React.FC = () => {
     try {
       let data: ClassSchedule[];
       if (isStudent) {
-        const config = await fetchAcademicConfig();
-        const courseIds = await fetchStudentRegisteredCourseIds(user.id, config?.academicYear, config?.semester);
+        const config = await getStudentRegistrationConfig();
+        const courseIds = config ? await fetchStudentRegisteredCourseIds(user.id, config.academicYear, config.semester) : [];
         data = courseIds.length > 0 ? await fetchSchedulesForCourses(courseIds) : [];
       } else if (isTutor) {
         const all = await fetchFullSchedule();
-        data = all.filter(s => s.tutorId === user.id);
+        data = all.filter(s => isScheduleForTutor(s.tutorId, user));
       } else {
         data = await fetchFullSchedule();
       }
       setSchedules(data);
 
-      // Load catalog + staff for lookups
-      const [catalog, staff] = await Promise.all([fetchCourses(), fetchStaffUsers()]);
-      setCatalogData(catalog);
-      setStaffData(staff.map(s => ({ id: s.id, name: s.name })));
-
       if (canWrite) {
         const mounted = await fetchMountedCourses();
-        const catalogMap = new Map(catalog.map(c => [c.id, c]));
-        const staffMap = new Map(staff.map(s => [s.id, s.name]));
-        const offerings: CourseOffering[] = mounted.raw.map((mount: MountedCourse) => {
-          const cat = catalogMap.get(mount.courseId);
-          if (!cat) return null;
-          return {
-            ...cat,
-            id: mount.mountId || mount.courseId,
-            tutorId: mount.tutorId || '',
-            tutorName: staffMap.get(mount.tutorId) || 'Unassigned',
-          };
-        }).filter(Boolean) as CourseOffering[];
-        setMountedCourses(offerings);
+        setMountedCourses(mounted.instances.filter(offering => typeof offering.coursePk === 'number'));
       }
     } catch (e) {
       console.error('Failed to load timetable:', e);
@@ -101,22 +84,26 @@ const Timetable: React.FC = () => {
   const grid: Record<string, Record<string, ClassSchedule[]>> = {};
   DAYS.forEach(day => { grid[day] = {}; TIME_SLOTS.forEach(t => { grid[day][t] = []; }); });
   schedules.forEach(s => {
-    if (grid[s.dayOfWeek] && grid[s.dayOfWeek][s.startTime] !== undefined) {
-      grid[s.dayOfWeek][s.startTime].push(s);
+    const hour = /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s.startTime) ? `${s.startTime.slice(0, 2)}:00` : s.startTime;
+    if (grid[s.dayOfWeek] && grid[s.dayOfWeek][hour] !== undefined) {
+      grid[s.dayOfWeek][hour].push(s);
     }
   });
 
-  const getTutorName = (tutorId?: string) =>
-    staffData.find(s => s.id === tutorId)?.name || '';
+  const getTutorName = (slot: ClassSchedule) => slot.tutorName || '';
 
   const detectConflicts = (f: Omit<ClassSchedule, 'id'>, editingId?: string): string | null => {
-    const start = f.startTime;
-    const end = f.endTime;
+    const minutes = (value: string) => {
+      const [hour, minute] = value.split(':').map(Number);
+      return hour * 60 + minute;
+    };
+    const start = minutes(f.startTime);
+    const end = minutes(f.endTime);
     for (const s of schedules) {
       if (s.id === editingId) continue;
       if (s.dayOfWeek !== f.dayOfWeek) continue;
       // Overlap: s.start < end AND s.end > start
-      const overlap = s.startTime < end && s.endTime > start;
+      const overlap = minutes(s.startTime) < end && minutes(s.endTime) > start;
       if (!overlap) continue;
       if (f.tutorId && s.tutorId === f.tutorId) return `Tutor already has ${s.courseCode} at ${s.startTime}–${s.endTime} on ${s.dayOfWeek}`;
       if (f.venue && s.venue === f.venue) return `${f.venue} is already booked for ${s.courseCode} at ${s.startTime}–${s.endTime}`;
@@ -127,6 +114,7 @@ const Timetable: React.FC = () => {
   const openAddModal = () => {
     setEditing(null);
     setForm(EMPTY_FORM);
+    setSelectedOfferingId('');
     setConflictWarning(null);
     setShowModal(true);
   };
@@ -135,21 +123,31 @@ const Timetable: React.FC = () => {
     setEditing(s);
     const { id: _id, ...rest } = s;
     setForm(rest);
+    const candidates = mountedCourses.filter(m => String(m.coursePk) === s.courseId);
+    const match = candidates.find(m => String((m as CourseOffering & { tutor?: number | null }).tutor ?? '') === (s.tutorId || '')) || candidates[0];
+    setSelectedOfferingId(match?.id || `slot:${s.id}`);
     setConflictWarning(null);
     setShowModal(true);
   };
 
   const handleFormChange = (patch: Partial<Omit<ClassSchedule, 'id'>>) => {
     const updated = { ...form, ...patch };
-    // Auto-fill courseCode/courseTitle from selected courseId
-    if (patch.courseId) {
-      const cat = catalogData.find(c => c.id === patch.courseId);
-      if (cat) {
-        updated.courseCode = cat.course.code;
-        updated.courseTitle = cat.course.title;
-      }
+    // The select value is an offering ID; only the Course PK belongs in the payload.
+    if (patch.courseId !== undefined) {
+      setSelectedOfferingId(patch.courseId);
       const mount = mountedCourses.find(m => m.id === patch.courseId);
-      if (mount) updated.tutorId = mount.tutorId;
+      if (mount) {
+        updated.courseId = String(mount.coursePk);
+        updated.courseCode = mount.course.code;
+        updated.courseTitle = mount.course.title;
+        const tutor = (mount as CourseOffering & { tutor?: unknown }).tutor;
+        updated.tutorId = tutor === null ? '' : String(tutor);
+      } else if (editing && patch.courseId === `slot:${editing.id}`) {
+        updated.courseId = editing.courseId;
+        updated.courseCode = editing.courseCode;
+        updated.courseTitle = editing.courseTitle;
+        updated.tutorId = editing.tutorId;
+      }
     }
     setForm(updated);
     setConflictWarning(detectConflicts(updated, editing?.id));
@@ -162,13 +160,12 @@ const Timetable: React.FC = () => {
     }
     setSaving(true);
     try {
-      const id = editing?.id || `sch_${Date.now()}`;
-      await saveSchedule({ ...form, id });
+      await saveSchedule({ ...form, ...(editing ? { id: editing.id } : {}) });
       setShowModal(false);
       await loadData();
     } catch (e) {
       console.error('Failed to save schedule:', e);
-      showToast('Failed to save. Please try again.', 'error');
+      showToast(e instanceof Error ? e.message : 'Failed to save. Please try again.', 'error');
     } finally {
       setSaving(false);
     }
@@ -183,6 +180,7 @@ const Timetable: React.FC = () => {
       await loadData();
     } catch (e) {
       console.error('Failed to delete schedule:', e);
+      showToast(e instanceof Error ? e.message : 'Failed to delete. Please try again.', 'error');
     } finally {
       setDeleting(false);
     }
@@ -253,7 +251,7 @@ const Timetable: React.FC = () => {
                           >
                             <p className="font-bold text-brand-700 dark:text-brand-400">{entry.courseCode}</p>
                             <p className="text-slate-500 truncate">{entry.venue}</p>
-                            {entry.tutorId && <p className="text-slate-400 truncate">{getTutorName(entry.tutorId).split(' ').slice(-1)[0]}</p>}
+                            {entry.tutorId && <p className="text-slate-400 truncate">{getTutorName(entry).split(' ').slice(-1)[0]}</p>}
                             <p className="text-slate-400 font-mono">{entry.startTime}–{entry.endTime}</p>
                             {canWrite && (
                               <div className="flex gap-1.5 mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -301,13 +299,17 @@ const Timetable: React.FC = () => {
           )}
 
           <div>
-            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Course *</label>
+            <label htmlFor="schedule-course" className="block text-xs font-bold text-slate-500 uppercase mb-1">Course *</label>
             <select
-              value={form.courseId}
+              id="schedule-course"
+              value={selectedOfferingId}
               onChange={e => handleFormChange({ courseId: e.target.value })}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
             >
               <option value="">Select a course...</option>
+              {editing && !mountedCourses.some(m => String(m.coursePk) === editing.courseId) && (
+                <option value={`slot:${editing.id}`}>{editing.courseCode} — {editing.courseTitle}</option>
+              )}
               {mountedCourses.map(c => (
                 <option key={c.id} value={c.id}>{c.course.code} — {c.course.title}</option>
               ))}
@@ -316,8 +318,9 @@ const Timetable: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Day of Week *</label>
+              <label htmlFor="schedule-day" className="block text-xs font-bold text-slate-500 uppercase mb-1">Day of Week *</label>
               <select
+                id="schedule-day"
                 value={form.dayOfWeek}
                 onChange={e => handleFormChange({ dayOfWeek: e.target.value })}
                 className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:outline-none"
@@ -326,8 +329,9 @@ const Timetable: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Venue *</label>
+              <label htmlFor="schedule-venue" className="block text-xs font-bold text-slate-500 uppercase mb-1">Venue *</label>
               <input
+                id="schedule-venue"
                 value={form.venue}
                 onChange={e => handleFormChange({ venue: e.target.value })}
                 placeholder="e.g. Lecture Hall A"
@@ -335,8 +339,9 @@ const Timetable: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Start Time *</label>
+              <label htmlFor="schedule-start" className="block text-xs font-bold text-slate-500 uppercase mb-1">Start Time *</label>
               <input
+                id="schedule-start"
                 type="time"
                 value={form.startTime}
                 onChange={e => handleFormChange({ startTime: e.target.value })}
@@ -344,8 +349,9 @@ const Timetable: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-500 uppercase mb-1">End Time *</label>
+              <label htmlFor="schedule-end" className="block text-xs font-bold text-slate-500 uppercase mb-1">End Time *</label>
               <input
+                id="schedule-end"
                 type="time"
                 value={form.endTime}
                 onChange={e => handleFormChange({ endTime: e.target.value })}

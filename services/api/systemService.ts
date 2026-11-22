@@ -212,21 +212,50 @@ export async function performFullAcademicReset(): Promise<AdminFullResetSummary>
 
 // ─── Schedules ───────────────────────────────────────────────────────────────
 
+function mapClassSchedule(raw: Record<string, unknown>): ClassSchedule {
+    const time = (value: unknown): string => {
+        const text = String(value ?? '');
+        return /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?$/.test(text) ? text.slice(0, 5) : text;
+    };
+    return {
+        id: String(raw.id), courseId: String(raw.course),
+        courseCode: String(raw.courseCode ?? ''), courseTitle: String(raw.courseTitle ?? ''),
+        dayOfWeek: String(raw.dayOfWeek ?? ''), startTime: time(raw.startTime), endTime: time(raw.endTime),
+        venue: String(raw.venue ?? ''), tutorId: raw.tutor == null ? '' : String(raw.tutor),
+        tutorName: String(raw.tutorName ?? ''),
+    };
+}
+
+function toClassSchedulePayload(data: Partial<ClassSchedule>) {
+    const positiveId = (value: unknown) => /^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value));
+    if (!positiveId(data.courseId)) throw new Error('Select a valid course.');
+    if (data.tutorId && !positiveId(data.tutorId)) {
+        throw new Error("This course's tutor has no linked account; assign the tutor again in Course Manager.");
+    }
+    return {
+        course: Number(data.courseId), course_code: data.courseCode, course_title: data.courseTitle,
+        day_of_week: data.dayOfWeek, start_time: data.startTime, end_time: data.endTime,
+        venue: data.venue, tutor: data.tutorId ? Number(data.tutorId) : null,
+    };
+}
+
 export async function getSchedules(): Promise<ClassSchedule[]> {
-    return fetchList<ClassSchedule>('/class-schedules/');
+    return (await fetchList<Record<string, unknown>>('/class-schedules/')).map(mapClassSchedule);
 }
 
 export async function getSchedulesForCourses(courseIds: string[]): Promise<ClassSchedule[]> {
-    return fetchList<ClassSchedule>(`/class-schedules/${qs({ course_ids: courseIds.join(',') })}`);
+    // Keep an explicitly empty filter: an empty selection must never mean all courses.
+    const query = new URLSearchParams({ course_ids: courseIds.join(',') });
+    return (await fetchList<Record<string, unknown>>(`/class-schedules/?${query}`)).map(mapClassSchedule);
 }
 
 export async function saveSchedule(data: Partial<ClassSchedule>): Promise<ClassSchedule> {
-    if ((data as ClassSchedule & { id?: number }).id) {
-        return apiFetch<ClassSchedule>(`/class-schedules/${(data as ClassSchedule & { id: number }).id}/`, {
-            method: 'PATCH', body: JSON.stringify(data),
-        });
-    }
-    return apiFetch<ClassSchedule>('/class-schedules/', { method: 'POST', body: JSON.stringify(data) });
+    const body = JSON.stringify(toClassSchedulePayload(data));
+    const persisted = /^\d+$/.test(String(data.id ?? ''));
+    const raw = await apiFetch<Record<string, unknown>>(persisted ? `/class-schedules/${data.id}/` : '/class-schedules/', {
+        method: persisted ? 'PATCH' : 'POST', body,
+    });
+    return mapClassSchedule(raw);
 }
 
 export async function deleteSchedule(id: string): Promise<void> {
