@@ -95,6 +95,7 @@ export const getDeptPendingResults = django.getDeptPendingResults;
 export const getPrincipalPendingResults = django.getPrincipalPendingResults;
 export const deptApproveResults = django.deptApproveResults;
 export const deptReturnResult = django.deptReturnResult;
+export const deptReturnResults = django.deptReturnResults;
 export const principalApproveResults = django.principalApproveResults;
 export const publishResults = django.publishResults;
 export const getBoardReport = django.getBoardReport;

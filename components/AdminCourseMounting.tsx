@@ -33,6 +33,7 @@ interface MountedCourse {
   level: number;
   tutorId: string;
   tutorName: string;
+  tutorResolved: boolean;
   programmeId: string;
   programmeName?: string;
   isRegistrationOpen: boolean;
@@ -54,19 +55,28 @@ const defaultRegistrationDeadline = () => {
 };
 
 const staffAssignmentId = (staffMember: User) =>
-  String((staffMember as any).userId || (staffMember as any).user_id || staffMember.id || '');
+  String((staffMember as any).userId ?? (staffMember as any).user_id ?? '');
 
-const sameStaffAssignment = (staffMember: User, tutorId: string) => {
-  const ids = [
-    (staffMember as any).userId,
-    (staffMember as any).user_id,
-    staffMember.id,
-    (staffMember as any).firebaseUid,
-    (staffMember as any).firebase_uid,
-    (staffMember as any).authUid,
-    (staffMember as any).email,
-  ].filter(Boolean).map(String);
-  return ids.includes(String(tutorId));
+const resolveCanonicalTutor = (staff: User[], value: unknown, serverName?: unknown) => {
+  const id = value == null ? '' : String(value);
+  if (!id) return { id: '', name: '', resolved: true };
+  const matches = staff.filter(s => staffAssignmentId(s) === id);
+  return matches.length === 1
+    ? { id, name: matches[0].name, resolved: true }
+    : { id, name: typeof serverName === 'string' && serverName.trim() ? `${serverName.trim()} (not in staff list)` : `Unresolved tutor (${id})`, resolved: false };
+};
+
+const resolveLegacyTutor = (staff: User[], value: unknown) => {
+  const key = value == null ? '' : String(value);
+  if (!key) return resolveCanonicalTutor(staff, null);
+  const matches = staff.filter(s => [
+    (s as any).firebaseUid, (s as any).firebase_uid,
+    (s as any).authUid, (s as any).username, s.email,
+  ].some(alias => alias != null && String(alias) === key));
+  if (matches.length === 1 && staffAssignmentId(matches[0])) {
+    return resolveCanonicalTutor(staff, staffAssignmentId(matches[0]));
+  }
+  return { id: `unresolved:${key}`, name: `Unresolved tutor (${key})`, resolved: false };
 };
 
 interface AdminCourseMountingProps {
@@ -153,11 +163,6 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
     : selectedProgramme?.name || 'All programmes';
   const canMountForProgramme = !!programmeId && programmeId !== LEGACY_PROGRAMME_FILTER;
   const catalogById = useMemo(() => new Map(catalog.map(c => [String((c as any).id), c as any])), [catalog]);
-  const tutorSelectValue = useCallback((tutorId: string) => {
-    if (!tutorId) return '';
-    const matchedStaff = staff.find(s => sameStaffAssignment(s, tutorId));
-    return matchedStaff ? staffAssignmentId(matchedStaff) : tutorId;
-  }, [staff]);
 
   useEffect(() => {
     if (focus === 'assign' && initialLevel) {
@@ -214,25 +219,14 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
         fetchProgrammes(),
       ]);
 
-      const staffMap = new Map<string, string>();
-      staffData.forEach(s => {
-        [
-          (s as any).userId,
-          (s as any).user_id,
-          s.id,
-          (s as any).firebaseUid,
-          (s as any).firebase_uid,
-          (s as any).authUid,
-          (s as any).email,
-        ]
-          .filter(Boolean)
-          .forEach(id => staffMap.set(String(id), s.name));
-      });
       const loadedCatalogMap = new Map((catalogData as any[]).map((c: any) => [String(c.id), c]));
       const programmeMap = new Map((programmeData as Programme[]).map(p => [String((p as any).id), p.name]));
 
       const mountedData: MountedCourse[] = instances.map((inst: any) => {
         const catalogEntry = loadedCatalogMap.get(String(inst.courseId));
+        const tutor = Object.prototype.hasOwnProperty.call(inst, 'tutor') && inst.tutor !== undefined
+          ? resolveCanonicalTutor(staffData, inst.tutor, inst.tutorName)
+          : resolveLegacyTutor(staffData, inst.tutorFirebaseUid || inst.tutor_firebase_uid || inst.tutorId);
         return {
         id: inst.id,
         academicYear: inst.academicYear || '',
@@ -243,8 +237,9 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
         credits: catalogEntry?.credits || 0,
         type: inst.type || 'CORE',
         level: inst.level || 100,
-        tutorId: inst.tutorId || '',
-        tutorName: staffMap.get(inst.tutorId) || '',
+        tutorId: tutor.id,
+        tutorName: tutor.name,
+        tutorResolved: tutor.resolved,
         programmeId: String((inst as any).programmeId || (inst as any).programme_id || ''),
         programmeName: String(
           (inst as any).programmeName ||
@@ -495,10 +490,12 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
 
   const handleReassignTutor = async (mountId: string, tutorId: string) => {
     if (isReadOnly || !setupUnlocked) return;
+    const tutor = resolveCanonicalTutor(staff, tutorId);
+    if (!tutor.resolved) return;
     try {
-      await assignTutorToMountedCourse(mountId, tutorId);
+      await assignTutorToMountedCourse(mountId, tutor.id);
       setMounted(prev => prev.map(m => m.id === mountId
-        ? { ...m, tutorId, tutorName: staff.find(s => sameStaffAssignment(s, tutorId))?.name || '' }
+        ? { ...m, tutorId: tutor.id, tutorName: tutor.name, tutorResolved: tutor.resolved }
         : m
       ));
       await Promise.resolve(onMountingChanged?.());
@@ -719,7 +716,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
                 className="px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm"
               >
                 <option value="" disabled>— Select tutor for all —</option>
-                {tutors.map(t => <option key={t.id} value={t.id}>{t.name} ({t.role})</option>)}
+                {tutors.map(t => <option key={t.id} value={staffAssignmentId(t)} disabled={!staffAssignmentId(t)}>{t.name} ({t.role})</option>)}
               </select>
             </div>
           </Card>
@@ -765,7 +762,7 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
                         }`}
                       >
                         <option value="">— Select tutor —</option>
-                        {tutors.map(t => <option key={t.id} value={t.id}>{t.name} ({t.role})</option>)}
+                        {tutors.map(t => <option key={t.id} value={staffAssignmentId(t)} disabled={!staffAssignmentId(t)}>{t.name} ({t.role})</option>)}
                       </select>
                     </td>
                     <td className="py-3">
@@ -1068,13 +1065,15 @@ const AdminCourseMounting: React.FC<AdminCourseMountingProps> = ({
                         </td>
                         <td className="py-3 pr-4">
                           <select
-                            value={tutorSelectValue(m.tutorId)}
+                            value={m.tutorId}
                             onChange={e => handleReassignTutor(m.id, e.target.value)}
                             disabled={isReadOnly || !setupUnlocked}
                             className="px-2 py-1.5 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white max-w-[180px]"
                           >
                             <option value="">Unassigned</option>
-                            {tutors.map(t => <option key={t.id} value={staffAssignmentId(t)}>{t.name}</option>)}
+                            {m.tutorResolved === false && <option value={m.tutorId} disabled>{m.tutorName}</option>}
+                            {m.tutorResolved && m.tutorId && !tutors.some(t => staffAssignmentId(t) === m.tutorId) && <option value={m.tutorId} disabled>{m.tutorName}</option>}
+                            {tutors.map(t => <option key={t.id} value={staffAssignmentId(t)} disabled={!staffAssignmentId(t)}>{t.name}</option>)}
                           </select>
                         </td>
                         <td className="py-3">

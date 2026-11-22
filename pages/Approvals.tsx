@@ -5,7 +5,7 @@ import {
     fetchDeptPendingResults,
     fetchPrincipalPendingResults,
     deptApproveResults,
-    deptReturnResult,
+    deptReturnResults,
     principalApproveResults,
     updateRequestStatus,
     getAuditLogsForDocument,
@@ -264,6 +264,7 @@ const Approvals: React.FC = () => {
     const [showReturnModal, setShowReturnModal] = useState(false);
     const [returnTargetIds, setReturnTargetIds] = useState<string[]>([]);
     const [returnReason, setReturnReason] = useState('');
+    const [isReturning, setIsReturning] = useState(false);
 
     // Publish confirmation modal (principal tab) — accepts a single row
     // or an array of rows for the currently selected course.
@@ -407,17 +408,47 @@ const Approvals: React.FC = () => {
     };
 
     const confirmReturn = async () => {
-        if (returnTargetIds.length === 0 || !user) return;
+        if (returnTargetIds.length === 0 || !user || isReturning) return;
         const reason = returnReason.trim();
         const ids = [...returnTargetIds];
+        setIsReturning(true);
         try {
-            await Promise.all(ids.map(id => deptReturnResult(id, reason)));
-            setDeptResults(prev => prev.filter(r => !ids.includes(r.id)));
+            let returned: number | undefined;
+            try {
+                const outcome = await deptReturnResults(ids, reason);
+                if (!Number.isInteger(outcome?.returned) || outcome.returned < 0) {
+                    throw new Error('Invalid return response');
+                }
+                returned = outcome.returned;
+            } catch (error) {
+                console.error('Return failed:', error);
+                const status = (error as { status?: number } | null)?.status;
+                if (typeof status === 'number' && status >= 400 && status < 500 && status !== 408) {
+                    showToast('Failed to return result(s). Please try again.', 'error');
+                    return;
+                }
+            }
+
+            setLoading(true);
+            let refreshed = false;
+            try {
+                const current = await fetchDeptPendingResults();
+                setDeptResults(current);
+                refreshed = true;
+            } catch (error) {
+                console.error('Failed to refresh returned results:', error);
+            }
+            const message = returned === undefined
+                ? refreshed ? 'Return not confirmed. List refreshed.' : 'Return not confirmed. Refresh the list.'
+                : !refreshed ? `${returned} returned. Refresh to update the list.`
+                : returned < ids.length ? `${returned} returned; ${ids.length - returned} were not returned.`
+                : `${returned} result(s) returned to tutor.`;
+            setLoadError(refreshed ? null : message);
             setShowReturnModal(false);
-            showToast(`${ids.length} result(s) returned to tutor.`, 'success');
-        } catch (e) {
-            console.error('Return failed:', e);
-            showToast('Failed to return result(s). Please try again.', 'error');
+            showToast(message, returned === undefined || !refreshed || returned < ids.length ? 'warning' : 'success');
+        } finally {
+            setLoading(false);
+            setIsReturning(false);
         }
     };
 
@@ -992,6 +1023,7 @@ const Approvals: React.FC = () => {
                         <Button
                             variant="primary"
                             onClick={confirmReturn}
+                            loading={isReturning}
                             disabled={!returnReason.trim()}
                             iconRight="fa-solid fa-paper-plane"
                             className="bg-amber-600 hover:bg-amber-700"

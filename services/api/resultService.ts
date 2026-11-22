@@ -167,6 +167,10 @@ export async function deptReturnResult(resultId: string, reason: string): Promis
     return apiFetch('/results/dept-return/', { method: 'POST', body: JSON.stringify({ ids: [resultId], reason }) });
 }
 
+export async function deptReturnResults(resultIds: string[], reason: string): Promise<{ returned: number }> {
+    return apiFetch('/results/dept-return/', { method: 'POST', body: JSON.stringify({ ids: resultIds, reason }) });
+}
+
 export async function principalApproveResults(resultIds: string[]): Promise<{ updated: number }> {
     return apiFetch('/results/principal-approve/', { method: 'POST', body: JSON.stringify({ ids: resultIds }) });
 }
