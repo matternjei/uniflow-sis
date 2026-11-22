@@ -395,3 +395,30 @@ class BulkRegistrationSerializer(serializers.Serializer):
         if unknown:
             raise serializers.ValidationError({key: 'Unknown field.' for key in sorted(unknown)})
         return super().to_internal_value(data)
+
+
+class ExamRegisterCourseSerializer(serializers.Serializer):
+    code = serializers.CharField()
+    title = serializers.CharField()
+
+
+class ExamRegisterHeldStudentSerializer(serializers.Serializer):
+    student_id = serializers.CharField()
+    student_name = serializers.CharField()
+    hold_type = serializers.CharField()
+
+
+class ExamRegisterSummarySerializer(serializers.Serializer):
+    students = serializers.IntegerField()
+    courses = serializers.IntegerField()
+    held_off = serializers.IntegerField()
+
+
+class ExamRegisterResponseSerializer(serializers.Serializer):
+    academic_year = serializers.CharField()
+    semester = serializers.CharField()
+    department = serializers.CharField(allow_blank=True)
+    courses = ExamRegisterCourseSerializer(many=True)
+    students = serializers.ListField(child=serializers.DictField())
+    held_off = ExamRegisterHeldStudentSerializer(many=True)
+    summary = ExamRegisterSummarySerializer()

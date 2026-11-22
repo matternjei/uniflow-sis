@@ -1,3 +1,4 @@
+import { buildStaffIdentityIndex } from '../utils/staffIdentity';
 import React, { useState, useEffect } from 'react';
 import {
   TutorAssessment, AssessmentConfig, CourseOffering
@@ -94,7 +95,7 @@ const TutorEvaluation: React.FC = () => {
         courseMap.set(String(course.id), course);
         courseMap.set(String(course.course.code), course);
       }
-      const staffMap = new Map(staffList.map(s => [s.id, s.name]));
+      const { ownerOf } = buildStaffIdentityIndex(staffList);
 
       // Build course rows from mounted courses filtered to student's registrations.
       // mountId is always the CourseOffering PK (set by fetchMountedCourses in
@@ -116,7 +117,7 @@ const TutorEvaluation: React.FC = () => {
           courseCode: offering.course.code,
           courseTitle: offering.course.title,
           tutorId: mount.tutorId || '',
-          tutorName: (mount.tutorName as string) || staffMap.get(mount.tutorId || '') || 'Unassigned',
+          tutorName: (mount.tutorName as string) || ownerOf.get(String(mount.tutorId || ''))?.name || 'Unassigned',
         });
       }
       setCourseRows(rows);

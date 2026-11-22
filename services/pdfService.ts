@@ -81,7 +81,8 @@ export async function downloadResultSlip(
             labelSuffix = filteredSemesterId.replace(/\s+/g, '_').toUpperCase();
         }
     }
-    const filename = `RESULT_SLIP_${transcript.studentId}_${labelSuffix}.pdf`;
+    const periodSuffix = [filteredYear != null ? `YEAR_${filteredYear}` : '', filteredSessionLabel?.replace(/[\s/]+/g, '_') || ''].filter(Boolean).join('_');
+    const filename = `RESULT_SLIP_${transcript.studentId}_${periodSuffix ? periodSuffix + '_' : ''}${labelSuffix}.pdf`;
 
     await downloadPDF(
         React.createElement(StudentResultSlipPDF, {

@@ -38,7 +38,6 @@ import {
   deptReturnResult,
   principalApproveResults,
   publishResultsWithGPAUpdate,
-  updateStudentGPA,
   updateStudentAcademicStanding,
   checkPromotionEligibility,
   promoteStudent,

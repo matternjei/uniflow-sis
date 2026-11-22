@@ -368,7 +368,7 @@ const RequestManagement: React.FC = () => {
           </div>
       )}
       {uploadError && (
-          <p className="text-sm text-red-600 dark:text-red-400 px-1">{uploadError}</p>
+          <p role="alert" className="text-sm text-red-600 dark:text-red-400 px-1">{uploadError}</p>
       )}
 
       {/* Filters */}

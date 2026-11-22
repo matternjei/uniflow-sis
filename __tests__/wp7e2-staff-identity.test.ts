@@ -66,8 +66,8 @@ describe('WP7e2 real-page bug evidence', () => {
   orders.forEach((staff, order) => {
     it(`X2 StaffAnalytics collision, order ${order}`, async () => {
       expect(await staffStats(staff)).toEqual(expect.arrayContaining([
-        { name: 'Alpha', totalResults: 2, passRate: 50, totalAssessments: 2, avgRating: 4 },
-        { name: 'Beta', totalResults: 1, passRate: 100, totalAssessments: 1, avgRating: 2 },
+        { id:'7', name: 'Alpha', totalResults: 2, passRate: 50, totalAssessments: 2, avgRating: 4 },
+        { id:'12', name: 'Beta', totalResults: 1, passRate: 100, totalAssessments: 1, avgRating: 2 },
       ]));
     });
     it(`X3 TutorAnalytics collision, order ${order}`, () => {
@@ -150,8 +150,8 @@ describe('WP7e2 preservation', () => {
     const staff = [A, person({ ...B, id: '9' })];
     const records = [evaluation('UID-A', 4, 'A comment'), evaluation('UID-B', 2, 'B comment')];
     expect(await staffStats(staff, records, 'UID-A', 'UID-B')).toEqual([
-      { name: 'Alpha', totalResults: 2, passRate: 50, totalAssessments: 1, avgRating: 4 },
-      { name: 'Beta', totalResults: 1, passRate: 100, totalAssessments: 1, avgRating: 2 },
+      { id:'7', name: 'Alpha', totalResults: 2, passRate: 50, totalAssessments: 1, avgRating: 4 },
+      { id:'9', name: 'Beta', totalResults: 1, passRate: 100, totalAssessments: 1, avgRating: 2 },
     ]);
     const rows = tutorStats(staff, [...records, { ...evaluation('UID-A', 1, 'Other semester'), semester: '2' }]);
     expect(rows.map((s: any) => [s.tutorName, s.totalResponses, s.overallAverage, s.rawComments])).toEqual([

@@ -1,11 +1,9 @@
 import { useInstitution } from '../services/api/institutionService';
 import { renderInstitutionPDF } from '../services/pdfService';
 import React, { useState, useEffect, useCallback } from 'react';
-import PaystackPop from '@paystack/inline-js';
 import { useAuth } from '../context/AuthContext';
-import { PageHeader, Card, Button, Badge, DataTable, Modal, EmptyState } from '../components/ui';
+import { PageHeader, Card, Button, Badge, DataTable, EmptyState } from '../components/ui';
 import {
-    recordPayment,
     fetchStudentPayments,
     fetchAcademicConfig,
     getStudentBill,
@@ -13,12 +11,8 @@ import {
     checkHoldsForAction,
     getActiveHolds,
     fetchSessionConfig,
-    updateBillPayment,
 } from '../services/dataService';
 import { PaymentRecord, StudentBill, StudentBillItem, UserRole, SessionConfig, Student } from '../types';
-
-const PAYSTACK_KEY = import.meta.env.VITE_PAYSTACK_PUBLIC_KEY as string;
-const paystackMisconfigured = !PAYSTACK_KEY || PAYSTACK_KEY === 'your_key_here';
 
 const money = (value: unknown): number => {
     const n = Number(value ?? 0);
@@ -46,11 +40,6 @@ const Payments: React.FC = () => {
     const [loadingTx, setLoadingTx] = useState(true);
     const [fetchError, setFetchError] = useState<string | null>(null);
 
-    const [showPayModal, setShowPayModal] = useState(false);
-    const [amount, setAmount] = useState<string>('');
-    const [processing, setProcessing] = useState(false);
-    const [payError, setPayError] = useState<string | null>(null);
-
     const [academicYear, setAcademicYear] = useState('');
     const [semesterId, setSemesterId] = useState('');
     const [feeDeadline, setFeeDeadline] = useState('');
@@ -74,7 +63,7 @@ const Payments: React.FC = () => {
                 const sid = deriveSemesterId(config.academicYear, config.semester);
                 setSemesterId(sid);
                 const session = await fetchSessionConfig(config.academicYear, config.semester) as unknown as SessionConfig;
-                const deadline = session.feeDeadline || session.registrationCloseDate || '';
+                const deadline = session.feeDeadline || session.registrationCloseAt || session.registrationCloseDate || '';
                 if (deadline) setFeeDeadline(
                     new Date(deadline).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
                 );
@@ -152,75 +141,6 @@ const Payments: React.FC = () => {
     // Fee structure display: bill items if available, else nothing (no hardcoded fallback)
     const feeStructure = billItems.length > 0 ? billItems : [];
 
-    const handlePaystackPayment = (e: React.FormEvent) => {
-        e.preventDefault();
-        const payAmount = parseFloat(amount);
-        if (!payAmount || payAmount <= 0) return;
-
-        if (!user?.email) {
-            setPayError('Your account has no email address. Please contact the registrar.');
-            return;
-        }
-        if (!PAYSTACK_KEY || PAYSTACK_KEY === 'your_key_here') {
-            setPayError('Payment gateway is not configured. Please contact the administrator.');
-            return;
-        }
-
-        setProcessing(true);
-        setPayError(null);
-
-        const reference = `PAY-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-        const description = `Fee Payment – ${new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}`;
-        const billId = bill?.id || `bill_${semesterId}_${user.id}`;
-
-        const handler = new PaystackPop();
-        handler.newTransaction({
-            key: PAYSTACK_KEY,
-            email: user.email,
-            amount: Math.round(payAmount * 100), // convert GHS → pesewas
-            currency: 'GHS',
-            reference,
-            metadata: { studentId: user.id, studentName: user.name },
-            onSuccess: async (transaction: { reference: string }) => {
-                try {
-                    await recordPayment({
-                        studentId: user.id,
-                        studentEmail: user.email,
-                        amount: payAmount,
-                        reference: transaction.reference,
-                        description,
-                        currency: 'GHS',
-                        status: 'PAID',
-                        timestamp: null, // replaced by serverTimestamp() inside recordPayment
-                        semesterId,
-                        channel: 'PAYSTACK',
-                        studentBillId: billId,
-                    });
-                    // Update the bill balance and auto-lift FINANCE hold if fully paid
-                    if (semesterId) {
-                        await updateBillPayment(user.id, semesterId, payAmount);
-                    }
-                    await Promise.all([loadTransactions(), loadBill()]);
-                    setShowPayModal(false);
-                    setAmount('');
-                    // Refresh hold status
-                    const holds = await getActiveHolds(holdStudentId(user as Student));
-                    setFinanceHoldActive(holds.some(h => h.type === 'FINANCE'));
-                } catch (err) {
-                    console.error('Failed to record payment:', err);
-                    setPayError(
-                        'Payment was collected successfully, but saving the record failed. ' +
-                        'Please contact support with your reference: ' + transaction.reference
-                    );
-                } finally {
-                    setProcessing(false);
-                }
-            },
-            onCancel: () => {
-                setProcessing(false);
-            },
-        });
-    };
 
     return (
         <div className="space-y-5 pb-20">
@@ -229,41 +149,13 @@ const Payments: React.FC = () => {
                 title="Payments"
                 subtitle="Review fees, balances, and receipts."
                 icon="fa-solid fa-wallet"
-                actions={
-                    paystackMisconfigured ? (
-                        user?.role !== UserRole.ADMIN && (
-                            <p className="text-sm text-slate-500 italic px-4 py-2.5 bg-brand-50 dark:bg-slate-700 rounded-2xl">
-                                <i className="fa-solid fa-circle-pause mr-2"></i>
-                                Payment processing is temporarily unavailable.
-                            </p>
-                        )
-                    ) : (
-                        <Button
-                            variant="primary"
-                            size="lg"
-                            icon="fa-regular fa-credit-card"
-                            onClick={() => { setShowPayModal(true); setPayError(null); }}
-                            className="shadow-lg shadow-brand-500/30"
-                        >
-                            Make Payment
-                        </Button>
-                    )
-                }
+                actions={user?.role !== UserRole.ADMIN ? (
+                    <p className="text-sm text-slate-500 italic px-4 py-2.5 bg-brand-50 dark:bg-slate-700 rounded-2xl">
+                        <i className="fa-solid fa-circle-pause mr-2"></i>
+                        Payment processing is temporarily unavailable.
+                    </p>
+                ) : undefined}
             />
-
-            {/* Paystack misconfiguration warning — admin only */}
-            {paystackMisconfigured && user?.role === UserRole.ADMIN && (
-                <div className="bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-2xl p-4 flex items-start gap-3">
-                    <i className="fa-solid fa-screwdriver-wrench text-orange-500 mt-0.5"></i>
-                    <div>
-                        <p className="font-bold text-orange-800 dark:text-orange-400 text-sm">Payment Gateway Not Configured</p>
-                        <p className="text-xs text-orange-700 dark:text-orange-500 mt-0.5">
-                            <code className="bg-orange-100 dark:bg-orange-800 px-1 rounded">VITE_PAYSTACK_PUBLIC_KEY</code> is missing or set to the placeholder value.
-                            Set a real key (<code>pk_test_…</code> or <code>pk_live_…</code>) in <code>.env.local</code> and restart the dev server to enable payments.
-                        </p>
-                    </div>
-                </div>
-            )}
 
             {/* Finance Hold Banner */}
             {financeHoldActive && (
@@ -460,86 +352,11 @@ const Payments: React.FC = () => {
                         pageSize={10}
                         emptyIcon="fa-regular fa-receipt"
                         emptyTitle="No transactions found"
-                        emptyDescription="Make your first payment above."
                     />
                 </div>
             </div>
 
-            {/* Payment Modal */}
-            <Modal
-                isOpen={showPayModal}
-                onClose={() => !processing && setShowPayModal(false)}
-                closeOnBackdrop={!processing}
-                closeOnEscape={!processing}
-                size="md"
-            >
-                <div className="bg-[#f1f8f7] dark:bg-slate-800 -mx-6 -mt-4 mb-6 p-6 text-center border-b border-[#bec9c5]/70 dark:border-slate-700">
-                    <i className="fa-solid fa-wallet text-4xl mb-3 text-brand-600 dark:text-brand-400"></i>
-                    <h3 className="text-xl font-bold text-slate-900 dark:text-white">Secure Payment</h3>
-                    <p className="text-slate-500 dark:text-slate-400 text-sm">Powered by Paystack</p>
-                </div>
 
-                <form onSubmit={handlePaystackPayment} className="space-y-4">
-                    {payError && (
-                        <div className="rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 p-3 text-sm text-red-700 dark:text-red-400">
-                            <i className="fa-solid fa-triangle-exclamation mr-2"></i>{payError}
-                        </div>
-                    )}
-
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                            Payment Amount
-                        </label>
-                        <div className="relative">
-                            <span className="absolute left-4 top-3.5 text-slate-500 font-bold">GH₵</span>
-                            <input
-                                type="number"
-                                value={amount}
-                                onChange={(e) => setAmount(e.target.value)}
-                                placeholder={outstanding !== null && outstanding > 0 ? outstanding.toFixed(2) : '0.00'}
-                                min="0.01"
-                                step="0.01"
-                                className="w-full pl-14 pr-4 py-3 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-[#f1f8f7] dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600/20 text-lg font-bold text-slate-900 dark:text-white"
-                                required
-                                disabled={processing}
-                            />
-                        </div>
-                        {outstanding !== null && outstanding > 0 && (
-                            <button
-                                type="button"
-                                onClick={() => setAmount(outstanding.toFixed(2))}
-                                className="mt-1.5 text-xs text-brand-600 dark:text-brand-400 hover:underline"
-                            >
-                                Pay full outstanding balance (GH₵{outstanding.toFixed(2)})
-                            </button>
-                        )}
-                    </div>
-
-                    <div className="pt-4">
-                        <Button
-                            type="submit"
-                            variant="primary"
-                            size="lg"
-                            fullWidth
-                            loading={processing}
-                            icon={processing ? undefined : 'fa-solid fa-lock'}
-                            disabled={processing || !amount}
-                        >
-                            {processing ? 'Processing…' : 'Pay Now'}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            fullWidth
-                            onClick={() => setShowPayModal(false)}
-                            disabled={processing}
-                            className="mt-3"
-                        >
-                            Cancel
-                        </Button>
-                    </div>
-                </form>
-            </Modal>
         </div>
     );
 };

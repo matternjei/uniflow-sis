@@ -19,7 +19,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
-from api.serializers.academics import BulkMountResultSerializer
+from api.serializers.academics import BulkMountResultSerializer, ExamRegisterResponseSerializer
 from api.services import RegistrationCompletenessService
 from api.services.promotion_rules import get_resolved_promotion_rules_with_sources
 from .permissions import (
@@ -830,7 +830,8 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
         )
         return Response(payload)
 
-    @action(detail=False, methods=['get'], url_path='exam-register', permission_classes=[IsAdminOrHOD])
+    @extend_schema(responses=ExamRegisterResponseSerializer)
+    @action(detail=False, methods=['get'], url_path='exam-register', permission_classes=[IsAdminOrHOD], pagination_class=None)
     def exam_register(self, request):
         academic_year = request.query_params.get('academic_year') or request.query_params.get('academicYear')
         semester = request.query_params.get('semester')
@@ -858,6 +859,16 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
             row for row in audit['complete'] + audit['incomplete']
             if row.get('registered_courses')
         ]
+        exam_holds = defaultdict(set)
+        for hold in Hold.objects.filter(is_active=True, student_id__in=[row['student_pk'] for row in registered]):
+            if any(action in (hold.blocked_actions or []) for action in ('EXAM', 'EXAM_ENTRY', 'ALL')):
+                exam_holds[hold.student_id].add(hold.type)
+        held_off = [
+            {'student_id': row['student_id'], 'student_name': row['student_name'],
+             'hold_type': ', '.join(sorted(exam_holds[row['student_pk']]))}
+            for row in registered if row['student_pk'] in exam_holds
+        ]
+        registered = [row for row in registered if row['student_pk'] not in exam_holds]
         course_map = {}
         for row in registered:
             for course in row.get('registered_courses', []):
@@ -872,9 +883,11 @@ class CourseRegistrationViewSet(viewsets.ModelViewSet):
             'department': department,
             'courses': courses,
             'students': registered,
+            'held_off': held_off,
             'summary': {
                 'students': len(registered),
                 'courses': len(courses),
+                'held_off': len(held_off),
             },
         })
 

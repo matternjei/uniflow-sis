@@ -1151,6 +1151,10 @@ export async function uploadServiceRequestDocument(
 ): Promise<string> {
     // File uploads continue through Firebase Storage (not Firestore)
     // This is a storage concern, not a data concern
+    const { auth, authReady } = await import('../../firebaseConfig');
+    await authReady;
+    const uid = auth.currentUser?.uid;
+    if (!uid) throw new Error('Document upload needs your school sign-in. Sign out and sign in again.');
     const { getStorage, ref, uploadBytes, getDownloadURL } = await import('firebase/storage');
     const storage = getStorage();
 
@@ -1161,7 +1165,7 @@ export async function uploadServiceRequestDocument(
     if (!ALLOWED_TYPES.includes(file.type)) throw new Error('File type not allowed. Use PDF or image files.');
 
     const ext = file.name.split('.').pop() || 'pdf';
-    const storageRef = ref(storage, `service_requests/${requestId}/document.${ext}`);
+    const storageRef = ref(storage, `service_requests/${uid}/${requestId.replace(/\//g, '_')}/document.${ext}`);
     await uploadBytes(storageRef, file);
     const url = await getDownloadURL(storageRef);
 

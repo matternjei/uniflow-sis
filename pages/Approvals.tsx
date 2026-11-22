@@ -9,10 +9,9 @@ import {
     principalApproveResults,
     updateRequestStatus,
     getAuditLogsForDocument,
-    publishResultsWithGPAUpdate,
+    publishResults,
     subscribeToAllRequests,
 } from '../services/dataService';
-import { logAudit } from '../services/auditService';
 import type { DeptApproveEdit } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
@@ -488,10 +487,10 @@ const Approvals: React.FC = () => {
             if (Array.isArray(publishTarget)) {
                 const ids = new Set(publishTarget.map(r => r.id));
                 setPrincipalResults(prev => prev.filter(r => !ids.has(r.id)));
-                await publishResultsWithGPAUpdate(publishTarget, user.id);
+                await publishResults(publishTarget.map(r => String(r.id)));
             } else {
                 setPrincipalResults(prev => prev.filter(r => r.id !== publishTarget.id));
-                await publishResultsWithGPAUpdate([publishTarget], user.id);
+                await publishResults([String(publishTarget.id)]);
             }
         } catch (e) {
             console.error('Publish failed:', e);

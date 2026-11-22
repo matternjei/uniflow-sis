@@ -806,7 +806,7 @@ export const publishResultsWithGPAUpdate = async (
         if (semesterId) {
             const parts = semesterId.split('_');
             const academicYear = parts.length >= 2 ? `${parts[0]}/${parts[1]}` : semesterId;
-            const semester = parts.at(-1) || '';
+            const semester = parts[parts.length - 1] || '';
             await saveGpaSnapshot({
                 id: `${sid}_${semesterId}`,
                 studentId: sid,

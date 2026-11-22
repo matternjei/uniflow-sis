@@ -1,3 +1,4 @@
+import { buildStaffIdentityIndex } from '../utils/staffIdentity';
 import InitialsAvatar from '../components/ui/InitialsAvatar';
 import React, { useState, useEffect } from 'react';
 import { Student, CourseOffering, AttendanceStatus, UserRole } from '../types';
@@ -128,12 +129,13 @@ const Attendance: React.FC = () => {
 
         const catalogById = new Map(catalog.map(c => [c.id, c]));
         const catalogByCode = new Map(catalog.map(c => [c.course.code, c]));
+        const { ownerOf } = buildStaffIdentityIndex(staffData);
         const offerings: CourseOffering[] = [];
         for (const mount of mountedData.raw) {
           const courseCode = String(mount.courseCode || mount.courseId || '');
           const catalogEntry = catalogById.get(mount.courseId) || catalogByCode.get(courseCode);
           if (!catalogEntry) continue;
-          const tutor = staffData.find(s => s.id === mount.tutorId);
+          const tutor = ownerOf.get(String(mount.tutorId));
           offerings.push({
             id: mount.mountId || mount.courseId,
             course: catalogEntry.course,

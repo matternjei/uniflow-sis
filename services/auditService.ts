@@ -1,9 +1,9 @@
 import { AuditAction } from "../types";
-import { USE_DJANGO_BACKEND, apiFetch } from "./api";
+import { USE_DJANGO_BACKEND } from "./api";
 
 /**
  * Write an immutable audit log entry.
- * Django mode: POST /api/v1/audit-logs/  (server also auto-logs via AuditMixin)
+ * Django mode: audit writes are owned by the server.
  * Firebase mode: addDoc to `audit_logs` Firestore collection.
  */
 export const logAudit = async (
@@ -15,6 +15,7 @@ export const logAudit = async (
     newValue?: Record<string, unknown>,
     details?: string
 ): Promise<void> => {
+    if (USE_DJANGO_BACKEND) return;
     const entry = {
         userId,
         action,
@@ -24,31 +25,6 @@ export const logAudit = async (
         ...(newValue !== undefined && { newValue }),
         ...(details !== undefined && { details }),
     };
-
-    if (USE_DJANGO_BACKEND) {
-        try {
-            await apiFetch('/audit-logs/', {
-                method: 'POST',
-                body: JSON.stringify({
-                    user_id: userId,
-                    action,
-                    entity_name: entityName,
-                    entity_id: entityId,
-                    old_value: oldValue,
-                    new_value: newValue,
-                    details,
-                }),
-            });
-        } catch (e) {
-            const status = typeof e === 'object' && e && 'status' in e ? (e as { status?: number }).status : undefined;
-            if (status === 404 || status === 405) {
-                console.info("Audit log endpoint is read-only/unavailable; relying on server-side audit hooks.");
-            } else {
-                console.error("Audit log write failed:", e);
-            }
-        }
-        return;
-    }
 
     // Firebase path
     try {

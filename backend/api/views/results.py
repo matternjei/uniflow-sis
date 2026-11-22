@@ -1737,6 +1737,17 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             .first()
         )
 
+    @staticmethod
+    def _resolve_historical_profile(student_id, cache=None):
+        if cache is None:
+            cache = {}
+        if student_id not in cache:
+            cache[student_id] = list(StudentProfile.objects.filter(student_id__iexact=student_id).order_by('pk')[:2])
+        matches = cache[student_id]
+        if len(matches) > 1:
+            raise ValueError('Student ID matches more than one student; fix the records first.')
+        return matches[0] if matches else None
+
     def _validate_historical_import_rows(self, rows, mode):
         errors = []
         valid_rows = []
@@ -1748,6 +1759,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         programme_aliases = {}
         accepted_programmes = {}
         programme_storage = {}
+        profile_cache = {}
         if mode == 'CURRENT_STUDENT':
             programmes = {p.pk: p for p in Programme.objects.select_related('department')}
             programme_aliases = self._historical_programme_cache(programmes)
@@ -1768,6 +1780,13 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             if not programme_code:
                 row_errors.append({'row': row_number, 'message': 'programme_code is empty'})
 
+            existing_profile = None
+            if student_id:
+                try:
+                    existing_profile = self._resolve_historical_profile(student_id, profile_cache)
+                except ValueError as exc:
+                    row_errors.append({'row': row_number, 'message': str(exc)})
+
             if mode == 'ALUMNI_SERVICE_ONLY':
                 if row_errors:
                     errors.extend(row_errors)
@@ -1778,6 +1797,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     'student_name': student_name,
                     'programme_code': programme_code,
                     'email': str(row.get('email', '')).strip(),
+                    'resolved_profile': existing_profile,
                 })
                 affected_students.add(student_id)
                 continue
@@ -1803,7 +1823,6 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 row_errors.append({'row': row_number, 'message': 'course_code is empty'})
             if not course_title:
                 row_errors.append({'row': row_number, 'message': 'course_title is empty'})
-            existing_profile = StudentProfile.objects.filter(student_id=student_id).first()
             programme = None
             programme_course = None
             stored_programme = programme_code
@@ -1915,6 +1934,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 'attempt_number': attempt_number,
                 'programme_course': programme_course,
                 'stored_programme': stored_programme,
+                'resolved_profile': existing_profile,
             })
 
         return {
@@ -1946,7 +1966,12 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         from django.contrib.auth.models import User as DjangoUser
 
         student_id = row['student_id']
-        profile = student_cache.get(student_id) or StudentProfile.objects.filter(student_id=student_id).first()
+        profile = student_cache.get(student_id) or row.get('resolved_profile')
+        if profile is None:
+            try:
+                profile = self._resolve_historical_profile(student_id)
+            except ValueError as exc:
+                raise ValidationError(str(exc))
         if profile:
             student_cache[student_id] = profile
             return profile, False

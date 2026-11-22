@@ -557,12 +557,13 @@ export interface RegistrationCompletenessResponse {
 }
 
 export interface ExamRegisterResponse {
-    academic_year: string;
+    academicYear: string;
     semester: string;
     department?: string;
     courses: Array<{ code: string; title: string }>;
     students: RegistrationCompletenessStudent[];
-    summary: { students: number; courses: number };
+    heldOff: Array<{studentId:string; studentName:string; holdType:string}>;
+    summary: { students: number; courses: number; heldOff:number };
 }
 
 export async function getRegistrationCompleteness(params: {

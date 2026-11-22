@@ -291,9 +291,10 @@ describe('WP5 image and deployment configuration', () => {
     expect(dev.frontend.build).toBeUndefined();
   });
 
-  it('maps all 23 frontend names in the build stage and documents them as public input', () => {
+  it('maps all active frontend names in the build stage and documents them as public input', () => {
     const { names, required } = appEnvNames();
-    expect(names.size).toBe(23);
+    expect(names.size).toBe(22);
+    expect(names.has('VITE_PAYSTACK_PUBLIC_KEY')).toBe(false);
     expect(required.size).toBe(6);
     checkFrontendMapping(read('Dockerfile'), compose.frontend.build.args ?? {}, names, required);
     const schoolNames = new Set(['NAME','SHORT_NAME','DISPLAY_NAME','SIGNOFF_NAME','FOOTER_NAME','SUBTITLE',

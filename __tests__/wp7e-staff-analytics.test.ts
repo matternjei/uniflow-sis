@@ -45,6 +45,6 @@ describe('WP7e StaffAnalytics real-source staff joins', () => {
     expect(await aggregate('tutor-login')).toEqual([expect.objectContaining({ totalResults: 2, passRate: 50 })]);
   });
   it('preserves numeric-ID joins', async () => {
-    expect(await aggregate('7')).toEqual([{ name: 'Tutor', totalAssessments: 2, avgRating: 4, totalResults: 2, passRate: 50 }]);
+    expect(await aggregate('7')).toEqual([{ id:'7', name: 'Tutor', totalAssessments: 2, avgRating: 4, totalResults: 2, passRate: 50 }]);
   });
 });

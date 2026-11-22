@@ -14,7 +14,6 @@ import {
     fetchCourseConfig,
     saveCourseConfig,
     fetchCourseRegistrations,
-    updateStudentGPA,
     SystemIntegrity,
     clearReturnReasonForResults,
     calculateOsceTotal,
@@ -819,10 +818,6 @@ const ResultsEntry: React.FC = () => {
               if (returnedResultIds.length > 0) {
                   await clearReturnReasonForResults(returnedResultIds);
               }
-          }
-
-          if (targetStatus === ResultStatus.PUBLISHED) {
-              await Promise.all(Array.from(new Set(batchResults.map(r => r.studentId))).map(id => updateStudentGPA(id)));
           }
 
           setResults(prev => {

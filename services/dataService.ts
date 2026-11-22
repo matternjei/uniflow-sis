@@ -497,7 +497,6 @@ export const subscribeToUserNotifications = polling.subscribeToUserNotifications
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export const publishResultsWithGPAUpdate = django.publishResultsWithGPAUpdate;
-export const updateStudentGPA = django.updateStudentGPA;
 export const clearReturnReasonForResults = django.clearReturnReasonForResults;
 export const fetchCourseConfig = django.fetchCourseConfig;
 export const saveCourseConfig = django.saveCourseConfig;
