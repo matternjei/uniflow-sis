@@ -31,7 +31,7 @@ from api.serializers.transcript import TranscriptResponseSerializer
 from api.serializers.historical_import import HistoricalImportRequestSerializer, HistoricalImportResponseSerializer
 from api.serializers.results import AnonymousTutorAssessmentSerializer, IdentifiedTutorAssessmentPageSerializer
 from drf_spectacular.utils import extend_schema, PolymorphicProxySerializer
-from api.grade_service import compute_grade, compute_semester_gpa, compute_cgpa_at_semester
+from api.grade_service import compute_grade
 from api.services.promotion_rules import resolve_programme_for_student
 from api.services.promotion_service import PromotionService
 from .permissions import HasUniFlowPermission, IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrPrincipal, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, require_uniflow_permission, user_has_uniflow_permission, _in_group, _student_profile_for_user
@@ -3287,6 +3287,8 @@ class StudentTranscriptView(APIView):
         cumulative_credits        = Decimal('0.0000')
         cumulative_gp_sum         = Decimal('0.0000')
         cumulative_credits_active = Decimal('0.0000')
+        passed_credits = Decimal('0.0000')
+        passing = PromotionService()._is_passing_result
 
         for start in dated_starts if dated_starts else session_sem_results:
             sem_dict = session_sem_results[start]
@@ -3338,6 +3340,8 @@ class StudentTranscriptView(APIView):
                     if r.is_active_for_gpa and credits > 0:
                         s_gp_sum         += gp * Decimal(str(credits))
                         s_credits_active += credits
+                        if passing(r):
+                            passed_credits += credits
 
                 sem_gpa = (s_gp_sum / s_credits_active).quantize(Decimal('0.0001')) if s_credits_active > 0 else Decimal('0.0000')
 
@@ -3392,7 +3396,7 @@ class StudentTranscriptView(APIView):
             'generated_at':          timezone.now(),
             'years':                 years_data,
             'final_cgpa':            final_cgpa,
-            'total_credits_earned':  float(cumulative_credits_active),
+            'total_credits_earned':  float(passed_credits),
             'grading_scales':        grading_scales,
             'glossary':              _GLOSSARY,
             'institution': {

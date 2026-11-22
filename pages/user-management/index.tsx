@@ -444,9 +444,13 @@ const UserManagement: React.FC = () => {
             `Duplicate Emails: ${report.duplicateEmails.length}`,
             `Missing Auth/Profile Mappings: ${report.missingAuthMappings.length + report.missingProfileMappings.length}`,
             `Identity Conflicts: ${report.identityConflicts.length}`,
+            `Multiple Active Published Results: ${report.counts.multipleActiveResults}`,
           ].join('\n');
           if (report.orphanedResults.length > 0) {
             msg += `\n\nFirst 5 Orphans:\n${report.orphanedResults.slice(0,5).join('\n')}`;
+          }
+          if (report.multipleActiveResults.length > 0) {
+            msg += `\n\nMultiple Active Published Results (up to 20):\n${report.multipleActiveResults.join('\n')}`;
           }
           showToast(msg, 'success');
         } catch (e) {

@@ -91,6 +91,13 @@ def _system_integrity_report():
         for row in StudentProfile.objects.values('student_id').annotate(count=Count('id')).filter(count__gt=1)
     ]
     missing_auth_mappings = sorted(profile_uids - auth_uids)
+    multiple_active = (AcademicResult.objects.filter(status='PUBLISHED', is_active_for_gpa=True)
+                       .order_by('student__student_id', 'course_code')
+                       .values('student_id', 'student__student_id', 'course_code')
+                       .annotate(attempts=Count('id')).filter(attempts__gt=1))
+    multiple_active_count = multiple_active.count()
+    multiple_active_labels = [f"{row['student__student_id']}:{row['course_code']}"
+                              for row in multiple_active[:20]]
     missing_profile_mappings = sorted(auth_uids - profile_uids)
     identity_conflicts = sorted(student_uids & staff_uids)
 
@@ -103,6 +110,8 @@ def _system_integrity_report():
     return {
         'orphaned_results': orphaned_results,
         'orphaned_result_ids': orphaned_result_ids,
+        'multiple_active_results': multiple_active_labels,
+        'multiple_active_results_count': multiple_active_count,
         'ghost_registrations': len(invalid_registrations),
         'invalid_registrations': invalid_registrations,
         'duplicate_student_ids': duplicate_student_ids,
@@ -122,6 +131,7 @@ def _system_integrity_report():
 def system_integrity_scan(request):
     report = _system_integrity_report()
     report['counts'] = {
+        'multiple_active_results': report.pop('multiple_active_results_count'),
         'orphaned_results': len(report['orphaned_results']),
         'ghost_registrations': report['ghost_registrations'],
         'duplicate_student_ids': len(report['duplicate_student_ids']),

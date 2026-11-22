@@ -70,6 +70,7 @@ class GPAService(BaseService):
 
             self._align_profile_to_latest_completed_snapshot(
                 locked_student, revalidate=True, completion_for_period=inputs.completion_for_period,
+                inputs=inputs,
             )
 
     def _compute_period(self, student: StudentProfile, semester_id: str, inputs: _StudentGpaInputs) -> str:
@@ -83,12 +84,7 @@ class GPAService(BaseService):
                 )
                 return "skipped"
 
-        completed_results = list(AcademicResult.objects.filter(
-            student=student,
-            status="PUBLISHED",
-            is_active_for_gpa=True,
-            semester_id__in=self._cumulative_semester_ids(inputs, semester_id),
-        ))
+        completed_results = self._cumulative_results(student, semester_id, inputs)
 
         if not completed_results:
             self.log_warning(
@@ -105,13 +101,7 @@ class GPAService(BaseService):
             return "skipped"
 
         semester_gpa = self._compute_gpa(semester_results, inputs.credit_map)
-        cgpa_results = [
-            r
-            for r in completed_results
-            if self.completion_service.semester_sort_key(r.semester_id)
-            <= self.completion_service.semester_sort_key(semester_id)
-        ]
-        cgpa, credits_earned = self._compute_gpa_with_credits(cgpa_results, inputs.credit_map)
+        cgpa, credits_earned = self._compute_gpa_with_credits(completed_results, inputs.credit_map)
 
         academic_year, semester_token = self._parse_semester_id(semester_id)
 
@@ -158,13 +148,7 @@ class GPAService(BaseService):
     ) -> tuple[Decimal, int]:
         total_points = Decimal("0")
         total_credits = Decimal("0")
-        for r in results:
-            credits = getattr(r, "historical_credit_hours", None)
-            if credits in (None, ""):
-                credits = credit_map.get(r.course_code, 0)
-            credits = Decimal(str(credits or 0))
-            if credits <= 0 or r.grade_point is None:
-                continue
+        for r, credits in self._credited_results(results, credit_map):
             total_points += Decimal(str(r.grade_point)) * Decimal(str(credits))
             total_credits += credits
         if total_credits == 0:
@@ -173,6 +157,24 @@ class GPAService(BaseService):
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
         return gpa, total_credits
+
+    @staticmethod
+    def _credited_results(results, credit_map: dict[str, int]):
+        for result in results:
+            credits = getattr(result, "historical_credit_hours", None)
+            if credits in (None, ""):
+                credits = credit_map.get(result.course_code, 0)
+            credits = Decimal(str(credits or 0))
+            if credits > 0 and result.grade_point is not None:
+                yield result, credits
+
+    def _cumulative_results(self, student, semester_id: str, inputs: _StudentGpaInputs):
+        sort_key = self.completion_service.semester_sort_key
+        cutoff = sort_key(semester_id)
+        return [result for result in AcademicResult.objects.filter(
+            student=student, status="PUBLISHED", is_active_for_gpa=True,
+            semester_id__in=self._cumulative_semester_ids(inputs, semester_id),
+        ) if sort_key(result.semester_id) <= cutoff]
 
     def _gpa_inputs(self, student: StudentProfile) -> _StudentGpaInputs:
         @cache
@@ -218,11 +220,12 @@ class GPAService(BaseService):
     def _align_profile_to_latest_completed_snapshot(
         self, student: StudentProfile, *, revalidate: bool = False,
         completion_for_period: Callable[[str], SemesterCompletion] | None = None,
+        inputs: _StudentGpaInputs | None = None,
     ) -> None:
         snapshots = list(GpaSnapshot.objects.filter(student=student))
         sort_key = self.completion_service.semester_sort_key
+        published = self._published_periods(student)
         if revalidate:
-            published = self._published_periods(student)
             active = self._published_periods(student, active_only=True)
             completion = completion_for_period or partial(self.completion_service.semester_completion, student)
             snapshots = [
@@ -242,8 +245,18 @@ class GPAService(BaseService):
             if revalidate:
                 self.log_warning(f"{student.student_id}: no eligible GPA snapshot; keeping profile totals.")
             return
+        credits_earned = latest.credits_attempted
+        if latest.semester_id in published:
+            # Local import avoids the publication/promotion service import cycle.
+            from .promotion_service import PromotionService
+
+            inputs = inputs or self._gpa_inputs(student)
+            results = self._cumulative_results(student, latest.semester_id, inputs)
+            passing = PromotionService()._is_passing_result
+            credits_earned = int(sum((credits for result, credits in
+                self._credited_results(results, inputs.credit_map) if passing(result)), Decimal("0")))
         StudentProfile.objects.filter(pk=student.pk).update(
             gpa=latest.semester_gpa,
             cgpa=latest.cgpa,
-            credits_earned=latest.credits_attempted,
+            credits_earned=credits_earned,
         )

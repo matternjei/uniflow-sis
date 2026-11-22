@@ -1064,6 +1064,7 @@ export async function performDatabaseWriteTest(): Promise<{
 }
 
 export interface SystemIntegrityReport {
+    multipleActiveResults: string[];
     orphanedResults: string[];
     ghostRegistrations: number;
     invalidRegistrations: string[];
