@@ -9,11 +9,33 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Load .env from backend/ directory (ignored in production where env vars are set by Cloud Run)
 load_dotenv(BASE_DIR / '.env')
 
+# SCHOOL DEFAULTS START
+SCHOOL_DEFAULTS = {
+    'NAME': 'NURSING TRAINING COLLEGE', 'SHORT_NAME': 'Bolga NTC',
+    'DISPLAY_NAME': 'Nursing Training College, Bolgatanga', 'SIGNOFF_NAME': 'NTC Bolga',
+    'FOOTER_NAME': 'NTC Bolgatanga', 'SUBTITLE': 'School of Nursing and Midwifery',
+    'ADDRESS': 'Bolgatanga', 'CONTACT': '+233382097440', 'WEBSITE': 'ntcbolga.com',
+    'EMAIL': 'info@ntcbolga.com', 'HEAD': 'MRS. WINIFRED PORSAA WONDONG',
+    'ACCOUNT_EMAIL_DOMAIN': 'ntcbolga.edu', 'API_NAME': 'Bolga Nursing Training College',
+}
+# SCHOOL DEFAULTS END
+
+
+def build_school_settings(environ):
+    missing = ['UNIFLOW_SCHOOL_' + key for key in SCHOOL_DEFAULTS
+               if not environ.get('UNIFLOW_SCHOOL_' + key, '').strip()]
+    if environ.get('UNIFLOW_SCHOOL_STRICT') == '1' and missing:
+        raise ImproperlyConfigured('Missing school settings: ' + ', '.join(missing))
+    return {key: environ.get('UNIFLOW_SCHOOL_' + key) or value for key, value in SCHOOL_DEFAULTS.items()}
+
+
+SCHOOL = build_school_settings(os.environ)
+
 # ─── SMS (Hubtel) ────────────────────────────────────────────────────────────
 SMS_ENABLED = os.environ.get('SMS_ENABLED', 'false').lower() == 'true'
 HUBTEL_CLIENT_ID = os.environ.get('HUBTEL_CLIENT_ID', '')
 HUBTEL_CLIENT_SECRET = os.environ.get('HUBTEL_CLIENT_SECRET', '')
-HUBTEL_SENDER_ID = os.environ.get('HUBTEL_SENDER_ID', 'NTC Bolga')
+HUBTEL_SENDER_ID = os.environ.get('HUBTEL_SENDER_ID', SCHOOL['SIGNOFF_NAME'])
 
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'INSECURE-DEV-KEY-CHANGE-IN-PRODUCTION')
 DEBUG = os.environ.get('DJANGO_DEBUG', 'False').lower() == 'true'
@@ -204,8 +226,8 @@ if _ENVIRONMENT_LOWER == 'production':
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_HSTS_SECONDS = int(os.environ.get('SECURE_HSTS_SECONDS', '31536000'))
-    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-    SECURE_HSTS_PRELOAD = True
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = os.environ.get('SECURE_HSTS_INCLUDE_SUBDOMAINS', 'False').lower() == 'true'
+    SECURE_HSTS_PRELOAD = os.environ.get('SECURE_HSTS_PRELOAD', 'False').lower() == 'true'
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SECURE_REFERRER_POLICY = 'same-origin'
 
@@ -239,7 +261,7 @@ REST_FRAMEWORK = {
 # --- DRF SPECTACULAR (OpenAPI / Swagger) ---
 SPECTACULAR_SETTINGS = {
     'TITLE': 'UniFlow SIS API',
-    'DESCRIPTION': 'Student Information System API for Bolga Nursing Training College',
+    'DESCRIPTION': f"Student Information System API for {SCHOOL['API_NAME']}",
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
 }
@@ -302,7 +324,7 @@ EMAIL_PORT = int(os.environ.get('EMAIL_PORT', 1025))
 EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'False').lower() == 'true'
 EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
-DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'noreply@ntcbolga.edu')
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'noreply@' + SCHOOL['ACCOUNT_EMAIL_DOMAIN'])
 FRONTEND_BASE_URL = os.environ.get('FRONTEND_BASE_URL', 'http://localhost:3000')
 
 if _ENVIRONMENT_LOWER == 'production':

@@ -1,3 +1,4 @@
+import InitialsAvatar from '../components/ui/InitialsAvatar';
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
@@ -249,11 +250,7 @@ const Profile: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 -mt-8 mb-5">
             <div className="flex items-center gap-4">
               <div className="relative shrink-0">
-                <img
-                  src={user?.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || '')}&background=0d9488&color=fff&size=128`}
-                  alt="Profile"
-                  className="w-16 h-16 rounded-2xl border-3 border-white dark:border-slate-800 shadow-lg bg-white object-cover"
-                />
+                <InitialsAvatar src={user?.avatarUrl} name={user?.name} className="w-16 h-16 rounded-2xl border-3 border-white dark:border-slate-800 shadow-lg bg-white object-cover" />
                 <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-emerald-500 border-2 border-white dark:border-slate-800 rounded-full" title="Active" />
               </div>
               <div className="pt-4">

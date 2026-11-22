@@ -5,6 +5,7 @@ UniFlow SIS — System domain serializers.
 from rest_framework import serializers
 from api.models import *  # noqa: F403
 from django.contrib.auth.models import User
+from django.conf import settings
 
 
 # ─── Auth ─────────────────────────────────────────────────────────────────────
@@ -36,10 +37,25 @@ class ExamSlotSerializer(serializers.ModelSerializer):
 
 
 class ClassScheduleSerializer(serializers.ModelSerializer):
+    tutor_name = serializers.SerializerMethodField()
+
+    def get_tutor_name(self, obj) -> str:
+        return (obj.tutor.get_full_name() or obj.tutor.username) if obj.tutor else ''
+
+    def create(self, validated_data):
+        course = validated_data['course']
+        validated_data.update(course_code=course.code, course_title=course.title)
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        course = validated_data.get('course', instance.course)
+        validated_data.update(course_code=course.code, course_title=course.title)
+        return super().update(instance, validated_data)
+
     class Meta:
         model = ClassSchedule
         fields = '__all__'
-        read_only_fields = ['id']
+        read_only_fields = ['id', 'course_code', 'course_title', 'tutor_name']
 
 
 
@@ -51,11 +67,26 @@ class SystemFeatureFlagSerializer(serializers.ModelSerializer):
 
 
 class InstitutionSettingsSerializer(serializers.ModelSerializer):
+    short_name = serializers.SerializerMethodField()
+    display_name = serializers.SerializerMethodField()
+    signoff_name = serializers.SerializerMethodField()
+    footer_name = serializers.SerializerMethodField()
+    subtitle = serializers.SerializerMethodField()
+    account_email_domain = serializers.SerializerMethodField()
+
+    def get_short_name(self, obj) -> str: return settings.SCHOOL['SHORT_NAME']
+    def get_display_name(self, obj) -> str: return settings.SCHOOL['DISPLAY_NAME']
+    def get_signoff_name(self, obj) -> str: return settings.SCHOOL['SIGNOFF_NAME']
+    def get_footer_name(self, obj) -> str: return settings.SCHOOL['FOOTER_NAME']
+    def get_subtitle(self, obj) -> str: return settings.SCHOOL['SUBTITLE']
+    def get_account_email_domain(self, obj) -> str: return settings.SCHOOL['ACCOUNT_EMAIL_DOMAIN']
+
     class Meta:
         model = InstitutionSettings
         fields = [
             'id', 'name', 'address', 'contact', 'website', 'email',
             'head_of_institution', 'updated_at',
+            'short_name', 'display_name', 'signoff_name', 'footer_name', 'subtitle', 'account_email_domain',
         ]
         read_only_fields = ['id', 'updated_at']
 

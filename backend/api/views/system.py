@@ -1,9 +1,14 @@
 """
 UniFlow SIS — System domain views.
 """
+from django.conf import settings as school_settings
+
 
 from collections import defaultdict
 
+from api.services.account_service import bulk_accounts, destroy_account
+from drf_spectacular.utils import extend_schema
+from api.serializers.accounts import BulkAccountRequestSerializer, BulkAccountResponseSerializer, DeleteAccountResponseSerializer
 from rest_framework import viewsets, status, filters
 from django.http import JsonResponse
 from rest_framework.decorators import action, api_view, permission_classes, throttle_classes
@@ -13,7 +18,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle
 from django.db.models import Count, Q
-from django.db import transaction
+from django.db import connections, transaction
 from django.contrib.auth.models import User, Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.utils import timezone
@@ -54,6 +59,7 @@ class LocalLoginThrottle(SimpleRateThrottle):
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
 from .permissions import HasUniFlowPermission, IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrHODOrTutor, IsAdminOrHODOrRegistrar, IsAdminOrReadOnly, IsOwnerOrStaff, effective_uniflow_permission_codenames, require_uniflow_permission, user_has_uniflow_permission, _in_group, _student_profile_for_user
+from api.services.resit_scope import resolve_hod_scope
 
 
 def _system_integrity_report():
@@ -85,6 +91,13 @@ def _system_integrity_report():
         for row in StudentProfile.objects.values('student_id').annotate(count=Count('id')).filter(count__gt=1)
     ]
     missing_auth_mappings = sorted(profile_uids - auth_uids)
+    multiple_active = (AcademicResult.objects.filter(status='PUBLISHED', is_active_for_gpa=True)
+                       .order_by('student__student_id', 'course_code')
+                       .values('student_id', 'student__student_id', 'course_code')
+                       .annotate(attempts=Count('id')).filter(attempts__gt=1))
+    multiple_active_count = multiple_active.count()
+    multiple_active_labels = [f"{row['student__student_id']}:{row['course_code']}"
+                              for row in multiple_active[:20]]
     missing_profile_mappings = sorted(auth_uids - profile_uids)
     identity_conflicts = sorted(student_uids & staff_uids)
 
@@ -97,6 +110,8 @@ def _system_integrity_report():
     return {
         'orphaned_results': orphaned_results,
         'orphaned_result_ids': orphaned_result_ids,
+        'multiple_active_results': multiple_active_labels,
+        'multiple_active_results_count': multiple_active_count,
         'ghost_registrations': len(invalid_registrations),
         'invalid_registrations': invalid_registrations,
         'duplicate_student_ids': duplicate_student_ids,
@@ -116,6 +131,7 @@ def _system_integrity_report():
 def system_integrity_scan(request):
     report = _system_integrity_report()
     report['counts'] = {
+        'multiple_active_results': report.pop('multiple_active_results_count'),
         'orphaned_results': len(report['orphaned_results']),
         'ghost_registrations': report['ghost_registrations'],
         'duplicate_student_ids': len(report['duplicate_student_ids']),
@@ -134,6 +150,8 @@ def system_integrity_purge(request):
     result_ids = report['safe_purge']['orphaned_result_ids']
     auth_uids = report['safe_purge']['missing_profile_mapping_uids']
     with transaction.atomic():
+        from api.services.result_service import ResultService
+        ResultService.lock_students_for_results(result_ids)
         deleted_results, _ = AcademicResult.objects.filter(id__in=result_ids).delete()
         deleted_auth_maps, _ = UserAuthMap.objects.filter(firebase_uid__in=auth_uids).delete()
         AuditLog.objects.create(
@@ -181,6 +199,48 @@ class ExamSlotViewSet(viewsets.ModelViewSet):
 class ClassScheduleViewSet(viewsets.ModelViewSet):
     queryset = ClassSchedule.objects.select_related('course', 'tutor').all()
     serializer_class = ClassScheduleSerializer
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        staff_read = (
+            user.is_superuser
+            or _in_group(user, 'Admin', 'HOD', 'Principal', 'Registrar', 'Tutor')
+            or StaffProfile.objects.filter(user=user).exists()
+        )
+        if not staff_read:
+            courses = CourseRegistration.objects.filter(student__user=user).values('offering__course_id')
+            qs = qs.filter(course_id__in=courses)
+        if 'course_ids' in self.request.query_params:
+            _, maximum = connections[qs.db].ops.integer_field_range(Course._meta.pk.get_internal_type())
+            maximum = maximum or (2 ** 63 - 1)
+            ids = set()
+            for value in self.request.query_params.get('course_ids', '').split(','):
+                token = value.strip().lstrip('0')
+                if token and token.isascii() and token.isdigit() and len(token) <= len(str(maximum)):
+                    number = int(token)
+                    if 0 < number <= maximum:
+                        ids.add(number)
+            qs = qs.filter(course_id__in=ids)
+        return qs
+
+    def _check_course_scope(self, course):
+        department = resolve_hod_scope(self.request.user)
+        if department is not None and course.department.strip().casefold() != department.casefold():
+            raise PermissionDenied('This course belongs to another department.')
+
+    def perform_create(self, serializer):
+        self._check_course_scope(serializer.validated_data['course'])
+        serializer.save()
+
+    def perform_update(self, serializer):
+        self._check_course_scope(serializer.instance.course)
+        self._check_course_scope(serializer.validated_data.get('course', serializer.instance.course))
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._check_course_scope(instance.course)
+        instance.delete()
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
@@ -613,9 +673,17 @@ class StaffProfileViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         return [IsAdminGroup()]
 
+    @extend_schema(request=BulkAccountRequestSerializer, responses=BulkAccountResponseSerializer)
     @action(detail=False, methods=['post'], url_path='bulk-create', permission_classes=[IsAdminGroup])
     @transaction.atomic
     def bulk_create(self, request):
+        return bulk_accounts(request, 'staff-profiles', self._create_account_rows)
+
+    @extend_schema(responses={200: DeleteAccountResponseSerializer})
+    def destroy(self, request, *args, **kwargs):
+        return destroy_account(request, self.get_object())
+
+    def _create_account_rows(self, request):
         """Bulk create staff users (tutors, HODs) from a list.
 
         Accepts { users: [...] } where each record has:
@@ -677,7 +745,7 @@ class StaffProfileViewSet(viewsets.ModelViewSet):
                 if department.hod_id:
                     skipped.append({'row': i + 1, 'id': staff_id, 'reason': f'{department.name} already has an HOD'})
                     continue
-            email = rec.get('email', f'{staff_id}@ntcbolga.edu')
+            email = rec.get('email', f'{staff_id}@{school_settings.SCHOOL["ACCOUNT_EMAIL_DOMAIN"]}')
             name = rec.get('name', staff_id)
             parts = name.split(' ', 1)
             first_name = parts[0]
@@ -1266,6 +1334,8 @@ def admin_system_reset(request):
     deleted = {}
 
     with transaction.atomic():
+        if action in ('full_reset', 'full_academic_reset'):
+            list(StudentProfile.objects.select_for_update().order_by('pk').values_list('pk', flat=True))
         if action == 'clear_registrations':
             deleted['registrations'] = CourseRegistration.objects.all().delete()[0]
 
@@ -1460,6 +1530,7 @@ def get_current_user(request):
         auth_map = UserAuthMap.objects.get(firebase_uid=firebase_uid)
         return Response(_inject_permissions({
             'id': auth_map.user_doc_id,
+            'user_id': user.pk,
             'role': auth_map.role,
             'email': auth_map.email or user.email,
             'name': user.get_full_name() or user.username,
@@ -1482,10 +1553,13 @@ def get_current_user(request):
         fallback_role = 'REGISTRAR'
     elif 'Tutor' in group_names:
         fallback_role = 'TUTOR'
+    elif 'Parent' in group_names:
+        fallback_role = 'PARENT'
     else:
         fallback_role = 'STUDENT'
     return Response(_inject_permissions({
         'id': firebase_uid,
+        'user_id': user.pk,
         'role': fallback_role,
         'email': user.email,
         'name': user.get_full_name() or user.username,
@@ -1609,6 +1683,10 @@ def local_password_login(request):
         log_failed('unknown_identifier')
         return Response({'detail': 'Authentication failed.'}, status=status.HTTP_401_UNAUTHORIZED)
 
+    if not user.is_active:
+        log_failed('inactive_account')
+        return Response({'detail': 'Authentication failed.'}, status=status.HTTP_401_UNAUTHORIZED)
+
     password_ok = user.check_password(password)
     if not password_ok:
         log_failed('bad_password')
@@ -1618,7 +1696,7 @@ def local_password_login(request):
         (auth_map.role if auth_map and auth_map.role else '')
         or _resolve_role_from_db(user.username, user.email or '', user, 'STUDENT')
     ).upper()
-    _assign_role(user, role)
+    _assign_role(user, role, sync_claims=False)
     token = make_local_dev_token(user, role)
 
     return Response({

@@ -18,11 +18,6 @@ export const RESULT_KEYS = {
         ['results', courseCode, String(semesterId)] as const,
 };
 
-export const REGISTRATION_KEYS = {
-    all: ['registrations'] as const,
-    byStudent: (studentId: string | number) =>
-        ['registrations', String(studentId)] as const,
-};
 
 export const OFFERING_KEYS = {
     all: ['offerings'] as const,

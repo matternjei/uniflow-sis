@@ -1,8 +1,10 @@
+import { useInstitution } from '../services/api/institutionService';
+import InitialsAvatar from './ui/InitialsAvatar';
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { UserRole, Student } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { SCHOOL_ASSETS } from '../services/mockData';
+import { SCHOOL_ASSETS } from '../services/schoolBranding';
 import { fetchActiveCoursesForEntry, formatActiveSession, subscribeToUnreadResultsCount } from '../services/dataService';
 import { Badge, HelpHint } from './ui';
 import FeatureGuard from './FeatureGuard';
@@ -91,6 +93,7 @@ const NavGroup: React.FC<NavGroupProps> = ({ title, icon, isExpanded, onToggle, 
 };
 
 const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, onDesktopCollapse }) => {
+  const branding = useInstitution();
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -246,7 +249,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
                className="w-11 h-11 object-contain"
              />
             <span className="text-2xl font-black leading-none tracking-tight text-brand-900 dark:text-white">
-              {SCHOOL_ASSETS.name}
+              {branding.shortName}
             </span>
             <button
               type="button"
@@ -340,6 +343,10 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
                 <NavItem to="/alumni" icon="fa-solid fa-user-graduate" label="My Alumni Portal" isActive={isActive('/alumni')} onClose={onClose} />
                 <NavItem to="/requests" icon="fa-solid fa-file-signature" label="Document Requests" isActive={isActive('/requests')} onClose={onClose} />
               </>
+            )}
+
+            {user?.role === UserRole.REGISTRAR && (
+              <NavItem to="/registration-status" icon="fa-solid fa-list-check" label="Registration Status" isActive={isActive('/registration-status')} onClose={onClose} />
             )}
 
             {/* GUARDIAN MENU */}
@@ -505,11 +512,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, isDesktopCollapsed, onClose, 
           </div>
           <div className="p-4 border-t border-[#bec9c5]/60 dark:border-slate-800 bg-[#f1f8f7] dark:bg-slate-900">
             <div className="flex items-center p-3 space-x-3 rounded-2xl bg-white dark:bg-slate-800 mb-3 border border-[#bec9c5]/70 dark:border-slate-700 shadow-sm">
-              <img 
-                src={user?.avatarUrl || `https://ui-avatars.com/api/?name=${user?.name}`} 
-                alt="User" 
-                className="w-10 h-10 rounded-2xl bg-slate-200 object-cover border border-[#bec9c5]/70 dark:border-slate-700"
-              />
+              <InitialsAvatar src={user?.avatarUrl} name={user?.name} className="w-10 h-10 rounded-2xl bg-slate-200 object-cover border border-[#bec9c5]/70 dark:border-slate-700" />
               <div className="overflow-hidden">
                 <p className="text-sm font-bold text-brand-900 dark:text-white truncate">
                   {user?.name}

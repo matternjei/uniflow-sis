@@ -1,10 +1,2 @@
-/**
- * CourseRegistration — split orchestrator.
- *
- * Sub-components in this folder:
- *   AdminConfigPanel, types
- *
- * This index re-exports the original monolithic component while the
- * sub-components are available for incremental adoption.
- */
+/** Route-compatible export for Course Registration. */
 export { default } from '../CourseRegistration';

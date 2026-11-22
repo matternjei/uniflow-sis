@@ -1,3 +1,7 @@
+import {useRegistrationWindow} from '../hooks/useRegistrationWindow';
+import {getStudentRegistrationConfig} from '../services/api/academicService';
+import {isScheduleForTutor} from '../utils/staffIdentity';
+import InitialsAvatar from '../components/ui/InitialsAvatar';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -182,10 +186,8 @@ const Dashboard: React.FC = () => {
     apiLatency?: number;
   }>({ db: 'CHECKING', api: 'CHECKING', ai: 'CHECKING' });
   const [metrics, setMetrics] = useState({
-    gpa: '0.00',
     attendance: '--',
     feeBalance: 0,
-    creditsEarned: 0,
     totalStudents: 0,
     totalCourses: 0,
   });
@@ -195,6 +197,9 @@ const Dashboard: React.FC = () => {
   const isHOD = user?.role === UserRole.HOD;
   const isTutor = user?.role === UserRole.TUTOR;
   const isStudent = user?.role === UserRole.STUDENT;
+  const registrationWindow = useRegistrationWindow({id:academicConfig?.id,isOpen:Boolean(sessionConfig?.isOpen ?? academicConfig?.isOpen),
+    closeAt:(sessionConfig?.registrationCloseAt ?? sessionConfig?.registration_close_at ?? academicConfig?.registrationCloseAt),
+    lateMode:academicConfig?.lateRegistrationMode,enabled:isStudent});
   const isPrincipal = roleName === 'PRINCIPAL';
 
   const processScheduleQueue = (schedules: ClassSchedule[]) => {
@@ -251,11 +256,11 @@ const Dashboard: React.FC = () => {
 
     const loadConfigs = async () => {
       try {
-        const config = await fetchAcademicConfig();
+        const config = await (isStudent ? getStudentRegistrationConfig() : fetchAcademicConfig());
         setAcademicConfig(config);
         if (!config) return;
         const sConf = await fetchSessionConfig(config.academicYear, config.semester);
-        setSessionConfig(sConf);
+        setSessionConfig(isStudent ? {...sConf,isOpen:config.isOpen,registrationCloseAt:config.registrationCloseAt} : sConf);
 
         if (isAdmin || isHOD || isPrincipal) {
           const [mountedData, students] = await Promise.all([fetchMountedCourses(), fetchStudents()]);
@@ -298,7 +303,7 @@ const Dashboard: React.FC = () => {
             setStudentProfile(null);
           }
 
-          const config = await fetchAcademicConfig();
+          const config = await getStudentRegistrationConfig();
           if (!config) {
             setIsRegistered(false);
             setShowRegistrationNotice(false);
@@ -379,7 +384,7 @@ const Dashboard: React.FC = () => {
       } else {
         try {
           const schedules = isTutor
-            ? (await fetchFullSchedule()).filter(s => s.tutorId === user.id)
+            ? (await fetchFullSchedule()).filter(s => isScheduleForTutor(s.tutorId, user))
             : await fetchFullSchedule();
           processScheduleQueue(schedules);
         } catch (error) {
@@ -394,37 +399,6 @@ const Dashboard: React.FC = () => {
         setNotices(await fetchAnnouncements());
       } catch (error) {
         console.error('Failed to load notices on dashboard', error);
-      }
-    };
-
-    const loadStudentMetrics = async () => {
-      if (!isStudent) return;
-      try {
-        const [myResults, activeCourses] = await Promise.all([
-          fetchStudentResults(user.id).catch(() => []),
-          fetchActiveCoursesForEntry(user.role, user.id).catch(() => []),
-        ]);
-        const pointsMap: Record<string, number> = { A: 4, 'B+': 3.5, B: 3, 'C+': 2.5, C: 2, 'D+': 1.5, D: 1, E: 0, F: 0 };
-        let totalPoints = 0;
-        let totalCreditsAttempted = 0;
-        let earned = 0;
-        myResults.forEach(r => {
-          if (r.status === ResultStatus.PUBLISHED || r.status === ResultStatus.APPROVED) {
-            const course = activeCourses.find(c => c.course.code === r.courseCode);
-            const credits = course?.course.credits ?? 3;
-            const gp = pointsMap[r.grade] || 0;
-            totalPoints += gp * credits;
-            totalCreditsAttempted += credits;
-            if (r.grade !== 'F' && r.grade !== 'E') earned += credits;
-          }
-        });
-        setMetrics(prev => ({
-          ...prev,
-          gpa: totalCreditsAttempted > 0 ? (totalPoints / totalCreditsAttempted).toFixed(2) : '0.00',
-          creditsEarned: earned,
-        }));
-      } catch (error) {
-        console.error('Failed to calculate student dashboard metrics', error);
       }
     };
 
@@ -445,7 +419,6 @@ const Dashboard: React.FC = () => {
     loadConfigs();
     initScheduleMonitoring();
     loadNotices();
-    loadStudentMetrics();
     loadTutorData();
   }, [user, isAdmin, isHOD, isPrincipal, isStudent, isTutor, featureFlags.student_lecturer_assessment]);
 
@@ -518,12 +491,16 @@ const Dashboard: React.FC = () => {
 
   const studentUser = isStudent ? (studentProfile || user as Student) : null;
   const displayRole = roleLabels[roleName] || roleName || 'User';
-  const sessionOpen = Boolean(sessionConfig?.isOpen ?? academicConfig?.isOpen);
+  const sessionOpen = isStudent ? registrationWindow.allowed : Boolean(sessionConfig?.isOpen ?? academicConfig?.isOpen);
   const studentLevel = studentUser?.level ? `Level ${studentUser.level}` : 'Level not set';
   const studentProgramme = studentUser?.program || user.program || 'Programme not set';
-  const creditsTarget = Math.max(120, metrics.creditsEarned || 0);
-  const creditProgress = creditsTarget > 0 ? (metrics.creditsEarned / creditsTarget) * 100 : 0;
-  const gpaProgress = Math.min(100, (Number(metrics.gpa) / 4) * 100);
+  const studentMetricsKnown = studentProfile?.cgpa != null && studentProfile?.creditsEarned != null
+    && Number.isFinite(Number(studentProfile.cgpa)) && Number.isFinite(Number(studentProfile.creditsEarned));
+  const studentGpa = studentMetricsKnown ? Number(studentProfile!.cgpa).toFixed(2) : null;
+  const studentCredits = studentMetricsKnown ? Number(studentProfile!.creditsEarned) : null;
+  const creditsTarget = Math.max(120, studentCredits ?? 0);
+  const creditProgress = studentCredits === null ? undefined : (studentCredits / creditsTarget) * 100;
+  const gpaProgress = studentGpa === null ? undefined : Math.min(100, (Number(studentGpa) / 4) * 100);
   const attendanceValue = metrics.attendance === '--' ? '--' : `${metrics.attendance}%`;
   const resultApprovalsCount = pendingApprovals.filter(item => item.type === 'RESULT').length;
   const serviceRequestCount = pendingApprovals.filter(item => item.type === 'REQUEST').length;
@@ -585,10 +562,10 @@ const Dashboard: React.FC = () => {
           <div className="min-w-0 space-y-4">
         <section>
           <div className="mb-5 flex justify-end">
-            <div className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold ${sessionOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+            {(!isStudent || registrationWindow.settled) && <div className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold ${sessionOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
               <span className={`h-2 w-2 rounded-full ${sessionOpen ? 'bg-emerald-600' : 'bg-amber-600'}`} />
               {academicConfig ? (sessionOpen ? 'Registration open' : 'Registration closed') : 'No active session'}
-            </div>
+            </div>}
           </div>
 
           {isStudent ? (
@@ -598,7 +575,9 @@ const Dashboard: React.FC = () => {
                   <RegistrationStatus
                     academicYear={academicConfig.academicYear}
                     semester={academicConfig.semester}
-                    closeDate={sessionConfig.registrationCloseDate}
+                    closeDate={sessionConfig.registrationCloseAt ?? sessionConfig.registration_close_at}
+                    window={registrationWindow}
+                    now={registrationWindow.now}
                     isOpenManual={sessionConfig.isOpen}
                     isRegistered={isRegistered}
                   />
@@ -633,10 +612,10 @@ const Dashboard: React.FC = () => {
                 </Panel>
               )}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
-                <KpiCard label="Current GPA" value={metrics.gpa} icon="fa-regular fa-star" progress={gpaProgress} footer="Calculated from published results" />
+                <KpiCard label="Current GPA" value={studentGpa ?? '—'} icon="fa-regular fa-star" progress={gpaProgress} footer="Calculated from published results" />
                 <KpiCard label="Attendance" value={attendanceValue} icon="fa-regular fa-calendar" tone="amber" footer="Based on recorded attendance" />
                 <KpiCard label="Fee Balance" value={`GHS ${metrics.feeBalance.toLocaleString()}`} icon="fa-regular fa-credit-card" tone={metrics.feeBalance > 0 ? 'red' : 'green'} footer={metrics.feeBalance > 0 ? <button onClick={() => go('/payments')} className="font-semibold underline">Pay now</button> : 'Cleared'} />
-                <KpiCard label="Credits Earned" value={`${metrics.creditsEarned}/120`} icon="fa-solid fa-graduation-cap" tone="indigo" progress={(metrics.creditsEarned / 120) * 100} footer={`${Math.round((metrics.creditsEarned / 120) * 100)}% completed`} />
+                <KpiCard label="Credits Earned" value={studentCredits === null ? '—' : `${studentCredits}/120`} icon="fa-solid fa-graduation-cap" tone="indigo" progress={studentCredits === null ? undefined : (studentCredits / 120) * 100} footer={studentCredits === null ? undefined : `${Math.round((studentCredits / 120) * 100)}% completed`} />
               </div>
             </>
           ) : isTutor ? (
@@ -760,17 +739,17 @@ const Dashboard: React.FC = () => {
                 <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="rounded-2xl bg-[#e0f2f1] p-4">
                     <p className="text-sm font-semibold text-[#004f45]">GPA Progress</p>
-                    <p className="mt-1 text-2xl font-semibold text-[#004f45]">{metrics.gpa}/4.00</p>
+                    <p className="mt-1 text-2xl font-semibold text-[#004f45]">{studentGpa === null ? '—' : `${studentGpa}/4.00`}</p>
                   </div>
                   <div className="rounded-2xl bg-amber-50 p-4">
                     <p className="text-sm font-semibold text-amber-900">Credits</p>
-                    <p className="mt-1 text-2xl font-semibold text-amber-900">{metrics.creditsEarned}/120</p>
+                    <p className="mt-1 text-2xl font-semibold text-amber-900">{studentCredits === null ? '—' : `${studentCredits}/120`}</p>
                   </div>
                 </div>
               </div>
-              <div className="mx-auto">
+              {creditProgress !== undefined && <div className="mx-auto">
                 <ProgressRing value={creditProgress} size={160} strokeWidth={12} color="#004f45" label={`${Math.round(creditProgress)}%`} sublabel="Completed" />
-              </div>
+              </div>}
             </div>
           </Panel>
         )}
@@ -833,7 +812,7 @@ const Dashboard: React.FC = () => {
               <span className="block text-base font-semibold text-[#1b1c1c] dark:text-white">{user.name}</span>
               <span className="block text-sm text-[#3e4946] dark:text-slate-400">{isStudent ? `${studentLevel} ${studentProgramme}` : displayRole}</span>
             </span>
-            <img src={user.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name || 'User')}`} alt="" className="h-14 w-14 rounded-full object-cover ring-2 ring-[#00695c]" />
+            <InitialsAvatar src={user?.avatarUrl} name={user?.name} className="h-14 w-14 rounded-full object-cover ring-2 ring-[#00695c]" />
           </button>
         </div>
 

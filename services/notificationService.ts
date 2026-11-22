@@ -1,3 +1,4 @@
+import { getInstitution } from './api/institutionService';
 import { USE_DJANGO_BACKEND, apiFetch, fetchList } from "./api";
 
 // ============================================================================
@@ -89,7 +90,7 @@ export const queueResultPublished = async (
 ): Promise<void> => {
     await queueEmail(
         studentEmail,
-        "Results Published — Bolga NTC",
+        `Results Published — ${(await getInstitution()).shortName}`,
         `<p>Dear ${studentName},</p>
          <p>${courseCount} result(s) for semester <strong>${semesterId.replace(/_/g, '/')}</strong> have been published and are now available for your review.</p>
          <p>Please log in to the UniFlow Student Portal to view your results.</p>
@@ -144,7 +145,7 @@ export const queuePaymentConfirmation = async (
 ): Promise<void> => {
     await queueEmail(
         studentEmail,
-        "Payment Confirmation — Bolga NTC",
+        `Payment Confirmation — ${(await getInstitution()).shortName}`,
         `<p>Dear ${studentName},</p>
          <p>Your payment of <strong>GHS ${amount.toFixed(2)}</strong> has been confirmed.</p>
          <p>Transaction reference: <code>${reference}</code></p>

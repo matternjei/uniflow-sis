@@ -65,7 +65,7 @@ class ClearanceRecord(models.Model):
     student_name = models.CharField(max_length=200, blank=True)
     is_fully_cleared = models.BooleanField(default=False)
     initiated_at = models.DateTimeField(auto_now_add=True)
-    initiated_by = models.CharField(max_length=128, blank=True)
+    initiated_by = models.CharField(max_length=150, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
     legacy_firestore_id = models.CharField(max_length=255, null=True, blank=True, db_index=True)
 
@@ -138,7 +138,7 @@ class GraduationRecord(models.Model):
     program_name = models.CharField(max_length=200, blank=True)
     graduation_year = models.IntegerField()
     graduation_semester = models.CharField(max_length=10, blank=True)
-    graduated_by = models.CharField(max_length=128)
+    graduated_by = models.CharField(max_length=150)
     graduated_at = models.DateTimeField(auto_now_add=True)
     credits_earned = models.IntegerField(null=True, blank=True)
     legacy_firestore_id = models.CharField(max_length=255, null=True, blank=True, db_index=True)

@@ -2,6 +2,14 @@ import React from 'react';
 import type { TranscriptResponse } from '../types';
 import { AuditAction } from '../types';
 import { logAudit } from './auditService';
+import { getInstitution } from './api/institutionService';
+
+export async function renderInstitutionPDF(documentElement: React.ReactElement) {
+    const institution = await getInstitution();
+    const { pdf } = await import('@react-pdf/renderer');
+    const branded = React.cloneElement(documentElement as React.ReactElement<{institution: typeof institution}>, {institution});
+    return pdf(branded as React.ReactElement<import('@react-pdf/renderer').DocumentProps>).toBlob();
+}
 
 /**
  * Renders a @react-pdf/renderer Document element to a Blob and triggers
@@ -11,8 +19,7 @@ export async function downloadPDF(
     documentElement: React.ReactElement,
     filename: string,
 ): Promise<void> {
-    const { pdf } = await import('@react-pdf/renderer');
-    const blob = await pdf(documentElement).toBlob();
+    const blob = await renderInstitutionPDF(documentElement);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -57,6 +64,7 @@ export async function downloadResultSlip(
     studentName: string,
     filteredYear?: number,
     filteredSemesterId?: string,
+    filteredSessionLabel?: string,
 ): Promise<void> {
     const { StudentResultSlipPDF } = await import('../components/pdf/StudentResultSlipPDF');
     const { auth } = await import('../firebaseConfig');
@@ -73,13 +81,15 @@ export async function downloadResultSlip(
             labelSuffix = filteredSemesterId.replace(/\s+/g, '_').toUpperCase();
         }
     }
-    const filename = `RESULT_SLIP_${transcript.studentId}_${labelSuffix}.pdf`;
+    const periodSuffix = [filteredYear != null ? `YEAR_${filteredYear}` : '', filteredSessionLabel?.replace(/[\s/]+/g, '_') || ''].filter(Boolean).join('_');
+    const filename = `RESULT_SLIP_${transcript.studentId}_${periodSuffix ? periodSuffix + '_' : ''}${labelSuffix}.pdf`;
 
     await downloadPDF(
         React.createElement(StudentResultSlipPDF, {
             transcript,
             filteredYear: filteredYear ?? null,
             filteredSemesterId: filteredSemesterId ?? null,
+            filteredSessionLabel: filteredSessionLabel ?? null,
         }),
         filename,
     );

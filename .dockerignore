@@ -10,6 +10,7 @@ test-results
 .pytest_cache
 .mypy_cache
 __pycache__
+docker-volume-backups/
 *.pyc
 *.pyo
 *.sqlite3
@@ -25,3 +26,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .DS_Store
+**/.env
+**/.env.*
+backend/
+functions/

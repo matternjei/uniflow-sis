@@ -1,3 +1,5 @@
+import type { InstitutionSettings } from '../../types';
+import { defaultInstitution } from '../../services/schoolBranding';
 import React from 'react';
 import {
     Document,
@@ -242,6 +244,7 @@ export interface TranscriptSession {
 }
 
 interface TranscriptPDFProps {
+    institution?: InstitutionSettings;
     studentName: string;
     studentId: string;
     program?: string;
@@ -260,6 +263,7 @@ function gradeColor(grade: string | null | undefined): string {
 }
 
 const TranscriptPDF: React.FC<TranscriptPDFProps> = ({
+    institution = defaultInstitution,
     studentName,
     studentId,
     program,
@@ -269,12 +273,12 @@ const TranscriptPDF: React.FC<TranscriptPDFProps> = ({
     gpaHistory,
     isOfficial = false,
 }) => (
-    <Document title={`Transcript — ${studentName}`} author="Bolga NTC">
+    <Document title={`Transcript — ${studentName}`} author={institution.shortName}>
         <Page size="A4" style={styles.page}>
             {/* Header */}
             <View style={styles.header}>
-                <Text style={styles.universityName}>Bolga NTC</Text>
-                <Text style={styles.headerSubtitle}>School of Nursing and Midwifery</Text>
+                <Text style={styles.universityName}>{institution.shortName}</Text>
+                <Text style={styles.headerSubtitle}>{institution.subtitle}</Text>
                 <Text style={styles.transcriptTitle}>
                     {isOfficial ? 'Official Academic Transcript' : 'Unofficial Academic Transcript'}
                 </Text>

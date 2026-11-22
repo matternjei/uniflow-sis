@@ -1,3 +1,4 @@
+import InitialsAvatar from '../components/ui/InitialsAvatar';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -404,12 +405,8 @@ const StudentProfile: React.FC = () => {
 
             <div className="flex flex-col items-start justify-between gap-5 rounded-[28px] border border-[#bec9c5]/70 bg-white p-5 shadow-soft dark:border-slate-700 dark:bg-slate-800 lg:flex-row">
                 <div className="flex flex-col sm:flex-row gap-5">
-                    <button type="button" className="relative group cursor-zoom-in text-left" onClick={() => setIsImageZoomed(true)}>
-                        <img
-                            src={student.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(student.name)}`}
-                            alt={student.name}
-                            className="h-24 w-24 rounded-2xl border border-[#bec9c5]/70 bg-white object-cover shadow-soft transition-transform duration-300 group-hover:scale-105 dark:border-slate-700"
-                        />
+                    <button type="button" aria-label={`View ${student.name} profile photo`} className="relative group cursor-zoom-in text-left" onClick={() => setIsImageZoomed(true)}>
+                        <InitialsAvatar src={student.avatarUrl} name={student.name} className="h-24 w-24 rounded-2xl border border-[#bec9c5]/70 bg-white object-cover shadow-soft transition-transform duration-300 group-hover:scale-105 dark:border-slate-700" />
                         <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-brand-900/30 opacity-0 transition-opacity group-hover:opacity-100">
                             <i className="fa-solid fa-magnifying-glass-plus text-white"></i>
                         </span>
@@ -684,7 +681,7 @@ const StudentProfile: React.FC = () => {
             {isImageZoomed && (
                 <div className="fixed inset-0 z-[60] bg-black/90 backdrop-blur-md flex items-center justify-center animate-fade-in cursor-zoom-out p-4" onClick={() => setIsImageZoomed(false)}>
                     <div className="relative w-full max-w-4xl h-full flex flex-col items-center justify-center">
-                        <img src={student.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(student.name)}`} alt={student.name} className="max-h-[85vh] max-w-full rounded-lg shadow-2xl animate-zoom-in object-contain" />
+                        <InitialsAvatar src={student.avatarUrl} name={student.name} className="max-h-[85vh] max-w-full rounded-lg shadow-2xl animate-zoom-in object-contain" fallbackClassName="h-48 w-48 text-5xl" />
                         <div className="mt-4 text-center">
                             <h2 className="text-white text-2xl font-bold">{student.name}</h2>
                             <p className="text-slate-400 font-mono">{student.studentId}</p>

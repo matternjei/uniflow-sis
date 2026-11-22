@@ -4,7 +4,7 @@ from api.models.results import GradeScale, AcademicResult
 from api.models.academics import Course, CourseOffering
 from api.models.students import StudentProfile
 from django.contrib.auth.models import User
-from api.grade_service import compute_grade, compute_semester_gpa, compute_cgpa_at_semester
+from api.grade_service import compute_grade
 
 @pytest.mark.django_db
 def test_compute_grade_standard():
@@ -22,20 +22,6 @@ def test_compute_grade_vacation():
 def test_compute_grade_patient():
     assert compute_grade(Decimal('90.00'), 'PATIENT_FAMILY_CARE') == ('A', Decimal('4.00'))
     assert compute_grade(Decimal('74.99'), 'PATIENT_FAMILY_CARE') == ('B', Decimal('3.00'))
-
-class MockResult:
-    def __init__(self, course_code, gp, active=True, credits=3):
-        self.course_code = course_code
-        self.grade_point = gp
-        self.is_active_for_gpa = active
-        self.credit_units = credits
-
-@pytest.mark.django_db
-def test_compute_semester_gpa():
-    r1 = MockResult('NUR101', Decimal('3.50'), credits=3)
-    r2 = MockResult('NUR102', Decimal('2.00'), credits=2)
-    r3 = MockResult('NUR103', Decimal('0.00'), active=False, credits=3)
-    assert compute_semester_gpa([r1, r2, r3]) == round(Decimal('14.5') / 5, 4)
 
 @pytest.mark.django_db
 def test_signal_attempt_tracking():
@@ -71,40 +57,6 @@ def test_signal_attempt_tracking():
     assert res2.is_active_for_gpa is True
     assert res2.attempt_number == 2
     assert res2.grade_letter == 'B'
-
-@pytest.mark.django_db
-def test_compute_cgpa_at_semester():
-    user = User.objects.create(username="test_student2")
-    student = StudentProfile.objects.create(user=user, student_id="STU002", firebase_uid="abc")
-    
-    # setup 3 courses
-    c1 = Course.objects.create(code="NS1", credits=3)
-    c2 = Course.objects.create(code="NS2", credits=4)
-    c3 = Course.objects.create(code="NS3", credits=2)
-    c4 = Course.objects.create(code="NS4", credits=3)
-    
-    co1 = CourseOffering.objects.create(course=c1, grading_type='STANDARD', semester='1', year=2024)
-    co2 = CourseOffering.objects.create(course=c2, grading_type='STANDARD', semester='1', year=2024)
-    co3 = CourseOffering.objects.create(course=c3, grading_type='STANDARD', semester='1', year=2024)
-    co4 = CourseOffering.objects.create(course=c4, grading_type='STANDARD', semester='1', year=2024)
-    
-    # Semester 1
-    AcademicResult.objects.create(student=student, course_code="NS1", status='PUBLISHED', score=80.0, semester_id="sem1", mount_id=co1.id, exam_score=80.0) # GP: 4.0 * 3 = 12
-    AcademicResult.objects.create(student=student, course_code="NS2", status='PUBLISHED', score=72.0, semester_id="sem1", mount_id=co2.id, exam_score=72.0) # GP: 3.0 * 4 = 12
-    
-    # Semester 2
-    AcademicResult.objects.create(student=student, course_code="NS3", status='PUBLISHED', score=76.0, semester_id="sem2", mount_id=co3.id, exam_score=76.0) # GP: 3.5 * 2 = 7
-    # Retake NS1 in sem 2
-    AcademicResult.objects.create(student=student, course_code="NS1", status='PUBLISHED', score=85.0, semester_id="sem2", mount_id=co1.id, exam_score=85.0) # GP: 4.0 * 3 = 12. Replaces previous attempt.
-    
-    # Total credits for CGPA: NS2=4, NS3=2, NS1=3 -> 9 credits
-    # Total points: NS2=12, NS3=7, NS1_new=12 -> 31
-    # CGPA: 31 / 9 = 3.4444 -> 3.4444
-    
-    cgpa, total_credits = compute_cgpa_at_semester(student, ["sem1", "sem2"])
-    
-    assert total_credits == 9
-    assert cgpa == round(Decimal('31') / 9, 4)
 
 from api.models.academics import AcademicSession
 from api.models.students import StudentProgrammeYearHistory

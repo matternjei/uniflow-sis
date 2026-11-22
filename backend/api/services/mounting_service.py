@@ -24,18 +24,11 @@ from api.models.academics import (
 )
 from api.models.finance import FeeItem
 
-from .automation_service import audit_system
+from .automation_service import _semester_result_token, audit_system
 from .base import BaseService
+from .resit_scope import _offering_keys, failed_results_for_resit, plan_resit_clone, regular_resit_sources
 
 VALID_LEVELS = [100, 200, 300, 400]
-
-
-def _offering_keys(semester: Semester) -> dict:
-    """Derive CourseOffering lookup keys from a Semester instance."""
-    return {
-        "semester": str(semester.semester_number),
-        "year": semester.academic_session.start_year,
-    }
 
 
 class MountingService(BaseService):
@@ -146,7 +139,8 @@ class MountingService(BaseService):
         return {"created": created, "skipped": skipped}
 
     def clone_resit_offerings(
-        self, regular_semester_id: int, resit_semester_id: int
+        self, regular_semester_id: int, resit_semester_id: int,
+        scope_department: str | None = None,
     ) -> dict:
         try:
             regular_semester = Semester.objects.select_related("academic_session").get(
@@ -171,35 +165,27 @@ class MountingService(BaseService):
                 f"regular semester {regular_semester_id} as its parent."
             )
 
-        regular_keys = _offering_keys(regular_semester)
         resit_keys = _offering_keys(resit_semester)
-
-        regular_offerings = CourseOffering.objects.filter(
-            semester_type="REGULAR", **regular_keys
-        ).select_related("course", "tutor")
+        source_token = _semester_result_token(str(regular_semester.id))
+        failed = failed_results_for_resit(source_token, scope_department)
+        regular_offerings, unverified_count = regular_resit_sources(regular_semester, scope_department, failed)
         created, skipped = [], []
 
         with transaction.atomic():
-            for offering in regular_offerings:
-                existing = CourseOffering.objects.filter(
-                    course=offering.course,
-                    level=offering.level,
-                    programme_id=str(offering.programme_id or ""),
-                    semester_type="RESIT",
-                    **resit_keys,
-                ).first()
-                if existing is not None:
+            for decision in plan_resit_clone(regular_offerings, resit_keys):
+                offering = decision.offering
+                if decision.action == "EXISTS":
                     skipped.append(offering.course.code)
                     continue
 
-                blank_offering = CourseOffering.objects.filter(
-                    course=offering.course,
-                    level=offering.level,
-                    programme_id="",
-                    semester_type="RESIT",
-                    **resit_keys,
-                ).first()
-                if blank_offering is not None and not blank_offering.registrations.exists():
+                if decision.action == "REUSE_BLANK":
+                    blank_offering = decision.target
+                    if blank_offering is None:
+                        # The blank target was created by an earlier plan step.
+                        blank_offering = CourseOffering.objects.get(
+                            course=offering.course, level=offering.level,
+                            programme_id="", semester_type="RESIT", **resit_keys,
+                        )
                     blank_offering.programme_id = str(offering.programme_id or "")
                     blank_offering.tutor = offering.tutor
                     blank_offering.grading_type = offering.grading_type
@@ -225,7 +211,7 @@ class MountingService(BaseService):
             f"Resit clone: {len(created)} created, {len(skipped)} skipped — "
             f"{regular_semester_id} → {resit_semester_id}"
         )
-        return {"created": created, "skipped": skipped}
+        return {"created": created, "skipped": skipped, "unverified_service_sources": unverified_count}
 
     def clone_semester_setup(
         self,

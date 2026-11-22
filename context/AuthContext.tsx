@@ -4,6 +4,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
 import { clearLocalAuthToken, getLocalAuthToken, USE_DJANGO_BACKEND } from '../services/api/_shared';
 import { User } from '../types';
+import { invalidateInstitution } from '../services/api/institutionService';
 
 const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
 
@@ -24,6 +25,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const lastResetRef = useRef(0);
   const userRef = useRef<User | null>(null);
   userRef.current = user;
+  useEffect(() => { invalidateInstitution(); }, [user?.id, user?.authUid]);
 
   const resetIdleTimer = useCallback(() => {
     const now = Date.now();

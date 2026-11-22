@@ -1,3 +1,6 @@
+import { useRegistrationWindow } from '../hooks/useRegistrationWindow';
+import {getStudentRegistrationConfig} from '../services/api/academicService';
+import { renderInstitutionPDF } from '../services/pdfService';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { UserRole, CourseOffering, AcademicResult, RegistrationType, SessionConfig, ResitMountRecord } from '../types';
@@ -6,7 +9,6 @@ import ApiErrorBanner from '../components/ApiErrorBanner';
 import { ApiError } from '../services/api';
 import {
     fetchAcademicConfig,
-    saveAcademicConfig,
     fetchStudentRegisteredCourseIds,
     checkHoldsForAction,
     fetchDepartments,
@@ -16,7 +18,6 @@ import {
     fetchStudentReferredCourses,
     fetchStudentResitRegistrations,
     fetchSessionConfig,
-    saveSessionConfig,
     checkPrerequisitesMet,
     fetchActiveCoursesForEntry,
     fetchCourses,
@@ -30,7 +31,6 @@ import RegistrationStatus from '../components/dashboard/RegistrationStatus';
 import { useToast } from '../components/Toast';
 import { PageHeader, Badge, Button, Card, EmptyState, Select } from '../components/ui';
 import type { StudentResitRegistrationInfo } from '../services/api/studentService';
-import { fetchEffectiveRegistrationClearance } from '../services/api';
 
 /**
  * Live countdown to the earliest active registration deadline.
@@ -105,10 +105,8 @@ const CourseRegistration: React.FC = () => {
   const { user } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
-  const isAdminOrHod = user?.role === UserRole.HOD || user?.role === UserRole.ADMIN;
   
   // UI State
-  const [configMode, setConfigMode] = useState(false);
   const [selectedCourses, setSelectedCourses] = useState<string[]>([]);
   const [processing, setProcessing] = useState(false);
   const [isRegisteredInSession, setIsRegisteredInSession] = useState(false);
@@ -133,17 +131,16 @@ const CourseRegistration: React.FC = () => {
   // Current Session Settings
   const [currentSessionConfig, setCurrentSessionConfig] = useState({
       isOpen: false,
-      registrationCloseDate: '',
+      registrationCloseAt: null as string | null,
       lateRegistrationMode: false,
   });
-  const [registrationClearanceDecision, setRegistrationClearanceDecision] = useState<'NORMAL' | 'DENIED' | 'LOCKED' | 'CLEARED' | 'PENDING'>('NORMAL');
-  const [registrationClearanceReason, setRegistrationClearanceReason] = useState('');
+  const [activeConfigId,setActiveConfigId] = useState<string|number>();
+  const registrationWindow = useRegistrationWindow({id:activeConfigId,isOpen:currentSessionConfig.isOpen,
+      closeAt:currentSessionConfig.registrationCloseAt,lateMode:currentSessionConfig.lateRegistrationMode,enabled:user?.role===UserRole.STUDENT});
+  const registrationClearanceDecision = registrationWindow.decision;
+  const registrationClearanceReason = registrationWindow.reason;
 
   // Admin Workspace State
-  const [targetYear, setTargetYear] = useState('');
-  const [targetSemester, setTargetSemester] = useState('1');
-  const [targetDeadline, setTargetDeadline] = useState('');
-  const [targetIsOpen, setTargetIsOpen] = useState(false);
 
   // Course catalog from Firestore
   const [courseCatalog, setCourseCatalog] = useState<CourseOffering[]>([]);
@@ -159,10 +156,11 @@ const CourseRegistration: React.FC = () => {
 
   const loadGlobalData = async (): Promise<{ academicYear: string; semester: string } | null> => {
       try {
-          const mConfig = await fetchAcademicConfig();
+          const mConfig = await (user?.role === UserRole.STUDENT ? getStudentRegistrationConfig() : fetchAcademicConfig());
           const activeYear = mConfig?.academicYear || getCurrentAcademicYear();
           const activeSem = mConfig?.semester || '1';
 
+          setActiveConfigId((mConfig as any)?.id);
           setMasterConfig({
               academicYear: activeYear,
               semester: activeSem
@@ -170,7 +168,9 @@ const CourseRegistration: React.FC = () => {
           
           const sessionConf = await fetchSessionConfig(activeYear, activeSem);
           setCurrentSessionConfig({
-              ...(sessionConf as unknown as { isOpen: boolean; registrationCloseDate: string }),
+              ...(sessionConf as unknown as SessionConfig),
+              ...(user?.role === UserRole.STUDENT && mConfig ? {isOpen:mConfig.isOpen} : {}),
+              registrationCloseAt: (mConfig?.registrationCloseAt ?? sessionConf.registrationCloseAt ?? sessionConf.registration_close_at ?? null) as string | null,
               lateRegistrationMode: !!mConfig?.lateRegistrationMode,
           });
 
@@ -199,19 +199,6 @@ const CourseRegistration: React.FC = () => {
               const allRegs = await fetchStudentRegisteredCourseIds(user.id, activeYear, activeSem, studentLevel);
               const isRegistered = allRegs.length > 0;
               setIsRegisteredInSession(isRegistered);
-              if ((mConfig as any)?.id) {
-                  try {
-                      const effective = await fetchEffectiveRegistrationClearance({
-                          academicConfigId: (mConfig as any).id,
-                          registrationType: 'REGULAR',
-                      });
-                      setRegistrationClearanceDecision(effective.decision);
-                      setRegistrationClearanceReason(effective.reason || '');
-                  } catch {
-                      setRegistrationClearanceDecision('NORMAL');
-                      setRegistrationClearanceReason('');
-                  }
-              }
 
               if (isRegistered) {
                   setSelectedCourses(allRegs);
@@ -362,17 +349,7 @@ const CourseRegistration: React.FC = () => {
       }
   };
 
-  useEffect(() => {
-    if (configMode && targetYear) {
-        const loadSessionConfig = async () => {
-            const confRaw = await fetchSessionConfig(targetYear, targetSemester);
-            const conf = confRaw as { registrationCloseDate?: string; isOpen?: boolean };
-            setTargetDeadline(conf.registrationCloseDate || '');
-            setTargetIsOpen(conf.isOpen ?? false);
-        };
-        loadSessionConfig();
-    }
-  }, [targetYear, targetSemester, configMode]);
+
 
   useEffect(() => {
     let unsubscribe: () => void;
@@ -394,27 +371,6 @@ const CourseRegistration: React.FC = () => {
     };
   }, [user]);
 
-  const handleConfigSaveAndExit = async () => {
-      setProcessing(true);
-      try {
-          await saveSessionConfig(targetYear, targetSemester, {
-              isOpen: targetIsOpen,
-              registrationCloseDate: targetDeadline
-          });
-          await saveAcademicConfig({
-              academicYear: targetYear,
-              semester: targetSemester
-          });
-          await loadGlobalData();
-          showToast("Settings confirmed & session updated.");
-          setConfigMode(false); 
-      } catch (e) {
-          showToast("Failed to save settings.", "error");
-      } finally {
-          setProcessing(false);
-      }
-  };
-
   const handleRegister = async () => {
       if (selectedCourses.length === 0 || !user) return;
       if (registrationClearanceDecision === 'DENIED') {
@@ -429,6 +385,7 @@ const CourseRegistration: React.FC = () => {
           showToast('Late registration requires clearance from your department.', 'error');
           return;
       }
+      if (!registrationWindow.allowed) return;
       setProcessing(true);
       try {
           // Check for active holds that block registration
@@ -545,12 +502,7 @@ const CourseRegistration: React.FC = () => {
 
   const toggleStudentSelection = (id: string) => {
     if (isRegisteredInSession) return;
-    const isLateCleared = registrationClearanceDecision === 'CLEARED';
-    if (['PENDING', 'DENIED', 'LOCKED'].includes(registrationClearanceDecision)) return;
-    if (!currentSessionConfig.isOpen && !isLateCleared) return;
-    
-    const deadline = new Date(currentSessionConfig.registrationCloseDate).getTime();
-    if (currentSessionConfig.registrationCloseDate && Date.now() > deadline && !isLateCleared) return;
+    if (!registrationWindow.allowed) return;
 
     // Check mount type (set by admin when mounting), not catalog type
     const mount = mountedInstances.find(inst =>
@@ -646,11 +598,10 @@ const CourseRegistration: React.FC = () => {
       registrationType: RegistrationType.REGULAR | RegistrationType.TRAIL | RegistrationType.RESIT,
       filename: string,
   ) => {
-      const [{ pdf }, { default: CourseRegistrationPDF }] = await Promise.all([
-          import('@react-pdf/renderer'),
+      const [{ default: CourseRegistrationPDF }] = await Promise.all([
           import('../components/pdf/CourseRegistrationPDF'),
       ]);
-      const blob = await pdf(
+      const blob = await renderInstitutionPDF(
           <CourseRegistrationPDF
               studentName={user?.name || ''}
               studentId={user?.id || ''}
@@ -662,7 +613,7 @@ const CourseRegistration: React.FC = () => {
               registrationType={registrationType}
               date={new Date().toLocaleDateString('en-GB')}
           />
-      ).toBlob();
+      );
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -673,16 +624,9 @@ const CourseRegistration: React.FC = () => {
 
   if (!hasLoaded) return <div className="p-20 text-center animate-pulse font-bold text-slate-400">Loading courses...</div>;
 
-  const nowTime = Date.now();
-  const deadlineTime = currentSessionConfig.registrationCloseDate ? new Date(currentSessionConfig.registrationCloseDate).getTime() : Infinity;
-  const isExpired = !isRegisteredInSession && nowTime > deadlineTime;
-  const clearanceEnforced = ['PENDING', 'DENIED', 'CLEARED', 'LOCKED'].includes(registrationClearanceDecision);
-  const registrationBlockedByClearance = ['PENDING', 'DENIED'].includes(registrationClearanceDecision);
-  const canSubmitRegularRegistration = !isRegisteredInSession
-      && !registrationBlockedByClearance
-      && registrationClearanceDecision !== 'LOCKED'
-      && (currentSessionConfig.isOpen || registrationClearanceDecision === 'CLEARED')
-      && (!isExpired || registrationClearanceDecision === 'CLEARED');
+  const isExpired = !isRegisteredInSession && registrationWindow.expired;
+  const clearanceEnforced = registrationWindow.enforced || registrationClearanceDecision === 'DENIED';
+  const canSubmitRegularRegistration = !isRegisteredInSession && registrationWindow.allowed;
 
   return (
     <div className="space-y-5 pb-32">
@@ -690,119 +634,12 @@ const CourseRegistration: React.FC = () => {
         <ApiErrorBanner error={apiError} onDismiss={() => setApiError(null)} />
 
         <PageHeader
-            title={configMode ? 'Academic Configuration' : user?.role === UserRole.TUTOR ? 'My Courses' : 'Course Registration'}
+            title={user?.role === UserRole.TUTOR ? 'My Courses' : 'Course Registration'}
             subtitle={`${masterConfig.academicYear} Session · Semester ${masterConfig.semester}`}
-            icon={configMode ? 'fa-solid fa-sliders' : user?.role === UserRole.TUTOR ? 'fa-solid fa-chalkboard-user' : 'fa-solid fa-book-open'}
-            actions={isAdminOrHod ? (
-                <Button
-                    variant={configMode ? 'primary' : 'outline'}
-                    icon={`fa-solid ${configMode ? 'fa-arrow-left' : 'fa-sliders'}`}
-                    onClick={() => {
-                        if (!configMode) {
-                            setTargetYear(masterConfig.academicYear);
-                            setTargetSemester(masterConfig.semester);
-                        }
-                        setConfigMode(!configMode);
-                    }}
-                >
-                    {configMode ? 'Back to Courses' : 'Setup Courses'}
-                </Button>
-            ) : undefined}
+            icon={user?.role === UserRole.TUTOR ? 'fa-solid fa-chalkboard-user' : 'fa-solid fa-book-open'}
         />
 
-        {configMode && (
-            <div className="space-y-6 rounded-[28px] border border-[#bec9c5]/70 bg-white/95 p-5 shadow-soft animate-slide-up dark:border-slate-700 dark:bg-slate-800 md:p-6">
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                    <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-soft border border-[#bec9c5]/70 dark:border-slate-700">
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">1. Active Session</label>
-                        <div className="space-y-3 mt-2">
-                            <div>
-                                <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Academic Year</label>
-                                <input
-                                    type="text"
-                                    value={targetYear}
-                                    onChange={(e) => setTargetYear(e.target.value)}
-                                    placeholder="e.g. 2025/2026"
-                                    className="w-full p-3 rounded-xl border border-[#bec9c5] bg-[#f1f8f7] dark:bg-slate-900 text-sm focus:ring-2 focus:ring-brand-600/20 text-slate-900 dark:text-white"
-                                />
-                            </div>
-                            <div>
-                                <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Semester</label>
-                                <select
-                                    value={targetSemester}
-                                    onChange={(e) => setTargetSemester(e.target.value)}
-                                    className="w-full p-3 rounded-xl border border-[#bec9c5] bg-[#f1f8f7] dark:bg-slate-900 text-sm focus:ring-2 focus:ring-brand-600/20 text-slate-900 dark:text-white"
-                                >
-                                    <option value="1">Semester 1</option>
-                                    <option value="2">Semester 2</option>
-                                </select>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="space-y-6">
-                        <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-soft border border-[#bec9c5]/70 dark:border-slate-700">
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">2. Registration Deadline</label>
-                            <div className="flex flex-col gap-3 mt-2">
-                                <input
-                                    type="datetime-local"
-                                    value={targetDeadline}
-                                    onChange={(e) => setTargetDeadline(e.target.value)}
-                                    className="w-full p-3 rounded-xl border border-[#bec9c5] bg-[#f1f8f7] dark:bg-slate-900 text-sm focus:ring-2 focus:ring-brand-600/20 text-slate-900 dark:text-white"
-                                />
-                            </div>
-                        </div>
-                        <div className="space-y-3 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-soft border border-[#bec9c5]/70 dark:border-slate-700">
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">3. Portal Visibility</label>
-                            <div className="flex items-center justify-between p-4 bg-[#f1f8f7] dark:bg-slate-900 rounded-xl mt-2 border border-[#bec9c5]/60 dark:border-slate-700">
-                                <span className={`text-xs font-black uppercase ${targetIsOpen ? 'text-emerald-500' : 'text-slate-400'}`}>
-                                    {targetIsOpen ? 'Public / Open' : 'Private / Closed'}
-                                </span>
-                                <button
-                                    onClick={() => setTargetIsOpen(!targetIsOpen)}
-                                    className={`relative inline-flex h-7 w-12 items-center rounded-full transition-all focus:outline-none ${targetIsOpen ? 'bg-emerald-500' : 'bg-slate-300'}`}
-                                >
-                                    <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform ${targetIsOpen ? 'translate-x-6' : 'translate-x-1'}`} />
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="space-y-4 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-soft border border-[#bec9c5]/70 dark:border-slate-700 flex flex-col justify-between">
-                        <div>
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">4. Course Mounting</label>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-                                Mount courses, assign tutors, and manage semester offerings in the Course Manager.
-                            </p>
-                        </div>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            fullWidth
-                            icon="fa-solid fa-chalkboard-user"
-                            onClick={() => navigate('/course-manager')}
-                        >
-                            Open Course Manager
-                        </Button>
-                    </div>
-                </div>
-
-                <div className="flex justify-end border-t border-[#bec9c5]/70 pt-5 dark:border-slate-700">
-                    <Button
-                        variant="primary"
-                        size="sm"
-                        loading={processing}
-                        disabled={!targetYear}
-                        icon="fa-solid fa-check-double"
-                        onClick={handleConfigSaveAndExit}
-                    >
-                        Save Session
-                    </Button>
-                </div>
-            </div>
-        )}
-
-        {!configMode && user?.role === UserRole.STUDENT && !isRegisteredInSession && (visibleCourses.length === 0 || (!currentSessionConfig.isOpen && !clearanceEnforced)) && (
+        {user?.role === UserRole.STUDENT && !isRegisteredInSession && (visibleCourses.length === 0 || (!currentSessionConfig.isOpen && !clearanceEnforced)) && (
             <Card className="text-center py-16">
                 <div className="flex flex-col items-center gap-4">
                     <div className="w-16 h-16 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
@@ -818,12 +655,14 @@ const CourseRegistration: React.FC = () => {
             </Card>
         )}
 
-        {!configMode && user?.role === UserRole.STUDENT && (isRegisteredInSession || (visibleCourses.length > 0 && (currentSessionConfig.isOpen || clearanceEnforced))) && (
+        {user?.role === UserRole.STUDENT && (isRegisteredInSession || (visibleCourses.length > 0 && (currentSessionConfig.isOpen || clearanceEnforced))) && (
             <div className="space-y-5">
                 <RegistrationStatus
                     academicYear={masterConfig.academicYear}
                     semester={masterConfig.semester}
-                    closeDate={currentSessionConfig.registrationCloseDate}
+                    closeDate={currentSessionConfig.registrationCloseAt}
+                    window={registrationWindow}
+                    now={registrationWindow.now}
                     isOpenManual={currentSessionConfig.isOpen}
                     isRegistered={isRegisteredInSession}
                     showMyCoursesHint={false}
@@ -859,7 +698,7 @@ const CourseRegistration: React.FC = () => {
                     </div>
                 )}
 
-                {!isRegisteredInSession && registrationClearanceDecision === 'PENDING' && (
+                {!isRegisteredInSession && registrationWindow.settled && registrationClearanceDecision === 'PENDING' && (
                     <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
                         <p className="font-bold">Late registration requires clearance</p>
                         <p className="text-sm">Contact your HOD or admin before submitting course registration.</p>
@@ -903,7 +742,7 @@ const CourseRegistration: React.FC = () => {
         )}
 
         {/* RESIT / TRAIL REGISTRATION SECTION */}
-        {!configMode && user?.role === UserRole.STUDENT && (resitRegistered || referredCourses.length > 0) && (
+        {user?.role === UserRole.STUDENT && (resitRegistered || referredCourses.length > 0) && (
             resitRegistered ? (
                 <div className="bg-emerald-50 dark:bg-emerald-900/20 border-l-4 border-emerald-500 p-4 rounded-r-lg mb-6 flex flex-col gap-4 animate-slide-up shadow-sm sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-start gap-4">
@@ -1032,7 +871,7 @@ const CourseRegistration: React.FC = () => {
         )}
 
         {/* TUTOR VIEW — shows assigned courses with semester filter, student counts, and result entry links */}
-        {!configMode && user?.role === UserRole.TUTOR && (() => {
+        {user?.role === UserRole.TUTOR && (() => {
             const semesterOptions = [
                 { value: 'ALL', label: 'All Semesters' },
                 { value: '1', label: 'Semester 1' },
@@ -1129,7 +968,7 @@ const CourseRegistration: React.FC = () => {
         })()}
 
         {/* STUDENT / ADMIN COURSE GRID — hidden from tutors, config mode, and completed student registrations */}
-        {!configMode && user?.role !== UserRole.TUTOR && !isRegisteredInSession && (
+        {user?.role !== UserRole.TUTOR && !isRegisteredInSession && (
         <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 ${(!canSubmitRegularRegistration || isRegisteredInSession) ? 'opacity-75' : ''}`}>
             {displayedCourses.map(offering => {
                 const isSelected = selectedCourses.includes(offering.id);

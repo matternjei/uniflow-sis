@@ -21,3 +21,4 @@ export * from './promotionRulesService';
 export * from './dashboardAnalyticsService';
 export * from './automationService';
 export * from './resitManagementService';
+export * from './institutionService';

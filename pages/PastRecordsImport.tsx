@@ -21,9 +21,9 @@ const MODE_COPY: Record<HistoricalImportMode, { title: string; note: string; tem
   CURRENT_STUDENT: {
     title: 'Current Student Joining Portal',
     note: 'Creates active student profiles and imports catalog-mapped historical scores for students joining the portal.',
-    template: `Student ID,Student Name,Email,Programme Code,Level,Current Programme Year,Academic Year,Semester,Course Code,Course Title,Credit Hours,Total Score,Registration Type (REGULAR/RESIT/TRAIL),Attempt Number
-NTCBGRGN250001,John Doe,john@example.com,RGN,200,2,2024/2025,1,HAP 111,Human Anatomy and Physiology,3,77,REGULAR,1
-NTCBGRGN250002,Jane Smith,jane@example.com,RGN,200,2,2024/2025,1,HAP 112,Nursing Foundations,3,63,REGULAR,1`,
+    template: `Student ID,Student Name,Email,Programme Code,Level,Course Level,Current Programme Year,Academic Year,Semester,Course Code,Course Title,Credit Hours,Total Score,Registration Type (REGULAR/RESIT/TRAIL),Attempt Number
+NTCBGRGN250001,John Doe,john@example.com,RGN,200,,2,2024/2025,1,HAP 111,Human Anatomy and Physiology,3,77,REGULAR,1
+NTCBGRGN250002,Jane Smith,jane@example.com,RGN,200,,2,2024/2025,1,HAP 112,Nursing Foundations,3,63,REGULAR,1`,
   },
   ALUMNI_WITH_SCORES: {
     title: 'Alumni With Score Records',
@@ -204,6 +204,9 @@ const PastRecordsImport: React.FC = () => {
               <li>Validate the file and review the summary.</li>
               <li>Import after validation.</li>
             </ol>
+            {mode === 'CURRENT_STUDENT' && (
+              <p className="mt-2 text-xs text-blue-700 dark:text-blue-400">Level is the student's current level; Course Level is only needed when a course is listed at more than one level.</p>
+            )}
             <p className="mt-3 text-xs font-semibold text-blue-600 dark:text-blue-500">
               Current-student course rows must match the course catalog; alumni score rows preserve legacy course codes.
             </p>
@@ -288,15 +291,19 @@ const PastRecordsImport: React.FC = () => {
           )}
 
           {importResult && (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-800 dark:bg-emerald-900/10">
+            <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-800 dark:bg-emerald-900/10">
               <h3 className="mb-3 text-sm font-bold text-emerald-800 dark:text-emerald-300">Import Complete</h3>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
                 <Stat label="Results" value={importResult.created} tone="text-emerald-700 dark:text-emerald-300" />
                 <Stat label="Skipped" value={importResult.skipped} />
+                <Stat label="Kept inactive" value={importResult.inactiveAttempts} />
                 <Stat label="Profiles" value={importResult.studentsCreated} />
                 <Stat label="Offerings" value={importResult.offeringsCreated} />
                 <Stat label="Registrations" value={importResult.registrationsCreated} />
               </div>
+              {importResult.inactiveAttempts > 0 && (
+                <p className="mt-3 text-sm text-emerald-800 dark:text-emerald-300">Another attempt for the same course counts for GPA instead.</p>
+              )}
             </div>
           )}
 

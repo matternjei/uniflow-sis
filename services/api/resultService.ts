@@ -53,7 +53,7 @@ import type {
     Semester,
     CreateSemesterPayload,
 } from '../../types';
-import { GRADE_POINTS, apiFetch, fetchList, mapResult, qs } from './_shared';
+import { apiFetch, fetchList, mapResult, qs } from './_shared';
 
 export async function getResults(params?: {
     status?: ResultStatus | string;
@@ -165,6 +165,10 @@ export async function deptApproveResults(
 
 export async function deptReturnResult(resultId: string, reason: string): Promise<{ updated: number }> {
     return apiFetch('/results/dept-return/', { method: 'POST', body: JSON.stringify({ ids: [resultId], reason }) });
+}
+
+export async function deptReturnResults(resultIds: string[], reason: string): Promise<{ returned: number }> {
+    return apiFetch('/results/dept-return/', { method: 'POST', body: JSON.stringify({ ids: resultIds, reason }) });
 }
 
 export async function principalApproveResults(resultIds: string[]): Promise<{ updated: number }> {
@@ -388,6 +392,7 @@ export interface HistoricalImportResult {
     mode: HistoricalImportMode;
     created: number;
     skipped: number;
+    inactiveAttempts: number;
     offeringsCreated: number;
     registrationsCreated: number;
     registrationsSkipped: number;
@@ -424,37 +429,12 @@ export async function bulkImportPastResults(
     });
 }
 
-export async function updateStudentGPA(studentId: string): Promise<void> {
-    const results = await getResults({ student: studentId, status: 'PUBLISHED' });
-    if (results.length === 0) return;
-
-    let totalPoints = 0;
-    let totalCredits = 0;
-    for (const r of results) {
-        const credits = (r as any).creditHours ?? 3;
-        const gp = GRADE_POINTS[r.grade] ?? 0;
-        totalPoints += gp * credits;
-        totalCredits += credits;
-    }
-    const cgpa = totalCredits > 0 ? Math.round((totalPoints / totalCredits) * 100) / 100 : 0;
-
-    await saveGpaSnapshot({
-        studentId,
-        cgpa,
-        creditsAttempted: totalCredits,
-    } as any);
-}
-
 export async function publishResultsWithGPAUpdate(
     resultsToPublish: AcademicResult[],
     _publishedBy: string,
 ): Promise<void> {
     const ids = resultsToPublish.map(r => String(r.id));
     await publishResults(ids);
-
-    // Recalculate GPA for each unique student
-    const studentIds = [...new Set(resultsToPublish.map(r => r.studentId))];
-    await Promise.allSettled(studentIds.map(sid => updateStudentGPA(sid)));
 }
 
 export async function clearReturnReasonForResults(resultIds: string[]): Promise<void> {

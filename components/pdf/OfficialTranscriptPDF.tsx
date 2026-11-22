@@ -1,3 +1,4 @@
+import { defaultInstitution } from '../../services/schoolBranding';
 import React from 'react';
 import {
   Document,
@@ -29,14 +30,7 @@ const YEAR_LABELS: Record<number, string> = {
   5: 'FIFTH YEAR',
 };
 
-const DEFAULT_INSTITUTION: InstitutionSettings = {
-  name: 'NURSING TRAINING COLLEGE',
-  address: 'Bolgatanga',
-  contact: '+233382097440',
-  website: 'ntcbolga.com',
-  email: 'info@ntcbolga.com',
-  headOfInstitution: 'MRS. WINIFRED PORSAA WONDONG',
-};
+const DEFAULT_INSTITUTION = defaultInstitution;
 
 const styles = StyleSheet.create({
   page: {
@@ -608,7 +602,7 @@ const FinalBlock: React.FC<{
   </View>
 );
 
-const GradingPage: React.FC = () => (
+const GradingPage: React.FC<{displayName?: string}> = ({displayName}) => (
   <View>
     <Text style={styles.gradingTitle}>Grading System</Text>
     <Text style={styles.gradingColumns}>MARK                 GRADE                GRADE POINT</Text>
@@ -648,16 +642,17 @@ const GradingPage: React.FC = () => (
     <Text style={[styles.gradingPageText, { marginTop: 28 }]}>
       NOTE: The Authenticity of this transcript may be checked from the Academic office,
     </Text>
-    <Text style={styles.gradingPageText}>Nursing Training College, Bolgatanga.</Text>
+    <Text style={styles.gradingPageText}>{displayName}.</Text>
   </View>
 );
 
 interface OfficialTranscriptPDFProps {
   transcript: TranscriptResponse;
+  institution?: InstitutionSettings;
 }
 
-export const OfficialTranscriptPDF: React.FC<OfficialTranscriptPDFProps> = ({ transcript }) => {
-  const institution = normalizeInstitution(transcript.institution);
+export const OfficialTranscriptPDF: React.FC<OfficialTranscriptPDFProps> = ({ transcript, institution: branding = defaultInstitution }) => {
+  const institution = normalizeInstitution(transcript.institution ?? branding);
   const title = `Transcript - ${transcript.studentName}`;
 
   return (
@@ -670,7 +665,7 @@ export const OfficialTranscriptPDF: React.FC<OfficialTranscriptPDFProps> = ({ tr
       </Page>
       <Page size="LETTER" style={styles.page}>
         <FixedChrome institution={institution} studentId={transcript.studentId} />
-        <GradingPage />
+        <GradingPage displayName={branding.displayName} />
       </Page>
     </Document>
   );

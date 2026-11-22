@@ -21,12 +21,13 @@ All endpoints reject non-JSON bodies at the serializer layer (DRF default).
 from __future__ import annotations
 
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from api.models import StudentProfile
+from api.models import StudentProfile, Programme
 from api.services import MountingService, PromotionService, ResitWorkflowService
+from api.services.resit_scope import resolve_hod_scope
 
 from .permissions import IsAdminGroup, IsAdminOrHOD, require_uniflow_permission, user_has_uniflow_permission, _in_group
 
@@ -58,6 +59,16 @@ def _promotion_scope_queryset(user):
 
 # ─── Mounting ────────────────────────────────────────────────────────────────
 
+def _check_programme_scope(user, programme_id):
+    programme = Programme.objects.select_related('department').filter(pk=programme_id).first()
+    if programme is None:
+        raise ValidationError(f'Programme {programme_id} does not exist.')
+    department = resolve_hod_scope(user)
+    if department is not None:
+        programme_department = programme.department.name if programme.department_id else ''
+        if programme_department.strip().casefold() != department.casefold():
+            raise PermissionDenied('This programme belongs to another department.')
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, require_uniflow_permission('academics.manage_mounting'), IsAdminOrHOD])
 def mounting_preview(request):
@@ -65,6 +76,7 @@ def mounting_preview(request):
     programme_id = _require_int(data, "programme_id")
     semester_id = _require_int(data, "semester_id")
     level = _require_int(data, "level")
+    _check_programme_scope(request.user, programme_id)
     try:
         result = MountingService().preview_bulk_mount(programme_id, semester_id, level)
     except ValueError as exc:
@@ -79,6 +91,7 @@ def mounting_bulk_mount(request):
     programme_id = _require_int(data, "programme_id")
     semester_id = _require_int(data, "semester_id")
     level = _require_int(data, "level")
+    _check_programme_scope(request.user, programme_id)
     try:
         result = MountingService().bulk_mount(programme_id, semester_id, level)
     except ValueError as exc:
@@ -93,14 +106,16 @@ def mounting_clone_resit(request):
     regular_id = _require_int(data, "regular_semester_id")
     resit_id = _require_int(data, "resit_semester_id")
     try:
-        result = MountingService().clone_resit_offerings(regular_id, resit_id)
+        result = MountingService().clone_resit_offerings(
+            regular_id, resit_id, scope_department=resolve_hod_scope(request.user),
+        )
     except ValueError as exc:
         raise ValidationError(str(exc))
     return Response(result)
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, require_uniflow_permission('academics.manage_mounting'), IsAdminOrHOD])
+@permission_classes([IsAuthenticated, require_uniflow_permission('academics.manage_mounting'), IsAdminGroup])
 def mounting_clone_semester(request):
     """POST /api/v1/mounting/clone-semester/
 
@@ -130,11 +145,7 @@ def mounting_clone_semester(request):
 def resit_workflow_setup(request):
     data = request.data or {}
     regular_id = _require_int(data, "regular_semester_id")
-    scope_department = None
-    if _in_group(request.user, "HOD") and not _in_group(request.user, "Admin"):
-        scope_department = _hod_department_name(request.user)
-        if not scope_department:
-            raise ValidationError("HOD account has no department assigned.")
+    scope_department = resolve_hod_scope(request.user)
     try:
         result = ResitWorkflowService().setup_resit(
             regular_semester_id=regular_id,

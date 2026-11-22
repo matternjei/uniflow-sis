@@ -1,3 +1,4 @@
+import { useInstitution } from '../services/api/institutionService';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole, AcademicConfig, InstitutionSettings } from '../types';
@@ -17,6 +18,7 @@ import AutomationSettings from '../components/admin/AutomationSettings';
 type ResetMode = 'ACTIVITY' | 'FULL' | null;
 
 const AdminSettings: React.FC = () => {
+  const branding = useInstitution();
   const { user } = useAuth();
   const { showToast } = useToast();
 
@@ -197,10 +199,10 @@ const AdminSettings: React.FC = () => {
                               {academicConfig.isOpen ? 'OPEN' : 'CLOSED'}
                           </Badge>
                       </div>
-                      {academicConfig.registrationCloseDate && (
+                      {academicConfig.registrationCloseAt && (
                           <div className="flex justify-between items-center p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/60 dark:border-slate-700">
                               <span className="text-xs font-bold text-slate-400 uppercase">Closes On</span>
-                              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{new Date(academicConfig.registrationCloseDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{new Date(academicConfig.registrationCloseAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                           </div>
                       )}
                   </div>
@@ -260,13 +262,13 @@ const AdminSettings: React.FC = () => {
                           <i className="fa-solid fa-graduation-cap"></i>
                       </div>
                       <div>
-                          <p className="font-bold text-slate-900 dark:text-white text-sm">Nursing Training College, Bolgatanga</p>
-                          <p className="text-xs text-slate-500">NTC Bolga · UniFlow SIS v1.0</p>
+                          <p className="font-bold text-slate-900 dark:text-white text-sm">{branding.displayName}</p>
+                          <p className="text-xs text-slate-500">{branding.signoffName} · UniFlow SIS v1.0</p>
                       </div>
                   </div>
                   <div className="flex justify-between items-center p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/60 dark:border-slate-700">
                       <span className="text-xs font-bold text-slate-400 uppercase">Contact Email</span>
-                      <span className="text-sm text-slate-700 dark:text-slate-300">admin@ntcbolga.edu</span>
+                      <span className="text-sm text-slate-700 dark:text-slate-300">admin@{branding.accountEmailDomain}</span>
                   </div>
                   <div className="flex justify-between items-center p-3 bg-[#f1f8f7] dark:bg-slate-900/50 rounded-2xl border border-[#bec9c5]/60 dark:border-slate-700">
                       <span className="text-xs font-bold text-slate-400 uppercase">Firebase Project</span>

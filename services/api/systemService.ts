@@ -35,6 +35,7 @@ import type {
     AssessmentQuestion,
     AssessmentComponent,
     TutorAssessment,
+    TutorAssessmentRead,
     AcademicConfig,
     Announcement,
     AppNotification,
@@ -57,6 +58,11 @@ import type {
 import { GRADE_POINTS, apiFetch, checkDjangoBackendHealth, fetchList, mapStaffUser, qs } from './_shared';
 import { getAcademicConfig, getCourseOfferings } from './academicService';
 import { getStudents } from './studentService';
+import { generateTemporaryPassword, type CreatedUserCredential, type BulkCreateUsersResult } from '../tempPassword';
+import { invalidateInstitution } from './institutionService';
+
+export { generateTemporaryPassword } from '../tempPassword';
+export type { CreatedUserCredential, BulkCreateUsersResult } from '../tempPassword';
 
 // ─── User Management ─────────────────────────────────────────────────────────
 
@@ -69,95 +75,87 @@ export async function updateUserProfile(userId: string, updates: Partial<User>):
     await apiFetch(`/staff-profiles/${userId}/`, { method: 'PATCH', body: JSON.stringify(updates) });
 }
 
-export interface CreatedUserCredential {
-    id: string;
-    email: string;
-    tempPassword: string;
-}
-
-export interface BulkCreateUsersResult {
-    created: number;
-    credentials: CreatedUserCredential[];
-}
-
-const PASSWORD_GROUPS = [
-    'ABCDEFGHJKLMNPQRSTUVWXYZ',
-    'abcdefghijkmnopqrstuvwxyz',
-    '23456789',
-    '!@#$%&*?',
-];
-const PASSWORD_CHARS = PASSWORD_GROUPS.join('');
-
-function secureRandomIndex(maxExclusive: number): number {
-    const values = new Uint32Array(1);
-    globalThis.crypto.getRandomValues(values);
-    return values[0] % maxExclusive;
-}
-
-export function generateTemporaryPassword(length = 16): string {
-    if (!globalThis.crypto?.getRandomValues) {
-        throw new Error('Secure random password generation is not available in this browser.');
-    }
-    const chars = [
-        ...PASSWORD_GROUPS.map(group => group[secureRandomIndex(group.length)]),
-    ];
-    while (chars.length < length) {
-        chars.push(PASSWORD_CHARS[secureRandomIndex(PASSWORD_CHARS.length)]);
-    }
-    for (let i = chars.length - 1; i > 0; i -= 1) {
-        const j = secureRandomIndex(i + 1);
-        [chars[i], chars[j]] = [chars[j], chars[i]];
-    }
-    return chars.join('');
-}
-
-export async function bulkCreateUsers(users: Partial<User>[]): Promise<BulkCreateUsersResult> {
+export async function bulkCreateUsers(users: Partial<User>[]): Promise<import('../tempPassword').BulkCreateUsersOutcome> {
     const { createUserWithEmailAndPassword } = await import('firebase/auth');
     const { secondaryAuth } = await import('../../firebaseConfig');
-
-    // Create Firebase Auth accounts first (so users can log in)
-    const enriched = [];
-    const credentials: CreatedUserCredential[] = [];
-    for (const u of users) {
-        let firebaseUid = '';
-        if (u.email) {
+    const results = new Map<number, import('../tempPassword').BulkUserRowResult>();
+    const credentials = new Map<number, CreatedUserCredential>();
+    const orphanLogins: string[] = [];
+    const unknownLogins: string[] = [];
+    const rows = users.map((u, index) => ({ ...u, client_row: index + 1 }));
+    const groups = [
+        { endpoint: '/students/bulk-create/', rows: rows.filter(u => !u.role || u.role === 'STUDENT') },
+        { endpoint: '/staff-profiles/bulk-create/', rows: rows.filter(u => u.role && u.role !== 'STUDENT') },
+    ];
+    type Response = { created: number; results: import('../tempPassword').BulkUserRowResult[] };
+    for (const group of groups) {
+        if (!group.rows.length) continue;
+        try {
+            const preview = await apiFetch<Response>(group.endpoint, {
+                method: 'POST', body: JSON.stringify({ users: group.rows, dry_run: true }),
+            });
+            if (!Array.isArray(preview.results)) throw new Error('Invalid validation response');
+            for (const row of group.rows) {
+                const outcome = preview.results.find(r => r.row === row.client_row);
+                results.set(row.client_row, outcome || { row: row.client_row, inputId: String(row.id || ''), status: 'skipped', reason: 'Validation outcome missing' });
+            }
+        } catch {
+            for (const row of group.rows) results.set(row.client_row, { row: row.client_row, inputId: String(row.id || ''), status: 'skipped', reason: 'Validation unavailable; no login created' });
+        }
+    }
+    for (const group of groups) {
+        const ready: Array<Partial<User> & { client_row: number; firebase_uid: string }> = [];
+        for (const row of group.rows) {
+            if (results.get(row.client_row)?.status !== 'accepted') continue;
             const tempPassword = generateTemporaryPassword();
             try {
-                const cred = await createUserWithEmailAndPassword(secondaryAuth, u.email, tempPassword);
-                firebaseUid = cred.user.uid;
-                credentials.push({
-                    id: String(u.id || ''),
-                    email: u.email,
-                    tempPassword,
-                });
-            } catch (e: unknown) {
-                const code = e && typeof e === 'object' && 'code' in e ? (e as { code: string }).code : '';
-                if (code !== 'auth/email-already-in-use') {
-                    console.warn(`Firebase Auth creation failed for ${u.email}:`, code);
-                }
+                if (!row.email) throw new Error('Email required');
+                const account = await createUserWithEmailAndPassword(secondaryAuth, row.email, tempPassword);
+                ready.push({ ...row, firebase_uid: account.user.uid });
+                credentials.set(row.client_row, { id: String(row.id || ''), email: row.email, tempPassword });
+            } catch (error: unknown) {
+                const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
+                results.set(row.client_row, { row: row.client_row, inputId: String(row.id || ''), status: 'skipped', reason: code === 'auth/email-already-in-use' ? 'login already exists; no new profile created; contact administration' : 'login could not be created' });
             }
         }
-        enriched.push({ ...u, firebase_uid: firebaseUid || u.id || '' });
+        if (!ready.length) continue;
+        let response: Response | null = null;
+        try {
+            response = await apiFetch<Response>(group.endpoint, { method: 'POST', body: JSON.stringify({ users: ready }) });
+        } catch { /* A transport failure does not establish whether the server committed. */ }
+        for (const row of ready) {
+            const outcome = response?.results?.find(r => r.row === row.client_row);
+            if (outcome && (outcome.status === 'created' || outcome.status === 'skipped')) {
+                results.set(row.client_row, outcome);
+                if (outcome.status === 'skipped' && row.email) orphanLogins.push(row.email);
+            } else {
+                results.set(row.client_row, { row: row.client_row, inputId: String(row.id || ''), status: 'unknown', reason: 'outcome unknown, reload to check', firebaseUid: row.firebase_uid });
+                if (row.email) unknownLogins.push(row.email);
+            }
+        }
     }
+    const final = [...results.values()].sort((a, b) => a.row - b.row);
+    return {
+        created: final.filter(r => r.status === 'created').length,
+        credentials: final.filter(r => r.status === 'created').flatMap(r => credentials.has(r.row) ? [credentials.get(r.row)!] : []),
+        results: final,
+        skipped: final.filter(r => r.status === 'skipped').map(r => ({ row: r.row, id: r.inputId, reason: r.reason })),
+        orphanLogins, unknownLogins,
+    };
+}
 
-    // Route students and staff to their respective endpoints
-    const students = enriched.filter(u => !u.role || u.role === 'STUDENT');
-    const staff = enriched.filter(u => u.role && u.role !== 'STUDENT');
-
-    let totalCreated = 0;
-    if (students.length > 0) {
-        const res = await apiFetch<{ created: number }>('/students/bulk-create/', {
-            method: 'POST', body: JSON.stringify({ users: students }),
-        });
-        totalCreated += res.created;
+export async function deleteUserFullProfile(user: Pick<User, 'id' | 'role'>): Promise<import('../tempPassword').DeleteAccountResult> {
+    let pk: string | number = user.id;
+    let endpoint = 'staff-profiles';
+    if (user.role === 'STUDENT') {
+        endpoint = 'students';
+        const students = await getStudents({ search: user.id });
+        const match = students.find(s => s.studentId === user.id);
+        if (!match) throw new Error('Student profile not found; reload to check.');
+        pk = Number((match as unknown as { djangoPk: number }).djangoPk);
+        if (!pk) throw new Error('Student profile identity unavailable; reload to check.');
     }
-    if (staff.length > 0) {
-        const res = await apiFetch<{ created: number }>('/staff-profiles/bulk-create/', {
-            method: 'POST', body: JSON.stringify({ users: staff }),
-        });
-        totalCreated += res.created;
-    }
-    return { created: totalCreated, credentials };
+    return apiFetch<import('../tempPassword').DeleteAccountResult>(`/${endpoint}/${pk}/`, { method: 'DELETE' });
 }
 
 export async function getFeatureFlags(): Promise<Record<string, boolean>> {
@@ -195,10 +193,12 @@ export async function saveInstitutionSettings(
     settings: Partial<InstitutionSettings>,
 ): Promise<InstitutionSettings> {
     const current = await getInstitutionSettings();
-    return apiFetch<InstitutionSettings>(`/institution-settings/${current.id ?? 1}/`, {
+    const saved = await apiFetch<InstitutionSettings>(`/institution-settings/${current.id ?? 1}/`, {
         method: 'PATCH',
         body: JSON.stringify(settings),
     });
+    invalidateInstitution();
+    return saved;
 }
 
 export async function performActivityReset(): Promise<{ message: string }> {
@@ -212,21 +212,50 @@ export async function performFullAcademicReset(): Promise<AdminFullResetSummary>
 
 // ─── Schedules ───────────────────────────────────────────────────────────────
 
+function mapClassSchedule(raw: Record<string, unknown>): ClassSchedule {
+    const time = (value: unknown): string => {
+        const text = String(value ?? '');
+        return /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?$/.test(text) ? text.slice(0, 5) : text;
+    };
+    return {
+        id: String(raw.id), courseId: String(raw.course),
+        courseCode: String(raw.courseCode ?? ''), courseTitle: String(raw.courseTitle ?? ''),
+        dayOfWeek: String(raw.dayOfWeek ?? ''), startTime: time(raw.startTime), endTime: time(raw.endTime),
+        venue: String(raw.venue ?? ''), tutorId: raw.tutor == null ? '' : String(raw.tutor),
+        tutorName: String(raw.tutorName ?? ''),
+    };
+}
+
+function toClassSchedulePayload(data: Partial<ClassSchedule>) {
+    const positiveId = (value: unknown) => /^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value));
+    if (!positiveId(data.courseId)) throw new Error('Select a valid course.');
+    if (data.tutorId && !positiveId(data.tutorId)) {
+        throw new Error("This course's tutor has no linked account; assign the tutor again in Course Manager.");
+    }
+    return {
+        course: Number(data.courseId), course_code: data.courseCode, course_title: data.courseTitle,
+        day_of_week: data.dayOfWeek, start_time: data.startTime, end_time: data.endTime,
+        venue: data.venue, tutor: data.tutorId ? Number(data.tutorId) : null,
+    };
+}
+
 export async function getSchedules(): Promise<ClassSchedule[]> {
-    return fetchList<ClassSchedule>('/class-schedules/');
+    return (await fetchList<Record<string, unknown>>('/class-schedules/')).map(mapClassSchedule);
 }
 
 export async function getSchedulesForCourses(courseIds: string[]): Promise<ClassSchedule[]> {
-    return fetchList<ClassSchedule>(`/class-schedules/${qs({ course_ids: courseIds.join(',') })}`);
+    // Keep an explicitly empty filter: an empty selection must never mean all courses.
+    const query = new URLSearchParams({ course_ids: courseIds.join(',') });
+    return (await fetchList<Record<string, unknown>>(`/class-schedules/?${query}`)).map(mapClassSchedule);
 }
 
 export async function saveSchedule(data: Partial<ClassSchedule>): Promise<ClassSchedule> {
-    if ((data as ClassSchedule & { id?: number }).id) {
-        return apiFetch<ClassSchedule>(`/class-schedules/${(data as ClassSchedule & { id: number }).id}/`, {
-            method: 'PATCH', body: JSON.stringify(data),
-        });
-    }
-    return apiFetch<ClassSchedule>('/class-schedules/', { method: 'POST', body: JSON.stringify(data) });
+    const body = JSON.stringify(toClassSchedulePayload(data));
+    const persisted = /^\d+$/.test(String(data.id ?? ''));
+    const raw = await apiFetch<Record<string, unknown>>(persisted ? `/class-schedules/${data.id}/` : '/class-schedules/', {
+        method: persisted ? 'PATCH' : 'POST', body,
+    });
+    return mapClassSchedule(raw);
 }
 
 export async function deleteSchedule(id: string): Promise<void> {
@@ -263,16 +292,16 @@ export async function submitTutorAssessment(assessment: Partial<TutorAssessment>
     return apiFetch<TutorAssessment>('/tutor-assessments/', { method: 'POST', body: JSON.stringify(assessment) });
 }
 
-export async function getStudentAssessments(studentId: string): Promise<TutorAssessment[]> {
-    return fetchList<TutorAssessment>(`/tutor-assessments/${qs({ student: studentId })}`);
+export async function getStudentAssessments(studentId: string): Promise<TutorAssessmentRead[]> {
+    return fetchList<TutorAssessmentRead>(`/tutor-assessments/${qs({ student: studentId })}`);
 }
 
-export async function getAllAssessments(): Promise<TutorAssessment[]> {
-    return fetchList<TutorAssessment>('/tutor-assessments/');
+export async function getAllAssessments(): Promise<TutorAssessmentRead[]> {
+    return fetchList<TutorAssessmentRead>('/tutor-assessments/');
 }
 
-export async function getAssessmentsForTutor(tutorId: string): Promise<TutorAssessment[]> {
-    return fetchList<TutorAssessment>(`/tutor-assessments/${qs({ tutor: tutorId })}`);
+export async function getAssessmentsForTutor(tutorId: string): Promise<TutorAssessmentRead[]> {
+    return fetchList<TutorAssessmentRead>(`/tutor-assessments/${qs({ tutor: tutorId })}`);
 }
 
 // ─── Departments ─────────────────────────────────────────────────────────────
@@ -1035,6 +1064,7 @@ export async function performDatabaseWriteTest(): Promise<{
 }
 
 export interface SystemIntegrityReport {
+    multipleActiveResults: string[];
     orphanedResults: string[];
     ghostRegistrations: number;
     invalidRegistrations: string[];
@@ -1062,14 +1092,8 @@ export const SystemIntegrity = {
         });
         return result.deletedCount;
     },
-    deleteStudentFullProfile: async (studentId: string) => {
-        // Delete the student profile — Django cascades related records
-        const students = await getStudents({ search: studentId });
-        const match = students.find(s => s.studentId === studentId);
-        if (match) {
-            await apiFetch(`/students/${(match as any).pk || match.id}/`, { method: 'DELETE' });
-        }
-    },
+    deleteUserFullProfile,
+    deleteStudentFullProfile: async (studentId: string) => deleteUserFullProfile({ id: studentId, role: 'STUDENT' as User['role'] }),
 };
 
 export async function seedDepartmentsToFirestore(): Promise<void> {
@@ -1157,6 +1181,10 @@ export async function uploadServiceRequestDocument(
 ): Promise<string> {
     // File uploads continue through Firebase Storage (not Firestore)
     // This is a storage concern, not a data concern
+    const { auth, authReady } = await import('../../firebaseConfig');
+    await authReady;
+    const uid = auth.currentUser?.uid;
+    if (!uid) throw new Error('Document upload needs your school sign-in. Sign out and sign in again.');
     const { getStorage, ref, uploadBytes, getDownloadURL } = await import('firebase/storage');
     const storage = getStorage();
 
@@ -1167,7 +1195,7 @@ export async function uploadServiceRequestDocument(
     if (!ALLOWED_TYPES.includes(file.type)) throw new Error('File type not allowed. Use PDF or image files.');
 
     const ext = file.name.split('.').pop() || 'pdf';
-    const storageRef = ref(storage, `service_requests/${requestId}/document.${ext}`);
+    const storageRef = ref(storage, `service_requests/${uid}/${requestId.replace(/\//g, '_')}/document.${ext}`);
     await uploadBytes(storageRef, file);
     const url = await getDownloadURL(storageRef);
 

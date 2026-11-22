@@ -116,6 +116,26 @@ class GenerateTrailRegistrationsServiceTests(TestCase):
             AuditLog.objects.filter(action='AUTO_TRAIL_GENERATION').count(), 1
         )
 
+    def test_wp2_legacy_duplicate_attempt_reporting_unchanged(self):
+        """SAFEGUARD: 7/12 — retain raw attempt counts and duplicate skip reporting."""
+        _publish_failed(self.s1, 'NUR101', 'F')
+        service = AutomationService()
+        preview = service.generate_trail_registrations(
+            source_semester_id=SOURCE_SEM, target_semester_id=TARGET_SEM, dry_run=True,
+        )
+        self.assertEqual(preview['failed_result_count'], 3)
+        self.assertEqual(preview['registrations_to_create'], 3)
+        result = service.generate_trail_registrations(
+            source_semester_id=SOURCE_SEM, target_semester_id=TARGET_SEM,
+        )
+        self.assertEqual(result['failed_result_count'], 3)
+        self.assertCountEqual(result['created_registrations'], ['TR001', 'TR002'])
+        self.assertEqual(result['skipped_registrations'], ['TR001'])
+        self.assertEqual(result['notifications_created'], 2)
+        self.assertEqual(set(ResitRegistration.objects.values_list(
+            'student_id', 'resit_mount__course_code',
+        )), {(self.s1.id, 'NUR101'), (self.s2.id, 'NUR101')})
+
     def test_commit_creates_one_notification_per_student(self):
         _publish_failed(self.s1, 'NUR102', 'F')
 
@@ -196,7 +216,7 @@ class GenerateTrailRegistrationsServiceTests(TestCase):
         latest = AppNotification.objects.filter(
             user_id=self.s1.user.username,
             title='Resit registration available',
-        ).order_by('-created_at').first()
+        ).order_by('-created_at', '-pk').first()
         self.assertIsNotNone(latest)
         self.assertEqual(
             latest.message,

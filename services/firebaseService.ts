@@ -58,6 +58,10 @@ import {
 } from "../types";
 import { logAudit } from "./auditService";
 import { queueResultPublished, queueHoldNotification } from "./notificationService";
+import { generateTemporaryPassword, type CreatedUserCredential, type BulkCreateUsersResult } from './tempPassword';
+
+export { generateTemporaryPassword } from './tempPassword';
+export type { CreatedUserCredential, BulkCreateUsersResult } from './tempPassword';
 
 // ============================================================================
 // SYSTEM DIAGNOSTICS & HEALTH (CLOUD ONLY)
@@ -145,48 +149,6 @@ const _createFirebaseAuthAccount = async (email: string, password: string): Prom
         return '';
     }
 };
-
-export interface CreatedUserCredential {
-    id: string;
-    email: string;
-    tempPassword: string;
-}
-
-export interface BulkCreateUsersResult {
-    created: number;
-    credentials: CreatedUserCredential[];
-}
-
-const PASSWORD_GROUPS = [
-    'ABCDEFGHJKLMNPQRSTUVWXYZ',
-    'abcdefghijkmnopqrstuvwxyz',
-    '23456789',
-    '!@#$%&*?',
-];
-const PASSWORD_CHARS = PASSWORD_GROUPS.join('');
-
-function secureRandomIndex(maxExclusive: number): number {
-    const values = new Uint32Array(1);
-    globalThis.crypto.getRandomValues(values);
-    return values[0] % maxExclusive;
-}
-
-export function generateTemporaryPassword(length = 16): string {
-    if (!globalThis.crypto?.getRandomValues) {
-        throw new Error('Secure random password generation is not available in this browser.');
-    }
-    const chars = [
-        ...PASSWORD_GROUPS.map(group => group[secureRandomIndex(group.length)]),
-    ];
-    while (chars.length < length) {
-        chars.push(PASSWORD_CHARS[secureRandomIndex(PASSWORD_CHARS.length)]);
-    }
-    for (let i = chars.length - 1; i > 0; i -= 1) {
-        const j = secureRandomIndex(i + 1);
-        [chars[i], chars[j]] = [chars[j], chars[i]];
-    }
-    return chars.join('');
-}
 
 // ============================================================================
 // AUTH: LOGIN / LOGOUT / PASSWORD
@@ -844,7 +806,7 @@ export const publishResultsWithGPAUpdate = async (
         if (semesterId) {
             const parts = semesterId.split('_');
             const academicYear = parts.length >= 2 ? `${parts[0]}/${parts[1]}` : semesterId;
-            const semester = parts.at(-1) || '';
+            const semester = parts[parts.length - 1] || '';
             await saveGpaSnapshot({
                 id: `${sid}_${semesterId}`,
                 studentId: sid,

@@ -152,17 +152,19 @@ interface StudentResultSlipPDFProps {
   transcript: TranscriptResponse;
   filteredYear: number | null;
   filteredSemesterId: string | null;
+  filteredSessionLabel?: string | null;
 }
 
 export const StudentResultSlipPDF: React.FC<StudentResultSlipPDFProps> = ({
   transcript,
   filteredYear,
   filteredSemesterId,
+  filteredSessionLabel,
 }) => {
   // Apply year/semester filter
   const visibleYears: TranscriptYear[] = filteredYear !== null
     ? transcript.years
-        .filter((y) => y.programmeYear === filteredYear)
+        .filter((y) => y.programmeYear === filteredYear && (!filteredSessionLabel || y.academicSessionLabel === filteredSessionLabel))
         .map((y) => {
           if (filteredSemesterId !== null) {
             return {

@@ -1,3 +1,4 @@
+import { useInstitution } from '../services/api/institutionService';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { getOnboardingStatus, completeOnboardingStep } from '../services/api';
@@ -22,6 +23,7 @@ interface ChecklistData {
 }
 
 const StudentOnboarding: React.FC = () => {
+  const branding = useInstitution();
   const { user } = useAuth();
   const [checklist, setChecklist] = useState<ChecklistData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,7 +75,7 @@ const StudentOnboarding: React.FC = () => {
       <div className="max-w-2xl mx-auto mt-12 text-center">
         <i className="fa-solid fa-circle-check text-5xl text-green-500 mb-4" />
         <h2 className="text-2xl font-bold text-slate-900 dark:text-white">All Set!</h2>
-        <p className="text-slate-600 dark:text-slate-400 mt-2">Your onboarding is complete. Welcome to NTC Bolga!</p>
+        <p className="text-slate-600 dark:text-slate-400 mt-2">Your onboarding is complete. Welcome to {branding.signoffName}!</p>
       </div>
     );
   }

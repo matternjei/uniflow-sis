@@ -1,3 +1,4 @@
+import { useInstitution } from '../../services/api/institutionService';
 import React from 'react';
 import { Card, Input, Select, Button, Textarea, Modal } from '../../components/ui';
 import { ComposeForm } from './types';
@@ -22,6 +23,7 @@ export const ComposeMessage: React.FC<ComposeMessageProps> = ({
     setShowCompose, setShowPreview,
     onSend, onClear,
 }) => {
+  const branding = useInstitution();
     return (
         <>
             <Card>
@@ -61,7 +63,7 @@ export const ComposeMessage: React.FC<ComposeMessageProps> = ({
                             type="email"
                             value={compose.recipientEmail}
                             onChange={e => setCompose(prev => ({ ...prev, recipientEmail: e.target.value }))}
-                            placeholder="student@ntcbolga.edu"
+                            placeholder={`student@${branding.accountEmailDomain}`}
                         />
                     )}
                     {compose.recipientType === 'role' && (

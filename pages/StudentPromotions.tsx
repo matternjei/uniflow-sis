@@ -1,3 +1,4 @@
+import InitialsAvatar from '../components/ui/InitialsAvatar';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Student, AcademicStanding, UserRole, AcademicSession, PromotionCardStatus } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -684,7 +685,7 @@ const StudentPromotions: React.FC = () => {
                         <div className="p-6 flex-1 border-b md:border-b-0 md:border-r border-slate-100 dark:border-slate-700">
                             <div className="flex items-start justify-between">
                                 <div className="flex items-center gap-4">
-                                    <img src={student.avatarUrl || `https://ui-avatars.com/api/?name=${student.name}`} alt="" className="w-16 h-16 rounded-full bg-slate-200 object-cover" />
+                                    <InitialsAvatar src={student.avatarUrl} name={student.name} className="w-16 h-16 rounded-full bg-slate-200 object-cover" />
                                     <div>
                                         <h3 className="text-lg font-bold text-slate-900 dark:text-white">{student.name}</h3>
                                         <p className="text-sm text-slate-500">{student.studentId} • {student.department || 'Nursing'}</p>

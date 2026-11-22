@@ -6,11 +6,13 @@ import {
 import StatCard from '../components/StatCard';
 import { PageHeader, Card, Badge, Button, EmptyState } from '../components/ui';
 import { ResultStatus, User } from '../types';
+import { buildStaffIdentityIndex } from '../utils/staffIdentity';
 import {
   fetchAllResults, fetchAllAssessments, fetchMountedCourses, fetchStaffUsers
 } from '../services/dataService';
 
 interface TutorStat {
+  id: string;
   name: string;
   passRate: number;
   avgRating: number;
@@ -59,13 +61,16 @@ const StaffAnalytics: React.FC = () => {
       }
 
       // Per-tutor stats
+      const { ownerOf } = buildStaffIdentityIndex(staffData);
       const stats: TutorStat[] = staffData.map(tutor => {
-        const mountIds = tutorMounts[tutor.id] || [];
-        const tutorResults = published.filter(r => mountIds.includes(r.mountId || ''));
+        const mountIds = new Set(Object.entries(tutorMounts)
+          .filter(([key]) => ownerOf.get(key) === tutor)
+          .flatMap(([, ids]) => ids));
+        const tutorResults = published.filter(r => mountIds.has(r.mountId || ''));
         const passCount = tutorResults.filter(r => !['E', 'F'].includes(r.grade)).length;
         const passRate = tutorResults.length > 0 ? Math.round((passCount / tutorResults.length) * 100) : 0;
 
-        const tutorAssessments = assessments.filter(a => a.tutorId === tutor.id);
+        const tutorAssessments = assessments.filter(a => ownerOf.get(String(a.tutorId)) === tutor);
         let totalRating = 0, ratingCount = 0;
         tutorAssessments.forEach(a => {
           Object.values(a.responses || {}).forEach(v => {
@@ -75,6 +80,7 @@ const StaffAnalytics: React.FC = () => {
         const avgRating = ratingCount > 0 ? Number((totalRating / ratingCount).toFixed(1)) : 0;
 
         return {
+          id: tutor.id,
           name: tutor.name.split(' ').slice(-1)[0], // last name for chart
           passRate,
           avgRating,
@@ -229,10 +235,7 @@ const StaffAnalytics: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
                   {staffUsers.map(staff => {
-                    const stat = tutorStats.find(t => {
-                      const lastName = staff.name.split(' ').slice(-1)[0];
-                      return t.name === lastName;
-                    });
+                    const stat = tutorStats.find(t => t.id === staff.id);
                     return (
                       <tr key={staff.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                         <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">{staff.name}</td>

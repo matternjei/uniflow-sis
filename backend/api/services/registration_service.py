@@ -2,8 +2,8 @@
 RegistrationService - eligibility gate for course registration.
 
 This service owns the eligibility check for AcademicConfig, fee readiness, and
-student bills. Per-offering checks remain in CourseRegistrationViewSet because
-they depend on serializer-validated data and request-user context.
+student bills and the shared per-offering gate order. Views retain authorization,
+serializer validation, response formatting and registration writes.
 
 Gate semantics:
   1. AcademicConfig row must exist for (academic_year, semester) and be open.
@@ -14,7 +14,6 @@ Gate semantics:
 """
 from __future__ import annotations
 
-from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -35,6 +34,13 @@ def _parse_semester_id(semester_id: str) -> tuple[str, str]:
             f"Invalid semester_id format: '{semester_id}'. Expected '2024_2025_1' or '2024_2025_1_RESIT'."
         )
     return f"{parts[0]}/{parts[1]}", parts[2]
+
+
+class RegistrationGateError(Exception):
+    def __init__(self, code, offering=None):
+        self.code = code
+        self.offering = offering
+        super().__init__(code)
 
 
 class RegistrationService(BaseService):
@@ -183,35 +189,16 @@ class RegistrationService(BaseService):
             "Late registration requires clearance. Contact your department."
         )
 
-    def register_courses(
-        self, student: StudentProfile, offering_ids: list[int], semester_id: str
-    ) -> list:
+    def check_registration_gates(self, student, semester_id, registration_type, offerings):
+        """Shared gate order; callers retain authorization, formatting and writes."""
+        clearance = self.validate_registration_clearance(student, semester_id, registration_type)
         self.validate_registration_eligibility(student, semester_id)
-        registrations = []
-
-        with transaction.atomic():
-            for offering_id in offering_ids:
-                try:
-                    offering = CourseOffering.objects.get(id=offering_id)
-                except CourseOffering.DoesNotExist:
-                    raise ValidationError(
-                        f"Course offering {offering_id} does not exist."
-                    )
-
-                if not offering.is_registration_open:
-                    raise ValidationError(
-                        f"Registration for '{offering.course.title}' is not open."
-                    )
-
-                reg, created = CourseRegistration.objects.get_or_create(
-                    student=student,
-                    offering=offering,
-                )
-                if created:
-                    registrations.append(reg)
-                    self.log_info(
-                        f"Registered {student.student_id} "
-                        f"to offering {offering_id} ({semester_id})"
-                    )
-
-        return registrations
+        from api.models.governance import Hold
+        if Hold.objects.filter(student=student, is_active=True).exists():
+            raise RegistrationGateError('hold')
+        for offering in offerings:
+            if not offering.is_registration_open:
+                raise RegistrationGateError('closed', offering)
+            if not clearance.get('late_mode') and offering.registration_deadline and timezone.now() > offering.registration_deadline:
+                raise RegistrationGateError('deadline', offering)
+        return clearance

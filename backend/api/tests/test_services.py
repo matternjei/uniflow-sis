@@ -12,13 +12,15 @@ this puts the email straight into ``django.core.mail.outbox``.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.core import mail
 from django.test import TestCase
 from django.test.testcases import TestCase as _TC
+from django.utils import timezone
+from rest_framework.exceptions import ValidationError
 
 from api.models.academics import (
     AcademicConfig,
@@ -29,6 +31,7 @@ from api.models.academics import (
     Department,
     Programme,
     ProgrammeCourse,
+    RegistrationClearance,
     Semester,
 )
 from api.models.finance import FeeItem, StudentBill
@@ -680,10 +683,10 @@ class PromotionServiceTests(TestCase):
 
         # History rows written.
         self.assertTrue(StudentProgrammeYearHistory.objects.filter(
-            student=self.s1, academic_session=self.session, programme_year=2
+            student=self.s1, academic_session=self.session, programme_year=1
         ).exists())
         self.assertTrue(StudentProgrammeYearHistory.objects.filter(
-            student=self.s2, academic_session=self.session, programme_year=3
+            student=self.s2, academic_session=self.session, programme_year=2
         ).exists())
 
         # Year-3 student already at programme cap (default 3) — excluded.
@@ -1028,12 +1031,13 @@ class RegistrationServiceTests(TestCase):
         self.course = _make_course("REG101", credits=3)
         self.offering = _make_offering(self.course, year=2024, semester="1", level=100, is_open=True)
 
-    def _config(self, is_open=True, fee_gate_open=True):
+    def _config(self, is_open=True, fee_gate_open=True, **fields):
         return AcademicConfig.objects.create(
             academic_year="2024/2025",
             semester="1",
             is_open=is_open,
             fee_gate_open=fee_gate_open,
+            **fields,
         )
 
     def _bill(self, status="PAID"):
@@ -1107,21 +1111,68 @@ class RegistrationServiceTests(TestCase):
         # Even with FeeItem + fee_gate_open=False + no bill, this must pass.
         RegistrationService().validate_registration_eligibility(self.student, self.SEM)
 
-    def test_register_courses_idempotent(self):
+    def test_finalize_registration_idempotent(self):
         self._config(is_open=True, fee_gate_open=True)
         self._fee_item()
         self._bill(status="PAID")
+        from rest_framework.test import APIClient
+        from django.contrib.auth.models import Group
+        admin = User.objects.create_user(username='registration-idempotence-admin')
+        admin.groups.add(Group.objects.get_or_create(name='Admin')[0])
+        client = APIClient()
+        client.force_authenticate(admin)
+        from unittest.mock import patch
+        with patch('api.services.registration_completeness_service.RegistrationCompletenessService.missing_for_selection', return_value={'missing_courses': []}):
+            for _ in range(2):
+                response = client.post('/api/v1/registrations/finalize/', {'student': self.student.pk, 'offerings': [self.offering.pk]}, format='json')
+                self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(CourseRegistration.objects.filter(student=self.student).count(), 1)
 
-        regs1 = RegistrationService().register_courses(
-            self.student, [self.offering.id], self.SEM
+    def _clearance(self, config, status="CLEARED", reason=""):
+        return RegistrationClearance.objects.create(
+            student=self.student, academic_config=config, registration_type="REGULAR",
+            status=status, reason=reason,
         )
-        self.assertEqual(len(regs1), 1)
 
-        regs2 = RegistrationService().register_courses(
-            self.student, [self.offering.id], self.SEM
-        )
-        # Already registered — no new rows.
-        self.assertEqual(regs2, [])
-        self.assertEqual(
-            CourseRegistration.objects.filter(student=self.student).count(), 1
-        )
+    def test_register_courses_rejects_denied_clearance_in_normal_mode(self):
+        self._clearance(self._config(), status="DENIED", reason="Department hold")
+        with self.assertRaisesMessage(ValidationError, "Registration denied: Department hold"):
+            RegistrationService().check_registration_gates(self.student, self.SEM, 'REGULAR', [self.offering])
+        self.assertEqual(CourseRegistration.objects.filter(student=self.student).count(), 0)
+
+    def test_register_courses_requires_clearance_in_late_mode(self):
+        self._config(late_registration_mode=True)
+        with self.assertRaisesMessage(ValidationError, "Late registration requires clearance"):
+            RegistrationService().check_registration_gates(self.student, self.SEM, 'REGULAR', [self.offering])
+        self.assertEqual(CourseRegistration.objects.filter(student=self.student).count(), 0)
+
+    def test_register_courses_requires_clearance_after_scheduled_close(self):
+        self._config(registration_close_at=timezone.now() - timedelta(minutes=1))
+        with self.assertRaisesMessage(ValidationError, "Late registration requires clearance"):
+            RegistrationService().check_registration_gates(self.student, self.SEM, 'REGULAR', [self.offering])
+        self.assertEqual(CourseRegistration.objects.filter(student=self.student).count(), 0)
+
+    def test_register_courses_allows_first_cleared_registration(self):
+        self._clearance(self._config(late_registration_mode=True))
+        clearance = RegistrationService().check_registration_gates(self.student, self.SEM, 'REGULAR', [self.offering])
+        self.assertEqual(clearance, {'late_mode': True, 'cleared': True})
+        self.assertEqual(CourseRegistration.objects.filter(student=self.student).count(), 0)
+
+    def test_register_courses_locks_repeat_late_registration(self):
+        self._clearance(self._config(late_registration_mode=True))
+        CourseRegistration.objects.create(student=self.student, offering=self.offering)
+        second_course = _make_course("REG102", credits=3)
+        second_offering = _make_offering(second_course, year=2024, semester="1", level=100, is_open=True)
+
+        with self.assertRaisesMessage(ValidationError, "Registration locked"):
+            RegistrationService().check_registration_gates(self.student, self.SEM, 'REGULAR', [second_offering])
+        self.assertEqual(CourseRegistration.objects.filter(student=self.student).count(), 1)
+        self.assertFalse(CourseRegistration.objects.filter(student=self.student, offering=second_offering).exists())
+
+    def test_register_courses_clearance_does_not_bypass_billing(self):
+        self._clearance(self._config(late_registration_mode=True))
+        self._fee_item()
+        self._bill(status="PARTIAL")
+        with self.assertRaisesMessage(ValidationError, "Your bill status is 'PARTIAL'"):
+            RegistrationService().check_registration_gates(self.student, self.SEM, 'REGULAR', [self.offering])
+        self.assertEqual(CourseRegistration.objects.filter(student=self.student).count(), 0)

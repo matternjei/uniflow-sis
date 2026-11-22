@@ -49,6 +49,7 @@ services/apiClient.ts.bak.*
 .claude/
 audit-screenshots/
 audit_log.md
+docker-volume-backups/
 
 # Secrets / credentials
 backend/serviceAccountKey.json

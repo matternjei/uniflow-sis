@@ -5,6 +5,7 @@ export enum UserRole {
   PRINCIPAL = 'PRINCIPAL',
   ADMIN = 'ADMIN',
   GUARDIAN = 'GUARDIAN',
+  REGISTRAR = 'REGISTRAR',
 }
 
 export enum AcademicStanding {
@@ -39,6 +40,7 @@ export interface User {
   password?: string; // Legacy plaintext — removed from Firestore after Firebase Auth migration
   mustChangePassword?: boolean; // Flag to force password reset on first login
   authUid?: string; // Firebase Auth UID — written after account is created in Firebase Auth
+  userId?: number | string; // Canonical Django User PK supplied by /me and staff profiles
 
   // RBAC — flat array of effective permission codenames (e.g. 'results.approve_dept')
   permissions?: string[];
@@ -137,6 +139,7 @@ export interface CourseOffering {
   level?: number; // 100, 200, 300 — student year level
   programmeId?: string; // Links mount to a specific programme
   // Extended fields from Django mapCourseOffering
+  coursePk?: number;
   courseId?: string;
   courseCode?: string;
   courseDepartment?: string;
@@ -264,6 +267,7 @@ export interface ClassSchedule {
   endTime: string;   // '11:00'
   venue: string;
   tutorId?: string;
+  tutorName?: string;
 }
 
 // Harmonized Result Status — Two-Tier Approval: HOD → Principal/Admin
@@ -622,6 +626,19 @@ export interface TutorAssessment {
 }
 
 // Helper interface for the fixed star rating form (deprecated/legacy usage)
+export interface AnonymousTutorAssessment {
+  courseId: string;
+  tutorId: string;
+  semester: string;
+  year: number;
+  responses: Record<string, number | string>;
+  questionComments: Record<string, string>;
+  comments: string;
+  timestamp: string; // YYYY-MM-DD for teaching-staff reads
+}
+
+export type TutorAssessmentRead = TutorAssessment | AnonymousTutorAssessment;
+
 export interface TutorAssessmentRating {
   [key: string]: number;
 }
@@ -684,6 +701,8 @@ export interface RegistrationClearancePendingStudent {
 
 export interface SessionConfig {
   isOpen: boolean;
+  registrationCloseAt?: string | null;
+  lateRegistrationMode?: boolean;
   registrationCloseDate?: string; // ISO date string
   feeDeadline?: string;           // ISO date string — fee payment deadline
 }
@@ -1291,6 +1310,12 @@ export interface GradeScaleRow {
 }
 
 export interface InstitutionSettings {
+  shortName?: string;
+  displayName?: string;
+  signoffName?: string;
+  footerName?: string;
+  subtitle?: string;
+  accountEmailDomain?: string;
   id?: number;
   name: string;
   address: string;

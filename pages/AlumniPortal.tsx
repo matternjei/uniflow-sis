@@ -520,7 +520,7 @@ const AlumniPortal: React.FC = () => {
                                 </div>
                             )}
                             {uploadError && (
-                                <p className="mt-1 text-xs text-red-600 dark:text-red-400">{uploadError}</p>
+                                <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">{uploadError}</p>
                             )}
                         </div>
 

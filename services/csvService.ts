@@ -1,8 +1,22 @@
 
-import { AcademicResult, ResultStatus, Student } from "../types";
+import { Student } from "../types";
+
+export interface ParsedScoreCell {
+  value: number;
+  blank: boolean;
+}
+
+export interface ParsedCSVRow {
+  studentId: string;
+  studentName: string;
+  rowNumber: number;
+  quiz: ParsedScoreCell;
+  midsem: ParsedScoreCell;
+  exam: ParsedScoreCell;
+}
 
 export interface ParseResult {
-  data: AcademicResult[];
+  data: ParsedCSVRow[];
   errors: string[];
   meta: {
     matchCount: number;
@@ -114,14 +128,13 @@ export const parseSecureCSV = async (
     academicYear: string;
     config: ScoreConfig;
     validStudentIds: Set<string>;
-    existingResults: AcademicResult[];
     isTutor: boolean;
     isSingleScore?: boolean;
     singleScoreLabel?: string;
   }
 ): Promise<ParseResult> => {
   const errors: string[] = [];
-  const results: AcademicResult[] = [];
+  const results: ParsedCSVRow[] = [];
   let matchCount = 0;
 
   let cleanText = rawText;
@@ -178,6 +191,12 @@ export const parseSecureCSV = async (
     return matches.filter(m => m !== undefined);
   };
 
+  const canonicalIds = new Map(Array.from(context.validStudentIds, id => [id.toLowerCase(), id]));
+  const scoreCell = (value?: string): ParsedScoreCell => ({
+    value: value && value.trim() !== '' ? parseFloat(value) : 0,
+    blank: !value || value.trim() === '',
+  });
+
   dataLines.forEach((line, index) => {
     if (!line.trim()) return;
     const parts = parseLine(line);
@@ -188,7 +207,8 @@ export const parseSecureCSV = async (
     const studentName = parts[1].trim();
 
     // Mapping to valid enrollment
-    if (!Array.from(context.validStudentIds).map(id => id.toLowerCase()).includes(studentId.toLowerCase())) {
+    const canonicalStudentId = canonicalIds.get(studentId.toLowerCase());
+    if (!canonicalStudentId) {
         errors.push(`Row ${rowIndex}: Student '${studentId}' is not registered for this specific session.`);
         return;
     }
@@ -204,19 +224,9 @@ export const parseSecureCSV = async (
             errors.push(`Row ${rowIndex}: ${studentId} / ${studentName} ${context.singleScoreLabel || 'Score / 100'} ${rawScore} exceeds allowed maximum 100.`);
             return;
         }
-        const existing = context.existingResults.find(r => r.studentId.toLowerCase() === studentId.toLowerCase());
         results.push({
-            id: existing ? existing.id : `${studentId}_${context.courseCode}_${context.academicYear.replace(/[\/\s]/g, '_')}`,
-            studentName,
-            studentId,
-            courseCode: context.courseCode,
-            quizScore: undefined,
-            midsemScore: undefined,
-            examScore: rawScore,
-            score: rawScore,
-            grade: existing?.grade || 'E',
-            status: existing?.status === ResultStatus.PUBLISHED || existing?.status === ResultStatus.APPROVED ? existing.status : ResultStatus.DRAFT,
-            isCAPublished: existing?.isCAPublished || false
+            studentId: canonicalStudentId, studentName, rowNumber: rowIndex,
+            quiz: scoreCell(), midsem: scoreCell(), exam: scoreCell(parts[2]),
         });
         matchCount++;
         return;
@@ -251,38 +261,11 @@ export const parseSecureCSV = async (
         return;
     }
 
-    const qW = (quiz / context.config.quizMax) * 15;
-    const mW = (midsem / context.config.midsemMax) * 25;
-    const eW = (exam / context.config.examMax) * 60;
-    const total = Math.round(qW + mW + eW);
-
     if (errors.length === 0) {
         matchCount++;
-        let grade = 'F';
-        if (total >= 80) grade = 'A';
-        else if (total >= 75) grade = 'B+';
-        else if (total >= 70) grade = 'B';
-        else if (total >= 65) grade = 'C+';
-        else if (total >= 60) grade = 'C';
-        else if (total >= 55) grade = 'D+';
-        else if (total >= 50) grade = 'D';
-        else if (total >= 0) grade = 'E';
-
-        const existing = context.existingResults.find(r => r.studentId.toLowerCase() === studentId.toLowerCase());
-        
-        // Final Document Mapping: Ensures results are instance-bound
         results.push({
-            id: existing ? existing.id : `${studentId}_${context.courseCode}_${context.academicYear.replace(/[\/\s]/g, '_')}`,
-            studentName: studentName,
-            studentId: studentId,
-            courseCode: context.courseCode,
-            quizScore: quiz,
-            midsemScore: midsem,
-            examScore: context.isTutor ? existing?.examScore : exam, // Tutors preserve existing exam score; undefined if none yet
-            score: total,
-            grade: grade,
-            status: existing?.status === ResultStatus.PUBLISHED || existing?.status === ResultStatus.APPROVED ? existing.status : ResultStatus.DRAFT,
-            isCAPublished: existing?.isCAPublished || false
+            studentId: canonicalStudentId, studentName, rowNumber: rowIndex,
+            quiz: scoreCell(parts[2]), midsem: scoreCell(parts[3]), exam: scoreCell(parts[4]),
         });
     }
   });

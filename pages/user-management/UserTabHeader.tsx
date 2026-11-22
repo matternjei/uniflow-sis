@@ -22,6 +22,7 @@ export interface UserTabHeaderProps {
   isProcessing: boolean;
   onBulkUploadClick: () => void;
   onCreateUser: () => void;
+  addUserButtonRef?: React.Ref<HTMLButtonElement>;
 }
 
 export const UserTabHeader: React.FC<UserTabHeaderProps> = ({
@@ -42,6 +43,7 @@ export const UserTabHeader: React.FC<UserTabHeaderProps> = ({
   isProcessing,
   onBulkUploadClick,
   onCreateUser,
+  addUserButtonRef,
 }) => {
   return (
     <>
@@ -121,6 +123,7 @@ export const UserTabHeader: React.FC<UserTabHeaderProps> = ({
             <Button
               variant="primary"
               onClick={onCreateUser}
+              ref={addUserButtonRef}
               icon="fa-solid fa-user-plus"
             >
               Add User

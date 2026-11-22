@@ -4,18 +4,22 @@ UniFlow SIS — Results domain views.
 
 import csv
 import io
+import math
 import re
+import hashlib
+import hmac
+from django.conf import settings
+from collections import defaultdict
 
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError, NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from django.db.models import Q
-from django.db.models.signals import post_save
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.contrib.auth.models import User, Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.utils import timezone
@@ -24,7 +28,12 @@ from decimal import Decimal
 from api.models import *  # noqa: F403
 from api.serializers import *  # noqa: F403
 from api.serializers.transcript import TranscriptResponseSerializer
-from api.grade_service import compute_grade, compute_semester_gpa, compute_cgpa_at_semester
+from api.serializers.historical_import import HistoricalImportRequestSerializer, HistoricalImportResponseSerializer
+from api.serializers.results import AnonymousTutorAssessmentSerializer, IdentifiedTutorAssessmentPageSerializer
+from drf_spectacular.utils import extend_schema, PolymorphicProxySerializer
+from api.grade_service import compute_grade
+from api.services.promotion_rules import resolve_programme_for_student
+from api.services.promotion_service import PromotionService
 from .permissions import HasUniFlowPermission, IsAdminGroup, IsStaffRole, IsAdminOrHOD, IsAdminOrPrincipal, IsAdminOrHODOrRegistrar, IsOwnerOrStaff, require_uniflow_permission, user_has_uniflow_permission, _in_group, _student_profile_for_user
 
 
@@ -36,6 +45,7 @@ WEIGHT_EXAM   = 60
 MAX_HISTORICAL_CSV_SIZE_BYTES = 10 * 1024 * 1024
 HISTORICAL_IMPORT_MODES = {'CURRENT_STUDENT', 'ALUMNI_WITH_SCORES', 'ALUMNI_SERVICE_ONLY'}
 HISTORICAL_REGISTRATION_TYPES = {'REGULAR', 'RESIT', 'TRAIL'}
+HISTORICAL_ATTEMPT_TYPE_ORDER = {'REGULAR': 0, 'TRAIL': 1, 'RESIT': 2}
 
 HISTORICAL_HEADER_ALIASES = {
     'studentid': 'student_id',
@@ -53,6 +63,8 @@ HISTORICAL_HEADER_ALIASES = {
     'program_code': 'programme_code',
     'level': 'level',
     'current_level': 'level',
+    'course_level': 'course_level',
+    'course_lvl': 'course_level',
     'current_programme_year': 'current_programme_year',
     'current_program_year': 'current_programme_year',
     'academic_year': 'academic_year',
@@ -103,6 +115,24 @@ def _parse_historical_csv_upload(file_obj, mode):
         return [], ['CSV file is empty or has no header row.']
 
     canonical_headers = {_canonical_historical_header(field) for field in reader.fieldnames if field}
+    read_columns = {'student_id', 'student_name', 'programme_code', 'email'}
+    if mode != 'ALUMNI_SERVICE_ONLY':
+        read_columns |= {
+            'level', 'current_programme_year', 'academic_year', 'semester', 'course_code',
+            'course_title', 'credit_hours', 'total_score', 'registration_type', 'attempt_number',
+        }
+    if mode == 'CURRENT_STUDENT':
+        read_columns.add('course_level')
+    first_headers = {}
+    parse_errors = []
+    for field in reader.fieldnames:
+        canonical = _canonical_historical_header(field)
+        if canonical not in read_columns:
+            continue
+        if canonical in first_headers:
+            parse_errors.append(f'Columns "{first_headers[canonical]}" and "{field}" both mean {canonical}; keep one.')
+        else:
+            first_headers[canonical] = field
     required = {'student_id', 'student_name', 'programme_code'}
     if mode != 'ALUMNI_SERVICE_ONLY':
         required |= {
@@ -115,11 +145,15 @@ def _parse_historical_csv_upload(file_obj, mode):
         }
     missing = required - canonical_headers
     if missing:
-        return [], [f'Missing required columns: {", ".join(sorted(missing))}']
+        parse_errors.append(f'Missing required columns: {", ".join(sorted(missing))}')
+    if parse_errors:
+        return [], parse_errors
 
     rows = []
     for row_number, raw_row in enumerate(reader, start=2):
         row = {'_row_number': row_number}
+        if any(str(value or '').strip() for value in raw_row.get(None, [])):
+            row['_row_errors'] = ['Row has more values than columns.']
         for raw_key, value in raw_row.items():
             if raw_key is None:
                 continue
@@ -138,6 +172,21 @@ def _parse_historical_csv_upload(file_obj, mode):
     return rows, []
 
 
+def _historical_parse_detail(errors):
+    def excerpt(match):
+        value = match.group(1)
+        return '"' + (value[:40] + '…' if len(value) > 40 else value) + '"'
+
+    reasons = [re.sub(r'"([^\"]*)"', excerpt, str(reason)) for reason in errors[:3]]
+    suffix = f'; and {len(errors) - 3} more' if len(errors) > 3 else ''
+    prefix = 'CSV parsing failed: '
+    body = '; '.join(reasons)
+    available = 300 - len(prefix) - len(suffix)
+    if len(body) > available:
+        body = body[:available - 1] + '…'
+    return prefix + body + suffix
+
+
 def _historical_float(row, field, errors, *, min_val=0, max_val=100):
     raw = str(row.get(field, '')).strip()
     row_number = row.get('_row_number')
@@ -149,14 +198,19 @@ def _historical_float(row, field, errors, *, min_val=0, max_val=100):
     except ValueError:
         errors.append({'row': row_number, 'message': f'{field} value "{raw}" is not a valid number'})
         return None
+    if not math.isfinite(value):
+        errors.append({'row': row_number, 'message': f'{field} value "{raw}" is not a valid number'})
+        return None
     if value < min_val or value > max_val:
         errors.append({'row': row_number, 'message': f'{field} value {value} is outside range {min_val}-{max_val}'})
         return None
     return value
 
 
-def _historical_int(row, field, errors, *, min_val=1):
-    raw = str(row.get(field, '')).strip() or '1'
+def _historical_int(row, field, errors, *, min_val=1, max_val=None, default=None):
+    raw = str(row.get(field, '')).strip()
+    if not raw:
+        return default
     row_number = row.get('_row_number')
     try:
         value = int(raw)
@@ -166,13 +220,16 @@ def _historical_int(row, field, errors, *, min_val=1):
     if value < min_val:
         errors.append({'row': row_number, 'message': f'{field} value {value} is below {min_val}'})
         return None
+    if max_val is not None and value > max_val:
+        errors.append({'row': row_number, 'message': f'{field} value {value} is above {max_val}'})
+        return None
     return value
 
 
 def _historical_academic_year(raw, row_number, errors):
     value = str(raw or '').strip().replace('-', '/')
-    parts = value.split('/')
-    if len(parts) != 2:
+    parts = [part.strip() for part in value.split('/')]
+    if len(parts) != 2 or any(re.fullmatch(r'[0-9]{4}', part) is None for part in parts):
         errors.append({'row': row_number, 'message': f'academic_year value "{raw}" must use YYYY/YYYY format'})
         return ''
     try:
@@ -180,6 +237,9 @@ def _historical_academic_year(raw, row_number, errors):
         end = int(parts[1])
     except ValueError:
         errors.append({'row': row_number, 'message': f'academic_year value "{raw}" must use numeric years'})
+        return ''
+    if not (1900 <= start <= 2100 and 1900 <= end <= 2100):
+        errors.append({'row': row_number, 'message': f'academic_year value "{raw}" must use years between 1900 and 2100'})
         return ''
     if end != start + 1:
         errors.append({'row': row_number, 'message': f'academic_year value "{raw}" must cover one academic year'})
@@ -214,12 +274,19 @@ BULK_UPLOAD_STATUS_ALLOWLIST = {
 }
 
 
+def _audit_id_list(ids):
+    values = [str(value) for value in ids]
+    joined = ','.join(values)
+    limit = AuditLog._meta.get_field('entity_id').max_length
+    return (joined, None) if len(joined) <= limit else ('batch', {'ids': values})
+
+
 def _bulk_upload_required_permissions(records):
     required = set()
     for rec in records:
         if any(field in rec for field in ('quiz_score', 'midsem_score', 'quiz_max', 'midsem_max')):
             required.add('results.enter_ca')
-        if any(field in rec for field in ('exam_score', 'exam_max')):
+        if not rec.get('mount_id') and 'exam_score' in rec:
             required.add('results.enter_exam')
         if str(rec.get('status') or '').strip().upper() == 'SUBMITTED':
             required.add('results.submit')
@@ -295,39 +362,40 @@ def _notify_dept_return(returned_result_ids, reason, actor):
     if not returned_result_ids:
         return
     try:
-        rows = list(
-            AcademicResult.objects.filter(id__in=returned_result_ids)
-            .values('id', 'course_code', 'semester_id', 'submitted_by', 'student__student_id')
-        )
-        tutor_rows = {}
-        for row in rows:
-            tutor = (row.get('submitted_by') or '').strip()
-            if not tutor:
-                offering = (
-                    CourseOffering.objects
-                    .filter(course__code=row['course_code'], semester=row['semester_id'])
-                    .select_related('tutor')
-                    .first()
-                )
-                if offering and offering.tutor:
-                    tutor = offering.tutor.username
-            if not tutor:
-                continue
-            tutor_rows.setdefault(tutor, []).append(row)
-        for tutor_id, grouped in tutor_rows.items():
-            courses = sorted({r['course_code'] for r in grouped})
-            AppNotification.objects.create(
-                user_id=tutor_id,
-                title='Results returned for correction',
-                message=(
-                    f'{actor.username if actor else "HOD"} returned {len(grouped)} result(s) '
-                    f'in {", ".join(courses)}. '
-                    + (f'Reason: {reason}' if reason else 'No reason provided.')
-                    + ' Edit and resubmit.'
-                ),
-                type='RESULT',
-                link_to='/results-entry',
+        with transaction.atomic():
+            rows = list(
+                AcademicResult.objects.filter(id__in=returned_result_ids)
+                .values('id', 'course_code', 'semester_id', 'submitted_by', 'student__student_id')
             )
+            tutor_rows = {}
+            for row in rows:
+                tutor = (row.get('submitted_by') or '').strip()
+                if not tutor:
+                    offering = (
+                        CourseOffering.objects
+                        .filter(course__code=row['course_code'], semester=row['semester_id'])
+                        .select_related('tutor')
+                        .first()
+                    )
+                    if offering and offering.tutor:
+                        tutor = offering.tutor.username
+                if not tutor:
+                    continue
+                tutor_rows.setdefault(tutor, []).append(row)
+            for tutor_id, grouped in tutor_rows.items():
+                courses = sorted({r['course_code'] for r in grouped})
+                AppNotification.objects.create(
+                    user_id=tutor_id,
+                    title='Results returned for correction',
+                    message=(
+                        f'{actor.username if actor else "HOD"} returned {len(grouped)} result(s) '
+                        f'in {", ".join(courses)}. '
+                        + (f'Reason: {reason}' if reason else 'No reason provided.')
+                        + ' Edit and resubmit.'
+                    ),
+                    type='RESULT',
+                    link_to='/results-entry',
+                )
     except Exception:
         # Best-effort — do not break the approval transaction.
         pass
@@ -547,6 +615,35 @@ def _changed_number(new_value, old_value) -> bool:
     return float(new_value) != float(old_value)
 
 
+_EXAM_UNCHANGED = object()
+
+
+def _requested_exam_state(rec, existing, is_single_score):
+    """Return (requested exam or sentinel, effective change) before row validation.
+
+    Invalid numbers remain the responsibility of the existing numeric error path.
+    Unlike _changed_number, an explicit null is a request to clear the exam.
+    """
+    requested = _EXAM_UNCHANGED
+    if 'exam_score' in rec:
+        requested = rec['exam_score']
+    if is_single_score and requested in (None, '', _EXAM_UNCHANGED) and 'score' in rec:
+        requested = rec['score']
+    if requested is _EXAM_UNCHANGED:
+        return requested, False
+    try:
+        requested = _to_optional_float(requested)
+    except (TypeError, ValueError):
+        return _EXAM_UNCHANGED, False
+    old_exam = existing.exam_score if existing else None
+    return requested, requested != old_exam
+
+
+class _ResultCreateConflict(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = 'This result was changed by someone else while saving. Reload and try again.'
+
+
 class AcademicResultViewSet(viewsets.ModelViewSet):
     """
     /api/results/
@@ -754,6 +851,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         semester_id = derived_semester_id
         registration_type = 'RESIT' if offering.semester_type == 'RESIT' else registration.registration_type
 
+        # Match publication and GPA refresh: lock the student before result or snapshot writes.
+        student = StudentProfile.objects.select_for_update().get(pk=student.pk)
         existing_results = (
             AcademicResult.objects.select_for_update()
             .filter(student=student, course_code=offering.course.code, semester_id=semester_id)
@@ -928,6 +1027,9 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         if cross_dept is not None:
             return cross_dept
 
+        from api.services.result_service import ResultService
+        ResultService.lock_students_for_results(ids)
+
         # Apply inline score edits first, scoped to rows still in SUBMITTED and
         # present in ``ids``. Score/grade recomputation mirrors bulk_upload.
         id_strings = {str(i) for i in ids}
@@ -985,9 +1087,10 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         count = AcademicResult.objects.filter(
             id__in=ids, status='SUBMITTED'
         ).update(status='DEPT_APPROVED')
+        audit_entity, audit_extra = _audit_id_list(ids)
         AuditLog.objects.create(
             user_id=request.user.username, action='RESULT_DEPT_APPROVED',
-            entity_name='academic_results', entity_id=','.join(str(i) for i in ids),
+            entity_name='academic_results', entity_id=audit_entity, new_value=audit_extra,
             details=(
                 f'Dept approved {count} results'
                 + (f'; edited {edited} scores' if edited else '')
@@ -1007,6 +1110,9 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         cross_dept = _reject_cross_department(request.user, ids, 'return')
         if cross_dept is not None:
             return cross_dept
+
+        from api.services.result_service import ResultService
+        ResultService.lock_students_for_results(ids)
 
         returned_qs = AcademicResult.objects.filter(
             id__in=ids, status__in=['SUBMITTED', 'DEPT_APPROVED']
@@ -1034,14 +1140,19 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         ids = [int(i) for i in request.data.get('ids', []) if str(i).isdigit()]
         if not ids:
             return Response({'detail': 'No result IDs provided.'}, status=status.HTTP_400_BAD_REQUEST)
+        cfg = AcademicConfig.objects.order_by('-updated_at').first()
+        auto_publish = bool(cfg and cfg.auto_publish_on_final_approval)
+        from api.services import ResultService
+        ResultService.lock_students_for_results(ids)
         eligible_qs = AcademicResult.objects.filter(id__in=ids, status='DEPT_APPROVED')
         approved_ids = list(eligible_qs.values_list('id', flat=True))
         count = eligible_qs.update(status='PRINCIPAL_APPROVED')
         skipped_ids = [i for i in ids if i not in set(approved_ids)]
+        audit_entity, audit_extra = _audit_id_list(approved_ids)
         AuditLog.objects.create(
             user_id=request.user.username, action='RESULT_PRINCIPAL_APPROVED',
             entity_name='academic_results',
-            entity_id=','.join(str(i) for i in approved_ids),
+            entity_id=audit_entity, new_value=audit_extra,
             details=f'Principal approved {count} results; skipped {len(skipped_ids)}',
         )
 
@@ -1049,27 +1160,23 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         # the existing two-step approve→publish workflow is unchanged unless
         # an admin explicitly enabled it via the AutomationSettings toggle.
         auto_published_ids: list[int] = []
-        if approved_ids:
-            from api.models.academics import AcademicConfig
-            from api.services import ResultService
+        if approved_ids and auto_publish:
             from api.services.automation_service import audit_system
 
-            cfg = AcademicConfig.objects.order_by('-updated_at').first()
-            if cfg and cfg.auto_publish_on_final_approval:
-                outcome = ResultService().bulk_publish_results(approved_ids)
-                auto_published_ids = outcome.get('published', [])
-                if auto_published_ids:
-                    audit_system(
-                        action='AUTO_PUBLISH_ON_FINAL_APPROVAL',
-                        task_name='auto_publish_on_final_approval',
-                        entity_name='academic_results',
-                        entity_id=','.join(str(i) for i in auto_published_ids),
-                        details=(
-                            f'Auto-published {len(auto_published_ids)} result(s) '
-                            f'immediately after principal approval.'
-                        ),
-                        new_value={'published': auto_published_ids},
-                    )
+            outcome = ResultService().bulk_publish_results(approved_ids)
+            auto_published_ids = outcome.get('published', [])
+            if auto_published_ids:
+                audit_system(
+                    action='AUTO_PUBLISH_ON_FINAL_APPROVAL',
+                    task_name='auto_publish_on_final_approval',
+                    entity_name='academic_results',
+                    entity_id=_audit_id_list(auto_published_ids)[0],
+                    details=(
+                        f'Auto-published {len(auto_published_ids)} result(s) '
+                        f'immediately after principal approval.'
+                    ),
+                    new_value={'published': auto_published_ids},
+                )
 
         return Response({
             'approved': count,
@@ -1101,10 +1208,11 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         published_ids = outcome['published']
         count = len(published_ids)
 
+        audit_entity, audit_extra = _audit_id_list(published_ids)
         AuditLog.objects.create(
             user_id=request.user.username, action='RESULT_PUBLISHED',
             entity_name='academic_results',
-            entity_id=','.join(str(i) for i in published_ids),
+            entity_id=audit_entity, new_value=audit_extra,
             details=f'Published {count} results',
         )
         return Response({'published': count, 'failed': outcome['failed']})
@@ -1120,6 +1228,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         if len(records) > 500:
             return Response({'detail': 'Maximum 500 records allowed per upload batch to prevent resource exhaustion.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        can_enter_exam = user_has_uniflow_permission(request.user, 'results.enter_exam')
         for codename in sorted(_bulk_upload_required_permissions(records)):
             if not user_has_uniflow_permission(request.user, codename):
                 return Response(
@@ -1165,6 +1274,32 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         updated = 0
         errors = []
 
+        from api.services.result_service import ResultService
+        pk_field = StudentProfile._meta.pk
+        id_field = StudentProfile._meta.get_field('student_id')
+        owned_courses = None
+        if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
+            requested_codes = {str(rec.get('course_code') or '') for rec in records}
+            owned_courses = set(CourseOffering.objects.filter(
+                course__code__in=requested_codes, tutor=request.user,
+            ).values_list('course__code', flat=True))
+        candidate_pks, candidate_ids = set(), set()
+        for rec in records:
+            if owned_courses is not None and str(rec.get('course_code') or '') not in owned_courses:
+                continue
+            if rec.get('student'):
+                try:
+                    candidate_pks.add(pk_field.get_prep_value(rec['student']))
+                except (ValueError, TypeError, OverflowError):
+                    # Per-record conversion below retains the existing error.
+                    pass
+            student_id_number = rec.get('student_id') or rec.get('student_id_number')
+            if student_id_number:
+                candidate_ids.add(id_field.get_prep_value(student_id_number))
+        locked_students = ResultService.lock_students(pks=candidate_pks, student_ids=candidate_ids)
+        students_by_pk = {student.pk: student for student in locked_students}
+        students_by_id = {student.student_id: student for student in locked_students}
+
         for i, rec in enumerate(records):
             # Resolve student: accept either PK (integer) or student_id (index string)
             student_pk = rec.get('student')
@@ -1172,13 +1307,18 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
 
             profile = None
             if student_pk:
-                try:
-                    profile = StudentProfile.objects.get(pk=student_pk)
-                except StudentProfile.DoesNotExist:
-                    pass
+                profile = students_by_pk.get(pk_field.get_prep_value(student_pk))
 
             if not profile and student_id_number:
-                profile = StudentProfile.objects.filter(student_id=student_id_number).first()
+                profile = students_by_id.get(id_field.get_prep_value(student_id_number))
+
+            # Foreign-course rows retain student resolution/error ordering, but
+            # can never reach a write through this unlocked lookup.
+            if not profile and owned_courses is not None and str(rec.get('course_code') or '') not in owned_courses:
+                if student_pk:
+                    profile = StudentProfile.objects.filter(pk=pk_field.get_prep_value(student_pk)).first()
+                if profile is None and student_id_number:
+                    profile = StudentProfile.objects.filter(student_id=id_field.get_prep_value(student_id_number)).first()
 
             if not profile:
                 errors.append(f'Row {i+1}: Student not found (pk={student_pk}, id={student_id_number})')
@@ -1202,12 +1342,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     continue
 
             # Tutor ownership: verify caller teaches this course offering.
-            if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
-                owns_offering = CourseOffering.objects.filter(
-                    course__code=course_code,
-                    tutor=request.user,
-                ).exists()
-                if not owns_offering:
+            if owned_courses is not None:
+                if str(course_code) not in owned_courses:
                     errors.append(
                         f'Row {i+1}: {course_code} — you are not the assigned tutor '
                         f'for this course offering. Only the assigned tutor may upload results.'
@@ -1236,8 +1372,11 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             # Resolve course/mount context before validation.
             mount_id = update_fields.get('mount_id')
             offering = None
-            if mount_id and str(mount_id).isdigit():
-                offering = CourseOffering.objects.filter(id=mount_id).select_related('course').first()
+            if mount_id and str(mount_id).isascii() and str(mount_id).isdigit():
+                try:
+                    offering = CourseOffering.objects.filter(id=mount_id).select_related('course').first()
+                except (ValueError, OverflowError):
+                    offering = None
             if offering is None:
                 offering = (
                     CourseOffering.objects
@@ -1257,7 +1396,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                         f'Row {i+1}: {course_code} is not assigned to you for tutor-mode result entry.'
                     )
                     continue
-                if rec.get('exam_score') not in (None, ''):
+                if not mount_id and rec.get('exam_score') not in (None, ''):
                     errors.append(
                         f'{_score_context(i+1, profile, course_code)}: end-of-semester exam scores are not accepted in Assigned Tutor Mode.'
                     )
@@ -1319,6 +1458,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 registration_type = 'RESIT'
                 update_fields['registration_type'] = 'RESIT'
             is_single_score = _is_single_score_offering(offering, registration_type, course_code)
+            if not mount_id and is_single_score and 'score' in rec and not can_enter_exam:
+                raise PermissionDenied('Missing required permission: results.enter_exam')
 
             # Upsert on the same identity that the database now enforces.
             lookup = {
@@ -1334,6 +1475,15 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             update_fields.setdefault('mount_id', str(mount_id or ''))
             update_fields.setdefault('registration_type', registration_type or 'REGULAR')
             existing = AcademicResult.objects.select_for_update().filter(**lookup).first()
+            requested_exam, exam_changed = _requested_exam_state(rec, existing, is_single_score)
+            if mount_id and exam_changed:
+                if not can_enter_exam:
+                    raise PermissionDenied('Missing required permission: results.enter_exam')
+                if assigned_tutor_context:
+                    errors.append(
+                        f'{_score_context(i+1, profile, course_code)}: end-of-semester exam scores are not accepted in Assigned Tutor Mode.'
+                    )
+                    continue
 
             # Resolve max scores. Explicit incoming record wins only while CA
             # denominators are still editable; otherwise preserve existing
@@ -1467,7 +1617,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                         numeric_failed = True
                 if numeric_failed:
                     continue
-                if not _in_group(request.user, 'Admin', 'HOD', 'Registrar') and (update_fields.get('exam_score') or 0) > 0:
+                if not _in_group(request.user, 'Admin', 'HOD', 'Registrar') and exam_changed:
                     errors.append(
                         f'{_score_context(i+1, profile, course_code)}: tutors cannot upload end-of-semester exam scores.'
                     )
@@ -1477,10 +1627,13 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             # scores are explicitly non-None.  A null exam_score means the exam
             # has not been entered yet; score and grade must not be written.
             if is_single_score:
-                raw_single_score = update_fields.get('exam_score')
-                if raw_single_score is None:
-                    raw_single_score = update_fields.get('score')
-                if raw_single_score is not None:
+                if not exam_changed and existing:
+                    # Model.save() recalculates single-score fields. Exclude these
+                    # from the UPDATE so an unchanged request preserves them exactly.
+                    for field in ('exam_score', 'score', 'grade', 'grade_letter', 'grade_point', 'exam_entered'):
+                        update_fields.pop(field, None)
+                elif requested_exam is not _EXAM_UNCHANGED and requested_exam is not None:
+                    raw_single_score = requested_exam
                     update_fields['quiz_score'] = None
                     update_fields['midsem_score'] = None
                     update_fields['quiz_max'] = 100.0
@@ -1495,6 +1648,11 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     update_fields['grade'] = _calc_grade(update_fields['score'])
                     update_fields['exam_entered'] = True
                 else:
+                    update_fields['exam_score'] = None
+                    update_fields['score'] = None
+                    update_fields['grade'] = ''
+                    update_fields['grade_letter'] = ''
+                    update_fields['grade_point'] = 0
                     update_fields['exam_entered'] = False
             else:
                 exam_for_calc = update_fields.get('exam_score')
@@ -1521,11 +1679,13 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     update_fields['grade_letter'] = ''
                     update_fields['grade_point'] = 0
                     update_fields['exam_entered'] = False
+                if not exam_changed and existing:
+                    update_fields['exam_score'] = existing.exam_score
+                    update_fields['exam_entered'] = existing.exam_entered
 
             # Status guard: tutors cannot overwrite results that are past DRAFT/DEPT_RETURNED.
             # HOD, Admin, and Registrar may edit at any stage.
             if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
-                existing = AcademicResult.objects.filter(**lookup).first()
                 if existing and existing.status not in ('DRAFT', 'DEPT_RETURNED'):
                     errors.append(
                         f'Row {i+1}: {profile.student_id} / {course_code} is locked '
@@ -1533,14 +1693,40 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     )
                     continue
 
-            obj, was_created = AcademicResult.objects.update_or_create(
-                defaults=update_fields,
-                **lookup,
-            )
-            if was_created:
-                created += 1
-            else:
+            length_errors = []
+            for field_name, value in {**lookup, **update_fields}.items():
+                field = AcademicResult._meta.get_field(field_name)
+                if field.get_internal_type() == 'CharField' and value is not None and len(str(value)) > field.max_length:
+                    length_errors.append(f'Row {i+1}: {field_name} is longer than {field.max_length} characters.')
+            if length_errors:
+                errors.extend(length_errors)
+                continue
+
+            if existing:
+                for field, value in update_fields.items():
+                    setattr(existing, field, value)
+                existing.save(update_fields=set(update_fields) | {'updated_at'})
                 updated += 1
+            else:
+                try:
+                    with transaction.atomic():
+                        AcademicResult.objects.create(**{**lookup, **update_fields})
+                except IntegrityError as exc:
+                    # PostgreSQL reports constraint names; SQLite reports columns.
+                    constraint = getattr(getattr(exc.__cause__, 'diag', None), 'constraint_name', None)
+                    identity_columns = (
+                        'api_academicresult.student_id, api_academicresult.mount_id, '
+                        'api_academicresult.registration_type, api_academicresult.attempt_number',
+                        'api_academicresult.student_id, api_academicresult.course_code, '
+                        'api_academicresult.semester_id, api_academicresult.registration_type, '
+                        'api_academicresult.attempt_number',
+                    )
+                    if constraint in {'uniq_result_student_mount_attempt', 'uniq_result_student_course_sem_attempt'} or any(
+                        str(exc) == f'UNIQUE constraint failed: {columns}' for columns in identity_columns
+                    ):
+                        raise _ResultCreateConflict() from exc
+                    raise
+                created += 1
 
         return Response({
             'created': created,
@@ -1567,32 +1753,80 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             )
         return file_obj, mode, None
 
-    def _historical_programme_cache(self):
+    @staticmethod
+    def _historical_programme_aliases(programme):
+        return (
+            str(programme.pk), programme.name, programme.legacy_firestore_id,
+            getattr(programme.department, 'code', ''),
+        )
+
+    def _historical_programme_cache(self, programmes):
         cache = {}
-        for programme in Programme.objects.select_related('department').all():
-            for raw in (str(programme.id), programme.name, getattr(programme.department, 'code', ''), programme.legacy_firestore_id):
-                value = str(raw or '').strip()
-                if value:
-                    cache[value] = programme
-                    cache[value.casefold()] = programme
+        for programme in programmes.values():
+            for alias in self._historical_programme_aliases(programme):
+                key = (alias or '').strip().casefold()
+                if key:
+                    cache.setdefault(key, set()).add(programme.pk)
         return cache
 
-    def _historical_resolve_programme(self, row, existing_profile, programme_cache):
-        for raw in (row.get('programme_code', ''), getattr(existing_profile, 'program', '')):
-            raw = str(raw or '').strip()
-            for key in (raw, raw.casefold()):
-                if key and key in programme_cache:
-                    return programme_cache[key]
+    def _historical_ambiguous_programme_message(self, raw, matches, programmes, aliases):
+        labels = []
+        for programme in sorted((programmes[pk] for pk in matches), key=lambda p: (p.name, p.pk)):
+            label = f'{programme.name} (id {programme.pk})'
+            for alias in self._historical_programme_aliases(programme):
+                if alias and aliases.get(alias.strip().casefold()) == {programme.pk}:
+                    label += f' — use "{alias.strip()}"'
+                    break
+            labels.append(label)
+        return f'programme_code "{raw}" matches several programmes: {", ".join(labels)}'
+
+    @staticmethod
+    def _historical_programme_storage(programme, promotion, duration_cache):
+        max_length = StudentProfile._meta.get_field('program').max_length
+        for value in (programme.name, str(programme.pk)):
+            if len(value) > max_length:
+                continue
+            candidate = StudentProfile(program=value)
+            try:
+                resolved = resolve_programme_for_student(candidate)
+            except ValueError:
+                # isdigit() also accepts characters that int() cannot parse.
+                continue
+            if (
+                resolved is not None and resolved.pk == programme.pk
+                and promotion._duration_for(candidate, duration_cache) == programme.duration_years
+            ):
+                return value
         return None
 
-    def _historical_programme_course(self, programme, course_code, semester):
-        return (
+    def _historical_programme_course(self, programme, course_code, semester, course_level=''):
+        mappings = list(
             ProgrammeCourse.objects
             .filter(programme=programme, course__code=course_code, semester_number=int(semester))
             .select_related('course')
             .order_by('-level_id')
-            .first()
         )
+        if len(mappings) <= 1:
+            return mappings[0] if mappings else None
+        selected = str(course_level or '').strip()
+        if not selected:
+            raise ValueError(f'Course {course_code} is mapped at more than one level; add a course_level column.')
+        for mapping in mappings:
+            if selected.isascii() and selected.isdigit() and int(selected) == mapping.level_id:
+                return mapping
+        levels = ', '.join(str(value) for value in sorted({mapping.level_id for mapping in mappings}))
+        raise ValueError(f'Course {course_code} has no level {selected} mapping; available: {levels}')
+
+    @staticmethod
+    def _resolve_historical_profile(student_id, cache=None):
+        if cache is None:
+            cache = {}
+        if student_id not in cache:
+            cache[student_id] = list(StudentProfile.objects.filter(student_id__iexact=student_id).order_by('pk')[:2])
+        matches = cache[student_id]
+        if len(matches) > 1:
+            raise ValueError('Student ID matches more than one student; fix the records first.')
+        return matches[0] if matches else None
 
     def _validate_historical_import_rows(self, rows, mode):
         errors = []
@@ -1601,21 +1835,39 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         duplicate_count = 0
         affected_students = set()
         affected_years = set()
-        programme_cache = self._historical_programme_cache()
+        programmes = {}
+        programme_aliases = {}
+        accepted_programmes = {}
+        programme_storage = {}
+        profile_cache = {}
+        accepted_named_students = set()
+        if mode == 'CURRENT_STUDENT':
+            programmes = {p.pk: p for p in Programme.objects.select_related('department')}
+            programme_aliases = self._historical_programme_cache(programmes)
+            promotion = PromotionService()
+            duration_cache = promotion._programme_duration_cache()
 
         for row in rows:
-            row_errors = []
             row_number = row.get('_row_number')
+            row_errors = [{'row': row_number, 'message': message} for message in row.get('_row_errors', [])]
             student_id = str(row.get('student_id', '')).strip().upper()
-            student_name = str(row.get('student_name', '')).strip() or student_id
+            student_name = str(row.get('student_name', '')).strip()
             programme_code = str(row.get('programme_code', '')).strip()
 
             if not student_id:
                 row_errors.append({'row': row_number, 'message': 'student_id is empty'})
-            if not student_name:
-                row_errors.append({'row': row_number, 'message': 'student_name is empty'})
             if not programme_code:
                 row_errors.append({'row': row_number, 'message': 'programme_code is empty'})
+
+            existing_profile = None
+            if student_id:
+                try:
+                    existing_profile = self._resolve_historical_profile(student_id, profile_cache)
+                except ValueError as exc:
+                    row_errors.append({'row': row_number, 'message': str(exc)})
+
+            if not student_name and existing_profile is None and student_id not in accepted_named_students:
+                row_errors.append({'row': row_number, 'message': 'student_name is empty'})
 
             if mode == 'ALUMNI_SERVICE_ONLY':
                 if row_errors:
@@ -1627,8 +1879,11 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     'student_name': student_name,
                     'programme_code': programme_code,
                     'email': str(row.get('email', '')).strip(),
+                    'resolved_profile': existing_profile,
                 })
                 affected_students.add(student_id)
+                if student_name:
+                    accepted_named_students.add(student_id)
                 continue
 
             course_code = str(row.get('course_code', '')).strip().upper().replace('  ', ' ')
@@ -1637,7 +1892,12 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             registration_type = _historical_registration_type(row.get('registration_type'))
             if not registration_type:
                 row_errors.append({'row': row_number, 'message': f'registration_type value "{row.get("registration_type")}" is invalid'})
-            attempt_number = _historical_int(row, 'attempt_number', row_errors)
+            attempt_number = _historical_int(row, 'attempt_number', row_errors, default=1)
+            default_level = 400 if mode == 'ALUMNI_WITH_SCORES' else 100
+            level = _historical_int(row, 'level', row_errors, default=default_level)
+            if level is not None and level not in (100, 200, 300, 400):
+                row_errors.append({'row': row_number, 'message': 'level must be one of 100, 200, 300, 400'})
+            programme_year = _historical_int(row, 'current_programme_year', row_errors, max_val=4)
             max_credit_hours = 60 if mode == 'ALUMNI_WITH_SCORES' else 30
             credit_hours = _historical_float(row, 'credit_hours', row_errors, min_val=0, max_val=max_credit_hours)
             total_score = _historical_float(row, 'total_score', row_errors)
@@ -1647,20 +1907,69 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 row_errors.append({'row': row_number, 'message': 'course_code is empty'})
             if not course_title:
                 row_errors.append({'row': row_number, 'message': 'course_title is empty'})
+            programme = None
             programme_course = None
+            stored_programme = programme_code
             if mode == 'CURRENT_STUDENT' and not row_errors:
-                existing_profile = StudentProfile.objects.filter(student_id=student_id).first()
-                programme = self._historical_resolve_programme(row, existing_profile, programme_cache)
-                if programme is None:
-                    row_errors.append({'row': row_number, 'message': f'Could not resolve programme for {student_id}'})
+                matches = programme_aliases.get(programme_code.casefold(), set())
+                if not matches:
+                    row_errors.append({
+                        'row': row_number,
+                        'message': f'Could not resolve programme "{programme_code}" for {student_id}',
+                    })
+                elif len(matches) > 1:
+                    row_errors.append({
+                        'row': row_number,
+                        'message': self._historical_ambiguous_programme_message(
+                            programme_code, matches, programmes, programme_aliases,
+                        ),
+                    })
                 else:
-                    programme_course = self._historical_programme_course(programme, course_code, semester)
-                    if programme_course is None:
+                    programme = programmes[next(iter(matches))]
+                    if existing_profile is not None:
+                        stored_alias = (existing_profile.program or '').strip().casefold()
+                        stored_matches = programme_aliases.get(stored_alias, set())
+                        if len(stored_matches) == 1 and programme.pk not in stored_matches:
+                            stored = programmes[next(iter(stored_matches))]
+                            row_errors.append({
+                                'row': row_number,
+                                'message': f"programme {programme.name} does not match the student's programme {stored.name}",
+                            })
+                    accepted_pk = accepted_programmes.get(student_id)
+                    if accepted_pk is not None and accepted_pk != programme.pk:
+                        row_errors.append({
+                            'row': row_number,
+                            'message': (
+                                f'programme {programme.name} conflicts with programme '
+                                f'{programmes[accepted_pk].name} in an earlier row for {student_id}'
+                            ),
+                        })
+                    if existing_profile is None and not row_errors:
+                        if programme.pk not in programme_storage:
+                            programme_storage[programme.pk] = self._historical_programme_storage(
+                                programme, promotion, duration_cache,
+                            )
+                        stored_programme = programme_storage[programme.pk]
+                        if stored_programme is None:
+                            row_errors.append({
+                                'row': row_number,
+                                'message': (
+                                    f'programme {programme.name} (id {programme.pk}) cannot be stored '
+                                    'unambiguously for promotion; fix the programme catalogue'
+                                ),
+                            })
+
+                if programme is not None and not row_errors:
+                    try:
+                        programme_course = self._historical_programme_course(programme, course_code, semester, row.get('course_level', ''))
+                    except ValueError as exc:
+                        row_errors.append({'row': row_number, 'message': str(exc)})
+                    if programme_course is None and not row_errors:
                         row_errors.append({
                             'row': row_number,
                             'message': f'Course {course_code} is not mapped to programme {programme.name} for Semester {semester}',
                         })
-                    elif abs(float(credit_hours) - float(programme_course.course.credits)) > 0.01:
+                    elif programme_course is not None and abs(float(credit_hours) - float(programme_course.course.credits)) > 0.01:
                         row_errors.append({
                             'row': row_number,
                             'message': (
@@ -1674,9 +1983,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             if identity_key in seen_keys:
                 duplicate_count += 1
                 row_errors.append({'row': row_number, 'message': 'Duplicate row in uploaded CSV'})
-            seen_keys.add(identity_key)
 
-            existing_profile = StudentProfile.objects.filter(student_id=student_id).first()
             if existing_profile and sem_id and AcademicResult.objects.filter(
                 student=existing_profile,
                 course_code=course_code,
@@ -1690,6 +1997,11 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 errors.extend(row_errors)
                 continue
 
+            seen_keys.add(identity_key)
+            if student_name:
+                accepted_named_students.add(student_id)
+            if programme is not None:
+                accepted_programmes[student_id] = programme.pk
             affected_students.add(student_id)
             affected_years.add(academic_year)
             valid_rows.append({
@@ -1698,8 +2010,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 'student_name': student_name,
                 'programme_code': programme_code,
                 'email': str(row.get('email', '')).strip(),
-                'level': _historical_int(row, 'level', [], min_val=1) or (400 if mode == 'ALUMNI_WITH_SCORES' else 100),
-                'current_programme_year': _historical_int(row, 'current_programme_year', [], min_val=1) or 1,
+                'level': level,
+                'current_programme_year': programme_year,
                 'course_code': course_code,
                 'course_title': programme_course.course.title if programme_course else course_title,
                 'credit_hours': programme_course.course.credits if programme_course else credit_hours,
@@ -1710,6 +2022,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 'registration_type': registration_type,
                 'attempt_number': attempt_number,
                 'programme_course': programme_course,
+                'stored_programme': stored_programme,
+                'resolved_profile': existing_profile,
             })
 
         return {
@@ -1728,20 +2042,25 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         level = int(row.get('level') or (400 if status_value == 'Alumni' else 100))
         programme_year = int(row.get('current_programme_year') or max(1, min(4, level // 100 if level >= 100 else 1)))
         return {
-            'email': (row.get('email') or f"{row['student_id'].lower()}@ntcbolga.edu").lower(),
+            'email': (row.get('email') or f"{row['student_id'].lower()}@{settings.SCHOOL['ACCOUNT_EMAIL_DOMAIN']}").lower(),
             'first_name': parts[0],
             'last_name': parts[1] if len(parts) > 1 else '',
             'status': status_value,
             'level': level,
             'current_programme_year': programme_year,
-            'program': row.get('programme_code', ''),
+            'program': row.get('stored_programme', row.get('programme_code', '')),
         }
 
     def _get_or_create_historical_profile(self, row, mode, student_cache):
         from django.contrib.auth.models import User as DjangoUser
 
         student_id = row['student_id']
-        profile = student_cache.get(student_id) or StudentProfile.objects.filter(student_id=student_id).first()
+        profile = student_cache.get(student_id) or row.get('resolved_profile')
+        if profile is None:
+            try:
+                profile = self._resolve_historical_profile(student_id)
+            except ValueError as exc:
+                raise ValidationError(str(exc))
         if profile:
             student_cache[student_id] = profile
             return profile, False
@@ -1780,17 +2099,10 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             defaults={'capacity': 0, 'enrolled': 0, 'type': 'CORE', 'is_registration_open': False},
         )
 
-    def _apply_historical_result_tracking(self, result, attempt_number):
-        prior_results = AcademicResult.objects.filter(
-            student=result.student,
-            course_code=result.course_code,
-            status='PUBLISHED',
-        ).exclude(pk=result.pk).order_by('created_at')
-        prior_results.update(is_active_for_gpa=False)
-
+    def _stamp_historical_result(self, result):
         co = None
         if result.mount_id:
-            if str(result.mount_id).isdigit():
+            if str(result.mount_id).isascii() and str(result.mount_id).isdigit():
                 co = CourseOffering.objects.filter(id=result.mount_id).first()
             if not co:
                 co = CourseOffering.objects.filter(legacy_firestore_id=result.mount_id).first()
@@ -1804,8 +2116,6 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             grade_letter, grade_point = '', Decimal('0.0')
 
         AcademicResult.objects.filter(pk=result.pk).update(
-            is_active_for_gpa=True,
-            attempt_number=attempt_number,
             grade=grade_letter,
             grade_letter=grade_letter,
             grade_point=grade_point,
@@ -1817,6 +2127,48 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                 is_carried_forward=True,
             ).exclude(pk=result.pk).update(is_carried_forward=False)
 
+    def _reconcile_historical_attempts(self, student, course_codes, period_sort_key):
+        attempts_by_course = defaultdict(list)
+        attempts = AcademicResult.objects.filter(
+            student=student, course_code__in=course_codes, status='PUBLISHED',
+        ).values(
+            'pk', 'course_code', 'semester_id', 'registration_type', 'attempt_number',
+            'is_active_for_gpa', 'historical_total_score_only',
+        )
+        for attempt in attempts:
+            attempts_by_course[attempt['course_code']].append(attempt)
+
+        changed_periods = set()
+        cross_period_courses = set()
+        deactivate = []
+        activate = []
+        cross_period_types = {'TRAIL', 'RESIT'}
+        for course_code, course_attempts in attempts_by_course.items():
+            # Live publication owns the active flags once a course has an app-origin attempt.
+            if any(not row['historical_total_score_only'] for row in course_attempts):
+                continue
+            # PK is the stable fallback for persisted attempts with identical chronology.
+            winner = max(course_attempts, key=lambda row: (
+                period_sort_key(row['semester_id']),
+                HISTORICAL_ATTEMPT_TYPE_ORDER.get(row['registration_type'], 0),
+                row['attempt_number'],
+                row['pk'],
+            ))
+            had_cross_period_result = any(
+                row['is_active_for_gpa'] and row['registration_type'] in cross_period_types
+                for row in course_attempts
+            )
+            if had_cross_period_result != (winner['registration_type'] in cross_period_types):
+                cross_period_courses.add(course_code)
+            for row in course_attempts:
+                should_be_active = row is winner
+                if row['is_active_for_gpa'] != should_be_active:
+                    changed_periods.add(row['semester_id'])
+                    (activate if should_be_active else deactivate).append(row['pk'])
+        AcademicResult.objects.filter(pk__in=deactivate).update(is_active_for_gpa=False)
+        AcademicResult.objects.filter(pk__in=activate).update(is_active_for_gpa=True)
+        return changed_periods, cross_period_courses
+
     def _historical_import_payload(self, request):
         file_obj, mode, error_response = self._historical_file_and_mode(request)
         if error_response:
@@ -1824,7 +2176,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         rows, parse_errors = _parse_historical_csv_upload(file_obj, mode)
         if parse_errors:
             return None, None, None, Response(
-                {'detail': 'CSV parsing failed.', 'errors': parse_errors},
+                {'detail': _historical_parse_detail(parse_errors), 'errors': parse_errors},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         if len(rows) > 500:
@@ -1848,6 +2200,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             return error_response
         return Response({'mode': mode, **summary})
 
+    @extend_schema(request=HistoricalImportRequestSerializer, responses={200: HistoricalImportResponseSerializer})
     @action(
         detail=False,
         methods=['post'],
@@ -1862,79 +2215,96 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             return error_response
 
         results_created = 0
+        created_result_ids = []
         results_skipped = 0
         profiles_created = 0
         offerings_created = 0
         registrations_created = 0
         registrations_skipped = 0
         student_cache = {}
-        affected = {}
+        imported_periods = defaultdict(set)
+        affected_courses = defaultdict(set)
 
-        from api.models.results import update_attempt_tracking
-        was_connected = post_save.disconnect(update_attempt_tracking, sender=AcademicResult)
-        try:
-            for row in valid_rows:
-                profile, was_profile_created = self._get_or_create_historical_profile(row, mode, student_cache)
-                if was_profile_created:
-                    profiles_created += 1
+        for row in valid_rows:
+            profile, was_profile_created = self._get_or_create_historical_profile(row, mode, student_cache)
+            if was_profile_created:
+                profiles_created += 1
 
-                if mode == 'ALUMNI_SERVICE_ONLY':
-                    continue
+        if mode != 'ALUMNI_SERVICE_ONLY':
+            # Hold all student locks before this batch writes any results.
+            list(StudentProfile.objects.select_for_update().filter(
+                pk__in={profile.pk for profile in student_cache.values()}
+            ).order_by('pk').values_list('pk', flat=True))
 
-                if AcademicResult.objects.filter(
+        scored_rows = valid_rows if mode != 'ALUMNI_SERVICE_ONLY' else ()
+        for row in scored_rows:
+            profile = student_cache[row['student_id']]
+            if AcademicResult.objects.filter(
+                student=profile,
+                course_code=row['course_code'],
+                semester_id=row['semester_id'],
+                registration_type=row['registration_type'],
+                attempt_number=row['attempt_number'],
+            ).exists():
+                results_skipped += 1
+                continue
+
+            offering = None
+            if mode == 'CURRENT_STUDENT':
+                offering, was_offering_created = self._offering_for_historical_row(row)
+                if was_offering_created:
+                    offerings_created += 1
+                _registration, was_registered = CourseRegistration.objects.get_or_create(
                     student=profile,
-                    course_code=row['course_code'],
-                    semester_id=row['semester_id'],
-                    registration_type=row['registration_type'],
-                    attempt_number=row['attempt_number'],
-                ).exists():
-                    results_skipped += 1
-                    continue
-
-                offering = None
-                if mode == 'CURRENT_STUDENT':
-                    offering, was_offering_created = self._offering_for_historical_row(row)
-                    if was_offering_created:
-                        offerings_created += 1
-                    _registration, was_registered = CourseRegistration.objects.get_or_create(
-                        student=profile,
-                        offering=offering,
-                        defaults={'registration_type': 'REGULAR'},
-                    )
-                    if was_registered:
-                        registrations_created += 1
-                    else:
-                        registrations_skipped += 1
-
-                result = AcademicResult.objects.create(
-                    student=profile,
-                    course_code=row['course_code'],
-                    exam_score=None,
-                    score=row['total_score'],
-                    grade='',
-                    historical_course_title='' if mode == 'CURRENT_STUDENT' else row['course_title'],
-                    historical_credit_hours=None if mode == 'CURRENT_STUDENT' else row['credit_hours'],
-                    historical_total_score_only=True,
-                    status='DRAFT',
-                    semester_id=row['semester_id'],
-                    mount_id=str(offering.id) if offering else '',
-                    registration_type=row['registration_type'],
-                    attempt_number=row['attempt_number'],
-                    is_viewed=False,
+                    offering=offering,
+                    defaults={'registration_type': 'REGULAR'},
                 )
-                AcademicResult.objects.filter(pk=result.pk).update(status='PUBLISHED')
-                result.status = 'PUBLISHED'
-                self._apply_historical_result_tracking(result, row['attempt_number'])
-                affected[(profile.pk, row['semester_id'])] = (profile, row['semester_id'])
-                results_created += 1
-        finally:
-            if was_connected:
-                post_save.connect(update_attempt_tracking, sender=AcademicResult)
+                if was_registered:
+                    registrations_created += 1
+                else:
+                    registrations_skipped += 1
+
+            result = AcademicResult.objects.create(
+                student=profile,
+                course_code=row['course_code'],
+                exam_score=None,
+                score=row['total_score'],
+                grade='',
+                historical_course_title='' if mode == 'CURRENT_STUDENT' else row['course_title'],
+                historical_credit_hours=None if mode == 'CURRENT_STUDENT' else row['credit_hours'],
+                historical_total_score_only=True,
+                status='DRAFT',
+                semester_id=row['semester_id'],
+                mount_id=str(offering.id) if offering else '',
+                registration_type=row['registration_type'],
+                attempt_number=row['attempt_number'],
+                is_active_for_gpa=False,
+                is_viewed=False,
+            )
+            AcademicResult.objects.filter(pk=result.pk).update(status='PUBLISHED')
+            self._stamp_historical_result(result)
+            imported_periods[profile].add(row['semester_id'])
+            affected_courses[profile].add(row['course_code'])
+            results_created += 1
+            created_result_ids.append(result.pk)
 
         from api.services.gpa_service import GPAService
         gpa_service = GPAService()
-        for profile, semester_id in affected.values():
-            gpa_service.update_student_gpa(profile, semester_id)
+        completion = gpa_service.completion_service
+        for profile in sorted(imported_periods, key=lambda student: student.pk):
+            changed_periods, cross_period_courses = self._reconcile_historical_attempts(
+                profile, affected_courses[profile], completion.semester_sort_key,
+            )
+            touched_periods = imported_periods[profile] | changed_periods
+            if cross_period_courses:
+                touched_periods.update(completion.registered_semester_ids(
+                    profile, course_codes=cross_period_courses,
+                ))
+            gpa_service.update_historical_gpas(profile, touched_periods)
+
+        inactive_attempts = AcademicResult.objects.filter(
+            pk__in=created_result_ids, is_active_for_gpa=False,
+        ).count()
 
         AuditLog.objects.create(
             user_id=request.user.username,
@@ -1955,6 +2325,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         return Response({
             'mode': mode,
             'created': results_created,
+            'inactive_attempts': inactive_attempts,
             'skipped': results_skipped,
             'offerings_created': offerings_created,
             'registrations_created': registrations_created,
@@ -1966,6 +2337,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         })
 
     @action(detail=False, methods=['post'], url_path='mark-viewed')
+    @transaction.atomic
     def mark_viewed(self, request):
         """Mark all results as viewed for a student."""
         student_id = request.data.get('student_id')
@@ -1976,6 +2348,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             profile = _student_profile_for_user(request.user)
             if not profile or profile.student_id != student_id:
                 return Response({'detail': 'You may only mark your own results as viewed.'}, status=status.HTTP_403_FORBIDDEN)
+        from api.services.result_service import ResultService
+        ResultService.lock_students(student_ids=[student_id])
         count = AcademicResult.objects.filter(
             student__student_id=student_id, is_viewed=False, status='PUBLISHED'
         ).update(is_viewed=True)
@@ -2378,6 +2752,42 @@ class TutorAssessmentViewSet(viewsets.ModelViewSet):
     """Student evaluations of tutors. Students create; admin reads all."""
     serializer_class = TutorAssessmentSerializer
 
+    def _is_anonymous_staff(self):
+        user = self.request.user
+        return _in_group(user, 'Tutor', 'HOD') and not _in_group(user, 'Admin')
+
+    def get_serializer_class(self):
+        if self.action == 'list' and self._is_anonymous_staff():
+            return AnonymousTutorAssessmentSerializer
+        return TutorAssessmentSerializer
+
+    @extend_schema(responses={200: PolymorphicProxySerializer(
+        component_name='TutorAssessmentListResponse',
+        serializers=[AnonymousTutorAssessmentSerializer(many=True), IdentifiedTutorAssessmentPageSerializer],
+        resource_type_field_name=None,
+        many=False,
+    )})
+    def list(self, request, *args, **kwargs):
+        if not self._is_anonymous_staff():
+            return super().list(request, *args, **kwargs)
+        # One materialized query, no author JOIN/deferred-field N+1, and no
+        # cross-request page boundaries. Consumers already fetch the full set.
+        queryset = self.filter_queryset(self.get_queryset()).select_related(None).only(
+            'id', 'course_id', 'tutor_id', 'semester', 'year',
+            'responses', 'question_comments', 'comments', 'timestamp',
+        )
+        secret = settings.SECRET_KEY.encode('utf-8')
+        records = sorted(queryset, key=lambda record: hmac.new(
+            secret, f'tutor-assessment:{record.pk}'.encode('utf-8'), hashlib.sha256,
+        ).digest())
+        return Response(self.get_serializer(records, many=True).data)
+
+    @extend_schema(responses=TutorAssessmentSerializer)
+    def retrieve(self, request, *args, **kwargs):
+        if self._is_anonymous_staff():
+            raise NotFound()
+        return super().retrieve(request, *args, **kwargs)
+
     def get_queryset(self):
         user = self.request.user
         queryset = TutorAssessment.objects.select_related('student')
@@ -2386,7 +2796,7 @@ class TutorAssessmentViewSet(viewsets.ModelViewSet):
             if tutor:
                 queryset = queryset.filter(tutor_id=tutor)
             student = self.request.query_params.get('student')
-            if student:
+            if student and _in_group(user, 'Admin'):
                 student_filter = (
                     Q(student__student_id__iexact=student) |
                     Q(student__firebase_uid__iexact=student)
@@ -2421,7 +2831,7 @@ class TutorAssessmentViewSet(viewsets.ModelViewSet):
             frontend gate matcher and the backend stay in sync.
         """
         user = self.request.user
-        is_staff_seed = _in_group(user, 'Admin', 'HOD')
+        is_staff_seed = _in_group(user, 'Admin')
 
         # 1. Window open?
         cfg = AssessmentConfig.objects.filter(is_active=True).order_by('-updated_at').first()
@@ -2853,33 +3263,71 @@ class StudentTranscriptView(APIView):
                 'sort_key': (sequence, 1 if is_resit else 0),
             }
 
-        year_sem_results = defaultdict(lambda: defaultdict(list))
+        session_sem_results = defaultdict(lambda: defaultdict(list))
+        undated_results = []
         for result in student.published_results:
-            sem_id  = result.semester_id or ''
-            # Infer prog_year from history session match in sem_id (e.g., "2024_2025" in "2024_2025_1")
-            prog_year = 1
-            for h in student.history_list:
-                sess_prefix = f"{h.academic_session.start_year}_{h.academic_session.start_year + 1}"
-                if sess_prefix in sem_id:
-                    prog_year = h.programme_year
-                    break
-            year_sem_results[prog_year][sem_id].append(result)
+            sem_id = result.semester_id or ''
+            parts = str(sem_id).split('_')
+            session_start = None
+            if len(parts) >= 2 and re.fullmatch(r'\d{4}', parts[0], re.ASCII):
+                try:
+                    candidate = int(parts[0])
+                    if int(parts[1]) == candidate + 1:
+                        session_start = candidate
+                except ValueError:
+                    pass
+            if session_start is None:
+                undated_results.append(result)
+            else:
+                session_sem_results[session_start][sem_id].append(result)
+
+        dated_starts = sorted(session_sem_results)
+        if undated_results:
+            first_start = dated_starts[0] if dated_starts else None
+            for result in undated_results:
+                session_sem_results[first_start][result.semester_id or ''].append(result)
+
+        history_by_start = {h.academic_session.start_year: h for h in student.history_list}
+        anchors = {start: h.programme_year for start, h in history_by_start.items()}
+        if dated_starts:
+            last_start = dated_starts[-1]
+            if (last_start not in anchors and student.current_programme_year
+                    and not any(start > last_start for start in history_by_start)):
+                # The last published session is inferred to use the current year.
+                # Imported records may stop earlier; explicit history always wins.
+                anchors[last_start] = student.current_programme_year
+        anchor_starts = sorted(anchors)
+
+        def programme_year_for(start):
+            if start is None:
+                return 1
+            if start in anchors:
+                return anchors[start]
+            previous = next((year for year in reversed(anchor_starts) if year < start), None)
+            following = next((year for year in anchor_starts if year > start), None)
+            if previous is not None and following is not None:
+                before, after = anchors[previous], anchors[following]
+                # Hold the earlier year until the row recording a demotion.
+                return before if before > after else min(before + start - previous, after)
+            if following is not None:
+                return max(1, anchors[following] - (following - start))
+            if previous is not None:
+                return anchors[previous] + start - previous
+            return 1 + start - dated_starts[0]
 
         years_data = []
         cumulative_credits        = Decimal('0.0000')
         cumulative_gp_sum         = Decimal('0.0000')
         cumulative_credits_active = Decimal('0.0000')
+        passed_credits = Decimal('0.0000')
+        passing = PromotionService()._is_passing_result
 
-        for prog_year in sorted(year_sem_results.keys()):
-            sem_dict = year_sem_results[prog_year]
-            
-            # Find session label for this programme year
-            session_label_for_year = 'Unknown Session'
-            for h in student.history_list:
-                if h.programme_year == prog_year:
-                    session_label_for_year = h.academic_session.label
-                    break
-            if session_label_for_year == 'Unknown Session':
+        for start in dated_starts if dated_starts else session_sem_results:
+            sem_dict = session_sem_results[start]
+            prog_year = programme_year_for(start)
+            session_history = history_by_start.get(start)
+            session_label_for_year = session_history.academic_session.label if session_history else 'Unknown Session'
+            if session_label_for_year == 'Unknown Session' and start is not None:
                 for sem_id in sem_dict.keys():
                     parsed = parse_semester_id(sem_id)
                     if parsed['session_label'] != 'Unknown Session':
@@ -2924,6 +3372,8 @@ class StudentTranscriptView(APIView):
                     if r.is_active_for_gpa and credits > 0:
                         s_gp_sum         += gp * Decimal(str(credits))
                         s_credits_active += credits
+                        if passing(r):
+                            passed_credits += credits
 
                 sem_gpa = (s_gp_sum / s_credits_active).quantize(Decimal('0.0001')) if s_credits_active > 0 else Decimal('0.0000')
 
@@ -2978,7 +3428,7 @@ class StudentTranscriptView(APIView):
             'generated_at':          timezone.now(),
             'years':                 years_data,
             'final_cgpa':            final_cgpa,
-            'total_credits_earned':  float(cumulative_credits_active),
+            'total_credits_earned':  float(passed_credits),
             'grading_scales':        grading_scales,
             'glossary':              _GLOSSARY,
             'institution': {

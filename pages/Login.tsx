@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
-import { SCHOOL_ASSETS } from '../services/mockData';
+import { SCHOOL_ASSETS } from '../services/schoolBranding';
 import { loginUser } from '../services/dataService';
 import { isWebAuthnSupported, authenticateWithPasskey } from '../services/webauthnService';
 import { useToast } from '../components/Toast';
@@ -170,7 +170,7 @@ const Login: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex gap-4 bg-[#e0f2f1] dark:bg-slate-950 overflow-hidden p-4 sm:p-6">
+    <main id="main-content" className="min-h-screen flex gap-4 bg-[#e0f2f1] dark:bg-slate-950 overflow-hidden p-4 sm:p-6">
 
       {/* ── Brand Panel (desktop) ──────────────────────────────────────────── */}
       <div className="hidden lg:flex lg:w-[42%] relative overflow-hidden bg-white/95 dark:bg-slate-900 rounded-[28px] flex-col items-center justify-center p-12 text-slate-900 dark:text-white shadow-soft-lg border border-[#bec9c5]/70 dark:border-slate-700">
@@ -251,7 +251,7 @@ const Login: React.FC = () => {
           {/* Form */}
           <form onSubmit={handleLogin} className="space-y-5">
             <div className="login-stagger-2">
-              <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
+              <label htmlFor="login-identifier" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
                 User ID or Email
               </label>
               <div className="relative login-input-focus rounded-xl">
@@ -259,6 +259,7 @@ const Login: React.FC = () => {
                   <i className="fa-solid fa-user text-sm"></i>
                 </span>
                 <input
+                  id="login-identifier"
                   type="text"
                   required
                   value={identifier}
@@ -270,7 +271,7 @@ const Login: React.FC = () => {
             </div>
 
             <div className="login-stagger-3">
-              <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
+              <label htmlFor="login-password" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
                 Password
               </label>
               <div className="relative login-input-focus rounded-xl">
@@ -278,6 +279,7 @@ const Login: React.FC = () => {
                   <i className="fa-solid fa-lock text-sm"></i>
                 </span>
                 <input
+                  id="login-password"
                   type="password"
                   required
                   value={password}
@@ -343,7 +345,7 @@ const Login: React.FC = () => {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 };
 

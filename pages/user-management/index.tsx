@@ -1,3 +1,4 @@
+import { useInstitution } from '../../services/api/institutionService';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { User, UserRole, Student, Department, Programme } from '../../types';
 import { useAuth } from '../../context/AuthContext';
@@ -16,6 +17,7 @@ import {
     fetchProgrammes,
 } from '../../services/dataService';
 import { adminResetUserPassword } from '../../services/firebaseService';
+import type { CreatedUserCredential, BulkCreateUsersResult } from '../../services/tempPassword';
 import { useToast } from '../../components/Toast';
 import { Card, Button, Input, Select, Modal, ConfirmDialog } from '../../components/ui';
 import { extractErrorMessage } from '../../utils/errorMessages';
@@ -30,16 +32,11 @@ import { ImportPreviewModal } from './ImportPreviewModal';
 import { UserFormModal } from './UserFormModal';
 import { UserTabHeader } from './UserTabHeader';
 
-type CreatedUserCredential = {
-  id: string;
-  email: string;
-  tempPassword: string;
-};
-
 const TemporaryCredentialsModal: React.FC<{
   credentials: CreatedUserCredential[];
   onClose: () => void;
-}> = ({ credentials, onClose }) => {
+  onAfterClose?: () => void;
+}> = ({ credentials, onClose, onAfterClose }) => {
   const copyAll = async () => {
     const text = credentials
       .map(item => `${item.id}\t${item.email}\t${item.tempPassword}`)
@@ -51,6 +48,7 @@ const TemporaryCredentialsModal: React.FC<{
     <Modal
       isOpen={credentials.length > 0}
       onClose={onClose}
+      onAfterClose={onAfterClose}
       title="Temporary Passwords"
       size="xl"
       footer={(
@@ -85,6 +83,7 @@ const TemporaryCredentialsModal: React.FC<{
 };
 
 const UserManagement: React.FC = () => {
+  const branding = useInstitution();
   const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -110,6 +109,8 @@ const UserManagement: React.FC = () => {
 
   // Bulk Upload State
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const addUserButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreAddUserFocus = () => addUserButtonRef.current?.focus();
   const [isProcessing, setIsProcessing] = useState(false);
   const [importStep, setImportStep] = useState<'IDLE' | 'PREVIEW' | 'COMMITTING'>('IDLE');
   const [importPreview, setImportPreview] = useState<User[]>([]);
@@ -159,6 +160,25 @@ const UserManagement: React.FC = () => {
   if (user?.role !== UserRole.ADMIN && user?.role !== UserRole.HOD) {
     return <Navigate to="/" replace />;
   }
+
+  const reloadUsers = async () => {
+    const [students, staff] = await Promise.all([fetchStudents(), fetchStaffUsers()]);
+    const all = [...students, ...staff];
+    if (user && !all.some(u => u.id === user.id && u.role === user.role)) all.push(user);
+    setUsers(all);
+  };
+
+  const reportCreationResult = (result: BulkCreateUsersResult) => {
+    if (result.credentials.length > 0) setCreatedCredentials(result.credentials);
+    const skipped = result.skipped || [];
+    const unknown = (result.results || []).filter(r => r.status === 'unknown');
+    const details = skipped.map(r => `Row ${r.row}: ${r.reason}`);
+    if (result.orphanLogins?.length) details.push(`Login created but profile refused: ${result.orphanLogins.join(', ')}. Contact administration to remove the unused login.`);
+    if (unknown.length) details.push(`${unknown.length} outcome(s) unknown, reload to check.`);
+    if (result.unknownLogins?.length) details.push(`Login created, profile status unknown: ${result.unknownLogins.join(', ')}.`);
+    showToast(`${result.created} created, ${skipped.length} skipped. ${details.join(' ')}${result.credentials.length ? ' Temporary passwords shown in the dialog.' : ''}`,
+      unknown.length || (result.created > 0 && skipped.length > 0) ? 'warning' : result.created > 0 ? 'success' : 'error');
+  };
 
   // Handle incoming registration filter state
   useEffect(() => {
@@ -310,7 +330,7 @@ const UserManagement: React.FC = () => {
              const prefix = formData.role === UserRole.STUDENT ? 'S' : 'U';
              uniqueId = `${prefix}${Date.now().toString().slice(-6)}${Math.floor(Math.random() * 99)}`;
         }
-        if (users.some(u => u.id === uniqueId)) {
+        if (formData.role === UserRole.STUDENT && users.some(u => u.role === UserRole.STUDENT && u.id === uniqueId)) {
             showToast("Error: User ID already exists.", 'error');
             return;
         }
@@ -319,7 +339,7 @@ const UserManagement: React.FC = () => {
           role: formData.role, department: departmentString, program: formData.program,
           sex: formData.sex,
           dateOfBirth: formData.dateOfBirth,
-          avatarUrl: `https://ui-avatars.com/api/?name=${formData.name.replace(' ', '+')}&background=random`,
+          avatarUrl: '',
           mustChangePassword: true
         };
         if (formData.role === UserRole.STUDENT) {
@@ -331,13 +351,11 @@ const UserManagement: React.FC = () => {
         }
         try {
             const result = await bulkCreateUsers([createdUser]);
-            setUsers(prev => [createdUser, ...prev]);
-            if (result.credentials.length > 0) {
-              setCreatedCredentials(result.credentials);
-              showToast(`User ${createdUser.name} created successfully with ID: ${createdUser.id}. Temporary password: ${result.credentials[0].tempPassword}`, 'success');
-            } else {
-              showToast(`User ${createdUser.name} created successfully with ID: ${createdUser.id}. Existing auth account was not changed.`, 'success');
+            reportCreationResult(result);
+            try { await reloadUsers(); } catch {
+              showToast('Confirmed accounts are saved. User list could not be reloaded; reload before deleting.', 'warning');
             }
+            if (result.created === 0) return;
         } catch (err: unknown) {
             console.error('Failed to create user:', err);
             showToast(extractErrorMessage(err, 'Failed to create user. Please contact IT support.'), 'error');
@@ -388,9 +406,20 @@ const UserManagement: React.FC = () => {
         const delId = targetId || target?.id;
         if (!delId) return;
         try {
-          await SystemIntegrity.deleteStudentFullProfile(delId);
-          setUsers(prev => prev.filter(u => u.id !== delId));
-          showToast("User profile and all associated data deleted successfully.", 'success');
+          if (!target) throw new Error('User identity unavailable; reload before deleting.');
+          const result = await SystemIntegrity.deleteUserFullProfile(target);
+          setUsers(prev => prev.filter(u => !(u.id === target.id && u.role === target.role)));
+          if (result.reason === 'login_kept_shared_profile') {
+            showToast('Profile deleted. Login retained because another profile still uses it.', 'info');
+          } else if (result.reason === 'no_login_found') {
+            showToast('Profile deleted. No sign-in account was linked to it; if this person had a login, remove it in the Firebase console.', 'warning');
+          } else if (!result.authAccountRemoved) {
+            showToast(`Profile deleted. Login could not be removed; contact administration with UID ${result.firebaseUid || ''}.`, 'warning');
+          } else if (result.accountDeactivated) {
+            showToast('Staff member removed and login deleted. Their past records and course assignments are kept; reassign their courses.', 'success');
+          } else {
+            showToast('User profile and login deleted successfully.', 'success');
+          }
         } catch (error) {
           console.error('Delete failed:', error);
           showToast(extractErrorMessage(error, 'Failed to remove user. Please contact IT support.'), 'error');
@@ -415,9 +444,13 @@ const UserManagement: React.FC = () => {
             `Duplicate Emails: ${report.duplicateEmails.length}`,
             `Missing Auth/Profile Mappings: ${report.missingAuthMappings.length + report.missingProfileMappings.length}`,
             `Identity Conflicts: ${report.identityConflicts.length}`,
+            `Multiple Active Published Results: ${report.counts.multipleActiveResults}`,
           ].join('\n');
           if (report.orphanedResults.length > 0) {
             msg += `\n\nFirst 5 Orphans:\n${report.orphanedResults.slice(0,5).join('\n')}`;
+          }
+          if (report.multipleActiveResults.length > 0) {
+            msg += `\n\nMultiple Active Published Results (up to 20):\n${report.multipleActiveResults.join('\n')}`;
           }
           showToast(msg, 'success');
         } catch (e) {
@@ -454,15 +487,15 @@ const UserManagement: React.FC = () => {
             return;
         }
         headers = "Name,Email,Index Number,Role,Department,Program,Date_of_Birth (YYYY-MM-DD),Admission Number,National ID,Sex (MALE/FEMALE),Address,Sponsor Type,Admission Year,NMC Index Number";
-        sampleRow = `"Doe, John",john.doe@ntcbolga.edu,2024001,STUDENT,Nursing,"${selectedProgramForTemplate}",2000-01-31,ADM/2024/001,,FEMALE,,GOVERNMENT,2024,`;
+        sampleRow = `"Doe, John",john.doe@${branding.accountEmailDomain},2024001,STUDENT,Nursing,"${selectedProgramForTemplate}",2000-01-31,ADM/2024/001,,FEMALE,,GOVERNMENT,2024,`;
         break;
       case 'TUTOR':
         headers = "Name,Email,Staff ID,Role,Department,Sex (MALE/FEMALE)";
-        sampleRow = `"Smith, Jane",jane.smith@ntcbolga.edu,,TUTOR,Midwifery,FEMALE`;
+        sampleRow = `"Smith, Jane",jane.smith@${branding.accountEmailDomain},,TUTOR,Midwifery,FEMALE`;
         break;
       case 'HOD':
         headers = "Name,Email,Staff ID,Role,Department,Sex (MALE/FEMALE)";
-        sampleRow = `"Grant, Alan",alan.grant@ntcbolga.edu,,HOD,Public Health,MALE`;
+        sampleRow = `"Grant, Alan",alan.grant@${branding.accountEmailDomain},,HOD,Public Health,MALE`;
         break;
     }
     const csvContent = `data:text/csv;charset=utf-8,${headers}\n${sampleRow}`;
@@ -569,7 +602,7 @@ const UserManagement: React.FC = () => {
                 ...((idxSponsor !== -1 && parts[idxSponsor]) && { sponsorType: parts[idxSponsor].toUpperCase() }),
                 ...((idxAdmYear !== -1 && parts[idxAdmYear]) && { admissionYear: parseInt(parts[idxAdmYear]) || undefined }),
                 ...((idxNmc !== -1 && parts[idxNmc]) && { nmcIndexNumber: parts[idxNmc] }),
-                avatarUrl: `https://ui-avatars.com/api/?name=${rawName.replace(' ', '+')}&background=random`,
+                avatarUrl: '',
                 mustChangePassword: true
             };
             if (role === UserRole.STUDENT) {
@@ -597,11 +630,10 @@ const UserManagement: React.FC = () => {
       setIsProcessing(true);
       try {
           const result = await bulkCreateUsers(importPreview);
-          setUsers(prev => [...importPreview, ...prev]);
-          if (result.credentials.length > 0) {
-              setCreatedCredentials(result.credentials);
+          reportCreationResult(result);
+          try { await reloadUsers(); } catch {
+            showToast('Confirmed accounts are saved. User list could not be reloaded; reload before deleting.', 'warning');
           }
-          showToast(`Successfully imported ${importPreview.length} users. Temporary passwords generated for ${result.credentials.length} new auth accounts.`, 'success');
           setImportStep('IDLE');
           setImportPreview([]);
           setImportErrors([]);
@@ -685,6 +717,7 @@ const UserManagement: React.FC = () => {
       <TemporaryCredentialsModal
         credentials={createdCredentials}
         onClose={() => setCreatedCredentials([])}
+        onAfterClose={restoreAddUserFocus}
       />
 
       {user?.role === UserRole.ADMIN && importStep === 'IDLE' && (
@@ -708,6 +741,7 @@ const UserManagement: React.FC = () => {
       )}
 
       <UserTabHeader
+        addUserButtonRef={addUserButtonRef}
         user={user!}
         activeTab={activeTab}
         onTabChange={setActiveTab}
@@ -766,6 +800,7 @@ const UserManagement: React.FC = () => {
 
       {/* Modals */}
       <UserFormModal
+        onAfterClose={() => { if (createdCredentials.length === 0) restoreAddUserFocus(); }}
         isOpen={showModal}
         onClose={() => setShowModal(false)}
         isEditing={isEditing}

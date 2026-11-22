@@ -98,10 +98,14 @@ class AcademicCompletionService(BaseService):
             "semesters": [c.as_dict() for c in semesters],
         }
 
-    def registered_semester_ids(self, student: StudentProfile) -> list[str]:
+    def registered_semester_ids(
+        self, student: StudentProfile, *, course_codes: set[str] | None = None,
+    ) -> list[str]:
+        registrations = CourseRegistration.objects.filter(student=student)
+        if course_codes is not None:
+            registrations = registrations.filter(offering__course__code__in=course_codes)
         pairs = (
-            CourseRegistration.objects.filter(student=student)
-            .select_related("offering")
+            registrations
             .values_list("offering__year", "offering__semester")
             .distinct()
         )

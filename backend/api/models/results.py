@@ -2,7 +2,7 @@
 UniFlow SIS — Results domain models.
 """
 
-from django.db import models
+from django.db import models, router, transaction
 from django.contrib.auth.models import User
 
 
@@ -98,12 +98,12 @@ class AcademicResult(models.Model):
     submitted_at = models.DateTimeField(null=True, blank=True)
     published_at = models.DateTimeField(null=True, blank=True)
     # Firebase UID of the tutor who submitted the result
-    submitted_by = models.CharField(max_length=128, blank=True)
+    submitted_by = models.CharField(max_length=150, blank=True)
     # Return-flow fields (set when a tier returns a result for correction)
     return_reason = models.TextField(blank=True)
     returned_at = models.DateTimeField(null=True, blank=True)
     # Firebase UID of the user who returned it
-    returned_by = models.CharField(max_length=128, blank=True)
+    returned_by = models.CharField(max_length=150, blank=True)
     # Which tier returned it: 'DEPT' | 'EXAMS' | 'BOARD'
     returned_by_tier = models.CharField(max_length=10, blank=True)
 
@@ -145,6 +145,26 @@ class AcademicResult(models.Model):
     ]
 
     def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields", args[3] if len(args) > 3 else None)
+        if self.status == "PUBLISHED" and update_fields is not None:
+            # Django accepts any iterable here, including a one-shot generator.
+            update_fields = frozenset(update_fields)
+            if len(args) > 3 and "update_fields" not in kwargs:
+                args = (*args[:3], update_fields, *args[4:])
+            else:
+                kwargs["update_fields"] = update_fields
+        publishing = self.status == "PUBLISHED" and (update_fields is None or "status" in update_fields)
+        if publishing and self.student_id is not None:
+            from api.models.students import StudentProfile
+
+            using = kwargs.get("using", args[2] if len(args) > 2 else None)
+            using = using or router.db_for_write(type(self), instance=self)
+            with transaction.atomic(using=using):
+                StudentProfile.objects.using(using).select_for_update().get(pk=self.student_id)
+                return self._save_result(*args, **kwargs)
+        return self._save_result(*args, **kwargs)
+
+    def _save_result(self, *args, **kwargs):
         if self._state.adding and self.status == 'PUBLISHED':
             prior_count = AcademicResult.objects.filter(
                 student=self.student,
@@ -231,8 +251,9 @@ def capture_old_status(sender, instance, **kwargs):
 
 @receiver(post_save, sender=AcademicResult)
 def update_attempt_tracking(sender, instance, created, **kwargs):
-    # The signal must only act when the status transitions TO PUBLISHED for the first time.
-    if instance.status != 'PUBLISHED':
+    # A status transition requires a save that actually writes the status field.
+    update_fields = kwargs.get("update_fields")
+    if instance.status != 'PUBLISHED' or (update_fields is not None and "status" not in update_fields):
         return
         
     old_status = getattr(instance, '_old_status', None)
@@ -259,7 +280,7 @@ def update_attempt_tracking(sender, instance, created, **kwargs):
     
     co = None
     if instance.mount_id:
-        if str(instance.mount_id).isdigit():
+        if str(instance.mount_id).isascii() and str(instance.mount_id).isdigit():
             co = CourseOffering.objects.filter(id=instance.mount_id).first()
         if not co:
             co = CourseOffering.objects.filter(legacy_firestore_id=instance.mount_id).first()
@@ -407,7 +428,7 @@ class TutorAssessment(models.Model):
         'api.StudentProfile', on_delete=models.CASCADE, related_name='tutor_assessments'
     )
     course_id = models.CharField(max_length=100)
-    tutor_id = models.CharField(max_length=128)
+    tutor_id = models.CharField(max_length=150)
     semester = models.CharField(max_length=20)
     year = models.IntegerField()
     responses = models.JSONField(default=dict)  # questionId -> value

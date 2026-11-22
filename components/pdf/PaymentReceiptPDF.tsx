@@ -1,3 +1,4 @@
+import type { InstitutionSettings } from '../../types';
 import React from 'react';
 import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer';
 
@@ -134,6 +135,7 @@ const styles = StyleSheet.create({
 
 interface PaymentReceiptProps {
   schoolName: string;
+  institution?: InstitutionSettings;
   studentName: string;
   studentId: string;
   programme?: string;
@@ -146,7 +148,8 @@ interface PaymentReceiptProps {
 }
 
 const PaymentReceiptPDF: React.FC<PaymentReceiptProps> = ({
-  schoolName,
+  schoolName: suppliedName,
+  institution,
   studentName,
   studentId,
   programme,
@@ -157,6 +160,7 @@ const PaymentReceiptPDF: React.FC<PaymentReceiptProps> = ({
   description,
   method,
 }) => {
+  const schoolName = institution?.displayName ?? suppliedName;
   return (
     <Document>
       <Page size="A5" style={styles.page}>

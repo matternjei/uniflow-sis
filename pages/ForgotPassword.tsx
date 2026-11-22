@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getFunctions, httpsCallableFromURL } from 'firebase/functions';
 import { functionUrls } from '../firebaseConfig';
-import { SCHOOL_ASSETS } from '../services/mockData';
+import { SCHOOL_ASSETS } from '../services/schoolBranding';
 
 const ForgotPassword: React.FC = () => {
   const [identifier, setIdentifier] = useState('');
@@ -36,7 +36,7 @@ const ForgotPassword: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#e0f2f1] dark:bg-slate-950 p-4 sm:p-6">
+    <main id="main-content" className="min-h-screen flex items-center justify-center bg-[#e0f2f1] dark:bg-slate-950 p-4 sm:p-6">
       <div className="w-full max-w-md relative z-10 bg-white/95 dark:bg-slate-900 rounded-[28px] border border-[#bec9c5]/70 dark:border-slate-700 shadow-soft-lg p-6 sm:p-8">
         {/* Logo */}
         <div className="text-center mb-8">
@@ -93,7 +93,7 @@ const ForgotPassword: React.FC = () => {
 
             <form onSubmit={handleSubmit} className="space-y-5">
               <div>
-                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                <label htmlFor="reset-identifier" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
                   User ID or Email
                 </label>
                 <div className="relative">
@@ -101,13 +101,13 @@ const ForgotPassword: React.FC = () => {
                     <i className="fa-solid fa-user text-sm"></i>
                   </span>
                   <input
+                    id="reset-identifier"
                     type="text"
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
                     placeholder="Index Number / Staff ID / Email"
                     className="w-full pl-11 pr-4 py-3.5 rounded-xl border border-[#bec9c5] dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600 transition-all text-sm"
-                    autoFocus
                   />
                 </div>
               </div>
@@ -133,7 +133,7 @@ const ForgotPassword: React.FC = () => {
           </div>
         )}
       </div>
-    </div>
+    </main>
   );
 };
 

@@ -1,3 +1,4 @@
+import InitialsAvatar from '../components/ui/InitialsAvatar';
 
 import React, { useState, useEffect } from 'react';
 import { Student, UserRole, AcademicStanding } from '../types';
@@ -182,7 +183,7 @@ const StudentDirectory: React.FC = () => {
                       <i className="fa-solid fa-pen-to-square text-brand-500"></i>
                   </div>
                   <div className="flex items-center gap-4 mb-4">
-                      <img src={student.avatarUrl || `https://ui-avatars.com/api/?name=${student.name}`} alt={student.name} className="w-14 h-14 rounded-2xl bg-slate-100 object-cover border border-[#bec9c5]/70 dark:border-slate-700" />
+                      <InitialsAvatar src={student.avatarUrl} name={student.name} className="w-14 h-14 rounded-2xl bg-slate-100 object-cover border border-[#bec9c5]/70 dark:border-slate-700" />
                       <div>
                           <h3 className="font-bold text-slate-900 dark:text-white line-clamp-1 group-hover:text-brand-600 transition-colors">{student.name}</h3>
                           <p className="text-xs font-mono text-slate-500">{student.studentId}</p>
@@ -238,7 +239,7 @@ const StudentDirectory: React.FC = () => {
                   >
                     <td className="px-6 py-3">
                       <div className="flex items-center gap-3">
-                        <img src={student.avatarUrl || `https://ui-avatars.com/api/?name=${student.name}`} alt={student.name} className="w-9 h-9 rounded-xl bg-slate-100 object-cover border border-[#bec9c5]/70 dark:border-slate-700" />
+                        <InitialsAvatar src={student.avatarUrl} name={student.name} className="w-9 h-9 rounded-xl bg-slate-100 object-cover border border-[#bec9c5]/70 dark:border-slate-700" />
                         <div>
                           <p className="font-bold text-slate-900 dark:text-white">{student.name}</p>
                           <p className="text-xs text-slate-500">{student.email}</p>

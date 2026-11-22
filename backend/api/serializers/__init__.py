@@ -12,6 +12,8 @@ from .notifications import ServiceRequestSerializer, AnnouncementSerializer, App
 from .system import UserSerializer, AuditLogSerializer, ExamSlotSerializer, ClassScheduleSerializer, SystemFeatureFlagSerializer, InstitutionSettingsSerializer, RequestTypeConfigSerializer, AttendanceRecordSerializer, AttendanceCorrectionSerializer, UserAuthMapSerializer, StaffProfileSerializer, EarlyWarningConfigSerializer, EarlyWarningInterventionSerializer, HostelSerializer, RoomSerializer, RoomAllocationSerializer, JobRunLogSerializer  # noqa: F401
 
 __all__ = [
+    'BulkMountOfferingsSerializer',
+    'BulkRegistrationSerializer',
     "StudentProfileSerializer",
     "OnboardingChecklistSerializer",
     "GuardianProfileSerializer",
@@ -76,3 +78,5 @@ __all__ = [
     "RoomAllocationSerializer",
     "JobRunLogSerializer",
 ]
+
+from .academics import BulkMountOfferingsSerializer, BulkRegistrationSerializer

@@ -64,6 +64,7 @@ const buildRegisterHtml = (data: ExamRegisterResponse) => {
 <body>
   <h1>Examination Course Registration Signature Register</h1>
   <div class="meta">Academic Year: <strong>${escapeHtml(academicYear)}</strong> &nbsp; Semester: <strong>${escapeHtml(data.semester)}</strong>${data.department ? ` &nbsp; Department: <strong>${escapeHtml(data.department)}</strong>` : ''}</div>
+  ${Number(data.summary.heldOff) > 0 ? `<p>${Number(data.summary.heldOff)} student(s) are not on this register because of an exam hold.</p>` : ''}
   <table>
     <thead><tr><th>SN</th><th>Photo</th><th>Index Number</th><th>Student Name</th>${courseHeaders}</tr></thead>
     <tbody>${rows}</tbody>
@@ -148,7 +149,7 @@ const ExamRegister: React.FC = () => {
   };
   const students = data?.students || [];
   const courses = data?.courses || [];
-  const summary = data?.summary || { students: students.length, courses: courses.length };
+  const summary = data?.summary || { students: students.length, courses: courses.length, heldOff:0 };
 
   return (
     <div className="space-y-5 pb-20">
@@ -220,6 +221,11 @@ const ExamRegister: React.FC = () => {
             </div>
             <Badge variant="info">Landscape Export</Badge>
           </div>
+          {summary.heldOff > 0 && (
+            <p role="status" aria-live="polite" aria-atomic="true" className="px-4 py-3 text-sm text-slate-600 dark:text-slate-300">
+              {`${summary.heldOff} student(s) are not on this register because of an exam hold.`}
+            </p>
+          )}
           {students.length === 0 ? (
             <div className="p-8">
               <EmptyState icon="fa-solid fa-file-circle-xmark" title="No registered students" description="No course registrations matched the selected filters." />

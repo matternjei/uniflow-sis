@@ -1,3 +1,4 @@
+// Historical placeholder refusal list; independent of the deployed school.
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import * as admin from "firebase-admin";
 import { checkRateLimit } from "./rateLimiter";
