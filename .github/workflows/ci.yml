@@ -24,6 +24,9 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
+      - name: Install Playwright Chromium (browser-based unit tests)
+        run: npx playwright install --with-deps chromium
+
       - name: Run tests
         run: npm test
 
