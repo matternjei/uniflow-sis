@@ -362,39 +362,40 @@ def _notify_dept_return(returned_result_ids, reason, actor):
     if not returned_result_ids:
         return
     try:
-        rows = list(
-            AcademicResult.objects.filter(id__in=returned_result_ids)
-            .values('id', 'course_code', 'semester_id', 'submitted_by', 'student__student_id')
-        )
-        tutor_rows = {}
-        for row in rows:
-            tutor = (row.get('submitted_by') or '').strip()
-            if not tutor:
-                offering = (
-                    CourseOffering.objects
-                    .filter(course__code=row['course_code'], semester=row['semester_id'])
-                    .select_related('tutor')
-                    .first()
-                )
-                if offering and offering.tutor:
-                    tutor = offering.tutor.username
-            if not tutor:
-                continue
-            tutor_rows.setdefault(tutor, []).append(row)
-        for tutor_id, grouped in tutor_rows.items():
-            courses = sorted({r['course_code'] for r in grouped})
-            AppNotification.objects.create(
-                user_id=tutor_id,
-                title='Results returned for correction',
-                message=(
-                    f'{actor.username if actor else "HOD"} returned {len(grouped)} result(s) '
-                    f'in {", ".join(courses)}. '
-                    + (f'Reason: {reason}' if reason else 'No reason provided.')
-                    + ' Edit and resubmit.'
-                ),
-                type='RESULT',
-                link_to='/results-entry',
+        with transaction.atomic():
+            rows = list(
+                AcademicResult.objects.filter(id__in=returned_result_ids)
+                .values('id', 'course_code', 'semester_id', 'submitted_by', 'student__student_id')
             )
+            tutor_rows = {}
+            for row in rows:
+                tutor = (row.get('submitted_by') or '').strip()
+                if not tutor:
+                    offering = (
+                        CourseOffering.objects
+                        .filter(course__code=row['course_code'], semester=row['semester_id'])
+                        .select_related('tutor')
+                        .first()
+                    )
+                    if offering and offering.tutor:
+                        tutor = offering.tutor.username
+                if not tutor:
+                    continue
+                tutor_rows.setdefault(tutor, []).append(row)
+            for tutor_id, grouped in tutor_rows.items():
+                courses = sorted({r['course_code'] for r in grouped})
+                AppNotification.objects.create(
+                    user_id=tutor_id,
+                    title='Results returned for correction',
+                    message=(
+                        f'{actor.username if actor else "HOD"} returned {len(grouped)} result(s) '
+                        f'in {", ".join(courses)}. '
+                        + (f'Reason: {reason}' if reason else 'No reason provided.')
+                        + ' Edit and resubmit.'
+                    ),
+                    type='RESULT',
+                    link_to='/results-entry',
+                )
     except Exception:
         # Best-effort — do not break the approval transaction.
         pass
@@ -1026,6 +1027,9 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         if cross_dept is not None:
             return cross_dept
 
+        from api.services.result_service import ResultService
+        ResultService.lock_students_for_results(ids)
+
         # Apply inline score edits first, scoped to rows still in SUBMITTED and
         # present in ``ids``. Score/grade recomputation mirrors bulk_upload.
         id_strings = {str(i) for i in ids}
@@ -1107,6 +1111,9 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         if cross_dept is not None:
             return cross_dept
 
+        from api.services.result_service import ResultService
+        ResultService.lock_students_for_results(ids)
+
         returned_qs = AcademicResult.objects.filter(
             id__in=ids, status__in=['SUBMITTED', 'DEPT_APPROVED']
         )
@@ -1135,10 +1142,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'No result IDs provided.'}, status=status.HTTP_400_BAD_REQUEST)
         cfg = AcademicConfig.objects.order_by('-updated_at').first()
         auto_publish = bool(cfg and cfg.auto_publish_on_final_approval)
-        if auto_publish:
-            from api.services import ResultService
-
-            ResultService.lock_students_for_results(ids)
+        from api.services import ResultService
+        ResultService.lock_students_for_results(ids)
         eligible_qs = AcademicResult.objects.filter(id__in=ids, status='DEPT_APPROVED')
         approved_ids = list(eligible_qs.values_list('id', flat=True))
         count = eligible_qs.update(status='PRINCIPAL_APPROVED')
@@ -1272,8 +1277,16 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         from api.services.result_service import ResultService
         pk_field = StudentProfile._meta.pk
         id_field = StudentProfile._meta.get_field('student_id')
+        owned_courses = None
+        if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
+            requested_codes = {str(rec.get('course_code') or '') for rec in records}
+            owned_courses = set(CourseOffering.objects.filter(
+                course__code__in=requested_codes, tutor=request.user,
+            ).values_list('course__code', flat=True))
         candidate_pks, candidate_ids = set(), set()
         for rec in records:
+            if owned_courses is not None and str(rec.get('course_code') or '') not in owned_courses:
+                continue
             if rec.get('student'):
                 try:
                     candidate_pks.add(pk_field.get_prep_value(rec['student']))
@@ -1299,6 +1312,14 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             if not profile and student_id_number:
                 profile = students_by_id.get(id_field.get_prep_value(student_id_number))
 
+            # Foreign-course rows retain student resolution/error ordering, but
+            # can never reach a write through this unlocked lookup.
+            if not profile and owned_courses is not None and str(rec.get('course_code') or '') not in owned_courses:
+                if student_pk:
+                    profile = StudentProfile.objects.filter(pk=pk_field.get_prep_value(student_pk)).first()
+                if profile is None and student_id_number:
+                    profile = StudentProfile.objects.filter(student_id=id_field.get_prep_value(student_id_number)).first()
+
             if not profile:
                 errors.append(f'Row {i+1}: Student not found (pk={student_pk}, id={student_id_number})')
                 continue
@@ -1321,12 +1342,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                     continue
 
             # Tutor ownership: verify caller teaches this course offering.
-            if not _in_group(request.user, 'Admin', 'HOD', 'Registrar'):
-                owns_offering = CourseOffering.objects.filter(
-                    course__code=course_code,
-                    tutor=request.user,
-                ).exists()
-                if not owns_offering:
+            if owned_courses is not None:
+                if str(course_code) not in owned_courses:
                     errors.append(
                         f'Row {i+1}: {course_code} — you are not the assigned tutor '
                         f'for this course offering. Only the assigned tutor may upload results.'
@@ -1355,8 +1372,11 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             # Resolve course/mount context before validation.
             mount_id = update_fields.get('mount_id')
             offering = None
-            if mount_id and str(mount_id).isdigit():
-                offering = CourseOffering.objects.filter(id=mount_id).select_related('course').first()
+            if mount_id and str(mount_id).isascii() and str(mount_id).isdigit():
+                try:
+                    offering = CourseOffering.objects.filter(id=mount_id).select_related('course').first()
+                except (ValueError, OverflowError):
+                    offering = None
             if offering is None:
                 offering = (
                     CourseOffering.objects
@@ -1672,6 +1692,15 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
                         f'(status={existing.status}). Only HOD/Admin can modify.'
                     )
                     continue
+
+            length_errors = []
+            for field_name, value in {**lookup, **update_fields}.items():
+                field = AcademicResult._meta.get_field(field_name)
+                if field.get_internal_type() == 'CharField' and value is not None and len(str(value)) > field.max_length:
+                    length_errors.append(f'Row {i+1}: {field_name} is longer than {field.max_length} characters.')
+            if length_errors:
+                errors.extend(length_errors)
+                continue
 
             if existing:
                 for field, value in update_fields.items():
@@ -2073,7 +2102,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
     def _stamp_historical_result(self, result):
         co = None
         if result.mount_id:
-            if str(result.mount_id).isdigit():
+            if str(result.mount_id).isascii() and str(result.mount_id).isdigit():
                 co = CourseOffering.objects.filter(id=result.mount_id).first()
             if not co:
                 co = CourseOffering.objects.filter(legacy_firestore_id=result.mount_id).first()
@@ -2308,6 +2337,7 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
         })
 
     @action(detail=False, methods=['post'], url_path='mark-viewed')
+    @transaction.atomic
     def mark_viewed(self, request):
         """Mark all results as viewed for a student."""
         student_id = request.data.get('student_id')
@@ -2318,6 +2348,8 @@ class AcademicResultViewSet(viewsets.ModelViewSet):
             profile = _student_profile_for_user(request.user)
             if not profile or profile.student_id != student_id:
                 return Response({'detail': 'You may only mark your own results as viewed.'}, status=status.HTTP_403_FORBIDDEN)
+        from api.services.result_service import ResultService
+        ResultService.lock_students(student_ids=[student_id])
         count = AcademicResult.objects.filter(
             student__student_id=student_id, is_viewed=False, status='PUBLISHED'
         ).update(is_viewed=True)

@@ -183,7 +183,7 @@ class ClinicalSkillLog(models.Model):
     supervisor_name = models.CharField(max_length=200, blank=True)
     notes = models.TextField(blank=True)
     is_signed_off = models.BooleanField(default=False)
-    signed_off_by = models.CharField(max_length=128, blank=True)
+    signed_off_by = models.CharField(max_length=150, blank=True)
     signed_off_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     legacy_firestore_id = models.CharField(max_length=255, null=True, blank=True, db_index=True)

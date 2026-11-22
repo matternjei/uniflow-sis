@@ -98,12 +98,12 @@ class AcademicResult(models.Model):
     submitted_at = models.DateTimeField(null=True, blank=True)
     published_at = models.DateTimeField(null=True, blank=True)
     # Firebase UID of the tutor who submitted the result
-    submitted_by = models.CharField(max_length=128, blank=True)
+    submitted_by = models.CharField(max_length=150, blank=True)
     # Return-flow fields (set when a tier returns a result for correction)
     return_reason = models.TextField(blank=True)
     returned_at = models.DateTimeField(null=True, blank=True)
     # Firebase UID of the user who returned it
-    returned_by = models.CharField(max_length=128, blank=True)
+    returned_by = models.CharField(max_length=150, blank=True)
     # Which tier returned it: 'DEPT' | 'EXAMS' | 'BOARD'
     returned_by_tier = models.CharField(max_length=10, blank=True)
 
@@ -280,7 +280,7 @@ def update_attempt_tracking(sender, instance, created, **kwargs):
     
     co = None
     if instance.mount_id:
-        if str(instance.mount_id).isdigit():
+        if str(instance.mount_id).isascii() and str(instance.mount_id).isdigit():
             co = CourseOffering.objects.filter(id=instance.mount_id).first()
         if not co:
             co = CourseOffering.objects.filter(legacy_firestore_id=instance.mount_id).first()
@@ -428,7 +428,7 @@ class TutorAssessment(models.Model):
         'api.StudentProfile', on_delete=models.CASCADE, related_name='tutor_assessments'
     )
     course_id = models.CharField(max_length=100)
-    tutor_id = models.CharField(max_length=128)
+    tutor_id = models.CharField(max_length=150)
     semester = models.CharField(max_length=20)
     year = models.IntegerField()
     responses = models.JSONField(default=dict)  # questionId -> value

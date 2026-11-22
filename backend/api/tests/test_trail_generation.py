@@ -216,7 +216,7 @@ class GenerateTrailRegistrationsServiceTests(TestCase):
         latest = AppNotification.objects.filter(
             user_id=self.s1.user.username,
             title='Resit registration available',
-        ).order_by('-created_at').first()
+        ).order_by('-created_at', '-pk').first()
         self.assertIsNotNone(latest)
         self.assertEqual(
             latest.message,

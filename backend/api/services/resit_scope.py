@@ -56,6 +56,7 @@ def service_source_offering_ids(regular_semester: Semester, department: str, fai
 
     connection = connections[failed_qs.db]
     _, max_pk = connection.ops.integer_field_range(CourseOffering._meta.pk.get_internal_type())
+    max_pk = max_pk if max_pk is not None else 2 ** 63 - 1
     candidates = {
         int(mount_id)
         for _, _, mount_id in failures

@@ -109,7 +109,7 @@ class AppNotification(models.Model):
         ('SYSTEM', 'System'),
     ]
 
-    user_id = models.CharField(max_length=128, db_index=True)
+    user_id = models.CharField(max_length=150, db_index=True)
     title = models.CharField(max_length=300)
     message = models.TextField()
     type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='SYSTEM')

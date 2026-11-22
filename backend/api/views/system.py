@@ -150,6 +150,8 @@ def system_integrity_purge(request):
     result_ids = report['safe_purge']['orphaned_result_ids']
     auth_uids = report['safe_purge']['missing_profile_mapping_uids']
     with transaction.atomic():
+        from api.services.result_service import ResultService
+        ResultService.lock_students_for_results(result_ids)
         deleted_results, _ = AcademicResult.objects.filter(id__in=result_ids).delete()
         deleted_auth_maps, _ = UserAuthMap.objects.filter(firebase_uid__in=auth_uids).delete()
         AuditLog.objects.create(
@@ -1332,6 +1334,8 @@ def admin_system_reset(request):
     deleted = {}
 
     with transaction.atomic():
+        if action in ('full_reset', 'full_academic_reset'):
+            list(StudentProfile.objects.select_for_update().order_by('pk').values_list('pk', flat=True))
         if action == 'clear_registrations':
             deleted['registrations'] = CourseRegistration.objects.all().delete()[0]
 

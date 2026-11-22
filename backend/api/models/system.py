@@ -23,7 +23,7 @@ def school_head(): return settings.SCHOOL['HEAD']
 class AuditLog(models.Model):
     """Immutable audit trail entry."""
 
-    user_id = models.CharField(max_length=128, db_index=True)
+    user_id = models.CharField(max_length=150, db_index=True)
     action = models.CharField(max_length=50, db_index=True)
     entity_name = models.CharField(max_length=100, blank=True)
     entity_id = models.CharField(max_length=200, blank=True)

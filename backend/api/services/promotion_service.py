@@ -309,7 +309,7 @@ class PromotionService(BaseService):
         with transaction.atomic():
             locked = (
                 StudentProfile.objects
-                .select_for_update()
+                .select_for_update(of=('self',))
                 .select_related("user")
                 .get(pk=student.pk)
             )

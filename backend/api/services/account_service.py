@@ -107,6 +107,8 @@ def destroy_account(request, profile):
     is_staff_profile = isinstance(profile, StaffProfile)
     deactivated = False
     with transaction.atomic():
+        if isinstance(profile, StudentProfile):
+            StudentProfile.objects.select_for_update().get(pk=profile.pk)
         owner = User.objects.select_for_update().get(pk=profile.user_id)
         auth_map = UserAuthMap.objects.filter(firebase_uid=uid).first() if uid else None
         institutional_id = str(profile.pk) if is_staff_profile else profile.student_id
